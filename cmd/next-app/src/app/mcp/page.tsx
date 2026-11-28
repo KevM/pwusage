@@ -65,7 +65,7 @@ export default function McpPage() {
                     </div>
                     <div className="space-y-2">
                         <h3 className="font-semibold text-foreground">VS Code</h3>
-                        <p>Run Chat: Open Customizations, then MCP Servers, then Add Server, and paste the server address. Or add it to your MCP configuration:</p>
+                        <p>Run Chat: Open Customizations, then MCP Servers, then Add Server, and paste the server address. Or add it to <code>.mcp.json</code> in your workspace, or to <code>~/.copilot/mcp-config.json</code> for every workspace:</p>
                         <ConfigSnippet>{vscodeConfig}</ConfigSnippet>
                     </div>
                     <p>Your AI app opens pwusage. Sign in with Tesla and choose which homes to share.</p>

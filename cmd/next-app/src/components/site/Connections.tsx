@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Input, Label } from '@/components/ui/Form';
@@ -9,7 +9,12 @@ import { BILLING_ENDPOINT, IntegrationTokenExamples } from './IntegrationTokenEx
 import { SignOutEverywhere } from './SignOutEverywhere';
 import Link from 'next/link';
 import { CopyField } from '@/components/ui/CopyField';
-import { mcpServerUrl } from '@/lib/mcp/server-url';
+import { preferredMcpServerUrl } from '@/lib/mcp/server-url';
+
+// The origin is fixed for the lifetime of this page and only available in the browser.
+const subscribeToOrigin = () => () => {};
+const browserMcpUrl = () => preferredMcpServerUrl(window.location.origin, process.env.NEXT_PUBLIC_APP_URL);
+const serverMcpUrl = () => preferredMcpServerUrl('https://your-pwusage-host', process.env.NEXT_PUBLIC_APP_URL);
 
 type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -178,6 +183,7 @@ export function Connections({ siteId }: { siteId: string }) {
     }
 
     const hasToken = grants?.some(grant => grant.kind === 'token') ?? false;
+    const mcpUrl = useSyncExternalStore(subscribeToOrigin, browserMcpUrl, serverMcpUrl);
     return (
         <Card>
             <CardHeader>
@@ -188,7 +194,7 @@ export function Connections({ siteId }: { siteId: string }) {
                 {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
                 {grants === null && !error && <p className="text-sm text-muted-foreground">Loading connections…</p>}
                 {grants && <ConnectionsList grants={grants} busyId={busyId} onRevoke={id => void revoke(id)} />}
-                <McpServerNotice mcpUrl={mcpServerUrl()} />
+                <McpServerNotice mcpUrl={mcpUrl} />
                 <div className="space-y-1 text-sm">
                     <p>An integration token gives a script read-only access to this home’s current bill and rate period banks.</p>
                     <p>Send a GET request to <code className="break-all">{BILLING_ENDPOINT}</code> with <code>Authorization: Bearer &lt;token&gt;</code>.</p>

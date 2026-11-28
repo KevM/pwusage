@@ -15,6 +15,13 @@ describe('/mcp page', () => {
         }
     });
 
+    it('names the files the portable mcpServers snippet belongs in, not VS Code’s servers-format file', () => {
+        const html = renderToStaticMarkup(<McpPage />);
+        expect(html).toContain('.mcp.json');
+        expect(html).toContain('~/.copilot/mcp-config.json');
+        expect(html).not.toContain('.vscode/mcp.json');
+    });
+
     it('is canonical at /mcp', () => {
         expect(metadata.alternates?.canonical).toBe('/mcp');
     });
