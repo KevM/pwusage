@@ -7,7 +7,7 @@ import { mcpServerUrl } from '@/lib/mcp/server-url';
 import { socialMetadata } from '@/lib/social-metadata';
 
 const TITLE = 'Use pwusage with AI assistants';
-const DESCRIPTION = 'Connect pwusage to Claude, ChatGPT, Cursor or VS Code and ask about your Powerwall, energy use and bill.';
+const DESCRIPTION = 'Connect pwusage to Claude, ChatGPT, Cursor, VS Code or Antigravity and ask about your Powerwall, energy use and bill.';
 
 export const metadata: Metadata = {
     title: `${TITLE} | Powerwall Usage`,
@@ -26,6 +26,8 @@ export default function McpPage() {
     const url = mcpServerUrl();
     const cursorConfig = JSON.stringify({ mcpServers: { pwusage: { url } } }, null, 2);
     const vscodeConfig = JSON.stringify({ mcpServers: { pwusage: { type: 'http', url } } }, null, 2);
+
+    const antigravityConfig = JSON.stringify({ mcpServers: { pwusage: { serverUrl: url } } }, null, 2);
 
     return (
         <PageShell maxWidth="lg" padding="default" fullHeight={false}>
@@ -56,7 +58,7 @@ export default function McpPage() {
                     </div>
                     <div className="space-y-2">
                         <h3 className="font-semibold text-foreground">ChatGPT</h3>
-                        <p>Go to Plugins, select the plus button, then Add custom MCP server. Name it pwusage and paste the server address. Custom MCP servers are available on some ChatGPT plans.</p>
+                        <p>Go to Plugins, select the plus button, then Add custom MCP server. Name it pwusage and paste the server address. In the desktop app, choose Streamable HTTP, leave the token and header fields empty, save, then sign in. Custom MCP servers are available on some ChatGPT plans.</p>
                     </div>
                     <div className="space-y-2">
                         <h3 className="font-semibold text-foreground">Cursor</h3>
@@ -67,6 +69,12 @@ export default function McpPage() {
                         <h3 className="font-semibold text-foreground">VS Code</h3>
                         <p>Run Chat: Open Customizations, then MCP Servers, then Add Server, and paste the server address. Or add it to <code>.mcp.json</code> in your workspace, or to <code>~/.copilot/mcp-config.json</code> for every workspace:</p>
                         <ConfigSnippet>{vscodeConfig}</ConfigSnippet>
+                    </div>
+                    <div className="space-y-2">
+                        <h3 className="font-semibold text-foreground">Antigravity</h3>
+                        <p>Add pwusage to <code>~/.gemini/config/mcp_config.json</code>:</p>
+                        <ConfigSnippet>{antigravityConfig}</ConfigSnippet>
+                        <p>In the <code>agy</code> CLI, run <code>/mcp</code> to sign in. In the Mac app, quit and reopen it, select Customizations, then Installed, and under MCP Servers select Authenticate. If Antigravity asks for a code, copy it from your browser.</p>
                     </div>
                     <p>Your AI app opens pwusage. Sign in with Tesla and choose which homes to share.</p>
                 </SectionCard>

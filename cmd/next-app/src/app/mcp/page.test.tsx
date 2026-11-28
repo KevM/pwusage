@@ -22,6 +22,18 @@ describe('/mcp page', () => {
         expect(html).not.toContain('.vscode/mcp.json');
     });
 
+    it('gives Antigravity its own serverUrl snippet and covers the CLI and Mac app', () => {
+        const html = renderToStaticMarkup(<McpPage />);
+        for (const text of ['Antigravity', '~/.gemini/config/mcp_config.json', 'serverUrl', 'agy', 'Mac app']) {
+            expect(html).toContain(text);
+        }
+        expect(metadata.description).toContain('Antigravity');
+    });
+
+    it('tells ChatGPT desktop users which server type to choose', () => {
+        expect(renderToStaticMarkup(<McpPage />)).toContain('Streamable HTTP');
+    });
+
     it('is canonical at /mcp', () => {
         expect(metadata.alternates?.canonical).toBe('/mcp');
     });

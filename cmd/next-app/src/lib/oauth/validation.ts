@@ -66,6 +66,18 @@ export function validateRedirectUri(raw: string): { ok: true; uri: string } | { 
     return { ok: false, error: 'Unsupported redirect_uri scheme' };
 }
 
+const LOOPBACK_PORT_RE = /^(http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])):\d+(?=[/?]|$)/;
+
+/**
+ * True if a client registered this redirect_uri. Exact string match, except that
+ * a loopback http URI may use any port (RFC 8252 §7.3): native apps such as the
+ * ChatGPT desktop app register no port and listen on a random one.
+ */
+export function isRegisteredRedirectUri(registered: readonly string[], requested: string): boolean {
+    const withoutPort = (uri: string) => uri.replace(LOOPBACK_PORT_RE, '$1');
+    return registered.some(uri => withoutPort(uri) === withoutPort(requested));
+}
+
 function appOrigin(): string | null {
     try {
         return new URL(getAppBaseUrl()).origin;

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import {
     expectedMcpResource,
+    isRegisteredRedirectUri,
     isValidCodeChallenge,
     parseRequestedScopes,
     validateRedirectUri,
@@ -36,6 +37,31 @@ describe('oauth validation', () => {
         // failed the token exchange against the client's original string.
         for (const uri of ['http://localhost:8080', 'https://claude.ai', 'cursor://anysphere.cursor-mcp/oauth/callback', 'https://claude.ai/cb?x=1']) {
             expect(validateRedirectUri(uri)).toEqual({ ok: true, uri });
+        }
+    });
+
+    it('lets a loopback redirect_uri use any port (RFC 8252 §7.3)', () => {
+        for (const host of ['127.0.0.1', 'localhost', '[::1]']) {
+            const registered = [`http://${host}/callback`];
+            expect(isRegisteredRedirectUri(registered, `http://${host}/callback`)).toBe(true);
+            expect(isRegisteredRedirectUri(registered, `http://${host}:54321/callback`)).toBe(true);
+            expect(isRegisteredRedirectUri([`http://${host}:3000/callback`], `http://${host}:54321/callback`)).toBe(true);
+        }
+    });
+
+    it('matches everything but the loopback port exactly', () => {
+        const registered = ['http://127.0.0.1/callback/abc', 'https://claude.ai/cb'];
+        for (const uri of [
+            'http://127.0.0.1:54321/callback',
+            'http://127.0.0.1:54321/callback/abc/extra',
+            'http://127.0.0.1:54321/callback/abc?x=1',
+            'http://localhost:54321/callback/abc',
+            'http://127.0.0.1.evil.example/callback/abc',
+            'http://127.0.0.1:80@evil.example/callback/abc',
+            'https://127.0.0.1:54321/callback/abc',
+            'https://claude.ai:8443/cb',
+        ]) {
+            expect(isRegisteredRedirectUri(registered, uri), uri).toBe(false);
         }
     });
 

@@ -4,7 +4,7 @@ import { PageShell } from '@/components/ui/PageShell';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { P } from '@/components/ui/Typography';
 import { resolveOAuthClient } from '@/lib/oauth/client-resolver';
-import { validateRedirectUri } from '@/lib/oauth/validation';
+import { isRegisteredRedirectUri, validateRedirectUri } from '@/lib/oauth/validation';
 
 export const metadata: Metadata = { title: 'No Powerwall Access | Powerwall Usage' };
 
@@ -31,7 +31,7 @@ async function resolveOAuthCancelUrl(callback: string | undefined): Promise<{
             return { retryHref, cancelHref: null };
         }
         const client = await resolveOAuthClient(clientId);
-        if (!client || !client.redirectUris.includes(checkedUri.uri)) {
+        if (!client || !isRegisteredRedirectUri(client.redirectUris, checkedUri.uri)) {
             return { retryHref, cancelHref: null };
         }
         const cancelTarget = new URL(checkedUri.uri);
