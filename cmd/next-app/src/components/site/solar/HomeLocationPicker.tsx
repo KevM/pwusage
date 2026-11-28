@@ -51,6 +51,8 @@ export function HomeLocationPicker({
       setPendingLabel(loc.label ?? `${loc.latitude.toFixed(2)}, ${loc.longitude.toFixed(2)}`);
       setResults([]);
       setError(null);
+      // Browser location set `saving` before asking for coordinates; nothing is saved here.
+      setSaving(false);
       onSelectPending(loc);
       return;
     }

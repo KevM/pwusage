@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SiteHistoryOnboardingRow } from '@/lib/history-onboarding-repo';
-import { shouldStepOnboardingOnLoad } from './SolarOnboardingBanner';
+import { readStepResponse, shouldStepOnboardingOnLoad } from './SolarOnboardingBanner';
 
 function makeOnboarding(status: SiteHistoryOnboardingRow['status']): SiteHistoryOnboardingRow {
   return {
@@ -43,5 +43,26 @@ describe('shouldStepOnboardingOnLoad', () => {
     expect(shouldStepOnboardingOnLoad(makeOnboarding('running'), { hasManualLayout: false })).toBe(true);
     expect(shouldStepOnboardingOnLoad(makeOnboarding('finished'), { hasManualLayout: false })).toBe(false);
     expect(shouldStepOnboardingOnLoad(makeOnboarding('paused'), { hasManualLayout: false })).toBe(false);
+  });
+});
+
+describe('readStepResponse', () => {
+  const body = {
+    outcome: 'advanced',
+    onboarding: makeOnboarding('active'),
+    solarLayout: null,
+    presentation: { showsBanner: true, hasManualLayout: false },
+  };
+
+  it('accepts a successful step and the structured 529 rate-limit response', () => {
+    expect(readStepResponse(200, body)?.outcome).toBe('advanced');
+    expect(readStepResponse(529, { ...body, outcome: 'rate_limited', retryAfterSeconds: 60 })?.retryAfterSeconds).toBe(60);
+  });
+
+  it('rejects error responses so the banner keeps its last state', () => {
+    expect(readStepResponse(401, { error: 'Unauthorized' })).toBeNull();
+    expect(readStepResponse(500, body)).toBeNull();
+    expect(readStepResponse(200, { error: 'oops' })).toBeNull();
+    expect(readStepResponse(200, null)).toBeNull();
   });
 });

@@ -30,6 +30,21 @@ export function shouldStepOnboardingOnLoad(
   return onboarding.status === 'active' || onboarding.status === 'running';
 }
 
+type StepResponse = SolarSystemResponse & { outcome?: string; retryAfterSeconds?: number };
+
+/**
+ * The step body to apply, or null for an error response (e.g. 401 after the
+ * session expires) so the banner keeps its last state instead of rendering a
+ * body without a presentation. The 529 rate-limit response carries a full body.
+ */
+export function readStepResponse(status: number, body: unknown): StepResponse | null {
+  if (!(status >= 200 && status < 300) && status !== 529) return null;
+  if (!body || typeof body !== 'object') return null;
+  const candidate = body as Partial<StepResponse>;
+  if (!candidate.presentation || typeof candidate.presentation !== 'object') return null;
+  return candidate as StepResponse;
+}
+
 /** Steps closer together than this count as one burst of imports. */
 const MORE_STEPS_SOON_MS = 5_000;
 const REFRESH_INTERVAL_MS = 30_000;
@@ -75,10 +90,11 @@ export function SolarOnboardingBanner({ siteId }: SolarOnboardingBannerProps) {
           credentials: 'include',
         });
         if (cancelled) return;
-        const json = (await res.json()) as SolarSystemResponse & {
-          outcome?: string;
-          retryAfterSeconds?: number;
-        };
+        const json = readStepResponse(res.status, await res.json().catch(() => null));
+        if (!json) {
+          // Keep the last state; resume on the next visit or tab focus.
+          return;
+        }
         statusRef.current = json.onboarding?.status ?? null;
         setState({
           onboarding: json.onboarding,
