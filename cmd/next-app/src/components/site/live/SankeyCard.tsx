@@ -19,15 +19,19 @@ export function SankeyCard({ snapshotSvg, cumulativeSvg }: SankeyCardProps) {
         >
             <div className="mb-3 inline-flex rounded-md border border-gray-300 overflow-hidden text-sm">
                 <button
+                    tabIndex={0}
                     type="button"
                     onClick={() => setBasis('snapshot')}
+                    aria-pressed={basis === 'snapshot'}
                     className={`px-3 py-1 cursor-pointer transition-colors duration-150 ${basis === 'snapshot' ? 'bg-black text-white font-medium' : 'bg-white text-black hover:bg-gray-100'}`}
                 >
                     Now
                 </button>
                 <button
+                    tabIndex={0}
                     type="button"
                     onClick={() => setBasis('cumulative')}
+                    aria-pressed={basis === 'cumulative'}
                     className={`px-3 py-1 cursor-pointer transition-colors duration-150 ${basis === 'cumulative' ? 'bg-black text-white font-medium' : 'bg-white text-black hover:bg-gray-100'}`}
                 >
                     Today

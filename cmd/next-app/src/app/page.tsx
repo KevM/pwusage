@@ -58,18 +58,18 @@ export default observePage('/', async function Home() {
                 priority
               />
               <div className="flex flex-col items-center gap-3 sm:flex-row">
-                <a href="/login">
+                <a tabIndex={0} href="/login">
                   <Button renderAs="span" size="lg">
                     Login with Tesla
                   </Button>
                 </a>
-                <Link href="/about">
+                <Link tabIndex={0} href="/about">
                   <Button renderAs="span" size="lg" variant="outline">
                     Learn More
                   </Button>
                 </Link>
               </div>
-              <Link href="/ios" className="text-sm font-medium text-primary underline-offset-4 hover:underline">
+              <Link tabIndex={0} href="/ios" className="text-sm font-medium text-primary underline-offset-4 hover:underline">
                 New: the pwusage iPhone app is in beta. Join on TestFlight →
               </Link>
             </SectionCard>

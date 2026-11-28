@@ -28,7 +28,7 @@ export function NoPowerwallYet() {
                 When you add a Powerwall, log in again and your energy site will appear automatically.
             </p>
             <div className="flex justify-center">
-                <Link href="/about">
+                <Link tabIndex={0} href="/about">
                     <Button renderAs="span" variant="primary">
                         Learn how pwusage saves money
                     </Button>

@@ -47,7 +47,6 @@ export function AccountDeleteForm({ sharedSites = [] }: { sharedSites?: SharedSi
                     <p className="text-sm">Also has access: {site.otherMembers.join(', ')}</p>
                     <label className="flex items-start gap-2 text-sm">
                         <Radio
-                            name={`site-${site.id}`}
                             checked={!deleteIds.has(site.id)}
                             onChange={() => setDeleteIds(prev => { const next = new Set(prev); next.delete(site.id); return next; })}
                         />
@@ -55,7 +54,6 @@ export function AccountDeleteForm({ sharedSites = [] }: { sharedSites?: SharedSi
                     </label>
                     <label className="flex items-start gap-2 text-sm">
                         <Radio
-                            name={`site-${site.id}`}
                             checked={deleteIds.has(site.id)}
                             onChange={() => setDeleteIds(prev => new Set(prev).add(site.id))}
                         />
@@ -80,7 +78,7 @@ export function AccountDeleteForm({ sharedSites = [] }: { sharedSites?: SharedSi
             </div>
             <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
                 {/* A plain link: the cancel route records telemetry, so it must not be prefetched. */}
-                <a href="/account-delete/cancel" className="sm:order-first">
+                <a tabIndex={0} href="/account-delete/cancel" className="sm:order-first">
                     <Button renderAs="span" variant="outline" className="w-full">Cancel</Button>
                 </a>
                 <Button

@@ -27,6 +27,8 @@ export function BillingStartDayForm({ siteId, initialDay }: Props) {
     const isDirty = day !== initialDay;
 
     const handleSubmit = async (formData: FormData) => {
+        // Enter in the field submits even while Save is unavailable.
+        if (!isDirty || isPending) return;
         setSaved(false);
         startTransition(async () => {
             try {
@@ -72,15 +74,10 @@ export function BillingStartDayForm({ siteId, initialDay }: Props) {
                 >
                     {isPending ? 'Saving...' : 'Save'}
                 </Button>
-                {saved && (
-                    <span className="text-green-600 dark:text-green-400 text-xs text-center absolute -bottom-6 w-full left-0">
-                        Saved
-                    </span>
-                )}
+                <span role="status" className="text-green-700 dark:text-green-400 text-xs text-center absolute -bottom-6 w-full left-0">
+                    {saved ? 'Saved' : ''}
+                </span>
             </div>
-            {/* Relative positioning wrapper needed if we want absolute positioning of "Saved" label relative to button, 
-                but simpler to just put it below properly. 
-            */}
         </form>
     );
 }

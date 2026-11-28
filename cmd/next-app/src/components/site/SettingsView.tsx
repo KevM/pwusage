@@ -221,9 +221,10 @@ export function SettingsView({ site, installations, memberEmails, tariffTimeline
                 <CardHeader
                     action={
                         <div className="flex items-center gap-3 bg-white dark:bg-slate-900">
-                            <Label className="whitespace-nowrap">Preview size</Label>
+                            <Label htmlFor="trmnl-card-preview-size" className="whitespace-nowrap">Preview size</Label>
                             <div className="w-24">
                                 <Select
+                                    id="trmnl-card-preview-size"
                                     value={String(previewScale)}
                                     onChange={(e) => setPreviewScale(Number.parseFloat(e.target.value))}
                                     className="h-8 py-1 text-xs m-0"
@@ -267,10 +268,11 @@ export function SettingsView({ site, installations, memberEmails, tariffTimeline
                                         <p className="text-xs text-gray-500">Connected {formatDeviceDate(device.connectedAt)}</p>
                                     </div>
                                     <div className="flex gap-2">
-                                        <a href={`/trmnl/manage?uuid=${encodeURIComponent(device.uuid)}`}>
+                                        <a tabIndex={0} href={`/trmnl/manage?uuid=${encodeURIComponent(device.uuid)}`}>
                                             <Button renderAs="span" variant="outline" size="sm">Screens</Button>
                                         </a>
                                         <a
+                                            tabIndex={0}
                                             href={`https://trmnl.com/plugin_settings/${device.pluginSettingId}/edit`}
                                             target="_blank"
                                             rel="noreferrer"
@@ -285,22 +287,24 @@ export function SettingsView({ site, installations, memberEmails, tariffTimeline
 
                     <div className="flex gap-4 flex-col sm:flex-row">
                         <a
+                            tabIndex={0}
                             href="https://trmnl.com/plugin_settings/new?keyname=powerwall_energy_usage"
                             target="_blank"
                             rel="noreferrer"
                             className="flex-1"
                         >
-                            <Button className="w-full" size="lg">
+                            <Button renderAs="span" className="w-full" size="lg">
                                 {devices.length > 0 ? 'Add another device' : 'Add Trmnl Plugin'}
                             </Button>
                         </a>
                         <a
+                            tabIndex={0}
                             href="https://trmnl.com"
                             target="_blank"
                             rel="noreferrer"
                             className="flex-1"
                         >
-                            <Button className="w-full" size="lg" variant="outline">Buy Device</Button>
+                            <Button renderAs="span" className="w-full" size="lg" variant="outline">Buy Device</Button>
                         </a>
                     </div>
                 </CardContent>
@@ -315,7 +319,7 @@ export function SettingsView({ site, installations, memberEmails, tariffTimeline
                 </CardHeader>
                 <CardContent className="flex flex-col items-center">
                     <div className="bg-white p-3 rounded-lg border border-gray-100 dark:border-gray-800 shadow-sm mb-4">
-                        <canvas ref={canvasRef} className="w-48 h-48" />
+                        <canvas ref={canvasRef} role="img" aria-label="QR code that opens Battery Saver" className="w-48 h-48" />
                     </div>
                     <p className="text-sm text-gray-500 dark:text-gray-400 text-center max-w-sm mb-4 italic">
                         Put this QR code near your EV charger so you can turn on Battery Saver from your phone before charging the car.

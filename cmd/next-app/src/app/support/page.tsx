@@ -16,8 +16,8 @@ export default function SupportPage() {
             <PageHeader title="pwusage Support" description="Help with the iOS app and Powerwall Usage website." className="mb-8" />
             <div className="space-y-6 text-gray-700 dark:text-gray-300">
                 <SectionCard title="Contact and report a problem" bodyClassName="space-y-4">
-                    <p>Email <a href="mailto:support@fm.rodeo" className="text-primary underline">support@fm.rodeo</a> for help with pwusage.</p>
-                    <p>Join the <a href="https://discord.gg/KCweVtVNAB" className="text-primary underline" target="_blank" rel="noopener noreferrer">pwusage Discord community</a> for help from the maintainer and other users. You can also <a href="https://github.com/KevM/pwusage/issues" className="text-primary underline" target="_blank" rel="noopener noreferrer">report a bug on GitHub</a>.</p>
+                    <p>Email <a tabIndex={0} href="mailto:support@fm.rodeo" className="text-primary underline">support@fm.rodeo</a> for help with pwusage.</p>
+                    <p>Join the <a tabIndex={0} href="https://discord.gg/KCweVtVNAB" className="text-primary underline" target="_blank" rel="noopener noreferrer">pwusage Discord community</a> for help from the maintainer and other users. You can also <a tabIndex={0} href="https://github.com/KevM/pwusage/issues" className="text-primary underline" target="_blank" rel="noopener noreferrer">report a bug on GitHub</a>.</p>
                     <p>Include your app version and build number from TestFlight, your iOS version, what you expected to happen, and the steps that reproduce the problem. For the website, include your browser and the page where the problem occurs.</p>
                     <p>Discord and GitHub are public channels. Do not post passwords, authorization tokens, home addresses, or private account information. Redact screenshots before sharing them.</p>
                 </SectionCard>
@@ -38,11 +38,11 @@ export default function SupportPage() {
                     <p>Solar forecasts are built in and automatic. The app estimates your rooftop solar production using your household usage history and weather reports, with no external account or API key required. If a solar forecast is unavailable or your panel layout is still being determined, Smart Shift falls back to your historical solar production patterns.</p>
                 </SectionCard>
                 <SectionCard title="Account and privacy requests" bodyClassName="space-y-4">
-                    <p>To delete your account, go to <Link href="/account-delete" prefetch={false} className="text-primary underline">Delete Account</Link>. For other account-data requests, or if you cannot sign in, email <a href="mailto:support@fm.rodeo" className="text-primary underline">support@fm.rodeo</a>. We may need to verify account ownership before acting on your request. Signing out or uninstalling does not delete your server account. Revoking access in Tesla stops future authorized requests.</p>
-                    <p>Read our <Link href="/privacy" className="text-primary underline">privacy policy</Link> for details about account information, energy history, and local app data.</p>
+                    <p>To delete your account, go to <Link tabIndex={0} href="/account-delete" prefetch={false} className="text-primary underline">Delete Account</Link>. For other account-data requests, or if you cannot sign in, email <a tabIndex={0} href="mailto:support@fm.rodeo" className="text-primary underline">support@fm.rodeo</a>. We may need to verify account ownership before acting on your request. Signing out or uninstalling does not delete your server account. Revoking access in Tesla stops future authorized requests.</p>
+                    <p>Read our <Link tabIndex={0} href="/privacy" className="text-primary underline">privacy policy</Link> for details about account information, energy history, and local app data.</p>
                 </SectionCard>
                 <SectionCard title="TRMNL display help">
-                    <p>For display installation and setup, see the <Link href="/trmnl" className="text-primary underline">TRMNL guide</Link>.</p>
+                    <p>For display installation and setup, see the <Link tabIndex={0} href="/trmnl" className="text-primary underline">TRMNL guide</Link>.</p>
                 </SectionCard>
             </div>
         </PageShell>

@@ -1,9 +1,12 @@
+import type { Metadata } from 'next';
 
 import { redirect } from 'next/navigation';
 import { isUserAdmin } from '@/lib/auth-checks';
 import { UserRepo } from '@/lib/user-repo';
 import { SiteRepo } from '@/lib/site-repo';
 import { AdminDashboard } from './AdminDashboard';
+
+export const metadata: Metadata = { title: 'Admin Dashboard | Powerwall Usage' };
 
 export const dynamic = 'force-dynamic';
 

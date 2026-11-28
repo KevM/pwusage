@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import {readBillingAvailability} from '@/lib/billing-availability';
 import { Temporal } from '@js-temporal/polyfill';
 import { createEnergyRepo } from '@/lib/energy-repo-factory';
@@ -15,6 +16,8 @@ import { PageBreadcrumbs } from '@/components/PageBreadcrumbs';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
+
+export const metadata: Metadata = { title: 'Estimated Monthly Bill | Powerwall Usage' };
 
 export const dynamic = 'force-dynamic';
 

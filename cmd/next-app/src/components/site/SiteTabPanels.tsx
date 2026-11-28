@@ -5,7 +5,7 @@ import { Spinner } from '@/components/ui/Spinner';
 
 function PanelLoading() {
     return (
-        <div className="flex justify-center py-12" role="status" aria-label="Loading">
+        <div className="flex justify-center py-12">
             <Spinner />
         </div>
     );

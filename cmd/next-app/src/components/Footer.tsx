@@ -17,28 +17,28 @@ export function Footer() {
                     {/* Links Section */}
                     <div className="flex flex-col md:items-end space-y-2">
                         <h3 className="text-white text-lg font-bold mb-2">Quick Links</h3>
-                        <Link href="/ios" className="hover:text-white transition-colors">
+                        <Link tabIndex={0} href="/ios" className="hover:text-white transition-colors">
                             iPhone App (Beta)
                         </Link>
-                        <Link href="/about" className="hover:text-white transition-colors">
+                        <Link tabIndex={0} href="/about" className="hover:text-white transition-colors">
                             About
                         </Link>
-                        <Link href="/support" className="hover:text-white transition-colors">
+                        <Link tabIndex={0} href="/support" className="hover:text-white transition-colors">
                             Support
                         </Link>
-                        <Link href="/privacy" className="hover:text-white transition-colors">
+                        <Link tabIndex={0} href="/privacy" className="hover:text-white transition-colors">
                             Privacy Policy
                         </Link>
-                        <a href="https://discord.gg/KCweVtVNAB" target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">
+                        <a tabIndex={0} href="https://discord.gg/KCweVtVNAB" target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">
                             Discord
                         </a>
                     </div>
                 </div>
 
-                <div className="border-t border-gray-800 mt-8 pt-8 text-center text-sm" style={{ color: '#6b7280' }}>
+                <div className="border-t border-gray-800 mt-8 pt-8 text-center text-sm" style={{ color: '#9ca3af' }}>
                     &copy; {new Date().getFullYear()} Powerwall Usage. All rights reserved.
                     {process.env.VERCEL_GIT_COMMIT_SHA && (
-                        <span className="ml-4 font-mono text-xs opacity-50">
+                        <span className="ml-4 font-mono text-xs">
                             v:{process.env.VERCEL_GIT_COMMIT_SHA.substring(0, 7)}
                         </span>
                     )}

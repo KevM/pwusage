@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { requiresTeslaReconnect } from '@/lib/tesla-refresh-outcome';
 import { getSiteConnectionTokens } from '@/lib/tesla-client-factory';
 import { getCurrentUser } from '@/lib/auth-checks';
@@ -24,6 +25,8 @@ import { Button } from '@/components/ui/Button';
 import { PageShell } from '@/components/ui/PageShell';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SectionCard } from '@/components/ui/SectionCard';
+
+export const metadata: Metadata = { title: 'Site Overview | Powerwall Usage' };
 
 export const dynamic = 'force-dynamic';
 
@@ -72,8 +75,8 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                                 Your account is not authorized for this site.
                             </AlertDescription>
                         </Alert>
-                        <Link href="/products">
-                            <Button variant="outline">Return to My Products</Button>
+                        <Link tabIndex={0} href="/products">
+                            <Button renderAs="span" variant="outline">Return to My Products</Button>
                         </Link>
                     </div>
                 </SectionCard>
@@ -83,7 +86,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
 
     if (result.status === 'auth-failure') {
         return <PageShell><Alert><AlertTitle>Reconnect Tesla to update your data.</AlertTitle>
-            <Link href={`/login?callback=${encodeURIComponent(`/site/${id}`)}`} prefetch={false}>Reconnect Tesla</Link>
+            <Link tabIndex={0} href={`/login?callback=${encodeURIComponent(`/site/${id}`)}`} prefetch={false}>Reconnect Tesla</Link>
         </Alert></PageShell>;
     }
 
@@ -96,8 +99,8 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                     description="We could not find a site for the selected id."
                 >
                     <div>
-                        <Link href="/products">
-                            <Button variant="outline">Back to Products</Button>
+                        <Link tabIndex={0} href="/products">
+                            <Button renderAs="span" variant="outline">Back to Products</Button>
                         </Link>
                     </div>
                 </SectionCard>
@@ -188,7 +191,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
             {reconnectRequired ? <Alert className="mb-4">
                 <AlertTitle>Reconnect Tesla to update your data.</AlertTitle>
                 <AlertDescription>Stored history is still available. Check each reading’s timestamp.</AlertDescription>
-                <Link href={`/login?callback=${encodeURIComponent(`/site/${id}`)}`} prefetch={false}>Reconnect Tesla</Link>
+                <Link tabIndex={0} href={`/login?callback=${encodeURIComponent(`/site/${id}`)}`} prefetch={false}>Reconnect Tesla</Link>
             </Alert> : <DataSyncer siteId={id} start={start} end={end} viewDate={refDate} historyRevision={historyRevision} />}
 
             <SiteTabs activeTab={activeTab}>

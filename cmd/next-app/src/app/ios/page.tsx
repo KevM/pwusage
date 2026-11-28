@@ -97,7 +97,7 @@ function PhoneFrame({ src, alt, priority = false }: { src: string; alt: string; 
 
 function JoinButton() {
     return (
-        <a href={TESTFLIGHT_JOIN_URL} target="_blank" rel="noopener noreferrer">
+        <a tabIndex={0} href={TESTFLIGHT_JOIN_URL} target="_blank" rel="noopener noreferrer">
             <Button renderAs="span" size="lg" className="whitespace-nowrap">
                 Join the Beta on TestFlight
             </Button>
@@ -171,6 +171,7 @@ export default async function IosPage() {
                             <li>
                                 Install{' '}
                                 <a
+                                    tabIndex={0}
                                     href={TESTFLIGHT_APP_STORE_URL}
                                     className="text-primary underline"
                                     target="_blank"
@@ -183,6 +184,7 @@ export default async function IosPage() {
                             <li>
                                 Open the{' '}
                                 <a
+                                    tabIndex={0}
                                     href={TESTFLIGHT_JOIN_URL}
                                     className="text-primary underline"
                                     target="_blank"
@@ -219,6 +221,7 @@ export default async function IosPage() {
                     <p>
                         Send feedback from TestFlight, on{' '}
                         <a
+                            tabIndex={0}
                             href="https://discord.gg/KCweVtVNAB"
                             className="text-primary underline"
                             target="_blank"
@@ -227,10 +230,10 @@ export default async function IosPage() {
                             Discord
                         </a>
                         , or by email at{' '}
-                        <a href="mailto:support@fm.rodeo" className="text-primary underline">
+                        <a tabIndex={0} href="mailto:support@fm.rodeo" className="text-primary underline">
                             support@fm.rodeo
                         </a>
-                        . The <Link href="/support" className="text-primary underline">support page</Link> lists what to
+                        . The <Link tabIndex={0} href="/support" className="text-primary underline">support page</Link> lists what to
                         include in a report.
                     </p>
                 </SectionCard>

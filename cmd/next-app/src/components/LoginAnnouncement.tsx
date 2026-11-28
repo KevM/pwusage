@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import ReactMarkdown from 'react-markdown';
+import { Markdown } from '@/components/ui/Markdown';
 import type { SystemAnnouncement } from '@/lib/announcement-repo';
 
 interface LoginAnnouncementProps {
@@ -36,10 +36,13 @@ export function LoginAnnouncement({ announcement }: LoginAnnouncementProps) {
                     </span>
                 </div>
                 <button
+                    tabIndex={0}
+                    type="button"
+                    aria-label="Dismiss update"
                     onClick={handleDismiss}
-                    className="text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300 transition-colors"
+                    className="rounded text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300 transition-colors"
                 >
-                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <svg aria-hidden="true" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                     </svg>
                 </button>
@@ -49,7 +52,7 @@ export function LoginAnnouncement({ announcement }: LoginAnnouncementProps) {
                     {announcement.title}
                 </h4>
                 <div className="prose prose-sm dark:prose-invert max-w-none text-gray-600 dark:text-gray-300">
-                    <ReactMarkdown>{announcement.content}</ReactMarkdown>
+                    <Markdown>{announcement.content}</Markdown>
                 </div>
             </div>
         </div>

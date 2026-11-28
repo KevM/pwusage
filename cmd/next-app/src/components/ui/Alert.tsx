@@ -13,7 +13,7 @@ export function Alert({ className = '', variant = 'info', children, ...props }: 
     };
 
     return (
-        <div className={`rounded-lg border p-4 ${variants[variant]} ${className}`} role="alert" {...props}>
+        <div className={`rounded-lg border p-4 ${variants[variant]} ${className}`} role={variant === 'danger' ? 'alert' : 'status'} {...props}>
             {children}
         </div>
     );
