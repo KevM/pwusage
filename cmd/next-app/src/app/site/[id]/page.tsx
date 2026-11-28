@@ -26,7 +26,9 @@ import { BillDateNav } from '@/components/BillDateNav';
 import { SiteTabs } from '@/components/site/SiteTabs';
 import { SolarOnboardingBanner } from '@/components/site/SolarOnboardingBanner';
 import { EstimatedBillView } from '@/components/site/EstimatedBillView';
-import { LazyHistoryTab, LazySettingsView } from '@/components/site/SiteTabPanels';
+import { LazyHistoryTab, LazySettingsView, LazySmartShiftView } from '@/components/site/SiteTabPanels';
+import { buildSmartShiftPresentation } from '@/lib/smart-shift-presentation';
+import { evaluateSmartShiftForSite } from '@/lib/smart-shift-service';
 import { parseSiteTab, type SiteTabId } from '@/lib/site-tabs';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
@@ -60,6 +62,8 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         if (!queryDate) {
             warmPWUsageCoreWasm();
         }
+    } else if (activeTab === 'smart-shift') {
+        warmPWUsageCoreWasm();
     }
 
     const cookieStore = await cookies();
@@ -171,6 +175,25 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 installations={installations ?? []}
                 memberEmails={settingsData?.memberEmails ?? []}
                 tariffTimeline={settingsData?.tariffTimeline ?? null}
+            />
+        );
+    } else if (activeTab === 'smart-shift') {
+        const smartShiftModel = await evaluateSmartShiftForSite(id, {
+            site,
+            scheduleBackground: (fn) => {
+                try {
+                    after(fn);
+                } catch {
+                    // Outside Next.js request lifecycle (e.g. unit tests).
+                }
+            },
+        });
+        const smartShiftPresentation = smartShiftModel ? buildSmartShiftPresentation(smartShiftModel) : null;
+        tabContent = (
+            <LazySmartShiftView
+                siteId={id}
+                initialModel={smartShiftModel}
+                initialPresentation={smartShiftPresentation}
             />
         );
     } else {

@@ -197,7 +197,7 @@ export function buildBillSavingsPresentation(
             `Moving about ${energyText} of use from ${gapTitle}, where you pay ${buyRateText}, ` +
             `to ${cushionTitle}, where you'd only earn ${sellRateText}.`,
         ctaLabel: 'Time a Job in Smart Shift',
-        ctaHref: `/site/${model.siteId}/live`,
+        ctaHref: `/site/${model.siteId}?view=smart-shift`,
         ctaCaption: 'Smart Shift finds the cheapest start for one job.',
     };
 }

@@ -125,7 +125,7 @@ describe('bill-outlook-presentation', () => {
             "Moving about 12.4 kWh of use from Peak, where you pay $0.34/kWh, to Off-Peak, where you'd only earn $0.04/kWh.",
         );
         expect(qualified?.ctaLabel).toBe('Time a Job in Smart Shift');
-        expect(qualified?.ctaHref).toBe('/site/site-1/live');
+        expect(qualified?.ctaHref).toBe('/site/site-1?view=smart-shift');
         expect(qualified?.ctaCaption).toBe('Smart Shift finds the cheapest start for one job.');
 
         // Outside final 7 days

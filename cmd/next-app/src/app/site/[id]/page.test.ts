@@ -10,6 +10,7 @@ const {
     warmWasmMock,
     loadBillOutlookMock,
     getSolarForecastMock,
+    evaluateSmartShiftMock,
 } = vi.hoisted(() => ({
     loadMock: vi.fn(),
     memberEmailsMock: vi.fn(),
@@ -19,6 +20,7 @@ const {
     warmWasmMock: vi.fn(),
     loadBillOutlookMock: vi.fn(),
     getSolarForecastMock: vi.fn(),
+    evaluateSmartShiftMock: vi.fn(),
 }));
 
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => ({ value: 'token' }) }) }));
@@ -33,10 +35,12 @@ vi.mock('@/lib/tesla-refresh-outcome', () => ({ requiresTeslaReconnect: () => fa
 vi.mock('@/lib/pwusage-core-wasm', () => ({ warmPWUsageCoreWasm: warmWasmMock }));
 vi.mock('@/lib/bill-outlook-service', () => ({ loadBillOutlookViewModel: loadBillOutlookMock }));
 vi.mock('@/lib/solar-forecast-service', () => ({ getSolarForecastForSite: getSolarForecastMock }));
+vi.mock('@/lib/smart-shift-service', () => ({ evaluateSmartShiftForSite: evaluateSmartShiftMock }));
 // Client components are opaque here: the test inspects which one the page chose.
 vi.mock('@/components/site/SiteTabPanels', () => ({
     LazyHistoryTab: function LazyHistoryTab() { return null; },
     LazySettingsView: function LazySettingsView() { return null; },
+    LazySmartShiftView: function LazySmartShiftView() { return null; },
 }));
 vi.mock('@/components/site/SiteTabs', () => ({ SiteTabs: function SiteTabs() { return null; } }));
 vi.mock('@/components/site/SolarOnboardingBanner', () => ({ SolarOnboardingBanner: function SolarOnboardingBanner() { return null; } }));
@@ -78,7 +82,9 @@ function findTabs(node: ReactNode): Element | null {
 }
 
 async function render(view?: string, date?: string) {
-    loadMock.mockResolvedValue(readyResult(view === 'history' || view === 'settings' ? view : 'bill'));
+    loadMock.mockResolvedValue(
+        readyResult(view === 'history' || view === 'settings' || view === 'smart-shift' ? view : 'bill'),
+    );
     const tree = await SitePage({
         params: Promise.resolve({ id: 's1' }),
         searchParams: Promise.resolve({ ...(view ? { view } : {}), ...(date ? { date } : {}) }),
@@ -97,9 +103,29 @@ describe('site page tabs', () => {
         timelineMock.mockResolvedValue(null);
         loadBillOutlookMock.mockResolvedValue({ siteId: 's1' });
         getSolarForecastMock.mockResolvedValue({ status: 'none' });
+        evaluateSmartShiftMock.mockResolvedValue({
+            state: 'no-jobs',
+            site: { id: 's1', name: 'Home', timezone: 'UTC' },
+            currencyCode: 'USD',
+            nowSec: 1000,
+            billingCycleEndSec: 2000,
+            balanceSourceTimeSec: null,
+            minorUnit: 0.01,
+            jobs: [],
+            selectedJobId: null,
+            timing: null,
+            evaluations: [],
+            unavailableReason: null,
+            usesSolar: false,
+            solarAttribution: null,
+            forecastStatus: 'none',
+            forecastFetchedAtSec: null,
+            energyDataThrough: null,
+            calculatedAt: '2026-11-19T00:00:00Z',
+        });
     });
 
-    it('a default visit warms Wasm and renders the bill with no Settings reads', async () => {
+    it('a default visit warms Wasm and renders the bill with no Settings or Smart Shift reads', async () => {
         const { tabs, panelName } = await render();
         expect(warmWasmMock).toHaveBeenCalledTimes(1);
         expect(loadMock).toHaveBeenCalledWith('s1', undefined, { view: 'bill' });
@@ -108,6 +134,7 @@ describe('site page tabs', () => {
         expect(memberEmailsMock).not.toHaveBeenCalled();
         expect(timelineMock).not.toHaveBeenCalled();
         expect(currentUserMock).not.toHaveBeenCalled();
+        expect(evaluateSmartShiftMock).not.toHaveBeenCalled();
     });
 
     it('current cycle with outlook loads BillOutlookViewModel without double-reading usage', async () => {
@@ -183,5 +210,17 @@ describe('site page tabs', () => {
         expect(loadMock).toHaveBeenCalledWith('s1', undefined, { view: 'settings' });
         expect(memberEmailsMock).toHaveBeenCalledTimes(1);
         expect(timelineMock).toHaveBeenCalledWith('s1', 'u1');
+    });
+
+    it('smart-shift warms Wasm, renders LazySmartShiftView, and skips Bill and Settings queries', async () => {
+        const { tabs, panelName } = await render('smart-shift');
+        expect(tabs?.props.activeTab).toBe('smart-shift');
+        expect(panelName).toBe('LazySmartShiftView');
+        expect(warmWasmMock).toHaveBeenCalledTimes(1);
+        expect(loadMock).toHaveBeenCalledWith('s1', undefined, { view: 'smart-shift' });
+        expect(evaluateSmartShiftMock).toHaveBeenCalledTimes(1);
+        expect(loadBillOutlookMock).not.toHaveBeenCalled();
+        expect(memberEmailsMock).not.toHaveBeenCalled();
+        expect(timelineMock).not.toHaveBeenCalled();
     });
 });
