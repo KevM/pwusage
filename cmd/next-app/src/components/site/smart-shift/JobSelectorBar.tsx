@@ -26,15 +26,15 @@ export function JobSelectorBar({
     return (
         <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Saved jobs">
+                <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Saved jobs">
                     {jobs.map(job => {
                         const active = selectedJob?.id === job.id;
                         return (
-                            <button tabIndex={0}
+                            <button
+                                tabIndex={0}
                                 key={job.id}
                                 type="button"
-                                role="tab"
-                                aria-selected={active}
+                                aria-pressed={active}
                                 onClick={() => onSelectJob(job.id)}
                                 className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors motion-reduce:transition-none ${
                                     active

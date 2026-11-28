@@ -426,16 +426,17 @@ export function ManageJobsDialog({
                             <div className="space-y-3">
                                 {mode.kind === 'custom' ? (
                                     <div>
-                                        <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                                        <span id={`${fieldId}-size`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                                             Job size
                                         </span>
-                                        <div className="mt-1.5 flex flex-wrap gap-2">
+                                        <div role="group" aria-labelledby={`${fieldId}-size`} className="mt-1.5 flex flex-wrap gap-2">
                                             {JOB_SIZE_PRESETS.map(preset => (
                                                 <Button
                                                     key={preset.size}
                                                     type="button"
                                                     size="sm"
                                                     variant={size === preset.size ? 'primary' : 'outline'}
+                                                    aria-pressed={size === preset.size}
                                                     onClick={() => {
                                                         setSize(preset.size);
                                                         setEnergyKwh(String(preset.defaultEnergyKwh));
@@ -449,6 +450,7 @@ export function ManageJobsDialog({
                                                 type="button"
                                                 size="sm"
                                                 variant={size === null ? 'primary' : 'outline'}
+                                                aria-pressed={size === null}
                                                 onClick={() => setSize(null)}
                                             >
                                                 Exact
