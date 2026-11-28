@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SiteLoadProfile } from '@/lib/smart-shift-jobs';
 import { buildSmartShiftPresentation } from '@/lib/smart-shift-presentation';
 import type { SmartShiftViewModel } from '@/lib/smart-shift-service';
-import { reconcileRefreshedSmartShift } from './SmartShiftView';
+import { reconcileRefreshedSmartShift, resolveServerUpdate } from './SmartShiftView';
 
 function makeJob(id: string, name: string, isSelected: boolean, sortOrder: number): SiteLoadProfile {
   return {
@@ -150,5 +150,34 @@ describe('reconcileRefreshedSmartShift', () => {
 
     expect(reconciled.selectedJobId).toBe('j1');
     expect(reconciled.presentation?.kind).toBe('verdict');
+  });
+});
+
+describe('resolveServerUpdate', () => {
+  const jobs = [makeJob('car', 'Car', false, 0), makeJob('j2', 'Dryer', true, 1)];
+  const model = makeReadyModel(jobs, 'car');
+  const carPresentation = buildSmartShiftPresentation(model, { jobId: 'car' });
+
+  it('keeps a job the user selected while the car edit was in flight', () => {
+    const update = resolveServerUpdate(model, carPresentation, 'car', 'j2');
+    expect(update.selectedJobId).toBe('j2');
+    expect(update.presentation.kind).toBe('verdict');
+    if (update.presentation.kind === 'verdict') {
+      expect(update.presentation.verdict.title.toLowerCase()).toContain('dryer');
+    }
+  });
+
+  it('uses the server presentation for the requested job when the selection did not change', () => {
+    const update = resolveServerUpdate(model, carPresentation, 'car', 'car');
+    expect(update.selectedJobId).toBe('car');
+    expect(update.presentation).toBe(carPresentation);
+  });
+
+  it('falls back to the requested job when the current selection no longer exists', () => {
+    expect(resolveServerUpdate(model, carPresentation, 'car', 'deleted').selectedJobId).toBe('car');
+  });
+
+  it("follows the server's selection when no job was requested", () => {
+    expect(resolveServerUpdate(model, carPresentation, null, 'j2').selectedJobId).toBe('car');
   });
 });

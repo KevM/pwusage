@@ -68,6 +68,34 @@ export function reconcileRefreshedSmartShift(params: {
     };
 }
 
+/**
+ * Which job (and presentation) to show after a server update for `requestedJobId`.
+ * The user may have selected another job while the request was in flight (the
+ * selector stays enabled during a car edit); that newer selection wins when the
+ * job still exists, with its presentation rebuilt from the fresh model.
+ */
+export function resolveServerUpdate(
+    nextModel: SmartShiftViewModel,
+    nextPresentation: SmartShiftScreenPresentation,
+    requestedJobId: string | null | undefined,
+    currentSelectedJobId: string | null,
+): { selectedJobId: string | null; presentation: SmartShiftScreenPresentation } {
+    if (!requestedJobId) {
+        return {
+            selectedJobId: nextModel.selectedJobId ?? nextModel.jobs[0]?.id ?? null,
+            presentation: nextPresentation,
+        };
+    }
+    const exists = (jobId: string | null) => Boolean(jobId && nextModel.jobs.some(j => j.id === jobId));
+    if (currentSelectedJobId && currentSelectedJobId !== requestedJobId && exists(currentSelectedJobId)) {
+        return {
+            selectedJobId: currentSelectedJobId,
+            presentation: buildSmartShiftPresentation(nextModel, { jobId: currentSelectedJobId }),
+        };
+    }
+    return { selectedJobId: requestedJobId, presentation: nextPresentation };
+}
+
 export function SmartShiftView({
     siteId,
     initialModel,
@@ -111,6 +139,11 @@ export function SmartShiftView({
     const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const activeAbortRef = useRef<AbortController | null>(null);
     const requestSeqRef = useRef(0);
+    // Read by async server updates, which must not act on the selection their closure captured.
+    const selectedJobIdRef = useRef(selectedJobId);
+    useEffect(() => {
+        selectedJobIdRef.current = selectedJobId;
+    }, [selectedJobId]);
 
     useEffect(() => {
         return () => {
@@ -124,11 +157,12 @@ export function SmartShiftView({
         nextPresentation: SmartShiftScreenPresentation,
         jobIdOverride?: string | null,
     ) => {
+        const resolved = resolveServerUpdate(nextModel, nextPresentation, jobIdOverride, selectedJobIdRef.current);
         setModel(nextModel);
-        setPresentation(nextPresentation);
-        const nextJobId = jobIdOverride ?? nextModel.selectedJobId ?? nextModel.jobs[0]?.id ?? null;
-        setSelectedJobId(nextJobId);
-        if (nextPresentation.kind === 'verdict' && nextPresentation.verdict.isNow) {
+        setPresentation(resolved.presentation);
+        setSelectedJobId(resolved.selectedJobId);
+        selectedJobIdRef.current = resolved.selectedJobId;
+        if (resolved.presentation.kind === 'verdict' && resolved.presentation.verdict.isNow) {
             setSelectedChoice('now');
         }
     };
@@ -150,6 +184,7 @@ export function SmartShiftView({
 
     const handleSelectJob = (jobId: string) => {
         setSelectedJobId(jobId);
+        selectedJobIdRef.current = jobId;
         setTappedPeriodKey(null);
         setErrorMessage(null);
         const hasCachedEvaluation = Boolean(model?.evaluations.some(e => e.profileId === jobId));
