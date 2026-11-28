@@ -1,6 +1,7 @@
 import { revalidateTag, unstable_cache } from 'next/cache';
 import { addDaysInSiteTimezone, formatSiteDate, getSiteMidnight, parseSiteLocalDateToMidnight } from './date-utils';
 import { pool } from './db';
+import { clearHouseholdPatternCacheForSite } from './household-pattern-cache';
 import { CompactHistoryStore, type SolarHistoryDay } from './prototypes/compact-history-store';
 import { DAY_GAP_HEAL_DAYS, type DayRecordStatus } from './prototypes/day-attribution';
 
@@ -40,6 +41,8 @@ export function invalidateSettledSolarArchiveCache(siteId: string, yyyyMm?: stri
 }
 
 export function invalidateClosedDayDerivedCaches(siteId: string): void {
+  // The in-memory household pattern sits in front of the tagged cache, so it must go too.
+  clearHouseholdPatternCacheForSite(siteId);
   try {
     revalidateTag(solarActualsClosedTag(siteId), { expire: 0 });
     revalidateTag(householdPatternTag(siteId), { expire: 0 });

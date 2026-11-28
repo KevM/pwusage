@@ -24,6 +24,12 @@ const cache = new Map<string, Entry>();
  * built from complete local days only and so changes at site-local midnight.
  * Cached per running instance, keyed by the history window's end, so a warm
  * instance reads the 28 days of history once per site per day.
+ *
+ * An unavailable pattern (too little history yet, e.g. while onboarding is still
+ * importing) is not kept here: later reads go back to the loader, whose
+ * cross-instance cache is invalidated by every closed-day archive write, so new
+ * history shows up on every instance. Writes on this instance also drop the
+ * site's entry directly via clearHouseholdPatternCacheForSite.
  */
 export async function getCachedHouseholdPatternEntry(
     siteId: string,
@@ -40,7 +46,11 @@ export async function getCachedHouseholdPatternEntry(
     // Awaited before caching so a failed load is never memoised.
     const pattern = await load();
     const entry: Entry = { key, pattern, computedAt: computedAt.toISOString() };
-    cache.set(siteId, entry);
+    if (pattern.availability === 'available') {
+        cache.set(siteId, entry);
+    } else {
+        cache.delete(siteId);
+    }
     return { pattern: entry.pattern, computedAt: entry.computedAt };
 }
 
@@ -51,6 +61,11 @@ export async function getCachedHouseholdPattern(
 ): Promise<HouseholdPattern> {
     const entry = await getCachedHouseholdPatternEntry(siteId, historyEnd, new Date(), load);
     return entry.pattern;
+}
+
+/** Drops a site's entry after its closed-day history changes on this instance. */
+export function clearHouseholdPatternCacheForSite(siteId: string): void {
+    cache.delete(siteId);
 }
 
 export function clearHouseholdPatternCache(): void {
