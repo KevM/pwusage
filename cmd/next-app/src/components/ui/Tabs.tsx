@@ -75,7 +75,7 @@ export function TabsTrigger({ value, className = '', children, ...props }: TabsT
             id={`${ctx.baseId}-tab-${value}`}
             aria-selected={isActive}
             onClick={() => ctx.onValueChange(value)}
-            className={`rounded-full px-4 py-2 text-sm font-medium transition-colors ${isActive ? 'bg-white text-gray-900 shadow-sm dark:bg-slate-700 dark:text-white' : 'text-gray-500 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white'} ${className}`}
+            className={`rounded-full px-4 py-2 text-sm font-medium transition-colors ${isActive ? 'bg-white text-gray-900 shadow-sm dark:bg-slate-700 dark:text-white' : 'text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white'} ${className}`}
             {...props}
         >
             {children}

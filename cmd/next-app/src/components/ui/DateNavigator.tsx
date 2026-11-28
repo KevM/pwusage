@@ -60,7 +60,7 @@ export function DateNavigatorLabel({
     const content = (
         <>
             {children}
-            {isCustom && <span className="ml-2 text-xs bg-bg-muted text-primary px-1.5 py-0.5 rounded-full font-medium">Custom</span>}
+            {isCustom && <span className="ml-2 text-xs bg-bg-muted text-gray-900 px-1.5 py-0.5 rounded-full font-medium">Custom</span>}
         </>
     );
     const labelClass = `font-semibold text-sm hover:bg-bg-muted dark:hover:bg-slate-800 cursor-pointer rounded px-2 py-1 transition-colors w-full h-full flex items-center justify-center select-none text-gray-900 dark:text-white ${className}`;

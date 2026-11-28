@@ -54,7 +54,7 @@ export function TimezoneDisplayForm({ siteId, initialMode }: TimezoneDisplayForm
                         <span className="ml-2">My Local Timezone (Browser)</span>
                     </Label>
                 </div>
-                <p className="text-xs text-gray-500 mt-1">
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                     Choose whether to display charts and data in the site&apos;s physical timezone or your current local timezone.
                 </p>
             </fieldset>

@@ -51,7 +51,7 @@ export function SiteSwitcher({ sites }: { sites: Site[] }) {
                     {currentSite?.name || 'Select Site'}
                 </span>
                 <svg
-                    className={`w-4 h-4 text-gray-500 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                    className={`w-4 h-4 text-gray-500 dark:text-gray-400 transition-transform ${isOpen ? 'rotate-180' : ''}`}
                     fill="none"
                     viewBox="0 0 24 24"
                     stroke="currentColor"

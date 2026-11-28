@@ -33,21 +33,21 @@ export function SiteLiveStats({ siteId, initialStats }: { siteId: string; initia
     return (
         <div className="mb-6">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-2">
-                <div className="bg-amber-50 border-l-4 border-amber-500 p-3 rounded">
-                    <p className="text-sm text-gray-600">Solar</p>
-                    <p className="text-xl font-semibold text-amber-700">{(stats.solarPower / 1000).toFixed(1)} kW</p>
+                <div className="bg-amber-50 dark:bg-slate-800 border-l-4 border-amber-500 p-3 rounded">
+                    <p className="text-sm text-gray-600 dark:text-gray-300">Solar</p>
+                    <p className="text-xl font-semibold text-amber-700 dark:text-amber-300">{(stats.solarPower / 1000).toFixed(1)} kW</p>
                 </div>
-                <div className="bg-blue-50 border-l-4 border-blue-500 p-3 rounded">
-                    <p className="text-sm text-gray-600">Home</p>
-                    <p className="text-xl font-semibold text-blue-700">{(stats.loadPower / 1000).toFixed(1)} kW</p>
+                <div className="bg-blue-50 dark:bg-slate-800 border-l-4 border-blue-500 p-3 rounded">
+                    <p className="text-sm text-gray-600 dark:text-gray-300">Home</p>
+                    <p className="text-xl font-semibold text-blue-700 dark:text-blue-300">{(stats.loadPower / 1000).toFixed(1)} kW</p>
                 </div>
-                <div className="bg-purple-50 border-l-4 border-purple-500 p-3 rounded">
-                    <p className="text-sm text-gray-600">Battery</p>
-                    <p className="text-xl font-semibold text-purple-700">{(stats.batteryPower / 1000).toFixed(1)} kW</p>
+                <div className="bg-purple-50 dark:bg-slate-800 border-l-4 border-purple-500 p-3 rounded">
+                    <p className="text-sm text-gray-600 dark:text-gray-300">Battery</p>
+                    <p className="text-xl font-semibold text-purple-700 dark:text-purple-300">{(stats.batteryPower / 1000).toFixed(1)} kW</p>
                 </div>
-                <div className="bg-orange-50 border-l-4 border-orange-500 p-3 rounded">
-                    <p className="text-sm text-gray-600">Grid</p>
-                    <p className="text-xl font-semibold text-orange-700">{(stats.gridPower / 1000).toFixed(1)} kW</p>
+                <div className="bg-orange-50 dark:bg-slate-800 border-l-4 border-orange-500 p-3 rounded">
+                    <p className="text-sm text-gray-600 dark:text-gray-300">Grid</p>
+                    <p className="text-xl font-semibold text-orange-700 dark:text-orange-300">{(stats.gridPower / 1000).toFixed(1)} kW</p>
                 </div>
             </div>
 
@@ -58,7 +58,7 @@ export function SiteLiveStats({ siteId, initialStats }: { siteId: string; initia
                         <div className="relative" title={`Battery: ${Math.round(stats.percentageCharged)}%`}>
                             {/* Battery Body */}
                             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`
-                                ${stats.percentageCharged <= 20 ? 'text-red-500' : stats.percentageCharged > 20 && stats.percentageCharged <= 50 ? 'text-amber-500' : 'text-green-500'}
+                                ${stats.percentageCharged <= 20 ? 'text-red-700 dark:text-red-400' : stats.percentageCharged > 20 && stats.percentageCharged <= 50 ? 'text-amber-700 dark:text-amber-400' : 'text-green-700 dark:text-green-400'}
                             `}>
                                 <rect x="2" y="7" width="20" height="10" rx="2" ry="2" />
                                 <line x1="22" y1="11" x2="22" y2="13" />

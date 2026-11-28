@@ -71,7 +71,7 @@ export function ScreenCard({
                         Edit
                     </Button>
                     <Button type="button" variant="outline" size="sm" disabled={!canDelete} onClick={stop(onDelete)}
-                        className="border-red-300 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20"
+                        className="border-red-300 text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/20"
                         aria-label={`Delete ${label}`} title={`Delete ${label}`}>
                         <span aria-hidden="true">🗑</span>
                     </Button>

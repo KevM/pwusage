@@ -39,7 +39,7 @@ export function LiveMetricChip({
                     {label}
                 </Badge>
             ) : (
-                <span className="text-[11px] font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                <span className="text-[11px] font-medium uppercase tracking-wide text-gray-600 dark:text-gray-400">
                     {label}
                 </span>
             )}

@@ -204,14 +204,14 @@ export function HeaderMetricsStrip({
 }: HeaderMetricsStripProps) {
     const batteryValueClassName =
         model.batteryPercentage >= 80
-            ? 'text-green-500 dark:text-green-300'
+            ? 'text-green-800 dark:text-green-300'
             : model.batteryPercentage >= 60
-                ? 'text-green-600 dark:text-green-400'
+                ? 'text-green-800 dark:text-green-400'
                 : model.batteryPercentage >= 40
-                    ? 'text-green-700 dark:text-green-500'
+                    ? 'text-green-800 dark:text-green-400'
                     : model.batteryPercentage >= 20
-                        ? 'text-green-800 dark:text-green-600'
-                        : 'text-green-900 dark:text-green-700';
+                        ? 'text-green-900 dark:text-green-500'
+                        : 'text-green-900 dark:text-green-500';
 
     return (
         <div className={`flex ${isExpanded ? 'flex-wrap justify-center lg:justify-start gap-y-1.5' : 'flex-nowrap'} items-center gap-x-2 md:gap-x-3 flex-1 min-w-0 group`}>
@@ -238,10 +238,10 @@ export function HeaderMetricsStrip({
                 <span className="text-amber-500 dark:text-amber-400 shrink-0">
                     <SolarIcon />
                 </span>
-                <span className={`${isExpanded ? 'inline' : 'hidden sm:inline'} text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mr-0.5`}>
+                <span className={`${isExpanded ? 'inline' : 'hidden sm:inline'} text-[10px] font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-400 mr-0.5`}>
                     Solar
                 </span>
-                <span className="text-sm font-semibold tabular-nums text-amber-700 dark:text-amber-300">
+                <span className="text-sm font-semibold tabular-nums text-amber-800 dark:text-amber-300">
                     {model.solarFormatted}
                 </span>
                 <span className={`${isExpanded ? 'inline-flex' : 'hidden lg:inline-flex'} items-center ml-1 shrink-0`}>
@@ -260,7 +260,7 @@ export function HeaderMetricsStrip({
                 <span className="text-blue-500 dark:text-blue-400 shrink-0">
                     <LoadIcon />
                 </span>
-                <span className={`${isExpanded ? 'inline' : 'hidden sm:inline'} text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mr-0.5`}>
+                <span className={`${isExpanded ? 'inline' : 'hidden sm:inline'} text-[10px] font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-400 mr-0.5`}>
                     Home
                 </span>
                 <span className="text-sm font-semibold tabular-nums text-blue-700 dark:text-blue-300">
@@ -279,10 +279,10 @@ export function HeaderMetricsStrip({
 
             {/* Grid */}
             <div className="flex items-center gap-0.5 md:gap-1 shrink-0">
-                <span className="text-gray-500 dark:text-gray-400 shrink-0">
+                <span className="text-gray-600 dark:text-gray-400 shrink-0">
                     <GridIcon />
                 </span>
-                <span className={`${isExpanded ? 'inline' : 'hidden sm:inline'} text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mr-0.5`}>
+                <span className={`${isExpanded ? 'inline' : 'hidden sm:inline'} text-[10px] font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-400 mr-0.5`}>
                     Grid
                 </span>
                 <span className="text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-100 flex items-center">
@@ -308,7 +308,7 @@ export function HeaderMetricsStrip({
             </div>
 
             {/* Shared unit */}
-            <span className="text-[11px] font-medium text-gray-500 dark:text-gray-400 shrink-0 select-none">
+            <span className="text-[11px] font-medium text-gray-600 dark:text-gray-400 shrink-0 select-none">
                 kW
             </span>
 

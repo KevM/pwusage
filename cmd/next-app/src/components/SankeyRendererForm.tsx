@@ -47,7 +47,7 @@ export function SankeyRendererForm({ siteId, initialRenderer, options }: SankeyR
                     <option key={o.id} value={o.id}>{o.label}</option>
                 ))}
             </Select>
-            <p className="text-xs text-gray-500">
+            <p className="text-xs text-gray-500 dark:text-gray-400">
                 Controls the Sankey value-flow diagram on the Live page.
             </p>
         </form>
