@@ -148,6 +148,42 @@ describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration 
       expect(await read()).toMatchObject({ status: 'finished', finish_reason: 'layout_found', sorted_checked_days: 180 });
     });
 
+    it('resets detection checkpoints on an unfinished row without touching its status, backoff or checked range', async () => {
+      await pool.query(
+        `INSERT INTO "SiteHistoryOnboarding" (
+           site_id, status, checked_until, oldest_checked, last_assessed_checked_days,
+           sorted_checked_days, producing_days, clear_days, last_outlook,
+           day_ledger_first_day, day_ledger_types, checkpoint_ran_at, failures, next_attempt_at, wait_reason
+         ) VALUES (
+           's1', 'active', '2026-11-28', '2026-06-01', 180,
+           180, 150, 60, 'moreHistoryMayHelp',
+           '2026-06-01', 'CCPP', now(), 2, '2026-11-28T21:00:00Z', 'retrying'
+         )`,
+      );
+      const repo = new HistoryOnboardingRepo();
+
+      expect(await repo.reactivateForLocationChange('s1', { layoutCleared: false })).toBe(false);
+      expect(await read()).toMatchObject({ sorted_checked_days: 180 });
+
+      expect(await repo.reactivateForLocationChange('s1', { layoutCleared: true })).toBe(true);
+      const row = await read();
+      expect(row).toMatchObject({
+        status: 'active',
+        last_assessed_checked_days: 0,
+        sorted_checked_days: null,
+        producing_days: null,
+        clear_days: null,
+        last_outlook: null,
+        day_ledger_first_day: null,
+        day_ledger_types: '',
+        checkpoint_ran_at: null,
+        failures: 2,
+        wait_reason: 'retrying',
+      });
+      expect(row.next_attempt_at.toISOString()).toBe('2026-11-28T21:00:00.000Z');
+      expect(row.oldest_checked.toISOString().slice(0, 10)).toBe('2026-06-01');
+    });
+
     it('still reactivates a location_needed row when the layout was not cleared', async () => {
       await insertFinished('location_needed');
 

@@ -376,12 +376,14 @@ export class HistoryOnboardingRepo {
   }
 
   /**
-   * Restarts detection after the site location is saved. Rows that stopped for want of a
-   * location always resume. When the save cleared the detected layout (the coordinates
-   * changed), rows that finished on a layout resume too, and every row's detection
-   * checkpoints reset, because the day classification used the old coordinates. The
-   * checked history range is kept, so the next step reassesses stored days without
-   * re-fetching them from Tesla.
+   * Restarts detection after the site location is saved. Finished rows that
+   * stopped for want of a location always resume. When the save cleared the
+   * detected layout (the coordinates changed), finished rows that found a layout
+   * resume too, and every row, finished or not, resets its detection checkpoints,
+   * because the day classification used the old coordinates. Unfinished rows keep
+   * their status and retry backoff. The checked history range is always kept, so
+   * the next step reassesses stored days without re-fetching them from Tesla. (A
+   * step already running may still save checkpoints from the old coordinates.)
    */
   async reactivateForLocationChange(
     siteId: string,
@@ -389,11 +391,11 @@ export class HistoryOnboardingRepo {
   ): Promise<boolean> {
     const res = await pool.query(
       `UPDATE "SiteHistoryOnboarding"
-       SET status = 'active',
-           finish_reason = NULL,
-           failures = 0,
-           next_attempt_at = NULL,
-           wait_reason = NULL,
+       SET status = CASE WHEN status = 'finished' THEN 'active' ELSE status END,
+           finish_reason = CASE WHEN status = 'finished' THEN NULL ELSE finish_reason END,
+           failures = CASE WHEN status = 'finished' THEN 0 ELSE failures END,
+           next_attempt_at = CASE WHEN status = 'finished' THEN NULL ELSE next_attempt_at END,
+           wait_reason = CASE WHEN status = 'finished' THEN NULL ELSE wait_reason END,
            last_assessed_checked_days = CASE WHEN $2 THEN 0 ELSE last_assessed_checked_days END,
            detected_targets = CASE WHEN $2 THEN NULL ELSE detected_targets END,
            sorted_checked_days = CASE WHEN $2 THEN NULL ELSE sorted_checked_days END,
@@ -406,10 +408,15 @@ export class HistoryOnboardingRepo {
            checkpoint_azimuth_range_90 = CASE WHEN $2 THEN NULL ELSE checkpoint_azimuth_range_90 END,
            updated_at = now()
        WHERE site_id = $1
-         AND status = 'finished'
          AND (
-           finish_reason IN ('location_needed', 'detector_needs_other_action')
-           OR ($2 AND finish_reason IN ('layout_found', 'layout_already_usable'))
+           ($2 AND status <> 'finished')
+           OR (
+             status = 'finished'
+             AND (
+               finish_reason IN ('location_needed', 'detector_needs_other_action')
+               OR ($2 AND finish_reason IN ('layout_found', 'layout_already_usable'))
+             )
+           )
          )`,
       [siteId, layoutCleared],
     );
