@@ -184,7 +184,7 @@ export function SystemAnnouncementsManager() {
                             value={createdAt}
                             onChange={(e) => setCreatedAt(e.target.value)}
                         />
-                        <p className="text-xs text-gray-500">
+                        <p className="text-xs text-gray-500 dark:text-gray-400">
                             Leave blank to use current time (or keep existing date when editing).
                         </p>
                     </div>
@@ -265,7 +265,7 @@ export function SystemAnnouncementsManager() {
                         />
                     ))}
                     {announcements.length === 0 && (
-                        <li className="p-4 text-center text-gray-500 text-sm italic">
+                        <li className="p-4 text-center text-gray-500 dark:text-gray-400 text-sm italic">
                             No announcements found.
                         </li>
                     )}
@@ -289,7 +289,7 @@ function AnnouncementListItem({
             <div className="flex justify-between items-start">
                 <div className="flex-1 mr-4">
                     <h3 className="text-sm font-bold text-gray-900 dark:text-white">{item.title}</h3>
-                    <p className="text-xs text-gray-500 mt-1">
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                         Posted on {new Date(item.created_at).toLocaleString()}
                         {item.updated_at && new Date(item.updated_at).getTime() > new Date(item.created_at).getTime() + 1000 && (
                             <> • Edited on {new Date(item.updated_at).toLocaleString()}</>

@@ -141,7 +141,7 @@ export function SiteSetup({ siteId }: SiteSetupProps) {
                             onChange={(e) => setBillingDay(parseInt(e.target.value))}
                             className="w-full p-2 border rounded dark:bg-zinc-800 dark:border-zinc-700"
                         />
-                        <p className="text-xs text-gray-500 mt-1">Day of the month your electricity bill resets.</p>
+                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Day of the month your electricity bill resets.</p>
                     </div>
 
                     <button
@@ -162,7 +162,7 @@ export function SiteSetup({ siteId }: SiteSetupProps) {
                             style={{ width: `${progress.percent}%` }}
                         />
                     </div>
-                    <p className="text-center text-sm text-gray-500">
+                    <p className="text-center text-sm text-gray-500 dark:text-gray-400">
                         Importing data... {progress.current && `(${progress.current})`}
                     </p>
                 </div>
@@ -177,7 +177,7 @@ export function SiteSetup({ siteId }: SiteSetupProps) {
 
             {status === 'error' && (
                 <div className="text-center">
-                    <p role="alert" className="text-red-600 mb-4">{error}</p>
+                    <p role="alert" className="text-red-700 dark:text-red-400 mb-4">{error}</p>
                     <button
                         tabIndex={0}
                         onClick={() => setStatus('idle')}

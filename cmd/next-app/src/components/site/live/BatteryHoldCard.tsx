@@ -145,9 +145,9 @@ export function BatteryHoldCard({ siteId, soc, hasTariff, initialHold, initialNo
       </div>
     );
   } else if (view.controls === 'no_tariff') {
-    body = <p className="text-sm text-gray-500">Battery Saver needs your rate plan. Refresh it from Tesla in your site settings, then try again.</p>;
+    body = <p className="text-sm text-gray-500 dark:text-gray-400">Battery Saver needs your rate plan. Refresh it from Tesla in your site settings, then try again.</p>;
   } else if (view.controls === 'no_soc' || soc === null) {
-    body = <p className="text-sm text-gray-500">A recent battery charge reading is needed to turn on Battery Saver. Refresh to update it.</p>;
+    body = <p className="text-sm text-gray-500 dark:text-gray-400">A recent battery charge reading is needed to turn on Battery Saver. Refresh to update it.</p>;
   } else {
     body = (
       <div className="space-y-3">
@@ -178,7 +178,7 @@ export function BatteryHoldCard({ siteId, soc, hasTariff, initialHold, initialNo
         </Alert>
       )}
       {body}
-      {error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
+      {error && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-400">{error}</p>}
       <p className="mt-3 text-[11px] text-gray-500 dark:text-gray-400 leading-normal italic">
         Note: The official Tesla app caches settings aggressively. You may need to force-restart it to see updated reserve levels.
       </p>

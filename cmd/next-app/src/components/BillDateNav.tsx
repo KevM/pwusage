@@ -170,7 +170,7 @@ export function BillDateNav({
                         <h4 id={`${id}-title`} className="font-semibold mb-3 text-sm text-slate-900 dark:text-slate-100">Select Date Range</h4>
                         <div className="space-y-3">
                             <div>
-                                <Label htmlFor={`${id}-start`} className="block text-xs text-slate-500 mb-1">Start Date</Label>
+                                <Label htmlFor={`${id}-start`} className="block text-xs text-slate-500 dark:text-gray-400 mb-1">Start Date</Label>
                                 <Input
                                     id={`${id}-start`}
                                     autoFocus
@@ -181,7 +181,7 @@ export function BillDateNav({
                                 />
                             </div>
                             <div>
-                                <Label htmlFor={`${id}-end`} className="block text-xs text-slate-500 mb-1">End Date</Label>
+                                <Label htmlFor={`${id}-end`} className="block text-xs text-slate-500 dark:text-gray-400 mb-1">End Date</Label>
                                 <Input
                                     id={`${id}-end`}
                                     type="date"

@@ -547,7 +547,7 @@ export default function NILMChart({ data, events, tariffs, highlightedEvent, sel
 
     if (!data || data.length === 0) {
         return (
-            <div className={`w-full h-[500px] flex items-center justify-center rounded-xl border ${isDarkMode ? 'bg-gray-900/50 border-gray-800 text-gray-500' : 'bg-gray-50 border-gray-200 text-gray-400'}`}>
+            <div className="w-full h-[500px] flex items-center justify-center rounded-xl border bg-gray-50 border-gray-200 text-gray-600 dark:bg-gray-900/50 dark:border-gray-800 dark:text-gray-400">
                 No graph data available to display.
             </div>
         );
@@ -701,17 +701,17 @@ export default function NILMChart({ data, events, tariffs, highlightedEvent, sel
                                     key={index}
                                     x1={event.startMs}
                                     x2={event.endMs}
-                                    stroke={active ? '#5C7E8F' : 'transparent'}
+                                    stroke={active ? '#587989' : 'transparent'}
                                     strokeWidth={active ? 2 : 0}
                                     strokeOpacity={1}
-                                    fill="#5C7E8F"
+                                    fill="#587989"
                                     fillOpacity={active ? 0.42 : 0.22}
                                     onClick={() => onEventClick && onEventClick(event)}
                                     className="cursor-pointer" // Show pointer to indicate clickable
                                     label={{
                                         value: "Job",
                                         position: 'insideBottom',
-                                        fill: active ? '#f8fafc' : '#5C7E8F',
+                                        fill: isDarkMode ? '#f8fafc' : '#1e293b',
                                         fontSize: 12,
                                         fontWeight: 'bold',
                                         offset: 5

@@ -92,6 +92,9 @@ npm run build
   - Toggle buttons carry `aria-pressed`; drag actions have a button equivalent.
   - `npm run lint` enforces the mouse-only and nested-button cases;
     `src/components/keyboard-access.test.tsx` covers names and tab order.
+  - Text needs 4.5:1 in light and dark. Give coloured and gray text a `dark:` colour, use the 700
+    shades or darker on white (800 on tinted surfaces), and keep `text-primary` off
+    `bg-bg-muted`. `src/app/contrast.test.ts` guards these.
 
 ## Key data models
 

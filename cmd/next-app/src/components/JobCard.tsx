@@ -54,21 +54,21 @@ export function JobCard({ job, number, selected, onSelect, onEditTags, ref }: Jo
                         </button>
                     </CardTitle>
                 </div>
-                <div className="text-xs text-gray-500 mb-2">
+                <div className="text-xs text-gray-500 dark:text-gray-400 mb-2">
                     {formatDuration(job.durationMinutes)}
                 </div>
 
                 <div className="grid grid-cols-3 gap-2 mb-2 text-xs">
                     <div>
-                        <div className="text-[10px] text-gray-500 uppercase font-semibold">Avg</div>
+                        <div className="text-[10px] text-gray-500 dark:text-gray-400 uppercase font-semibold">Avg</div>
                         <div className="font-semibold text-sm text-gray-900 dark:text-gray-100">{(job.averagePower / 1000).toFixed(1)}kW</div>
                     </div>
                     <div>
-                        <div className="text-[10px] text-gray-500 uppercase font-semibold">Max</div>
+                        <div className="text-[10px] text-gray-500 dark:text-gray-400 uppercase font-semibold">Max</div>
                         <div className="font-semibold text-sm text-gray-900 dark:text-gray-100">{(job.maxPower / 1000).toFixed(1)}kW</div>
                     </div>
                     <div>
-                        <div className="text-[10px] text-gray-500 uppercase font-semibold">kWh</div>
+                        <div className="text-[10px] text-gray-500 dark:text-gray-400 uppercase font-semibold">kWh</div>
                         <div className="font-semibold text-sm text-gray-900 dark:text-gray-100">{job.kwh.toFixed(1)}</div>
                     </div>
                 </div>

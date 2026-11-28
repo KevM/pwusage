@@ -97,11 +97,11 @@ export function DashboardCards({ initialProducts }: { initialProducts: ProductWi
                             >
                                 <div className="space-y-2 text-sm text-gray-600 dark:text-gray-300">
                                     <div className="flex justify-between border-b border-gray-100 pb-1 dark:border-slate-700">
-                                        <span className="text-gray-500">VIN</span>
+                                        <span className="text-gray-500 dark:text-gray-400">VIN</span>
                                         <span className="font-mono">{product.currentTariff}</span>
                                     </div>
                                     <div className="flex justify-between border-b border-gray-100 pb-1 dark:border-slate-700">
-                                        <span className="text-gray-500">ID</span>
+                                        <span className="text-gray-500 dark:text-gray-400">ID</span>
                                         <span className="font-mono">{meta?.vehicle_id}</span>
                                     </div>
                                     {meta?.option_codes ? (
@@ -138,16 +138,16 @@ export function DashboardCards({ initialProducts }: { initialProducts: ProductWi
                             >
                                 <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
                                     <div>
-                                        <p className="text-amber-700">Solar: {(product.liveSolarPower / 1000).toFixed(1)} kW</p>
-                                        <p className="text-purple-700">Battery: {(product.liveBatteryPower / 1000).toFixed(1)} kW</p>
-                                        <p className="text-gray-600">Charge: {Math.round(product.percentage_charged)}%</p>
+                                        <p className="text-amber-700 dark:text-amber-300">Solar: {(product.liveSolarPower / 1000).toFixed(1)} kW</p>
+                                        <p className="text-purple-700 dark:text-purple-300">Battery: {(product.liveBatteryPower / 1000).toFixed(1)} kW</p>
+                                        <p className="text-gray-600 dark:text-gray-300">Charge: {Math.round(product.percentage_charged)}%</p>
                                     </div>
                                     <div>
-                                        <p className="text-orange-700">Grid: {(product.liveGridPower / 1000).toFixed(1)} kW</p>
-                                        <p className="text-blue-700">Home: {(product.liveLoadPower / 1000).toFixed(1)} kW</p>
+                                        <p className="text-orange-700 dark:text-orange-300">Grid: {(product.liveGridPower / 1000).toFixed(1)} kW</p>
+                                        <p className="text-blue-700 dark:text-blue-300">Home: {(product.liveLoadPower / 1000).toFixed(1)} kW</p>
                                     </div>
                                 </div>
-                                <p className="text-sm text-gray-500">Rate period: {formatTouName(product.currentTariff)}</p>
+                                <p className="text-sm text-gray-500 dark:text-gray-400">Rate period: {formatTouName(product.currentTariff)}</p>
                             </SectionCard>
                         </Link>
                     );

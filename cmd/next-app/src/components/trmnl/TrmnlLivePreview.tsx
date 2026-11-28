@@ -170,7 +170,7 @@ export function TrmnlLivePreview({
                 </div>
             )}
             {previewError && (
-                <div className="mb-3 p-2 bg-red-100 text-red-700 rounded text-sm">
+                <div className="mb-3 p-2 bg-red-100 dark:bg-red-950/40 text-red-700 dark:text-red-300 rounded text-sm">
                     Error loading preview: {previewError}
                 </div>
             )}
@@ -232,13 +232,13 @@ export function TrmnlLivePreview({
                         </div>
                     </div>
                     {showOverflowHint && (
-                        <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                        <p className="mt-2 text-xs text-gray-600 dark:text-gray-400">
                             Scroll right to view full preview.
                         </p>
                     )}
                 </div>
             )}
-            <p className="mt-3 text-xs italic text-gray-500 dark:text-gray-400">
+            <p className="mt-3 text-xs italic text-gray-600 dark:text-gray-400">
                 This preview is an approximation. The actual TRMNL device view may look different.
             </p>
         </div>
