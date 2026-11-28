@@ -75,13 +75,14 @@ globalForInFlight.__solarForecastInFlight = inFlightRefreshes;
 
 function resolveAcClipKw(solarLayoutRecord: SiteSolarLayoutRow, isManual: boolean): number | null {
   if (isManual && solarLayoutRecord.manualLayout) {
-    const values = solarLayoutRecord.manualLayout.systems
-      .map(s => s.inverterAcKw)
-      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0);
-    if (values.length > 0) {
-      return values.reduce((sum, v) => sum + v, 0);
+    // The cap applies to the summed output of every plane, so it is only valid
+    // when every system's inverter is known: a partial sum would clip systems
+    // whose inverter was never entered.
+    const values = solarLayoutRecord.manualLayout.systems.map(s => s.inverterAcKw);
+    if (values.length === 0 || !values.every((v): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0)) {
+      return null;
     }
-    return null;
+    return values.reduce((sum, v) => sum + v, 0);
   }
   const detectedClip = solarLayoutRecord.result?.acClipKw;
   return typeof detectedClip === 'number' && Number.isFinite(detectedClip) && detectedClip > 0 ? detectedClip : null;

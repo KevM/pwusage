@@ -42,6 +42,27 @@ describe('location-search', () => {
     ]);
   });
 
+  it('falls back to the ZIP lookup when the geocoder omits results', async () => {
+    const fetchMock = vi.fn()
+      // Open-Meteo omits empty fields: a no-match body has no `results` at all.
+      .mockResolvedValueOnce(new Response(JSON.stringify({ generationtime_ms: 0.4 }), { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            country: 'United States',
+            'country abbreviation': 'US',
+            places: [{ 'place name': 'Beverly Hills', state: 'California', latitude: '34.0901', longitude: '-118.4065' }],
+          }),
+          { status: 200 },
+        ),
+      );
+
+    const results = await searchLocations('90210', fetchMock);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ latitude: 34.09, longitude: -118.41, region: 'California' });
+  });
+
   it('rejects oversized responses', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response('x', { status: 200, headers: { 'Content-Length': String(300 * 1024) } }),

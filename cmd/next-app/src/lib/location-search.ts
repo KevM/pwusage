@@ -134,12 +134,12 @@ export async function searchLocations(
 
   const text = await readBoundedText(response, MAX_RESPONSE_BYTES);
   const data = JSON.parse(text) as OpenMeteoGeocodingResponse;
-  if (!Array.isArray(data.results)) {
-    return [];
-  }
+  // Open-Meteo omits empty fields, so a no-match response has no `results`;
+  // treat it as empty so the ZIP fallback below still runs.
+  const items = Array.isArray(data.results) ? data.results : [];
 
   const results: LocationSearchResult[] = [];
-  for (const item of data.results) {
+  for (const item of items) {
     if (
       typeof item.name !== 'string' ||
       typeof item.latitude !== 'number' ||

@@ -78,6 +78,19 @@ function makeCacheRow(
 }
 
 describe('solar-forecast-service', () => {
+  it('caps a manual layout only when every system has an inverter rating', () => {
+    const face = { panelCount: 20, panelWatts: 400, azimuthDegrees: 180, tiltDegrees: 20 };
+    const manual = (systems: Array<{ inverterAcKw?: number }>) =>
+      makeLayoutRow({
+        manualLayout: { systems: systems.map(sys => ({ ...sys, faces: [face] })) },
+        manualSetAt: new Date('2026-11-21T00:00:00Z'),
+      });
+
+    expect(computeForecastConfiguration(site, manual([{ inverterAcKw: 5 }, {}]))!.layout.acClipKw).toBeNull();
+    expect(computeForecastConfiguration(site, manual([{ inverterAcKw: 5 }, { inverterAcKw: 6 }]))!.layout.acClipKw).toBe(11);
+    expect(computeForecastConfiguration(site, manual([{}]))!.layout.acClipKw).toBeNull();
+  });
+
   it('separates semantic fingerprint from cacheRevision on re-detection', () => {
     const row1 = makeLayoutRow({ detectedAt: new Date('2026-11-20T00:00:00Z') });
     const row2 = makeLayoutRow({ detectedAt: new Date('2026-11-25T00:00:00Z') });

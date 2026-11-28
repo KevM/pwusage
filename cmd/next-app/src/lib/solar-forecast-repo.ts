@@ -471,10 +471,13 @@ export class SolarForecastRepo {
         return { granted: false, reason: 'deferred', deferredUntil };
       }
 
+      // Prune only expired entries. A reservation newer than this caller's `now`
+      // was made by a caller that reached the lock first; dropping it would let
+      // out-of-order callers exceed the shared hourly budget.
       const windowStartMs = now.getTime() - 3_600_000;
       const pruned = (row?.request_timestamps ?? [])
         .map(toDate)
-        .filter(ts => Number.isFinite(ts.getTime()) && ts.getTime() > windowStartMs && ts.getTime() <= now.getTime());
+        .filter(ts => Number.isFinite(ts.getTime()) && ts.getTime() > windowStartMs);
 
       if (pruned.length >= maxPerHour) {
         await client.query(

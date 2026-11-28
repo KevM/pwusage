@@ -150,6 +150,19 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
     });
   });
 
+  it('keeps reservations newer than a caller\'s captured time, so out-of-order callers cannot exceed the budget', async () => {
+    // Caller B captured 12:00:00 but reaches the lock after caller A reserved at 12:00:01.
+    expect(await repo.reserveOpenMeteoSlot(new Date('2026-11-28T12:00:01Z'), 1)).toEqual({ granted: true });
+    expect(await repo.reserveOpenMeteoSlot(new Date('2026-11-28T12:00:00Z'), 1)).toEqual({
+      granted: false,
+      reason: 'exhausted',
+    });
+    const ledger = await pool.query<{ request_timestamps: Date[] }>(
+      'SELECT request_timestamps FROM "OpenMeteoRequestLedger" WHERE id = 1',
+    );
+    expect(ledger.rows[0].request_timestamps.map(ts => ts.toISOString())).toEqual(['2026-11-28T12:00:01.000Z']);
+  });
+
   it('enforces SolarForecastHistory cohort upsert rules, elapsed-hour protection, and fingerprint isolation', async () => {
     // Fetched at 2026-11-28T10:30:00Z in UTC
     const fetch1 = Date.parse('2026-11-28T10:30:00Z') / 1000;
