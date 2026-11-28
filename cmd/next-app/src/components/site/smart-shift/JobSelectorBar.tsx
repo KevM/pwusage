@@ -7,16 +7,16 @@ import { CarQuickEdit } from './CarQuickEdit';
 interface JobSelectorBarProps {
     jobs: SiteLoadProfile[];
     selectedJobId: string | null;
-    busy?: boolean;
+    isUpdating?: boolean;
     onSelectJob: (jobId: string) => void;
     onManageJobs: () => void;
-    onQuickEditCar: (jobId: string, patch: { current?: number; target?: number }) => void;
+    onQuickEditCar: (jobId: string, patch: { current: number; target: number }) => void;
 }
 
 export function JobSelectorBar({
     jobs,
     selectedJobId,
-    busy = false,
+    isUpdating = false,
     onSelectJob,
     onManageJobs,
     onQuickEditCar,
@@ -35,7 +35,6 @@ export function JobSelectorBar({
                                 type="button"
                                 role="tab"
                                 aria-selected={active}
-                                disabled={busy}
                                 onClick={() => onSelectJob(job.id)}
                                 className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors motion-reduce:transition-none ${
                                     active
@@ -63,7 +62,7 @@ export function JobSelectorBar({
             {selectedJob && selectedJob.kind === 'car' ? (
                 <CarQuickEdit
                     job={selectedJob}
-                    disabled={busy}
+                    isUpdating={isUpdating}
                     onChangeCharge={patch => onQuickEditCar(selectedJob.id, patch)}
                 />
             ) : null}

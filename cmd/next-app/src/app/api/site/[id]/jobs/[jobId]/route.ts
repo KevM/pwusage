@@ -1,6 +1,6 @@
 export const dynamic = 'force-dynamic';
 
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import { verifySiteAccess } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
@@ -10,6 +10,8 @@ import {
     SmartShiftJobsValidationError,
 } from '@/lib/smart-shift-jobs-repo';
 import type { UpdateJobInput } from '@/lib/smart-shift-jobs';
+import { buildSmartShiftPresentation } from '@/lib/smart-shift-presentation';
+import { evaluateSmartShiftForSite } from '@/lib/smart-shift-service';
 
 const json = (body: unknown, status = 200) =>
     NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
@@ -54,6 +56,13 @@ export function PATCH(req: NextRequest, context: { params: Promise<{ id: string;
                 quickEditCarCharge: body.quickEditCarCharge,
             });
             const jobs = await repo.listOrSeed(siteId);
+            if (req.nextUrl.searchParams.get('includeSmartShift') === '1') {
+                const model = await evaluateSmartShiftForSite(siteId, {
+                    scheduleBackground: fn => after(fn),
+                });
+                const presentation = model ? buildSmartShiftPresentation(model, { jobId }) : null;
+                return json({ job, jobs, model, presentation }, 200);
+            }
             return json({ job, jobs }, 200);
         } catch (error) {
             if (error instanceof SmartShiftJobsValidationError) {

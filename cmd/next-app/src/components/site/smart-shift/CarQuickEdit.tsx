@@ -1,7 +1,9 @@
 'use client';
 
+import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import {
+    applyCarChargeQuickEdit,
     snapCarCharge,
     stepDownCarCharge,
     stepUpCarCharge,
@@ -10,23 +12,100 @@ import {
 
 interface CarQuickEditProps {
     job: SiteLoadProfile;
-    disabled?: boolean;
-    onChangeCharge: (patch: { current?: number; target?: number }) => void;
+    isUpdating?: boolean;
+    onChangeCharge: (patch: { current: number; target: number }) => void;
 }
 
-export function CarQuickEdit({ job, disabled = false, onChangeCharge }: CarQuickEditProps) {
-    if (job.kind !== 'car' || !job.carSettings) return null;
-    const { initialStateOfCharge, targetStateOfCharge, chargingLevel } = job.carSettings;
+function estimateLocalCarPreview(
+    capacityKwh: number,
+    current: number,
+    target: number,
+    chargingLevel: 'level1' | 'level2',
+): { energyKwh: number; durationHours: number } {
+    const batteryKwh = (capacityKwh * Math.max(0, target - current)) / 100;
+    if (batteryKwh <= 0) {
+        return { energyKwh: 0, durationHours: 0 };
+    }
+    const powerKw = chargingLevel === 'level1' ? 1.5 : 9;
+    const efficiency = chargingLevel === 'level1' ? 0.85 : 0.9;
+    const wallKwh = batteryKwh / efficiency;
+    return {
+        energyKwh: batteryKwh,
+        durationHours: wallKwh / powerKw,
+    };
+}
+
+export function CarQuickEdit({ job, isUpdating = false, onChangeCharge }: CarQuickEditProps) {
+    const carSettings = job.kind === 'car' ? job.carSettings : null;
+    const serverCurrent = carSettings?.initialStateOfCharge ?? 20;
+    const serverTarget = carSettings?.targetStateOfCharge ?? 80;
+
+    const [draft, setDraft] = useState<{
+        jobId: string;
+        baseCurrent: number;
+        baseTarget: number;
+        current: number;
+        target: number;
+    } | null>(null);
+
+    if (!carSettings) return null;
+
+    const useDraft =
+        draft !== null &&
+        draft.jobId === job.id &&
+        (isUpdating || (draft.baseCurrent === serverCurrent && draft.baseTarget === serverTarget));
+
+    const current = useDraft ? draft.current : serverCurrent;
+    const target = useDraft ? draft.target : serverTarget;
+    const preview = estimateLocalCarPreview(
+        carSettings.capacityKwh,
+        current,
+        target,
+        carSettings.chargingLevel,
+    );
+
+    const commitPatch = (patch: { current?: number; target?: number }) => {
+        const next = applyCarChargeQuickEdit(
+            {
+                ...carSettings,
+                initialStateOfCharge: current,
+                targetStateOfCharge: target,
+            },
+            patch,
+        );
+        setDraft({
+            jobId: job.id,
+            baseCurrent: serverCurrent,
+            baseTarget: serverTarget,
+            current: next.initialStateOfCharge,
+            target: next.targetStateOfCharge,
+        });
+        onChangeCharge({
+            current: next.initialStateOfCharge,
+            target: next.targetStateOfCharge,
+        });
+    };
 
     return (
         <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-900/60">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
-                <span className="font-medium text-slate-900 dark:text-slate-100">
-                    {job.name} · {Math.round(initialStateOfCharge)}% → {Math.round(targetStateOfCharge)}%
+                <span className="flex items-center gap-2 font-medium text-slate-900 dark:text-slate-100">
+                    <span>
+                        {job.name} · {Math.round(current)}% → {Math.round(target)}%
+                    </span>
+                    {isUpdating ? (
+                        <span
+                            role="status"
+                            className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                        >
+                            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-blue-600 motion-reduce:animate-none dark:bg-blue-400" />
+                            Updating…
+                        </span>
+                    ) : null}
                 </span>
                 <span className="tabular-nums text-slate-500 dark:text-slate-400">
-                    {job.energyKwh.toFixed(1)} kWh · {job.durationHours.toFixed(1)} hr ·{' '}
-                    {chargingLevel === 'level1' ? 'Level 1' : 'Level 2'}
+                    {preview.energyKwh.toFixed(1)} kWh · {preview.durationHours.toFixed(1)} hr ·{' '}
+                    {carSettings.chargingLevel === 'level1' ? 'Level 1' : 'Level 2'}
                 </span>
             </div>
 
@@ -35,7 +114,7 @@ export function CarQuickEdit({ job, disabled = false, onChangeCharge }: CarQuick
                     <div className="flex items-center justify-between text-xs">
                         <span className="text-slate-600 dark:text-slate-300">Charge now</span>
                         <span className="font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                            {Math.round(initialStateOfCharge)}%
+                            {Math.round(current)}%
                         </span>
                     </div>
                     <div className="flex items-center gap-2">
@@ -43,9 +122,9 @@ export function CarQuickEdit({ job, disabled = false, onChangeCharge }: CarQuick
                             type="button"
                             size="sm"
                             variant="outline"
-                            disabled={disabled || initialStateOfCharge <= 0}
+                            disabled={current <= 0}
                             aria-label="Decrease current charge by 5%"
-                            onClick={() => onChangeCharge({ current: stepDownCarCharge(initialStateOfCharge) })}
+                            onClick={() => commitPatch({ current: stepDownCarCharge(current) })}
                         >
                             −5%
                         </Button>
@@ -54,19 +133,18 @@ export function CarQuickEdit({ job, disabled = false, onChangeCharge }: CarQuick
                             min={0}
                             max={100}
                             step={5}
-                            value={initialStateOfCharge}
-                            disabled={disabled}
+                            value={current}
                             aria-label="Current charge percentage"
-                            onChange={e => onChangeCharge({ current: snapCarCharge(Number(e.target.value)) })}
+                            onChange={e => commitPatch({ current: snapCarCharge(Number(e.target.value)) })}
                             className="h-2 w-full cursor-pointer accent-blue-600"
                         />
                         <Button
                             type="button"
                             size="sm"
                             variant="outline"
-                            disabled={disabled || initialStateOfCharge >= 100}
+                            disabled={current >= 100}
                             aria-label="Increase current charge by 5%"
-                            onClick={() => onChangeCharge({ current: stepUpCarCharge(initialStateOfCharge) })}
+                            onClick={() => commitPatch({ current: stepUpCarCharge(current) })}
                         >
                             +5%
                         </Button>
@@ -77,7 +155,7 @@ export function CarQuickEdit({ job, disabled = false, onChangeCharge }: CarQuick
                     <div className="flex items-center justify-between text-xs">
                         <span className="text-slate-600 dark:text-slate-300">Target charge</span>
                         <span className="font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                            {Math.round(targetStateOfCharge)}%
+                            {Math.round(target)}%
                         </span>
                     </div>
                     <div className="flex items-center gap-2">
@@ -85,9 +163,9 @@ export function CarQuickEdit({ job, disabled = false, onChangeCharge }: CarQuick
                             type="button"
                             size="sm"
                             variant="outline"
-                            disabled={disabled || targetStateOfCharge <= initialStateOfCharge}
+                            disabled={target <= 0}
                             aria-label="Decrease target charge by 5%"
-                            onClick={() => onChangeCharge({ target: stepDownCarCharge(targetStateOfCharge) })}
+                            onClick={() => commitPatch({ target: stepDownCarCharge(target) })}
                         >
                             −5%
                         </Button>
@@ -96,19 +174,18 @@ export function CarQuickEdit({ job, disabled = false, onChangeCharge }: CarQuick
                             min={0}
                             max={100}
                             step={5}
-                            value={targetStateOfCharge}
-                            disabled={disabled}
+                            value={target}
                             aria-label="Target charge percentage"
-                            onChange={e => onChangeCharge({ target: snapCarCharge(Number(e.target.value)) })}
+                            onChange={e => commitPatch({ target: snapCarCharge(Number(e.target.value)) })}
                             className="h-2 w-full cursor-pointer accent-blue-600"
                         />
                         <Button
                             type="button"
                             size="sm"
                             variant="outline"
-                            disabled={disabled || targetStateOfCharge >= 100}
+                            disabled={target >= 100}
                             aria-label="Increase target charge by 5%"
-                            onClick={() => onChangeCharge({ target: stepUpCarCharge(targetStateOfCharge) })}
+                            onClick={() => commitPatch({ target: stepUpCarCharge(target) })}
                         >
                             +5%
                         </Button>

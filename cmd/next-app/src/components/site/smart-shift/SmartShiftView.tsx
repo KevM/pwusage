@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { SectionCard } from '@/components/ui/SectionCard';
@@ -25,6 +25,8 @@ interface SmartShiftViewProps {
     initialPresentation: SmartShiftScreenPresentation | null;
 }
 
+const CAR_EDIT_DEBOUNCE_MS = 220;
+
 export function SmartShiftView({
     siteId,
     initialModel,
@@ -40,8 +42,33 @@ export function SmartShiftView({
     const [selectedChoice, setSelectedChoice] = useState<SmartShiftChoiceID>('recommended');
     const [tappedPeriodKey, setTappedPeriodKey] = useState<string | null>(null);
     const [manageOpen, setManageOpen] = useState(false);
-    const [busy, setBusy] = useState(false);
+    const [isUpdating, setIsUpdating] = useState(false);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+    const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const activeAbortRef = useRef<AbortController | null>(null);
+    const requestSeqRef = useRef(0);
+
+    useEffect(() => {
+        return () => {
+            if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+            activeAbortRef.current?.abort();
+        };
+    }, []);
+
+    const applyServerUpdate = (
+        nextModel: SmartShiftViewModel,
+        nextPresentation: SmartShiftScreenPresentation,
+        jobIdOverride?: string | null,
+    ) => {
+        setModel(nextModel);
+        setPresentation(nextPresentation);
+        const nextJobId = jobIdOverride ?? nextModel.selectedJobId ?? nextModel.jobs[0]?.id ?? null;
+        setSelectedJobId(nextJobId);
+        if (nextPresentation.kind === 'verdict' && nextPresentation.verdict.isNow) {
+            setSelectedChoice('now');
+        }
+    };
 
     const refreshSmartShift = async (jobIdOverride?: string | null) => {
         const query = jobIdOverride ? `?jobId=${encodeURIComponent(jobIdOverride)}` : '';
@@ -55,19 +82,14 @@ export function SmartShiftView({
             model: SmartShiftViewModel;
             presentation: SmartShiftScreenPresentation;
         };
-        setModel(data.model);
-        setPresentation(data.presentation);
-        const nextJobId = jobIdOverride ?? data.model.selectedJobId ?? data.model.jobs[0]?.id ?? null;
-        setSelectedJobId(nextJobId);
-        if (data.presentation.kind === 'verdict' && data.presentation.verdict.isNow) {
-            setSelectedChoice('now');
-        }
+        applyServerUpdate(data.model, data.presentation, jobIdOverride);
     };
 
-    const handleSelectJob = async (jobId: string) => {
+    const handleSelectJob = (jobId: string) => {
         setSelectedJobId(jobId);
         setTappedPeriodKey(null);
         setErrorMessage(null);
+        const hasCachedEvaluation = Boolean(model?.evaluations.some(e => e.profileId === jobId));
         if (model) {
             const nextPresentation = buildSmartShiftPresentation(model, { jobId });
             setPresentation(nextPresentation);
@@ -75,57 +97,99 @@ export function SmartShiftView({
                 setSelectedChoice(nextPresentation.verdict.isNow ? 'now' : 'recommended');
             }
         }
-        try {
-            await fetch(`/api/site/${encodeURIComponent(siteId)}/jobs`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ selectedId: jobId }),
-            });
-            await refreshSmartShift(jobId);
-        } catch {
-            // Local presentation already updated from cached evaluations.
-        }
-    };
-
-    const handleQuickEditCar = async (jobId: string, patch: { current?: number; target?: number }) => {
-        setBusy(true);
-        setErrorMessage(null);
-        try {
-            const res = await fetch(
-                `/api/site/${encodeURIComponent(siteId)}/jobs/${encodeURIComponent(jobId)}`,
-                {
+        void (async () => {
+            try {
+                await fetch(`/api/site/${encodeURIComponent(siteId)}/jobs`, {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ quickEditCarCharge: patch }),
-                },
-            );
-            if (!res.ok) {
-                const payload = (await res.json().catch(() => ({}))) as { error?: string };
-                throw new Error(payload.error || 'Could not update car charge.');
+                    body: JSON.stringify({ selectedId: jobId }),
+                });
+                if (!hasCachedEvaluation) {
+                    setIsUpdating(true);
+                    await refreshSmartShift(jobId);
+                }
+            } catch {
+                // Local presentation already updated from cached evaluations.
+            } finally {
+                if (!hasCachedEvaluation) {
+                    setIsUpdating(false);
+                }
             }
-            await refreshSmartShift(jobId);
-        } catch (err) {
-            setErrorMessage(err instanceof Error ? err.message : 'Could not update car charge.');
-        } finally {
-            setBusy(false);
+        })();
+    };
+
+    const handleQuickEditCar = (jobId: string, patch: { current: number; target: number }) => {
+        setErrorMessage(null);
+        setIsUpdating(true);
+
+        if (debounceTimerRef.current) {
+            clearTimeout(debounceTimerRef.current);
         }
+
+        const seq = ++requestSeqRef.current;
+        debounceTimerRef.current = setTimeout(() => {
+            activeAbortRef.current?.abort();
+            const controller = new AbortController();
+            activeAbortRef.current = controller;
+
+            void (async () => {
+                try {
+                    const res = await fetch(
+                        `/api/site/${encodeURIComponent(siteId)}/jobs/${encodeURIComponent(jobId)}?includeSmartShift=1`,
+                        {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ quickEditCarCharge: patch }),
+                            signal: controller.signal,
+                        },
+                    );
+                    if (!res.ok) {
+                        const payload = (await res.json().catch(() => ({}))) as { error?: string };
+                        throw new Error(payload.error || 'Could not update car charge.');
+                    }
+                    const data = (await res.json()) as {
+                        model?: SmartShiftViewModel;
+                        presentation?: SmartShiftScreenPresentation;
+                    };
+                    if (seq !== requestSeqRef.current) return;
+                    if (data.model && data.presentation) {
+                        applyServerUpdate(data.model, data.presentation, jobId);
+                    } else {
+                        await refreshSmartShift(jobId);
+                    }
+                } catch (err) {
+                    if (err instanceof DOMException && err.name === 'AbortError') return;
+                    if (seq !== requestSeqRef.current) return;
+                    setErrorMessage(err instanceof Error ? err.message : 'Could not update car charge.');
+                } finally {
+                    if (seq === requestSeqRef.current) {
+                        setIsUpdating(false);
+                    }
+                }
+            })();
+        }, CAR_EDIT_DEBOUNCE_MS);
     };
 
     const mutateJson = async (url: string, method: 'POST' | 'PATCH' | 'DELETE', body?: unknown) => {
-        const res = await fetch(url, {
-            method,
-            ...(body !== undefined
-                ? {
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify(body),
-                  }
-                : {}),
-        });
-        if (!res.ok) {
-            const payload = (await res.json().catch(() => ({}))) as { error?: string };
-            throw new Error(payload.error || 'Request failed.');
+        setIsUpdating(true);
+        try {
+            const res = await fetch(url, {
+                method,
+                ...(body !== undefined
+                    ? {
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify(body),
+                      }
+                    : {}),
+            });
+            if (!res.ok) {
+                const payload = (await res.json().catch(() => ({}))) as { error?: string };
+                throw new Error(payload.error || 'Request failed.');
+            }
+            await refreshSmartShift();
+        } finally {
+            setIsUpdating(false);
         }
-        await refreshSmartShift();
     };
 
     const handleCreateJob = async (input: CreateJobInput) => {
@@ -183,77 +247,84 @@ export function SmartShiftView({
                 <JobSelectorBar
                     jobs={model.jobs}
                     selectedJobId={selectedJobId}
-                    busy={busy}
+                    isUpdating={isUpdating}
                     onSelectJob={handleSelectJob}
                     onManageJobs={() => setManageOpen(true)}
                     onQuickEditCar={handleQuickEditCar}
                 />
             ) : null}
 
-            {presentation.kind === 'no-jobs' ? (
-                <SectionCard>
-                    <div className="space-y-3 py-4 text-center">
-                        <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-                            No saved jobs yet
-                        </h2>
-                        <p className="mx-auto max-w-md text-sm text-slate-600 dark:text-slate-300">
-                            Add a job like charging your car or running the dishwasher to see the cheapest
-                            time to start.
-                        </p>
-                        <div>
-                            <Button type="button" onClick={() => setManageOpen(true)}>
-                                Add a Job
-                            </Button>
-                        </div>
-                    </div>
-                </SectionCard>
-            ) : presentation.kind === 'blocked' ? (
-                <SectionCard>
-                    <div className="space-y-3 py-2">
-                        <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                            Smart Shift unavailable
-                        </h2>
-                        <p className="text-sm text-slate-600 dark:text-slate-300">{presentation.message}</p>
-                        {model.unavailableReason === 'missingTariff' ? (
+            <div
+                aria-busy={isUpdating}
+                className={`space-y-4 transition-opacity duration-150 motion-reduce:transition-none ${
+                    isUpdating ? 'opacity-65' : 'opacity-100'
+                }`}
+            >
+                {presentation.kind === 'no-jobs' ? (
+                    <SectionCard>
+                        <div className="space-y-3 py-4 text-center">
+                            <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                                No saved jobs yet
+                            </h2>
+                            <p className="mx-auto max-w-md text-sm text-slate-600 dark:text-slate-300">
+                                Add a job like charging your car or running the dishwasher to see the cheapest
+                                time to start.
+                            </p>
                             <div>
-                                <Link
-                                    href={`/site/${encodeURIComponent(siteId)}?view=settings`}
-                                    className="text-sm font-medium text-blue-600 hover:underline dark:text-blue-400"
-                                >
-                                    Open Settings to add a rate plan →
-                                </Link>
+                                <Button type="button" onClick={() => setManageOpen(true)}>
+                                    Add a Job
+                                </Button>
                             </div>
-                        ) : null}
-                    </div>
-                </SectionCard>
-            ) : (
-                <>
-                    <SmartShiftVerdictCard
-                        verdict={presentation.verdict}
-                        selectedChoice={activeChoice}
-                        onSelectChoice={setSelectedChoice}
-                        onSelectBetterJob={handleSelectJob}
-                        betterJobHint={presentation.verdict.betterJobHint}
-                    />
-                    <SmartShiftBankChart
-                        verdict={presentation.verdict}
-                        selectedChoice={activeChoice}
-                        tappedPeriodKey={tappedPeriodKey}
-                        usesSolar={model.usesSolar}
-                        solarAttribution={model.solarAttribution}
-                        onSelectBar={key =>
-                            setTappedPeriodKey(prev => (prev === key ? null : key))
-                        }
-                        onSelectSlot={() => setSelectedChoice('recommended')}
-                    />
-                    <SmartShiftDetailsPanel
-                        verdict={presentation.verdict}
-                        selectedChoice={activeChoice}
-                        energyDataThrough={model.energyDataThrough}
-                        timeZone={model.site.timezone}
-                    />
-                </>
-            )}
+                        </div>
+                    </SectionCard>
+                ) : presentation.kind === 'blocked' ? (
+                    <SectionCard>
+                        <div className="space-y-3 py-2">
+                            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                                Smart Shift unavailable
+                            </h2>
+                            <p className="text-sm text-slate-600 dark:text-slate-300">{presentation.message}</p>
+                            {model.unavailableReason === 'missingTariff' ? (
+                                <div>
+                                    <Link
+                                        href={`/site/${encodeURIComponent(siteId)}?view=settings`}
+                                        className="text-sm font-medium text-blue-600 hover:underline dark:text-blue-400"
+                                    >
+                                        Open Settings to add a rate plan →
+                                    </Link>
+                                </div>
+                            ) : null}
+                        </div>
+                    </SectionCard>
+                ) : (
+                    <>
+                        <SmartShiftVerdictCard
+                            verdict={presentation.verdict}
+                            selectedChoice={activeChoice}
+                            onSelectChoice={setSelectedChoice}
+                            onSelectBetterJob={handleSelectJob}
+                            betterJobHint={presentation.verdict.betterJobHint}
+                        />
+                        <SmartShiftBankChart
+                            verdict={presentation.verdict}
+                            selectedChoice={activeChoice}
+                            tappedPeriodKey={tappedPeriodKey}
+                            usesSolar={model.usesSolar}
+                            solarAttribution={model.solarAttribution}
+                            onSelectBar={key =>
+                                setTappedPeriodKey(prev => (prev === key ? null : key))
+                            }
+                            onSelectSlot={() => setSelectedChoice('recommended')}
+                        />
+                        <SmartShiftDetailsPanel
+                            verdict={presentation.verdict}
+                            selectedChoice={activeChoice}
+                            energyDataThrough={model.energyDataThrough}
+                            timeZone={model.site.timezone}
+                        />
+                    </>
+                )}
+            </div>
 
             <ManageJobsDialog
                 open={manageOpen}
