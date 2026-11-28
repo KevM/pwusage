@@ -1,10 +1,25 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Input, Label } from '@/components/ui/Form';
 import type { ManualSolarFace, ManualSolarLayout, ManualSolarSystem } from '@/lib/solar-layout-repo';
 import type { DetectedSolarLayoutDTO } from '@/lib/solar-layout-wasm';
+
+const FOCUSABLE_SELECTOR =
+  'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
+
+export function getNextDialogFocusIndex(
+  currentIndex: number,
+  count: number,
+  shiftKey: boolean,
+): number {
+  if (count <= 0) return -1;
+  if (currentIndex < 0 || currentIndex >= count) {
+    return shiftKey ? count - 1 : 0;
+  }
+  return (currentIndex + (shiftKey ? -1 : 1) + count) % count;
+}
 
 interface ManualSolarLayoutDialogProps {
   siteId: string;
@@ -52,6 +67,54 @@ export function ManualSolarLayoutDialog({
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  const savingRef = useRef(saving);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+    savingRef.current = saving;
+  }, [onClose, saving]);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const container = dialogRef.current;
+    const initialFocusables = container
+      ? Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+      : [];
+    initialFocusables[0]?.focus();
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (!savingRef.current) {
+          event.preventDefault();
+          onCloseRef.current();
+        }
+        return;
+      }
+
+      if (event.key !== 'Tab' || !dialogRef.current) return;
+      const focusables = Array.from(
+        dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+      ).filter((el) => el.tabIndex >= 0);
+      if (focusables.length === 0) return;
+
+      event.preventDefault();
+      const active = document.activeElement as HTMLElement | null;
+      const currentIndex = active ? focusables.indexOf(active) : -1;
+      const nextIndex = getNextDialogFocusIndex(currentIndex, focusables.length, event.shiftKey);
+      focusables[nextIndex]?.focus();
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      previouslyFocused?.focus();
+    };
+  }, [open]);
 
   if (!open) return null;
 
@@ -118,8 +181,17 @@ export function ManualSolarLayoutDialog({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="w-full max-w-xl rounded-xl bg-white dark:bg-slate-900 p-6 shadow-xl border border-gray-200 dark:border-slate-800 max-h-[90vh] overflow-y-auto">
-        <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-1">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="solar-system-details-title"
+        className="w-full max-w-xl rounded-xl bg-white dark:bg-slate-900 p-6 shadow-xl border border-gray-200 dark:border-slate-800 max-h-[90vh] overflow-y-auto"
+      >
+        <h3
+          id="solar-system-details-title"
+          className="text-lg font-semibold text-gray-900 dark:text-white mb-1"
+        >
           Solar System Details
         </h3>
         <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
@@ -179,6 +251,7 @@ export function ManualSolarLayoutDialog({
                           type="button"
                           variant="outline"
                           size="sm"
+                          tabIndex={0}
                           onClick={() => removeFace(sysIdx, faceIdx)}
                         >
                           Remove
@@ -249,7 +322,13 @@ export function ManualSolarLayoutDialog({
                 ))}
               </div>
 
-              <Button type="button" variant="outline" size="sm" onClick={() => addFace(sysIdx)}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                tabIndex={0}
+                onClick={() => addFace(sysIdx)}
+              >
                 Add Panel Group
               </Button>
             </div>
@@ -258,10 +337,10 @@ export function ManualSolarLayoutDialog({
           {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
 
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
+            <Button type="button" variant="outline" tabIndex={0} onClick={onClose} disabled={saving}>
               Cancel
             </Button>
-            <Button type="submit" disabled={saving}>
+            <Button type="submit" tabIndex={0} disabled={saving}>
               {saving ? 'Saving…' : 'Save System'}
             </Button>
           </div>

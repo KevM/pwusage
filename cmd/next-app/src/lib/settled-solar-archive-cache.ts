@@ -23,9 +23,26 @@ export function solarArchiveMonthTag(siteId: string, yyyyMm: string): string {
   return `solar-archive:${siteId}:${yyyyMm}`;
 }
 
+export function solarActualsClosedTag(siteId: string): string {
+  return `solar-actuals-closed:${siteId}`;
+}
+
+export function householdPatternTag(siteId: string): string {
+  return `household-pattern:${siteId}`;
+}
+
 export function invalidateSettledSolarArchiveCache(siteId: string, yyyyMm?: string): void {
   try {
     revalidateTag(yyyyMm ? solarArchiveMonthTag(siteId, yyyyMm) : solarArchiveSiteTag(siteId), { expire: 0 });
+  } catch {
+    // No-op outside Next.js request/cache context (e.g. Vitest or CLI scripts).
+  }
+}
+
+export function invalidateClosedDayDerivedCaches(siteId: string): void {
+  try {
+    revalidateTag(solarActualsClosedTag(siteId), { expire: 0 });
+    revalidateTag(householdPatternTag(siteId), { expire: 0 });
   } catch {
     // No-op outside Next.js request/cache context (e.g. Vitest or CLI scripts).
   }
@@ -97,7 +114,7 @@ async function readSettledSolarMonthCached(
   return loader();
 }
 
-function isNextCacheUnavailableError(error: unknown): boolean {
+export function isNextCacheUnavailableError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   return /incrementalCache|staticGenerationAsyncStorage|headers|workUnitAsyncStorage/i.test(error.message);
 }

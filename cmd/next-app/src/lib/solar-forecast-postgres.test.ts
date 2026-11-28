@@ -50,6 +50,14 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
     await pool.query(sql);
     await pool.query(sql); // idempotent
 
+    const gateMigration = (await readdir('db-migrations')).find(file =>
+      file.endsWith('_gate_solar_forecasts_on_consumer_activity.sql'),
+    );
+    if (!gateMigration) throw new Error('gate_solar_forecasts_on_consumer_activity migration missing');
+    const gateSql = await readFile(`db-migrations/${gateMigration}`, 'utf8');
+    await pool.query(gateSql);
+    await pool.query(gateSql); // idempotent
+
     repo = new SolarForecastRepo(pool);
   });
 
@@ -159,12 +167,27 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
     await pool.query(triggerJob.command);
     expect((await pool.query('SELECT url FROM net.calls')).rows).toEqual([]);
 
-    // Valid detected layout with no cache -> triggers HTTP call
+    // Valid detected layout with NO consumer demand yet -> 0 HTTP calls (e.g. TRMNL/iOS-only)
     await pool.query(
       `INSERT INTO "SiteSolarLayout" (site_id, latitude, longitude, location_source, location_set_at, status, result)
        VALUES ('s1', 30.27, -97.74, 'map', now(), 'detected', $1::jsonb)`,
       [JSON.stringify({ status: 'detected', confidence: 'high', planes: [{ azimuth: 180, tilt: 20, dcKwp: 6.4 }] })],
     );
+    await pool.query(triggerJob.command);
+    expect((await pool.query('SELECT url FROM net.calls')).rows).toEqual([]);
+    expect(await repo.listDueSiteIds()).toEqual([]);
+
+    // Stale consumer demand (>7d ago) -> still 0 HTTP calls
+    await pool.query(
+      `UPDATE "SiteSolarLayout" SET last_forecast_requested_at = now() - interval '8 days' WHERE site_id = 's1'`,
+    );
+    await pool.query(triggerJob.command);
+    expect((await pool.query('SELECT url FROM net.calls')).rows).toEqual([]);
+    expect(await repo.listDueSiteIds()).toEqual([]);
+
+    // Recent consumer demand stamped via touchForecastDemand -> triggers HTTP call
+    await repo.touchForecastDemand('s1');
+    expect(await repo.listDueSiteIds()).toEqual(['s1']);
     await pool.query(triggerJob.command);
     expect((await pool.query('SELECT url FROM net.calls')).rows.map(r => r.url)).toEqual([
       'https://example.test/api/cron/solar-forecasts',
@@ -176,24 +199,25 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
     await pool.query(triggerJob.command);
     expect((await pool.query('SELECT url FROM net.calls')).rows).toEqual([]);
 
-    // Clear deferral, insert fresh cache covering >24h -> 0 HTTP calls
+    // Clear deferral, insert cache fetched 4h ago (<6h background threshold) covering >24h -> 0 HTTP calls
     await pool.query(`UPDATE "OpenMeteoRequestLedger" SET deferred_until = NULL WHERE id = 1`);
     await repo.upsertCache({
       siteId: 's1',
       fingerprint: 'fp-a',
       cacheRevision: 'fp-a@1',
-      fetchedAt: new Date(),
-      coverageStart: new Date(Date.now() - 3_600_000),
+      fetchedAt: new Date(Date.now() - 4 * 3_600_000),
+      coverageStart: new Date(Date.now() - 5 * 3_600_000),
       coverageEnd: new Date(Date.now() + 48 * 3_600_000),
       acClipKw: 5,
       rawIntervals: [{ periodStart: 1000, periodEnd: 4600, powerKw: 2 }],
       correctedIntervals: [{ periodStart: 1000, periodEnd: 4600, powerKw: 1.8 }],
       correctionSummary: {},
-      correctedAt: new Date(),
+      correctedAt: new Date(Date.now() - 4 * 3_600_000),
       actualsThrough: null,
     });
     await pool.query(triggerJob.command);
     expect((await pool.query('SELECT url FROM net.calls')).rows).toEqual([]);
+    expect(await repo.listDueSiteIds()).toEqual([]);
 
     // Nightly 15-day prune removes old history rows and leaves SolarForecastCache intact
     const pruneJob = (

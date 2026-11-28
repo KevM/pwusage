@@ -43,6 +43,7 @@ export interface SiteSolarLayoutRow {
   manualLayout: ManualSolarLayout | null;
   manualSetAt: Date | null;
   revealOwed: boolean;
+  lastForecastRequestedAt?: Date | null;
   updatedAt: Date;
 }
 
@@ -63,6 +64,7 @@ interface RawSolarLayoutRow {
   manual_layout: ManualSolarLayout | null;
   manual_set_at: Date | string | null;
   reveal_owed: boolean;
+  last_forecast_requested_at?: Date | string | null;
   updated_at: Date | string;
 }
 
@@ -232,6 +234,7 @@ function mapRow(row: RawSolarLayoutRow): SiteSolarLayoutRow {
     manualLayout: row.manual_layout ?? null,
     manualSetAt: toNullableDate(row.manual_set_at),
     revealOwed: Boolean(row.reveal_owed),
+    lastForecastRequestedAt: toNullableDate(row.last_forecast_requested_at),
     updatedAt: toNullableDate(row.updated_at) ?? new Date(),
   };
 }

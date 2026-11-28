@@ -95,12 +95,13 @@ describe('solar-forecast-service', () => {
     expect(computeForecastConfiguration(site, lowConf)).toBeNull();
   });
 
-  it('returns fresh (<3h) cache hit with attribution and no network/refresh', async () => {
-    const layoutRow = makeLayoutRow();
+  it('returns fresh (<3h) cache hit with attribution and no network/refresh, and throttles demand touches to 1/hour', async () => {
+    const layoutRow = makeLayoutRow({ lastForecastRequestedAt: new Date('2026-11-28T11:30:00Z') });
     const config = computeForecastConfiguration(site, layoutRow)!;
     const cached = makeCacheRow(config, { fetchedAt: new Date('2026-11-28T11:00:00Z') });
     const scheduleBackground = vi.fn();
     const reserveSlot = vi.fn();
+    const touchForecastDemand = vi.fn().mockResolvedValue(undefined);
 
     const result = await getSolarForecastForSite(site, {
       now: new Date('2026-11-28T12:00:00Z'),
@@ -110,6 +111,7 @@ describe('solar-forecast-service', () => {
         forecastRepo: {
           getCache: vi.fn().mockResolvedValue(cached),
           reserveOpenMeteoSlot: reserveSlot,
+          touchForecastDemand,
         } as unknown as SolarForecastServiceDeps['forecastRepo'],
       },
     });
@@ -122,6 +124,21 @@ describe('solar-forecast-service', () => {
     });
     expect(scheduleBackground).not.toHaveBeenCalled();
     expect(reserveSlot).not.toHaveBeenCalled();
+    expect(touchForecastDemand).not.toHaveBeenCalled();
+
+    // When demand was never recorded (or >1h ago), touchForecastDemand runs once
+    await getSolarForecastForSite(site, {
+      now: new Date('2026-11-28T12:00:00Z'),
+      scheduleBackground,
+      deps: {
+        layoutRepo: { getBySiteId: vi.fn().mockResolvedValue(makeLayoutRow({ lastForecastRequestedAt: null })) },
+        forecastRepo: {
+          getCache: vi.fn().mockResolvedValue(cached),
+          touchForecastDemand,
+        } as unknown as SolarForecastServiceDeps['forecastRepo'],
+      },
+    });
+    expect(touchForecastDemand).toHaveBeenCalledWith('site-1', new Date('2026-11-28T12:00:00Z'));
   });
 
   it('treats post-midnight coverage gap as needing refresh even if fetched <3h ago', async () => {

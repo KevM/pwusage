@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SolarHistoryDay } from './prototypes/compact-history-store';
-import { aggregateSolarActuals, aggregateSolarActualsFromDays } from './solar-actuals';
+import {
+  aggregateSolarActuals,
+  aggregateSolarActualsFromDays,
+  buildClosedSolarActualsPayload,
+} from './solar-actuals';
 
 function makeHourSamples(hourStartIso: string, values: number[]): Array<{ timestamp: Date; solarWh: number }> {
   const baseMs = Date.parse(hourStartIso);
@@ -123,6 +127,50 @@ describe('solar-actuals', () => {
           ? Date.parse('2026-11-14T00:00:00.000Z') / 1000
           : 0,
         energyWh: 180,
+        complete: true,
+      },
+    ]);
+  });
+
+  it('splits closed days and preserves half-hour timezone boundary samples cleanly', () => {
+    // Asia/Kolkata midnight for 2026-11-28 is 2026-11-27T18:30:00Z.
+    const windowStart = new Date('2026-11-13T18:30:00.000Z');
+    const todayMidnight = new Date('2026-11-27T18:30:00.000Z');
+    const closedHour = makeHourSamples('2026-11-27T17:00:00.000Z', Array(12).fill(10));
+    const boundaryFirstHalf = makeHourSamples('2026-11-27T18:00:00.000Z', Array(6).fill(20));
+
+    const payload = buildClosedSolarActualsPayload(
+      [makeDay('2026-11-26T18:30:00.000Z', [...closedHour, ...boundaryFirstHalf])],
+      windowStart,
+      todayMidnight,
+    );
+
+    expect(payload.hours).toEqual([
+      {
+        hourStartSec: Date.parse('2026-11-27T17:00:00.000Z') / 1000,
+        energyWh: 120,
+        complete: true,
+      },
+    ]);
+    expect(payload.boundarySamples).toHaveLength(6);
+
+    // Merging boundarySamples with today's second half (18:30..18:55Z) yields one complete 12-slot hour
+    const boundarySecondHalf = makeHourSamples('2026-11-27T18:30:00.000Z', Array(6).fill(20));
+    const mergedToday = aggregateSolarActualsFromDays(
+      [
+        makeDay(
+          '2026-11-27T18:00:00.000Z',
+          payload.boundarySamples.map(s => ({ timestamp: new Date(s.t), solarWh: s.s })),
+        ),
+        makeDay('2026-11-27T18:30:00.000Z', boundarySecondHalf),
+      ],
+      new Date('2026-11-27T18:00:00.000Z'),
+      new Date('2026-11-27T19:05:00.000Z'),
+    );
+    expect(mergedToday).toEqual([
+      {
+        hourStartSec: Date.parse('2026-11-27T18:00:00.000Z') / 1000,
+        energyWh: 240,
         complete: true,
       },
     ]);

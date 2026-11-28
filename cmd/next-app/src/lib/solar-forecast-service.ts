@@ -198,7 +198,20 @@ export async function getSolarForecastForSite(
 
   const todayMidnight = getSiteMidnight(now, site.timezone);
   const endOfTomorrow = addDaysInSiteTimezone(todayMidnight, 2, site.timezone);
-  const cached = await deps.forecastRepo.getCache(site.id);
+  const lastDemand = layoutRow?.lastForecastRequestedAt ?? null;
+  const needsDemandTouch =
+    !lastDemand || now.getTime() - lastDemand.getTime() >= 3_600_000;
+  const [cached] = await Promise.all([
+    deps.forecastRepo.getCache(site.id),
+    needsDemandTouch && typeof deps.forecastRepo.touchForecastDemand === 'function'
+      ? deps.forecastRepo.touchForecastDemand(site.id, now).catch((error) => {
+          logEvent('warn', 'solar-forecast.demand-touch-failed', {
+            siteId: site.id,
+            error: errorFields(error),
+          });
+        })
+      : Promise.resolve(),
+  ]);
 
   const isFresh =
     cached !== null &&

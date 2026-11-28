@@ -510,9 +510,21 @@ export class SolarForecastRepo {
     return Boolean(res.rows[0]?.deferred);
   }
 
+  async touchForecastDemand(siteId: string, now: Date = new Date()): Promise<void> {
+    const minBefore = new Date(now.getTime() - 3_600_000);
+    await this.db.query(
+      `UPDATE "SiteSolarLayout"
+       SET last_forecast_requested_at = $2
+       WHERE site_id = $1
+         AND (last_forecast_requested_at IS NULL OR last_forecast_requested_at < $3)`,
+      [siteId, now, minBefore],
+    );
+  }
+
   async listDueSiteIds(now: Date = new Date(), limit = 10): Promise<string[]> {
-    const staleBefore = new Date(now.getTime() - 3 * 3_600_000);
+    const staleBefore = new Date(now.getTime() - 6 * 3_600_000);
     const coverageMinEnd = new Date(now.getTime() + 24 * 3_600_000);
+    const demandSince = new Date(now.getTime() - 7 * 86_400_000);
     const res = await this.db.query<{ site_id: string }>(
       `SELECT l.site_id
        FROM "SiteSolarLayout" l
@@ -520,6 +532,7 @@ export class SolarForecastRepo {
        JOIN "User" u ON u.id = COALESCE(s.tesla_connection_user_id, s.user_id)
        LEFT JOIN "SolarForecastCache" c ON c.site_id = l.site_id
        WHERE u.is_active = true
+         AND l.last_forecast_requested_at >= $4
          AND l.latitude IS NOT NULL
          AND l.longitude IS NOT NULL
          AND (
@@ -544,8 +557,8 @@ export class SolarForecastRepo {
          )
          AND (c.refresh_in_flight_until IS NULL OR c.refresh_in_flight_until < $3)
        ORDER BY c.fetched_at ASC NULLS FIRST, l.site_id ASC
-       LIMIT $4`,
-      [staleBefore, coverageMinEnd, now, limit],
+       LIMIT $5`,
+      [staleBefore, coverageMinEnd, now, demandSince, limit],
     );
     return res.rows.map(r => r.site_id);
   }
