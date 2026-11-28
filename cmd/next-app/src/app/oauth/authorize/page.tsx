@@ -17,6 +17,7 @@ import {
     isValidCodeChallenge,
     resolveMcpResource,
     parseRequestedScopes,
+    isRegisteredRedirectUri,
     validateRedirectUri,
 } from '@/lib/oauth/validation';
 import { getAppBaseUrl } from '@/lib/url-utils';
@@ -108,7 +109,7 @@ export default async function OAuthAuthorizePage({
     }
 
     const client = await resolveOAuthClient(clientId);
-    if (!client || !client.redirectUris.includes(checkedUri.uri)) {
+    if (!client || !isRegisteredRedirectUri(client.redirectUris, checkedUri.uri)) {
         return renderInvalidRequest('Unrecognized app or redirect URI.');
     }
 

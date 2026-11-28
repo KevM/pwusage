@@ -109,6 +109,19 @@ describe('POST /oauth/authorize/decision', () => {
         });
     });
 
+    it('returns a desktop app to the loopback port it asked for', async () => {
+        mockResolveOAuthClient.mockResolvedValueOnce({
+            clientId: 'pwu_client_1',
+            clientName: 'Codex',
+            redirectUris: ['http://127.0.0.1/callback'],
+            clientUri: null,
+            kind: 'dcr',
+        });
+        const res = await POST(makeRequest({ ...validBase, redirect_uri: 'http://127.0.0.1:54321/callback' }));
+        expect(res.status).toBe(303);
+        expect(res.headers.get('location')).toBe('http://127.0.0.1:54321/callback?code=auth-code-123&state=st-1');
+    });
+
     it('redirects with error=access_denied when decision is deny', async () => {
         const res = await POST(makeRequest({ ...validBase, decision: 'deny' }));
         expect(res.status).toBe(303);

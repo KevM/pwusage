@@ -7,6 +7,7 @@ import {
     isValidCodeChallenge,
     resolveMcpResource,
     parseRequestedScopes,
+    isRegisteredRedirectUri,
     validateRedirectUri,
 } from '@/lib/oauth/validation';
 import { logEvent, observeRoute } from '@/lib/observability';
@@ -58,7 +59,7 @@ export const POST = observeRoute('/oauth/authorize/decision', async (request: Re
     }
 
     const client = await resolveOAuthClient(clientId);
-    if (!client || !client.redirectUris.includes(checkedUri.uri)) {
+    if (!client || !isRegisteredRedirectUri(client.redirectUris, checkedUri.uri)) {
         return NextResponse.json({ error: 'Unrecognized client or redirect_uri' }, { status: 400 });
     }
 
