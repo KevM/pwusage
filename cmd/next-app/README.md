@@ -64,6 +64,13 @@ install Swift 6.4.3 and its matching full Wasm SDK (and optionally Binaryen for
 `wasm-opt`), then run `bash scripts/build-pwusage-core-wasm.sh` from this
 directory.
 
+## Site Settings
+
+Site Settings opens an overview with links to Billing and Rate Plans, Solar
+System, Display, People, Connections, and Battery Saver. Each link opens a
+focused view of the same home. Connections contains the TRMNL device preview
+and setup alongside AI apps and integration tokens.
+
 ## Integration Tokens
 
 Create an integration token under **Site Settings → Connections** to read the

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { SectionCard } from '@/components/ui/SectionCard';
+import { siteSettingsHref } from '@/lib/site-settings';
 import type { CreateJobInput, UpdateJobInput } from '@/lib/smart-shift-jobs';
 import {
     buildSmartShiftPresentation,
@@ -287,7 +288,7 @@ export function SmartShiftView({
                             {model.unavailableReason === 'missingTariff' ? (
                                 <div>
                                     <Link
-                                        href={`/site/${encodeURIComponent(siteId)}?view=settings`}
+                                        href={siteSettingsHref(siteId, 'billing')}
                                         className="text-sm font-medium text-blue-600 hover:underline dark:text-blue-400"
                                     >
                                         Open Settings to add a rate plan →

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/Button';
+import { siteSettingsHref } from '@/lib/site-settings';
 import type { SiteHistoryOnboardingRow } from '@/lib/history-onboarding-repo';
 import type { SiteSolarLayoutRow } from '@/lib/solar-layout-repo';
 import type { SolarSystemPresentation } from '@/lib/solar-system-presentation';
@@ -135,7 +136,7 @@ export function SolarOnboardingBanner({ siteId }: SolarOnboardingBannerProps) {
     }).catch(() => undefined);
   };
 
-  const settingsHref = `/site/${siteId}?view=settings#solar-system`;
+  const settingsHref = siteSettingsHref(siteId, 'solar-system');
 
   if (presentation.bannerMode === 'found') {
     return (
