@@ -12,6 +12,7 @@ import { Spinner } from '@/components/ui/Spinner';
 
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import { todayDateStrInTimeZone } from '@/lib/format-utils';
+import { useDeferredCommit } from '@/lib/use-deferred-commit';
 
 import TagModal from '@/components/TagModal';
 import { HISTORY_CHANGED_EVENT, changedDaysTouchDate, type HistoryChangedDetail } from '@/lib/data-sync-client';
@@ -24,7 +25,7 @@ interface LoadAnalysisClientPageProps {
     displayMode: 'SITE' | 'BROWSER';
 }
 
-/** Before any Powerwall history; a smaller year is one still being typed. */
+/** Before any Powerwall history. */
 const EARLIEST_DATE = '2015-01-01';
 
 export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezone, displayMode }: LoadAnalysisClientPageProps) {
@@ -36,14 +37,6 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
 
     // Initialize date from URL or Today
     const [date, setDate] = useState<string>(initialDate);
-
-    // What the date field holds while someone types in it.
-    const [dateDraft, setDateDraft] = useState(date);
-    const [draftFor, setDraftFor] = useState(date);
-    if (draftFor !== date) {
-        setDraftFor(date);
-        setDateDraft(date);
-    }
 
     // Sync state with URL using the render-phase pattern:
     // https://react.dev/reference/react/useState#storing-information-from-previous-renders
@@ -242,6 +235,16 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
 
     // const handleRemoveTag = async (e: React.MouseEvent, event: LoadEvent, tag: string) => { ... } // Unused
 
+    const dateField = useDeferredCommit(
+        date,
+        (next) => {
+            setDate(next);
+            updateUrl(next);
+        },
+        // A year still being typed reads as 0002, 0020, ...
+        (next) => next >= EARLIEST_DATE && next <= todayDateStrInTimeZone(siteTimezone),
+    );
+
     // Date Navigation Helpers
     const changeDate = (days: number) => {
         const d = new Date(date + 'T00:00:00');
@@ -292,18 +295,12 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
                                 <input
                                     type="date"
                                     aria-label="Date"
-                                    title="Click to pick a date"
+                                    aria-describedby="history-date-hint"
+                                    title="Click to pick a date, or type one and press Enter"
                                     className="absolute inset-0 w-full h-full cursor-pointer z-10 rounded bg-bg-base text-center text-sm text-foreground opacity-0 focus:opacity-100"
-                                    value={dateDraft}
                                     min={EARLIEST_DATE}
                                     max={todayDateStrInTimeZone(siteTimezone)}
-                                    onChange={(e) => {
-                                        const next = e.target.value;
-                                        setDateDraft(next);
-                                        if (next < EARLIEST_DATE || next > todayDateStrInTimeZone(siteTimezone)) return;
-                                        setDate(next);
-                                        updateUrl(next);
-                                    }}
+                                    {...dateField}
                                     onClick={(e) => {
                                         try {
                                             e.currentTarget.showPicker();
@@ -312,6 +309,7 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
                                         }
                                     }}
                                 />
+                                <span id="history-date-hint" className="sr-only">Type a date and press Enter to load it</span>
                             </DateNavigatorContent>
 
                             <DateNavigatorButton
