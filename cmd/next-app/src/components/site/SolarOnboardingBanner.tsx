@@ -1,0 +1,195 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { Button } from '@/components/ui/Button';
+import type { SiteHistoryOnboardingRow } from '@/lib/history-onboarding-repo';
+import type { SiteSolarLayoutRow } from '@/lib/solar-layout-repo';
+import type { SolarSystemPresentation } from '@/lib/solar-system-presentation';
+
+interface SolarSystemResponse {
+  onboarding: SiteHistoryOnboardingRow | null;
+  solarLayout: SiteSolarLayoutRow | null;
+  presentation: SolarSystemPresentation;
+}
+
+interface SolarOnboardingBannerProps {
+  siteId: string;
+}
+
+export function SolarOnboardingBanner({ siteId }: SolarOnboardingBannerProps) {
+  const [state, setState] = useState<SolarSystemResponse | null>(null);
+  const [dismissed, setDismissed] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const clearTimer = () => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+
+    const scheduleNext = (delayMs: number) => {
+      clearTimer();
+      timerRef.current = setTimeout(() => {
+        if (!cancelled) {
+          void stepOnce();
+        }
+      }, delayMs);
+    };
+
+    const stepOnce = async () => {
+      if (cancelled || document.visibilityState !== 'visible') return;
+      try {
+        const res = await fetch(`/api/site/${siteId}/onboarding/step`, {
+          method: 'POST',
+          credentials: 'include',
+        });
+        if (cancelled) return;
+        const json = (await res.json()) as SolarSystemResponse & {
+          outcome?: string;
+          retryAfterSeconds?: number;
+        };
+        setState({
+          onboarding: json.onboarding,
+          solarLayout: json.solarLayout,
+          presentation: json.presentation,
+        });
+
+        if (res.status === 529 || json.outcome === 'rate_limited') {
+          const waitSec = Math.max(json.retryAfterSeconds ?? 60, 5);
+          scheduleNext(waitSec * 1000);
+          return;
+        }
+        if (json.outcome === 'leased') {
+          scheduleNext(4_000);
+          return;
+        }
+        if (json.outcome === 'waiting' && json.onboarding?.nextAttemptAt) {
+          const untilMs = new Date(json.onboarding.nextAttemptAt).getTime() - Date.now();
+          scheduleNext(Math.max(untilMs, 5_000));
+          return;
+        }
+        if (json.onboarding?.status === 'active' || json.onboarding?.status === 'running') {
+          scheduleNext(150);
+        }
+      } catch {
+        if (!cancelled) {
+          scheduleNext(10_000);
+        }
+      }
+    };
+
+    const init = async () => {
+      try {
+        const res = await fetch(`/api/site/${siteId}/solar-system`, {
+          credentials: 'include',
+        });
+        if (!res.ok || cancelled) return;
+        const json = (await res.json()) as SolarSystemResponse;
+        setState(json);
+        const status = json.onboarding?.status;
+        if (status === 'active' || status === 'running') {
+          void stepOnce();
+        }
+      } catch {
+        // Ignore transient initial fetch failure
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        const status = state?.onboarding?.status;
+        if (status === 'active' || status === 'running') {
+          void stepOnce();
+        }
+      } else {
+        clearTimer();
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    void init();
+
+    return () => {
+      cancelled = true;
+      clearTimer();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [siteId]);
+
+  if (dismissed || !state?.presentation.showsBanner) {
+    return null;
+  }
+
+  const { presentation } = state;
+
+  const handleAcknowledge = () => {
+    setDismissed(true);
+    void fetch(`/api/site/${siteId}/solar-system?ackReveal=1`, {
+      credentials: 'include',
+    }).catch(() => undefined);
+  };
+
+  const settingsHref = `/site/${siteId}?view=settings#solar-system`;
+
+  if (presentation.bannerMode === 'found') {
+    return (
+      <div className="mb-4 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-sm font-medium text-gray-900 dark:text-white">
+            {presentation.bannerTitle}
+          </p>
+          {presentation.bannerDetailText && (
+            <p className="text-xs text-gray-600 dark:text-gray-300">
+              {presentation.bannerDetailText}
+            </p>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <Link href={settingsHref} onClick={handleAcknowledge}>
+            <Button variant="outline" size="sm">View System</Button>
+          </Link>
+          <Button type="button" variant="outline" size="sm" onClick={handleAcknowledge}>
+            Dismiss
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (presentation.bannerMode === 'needsLocation') {
+    return (
+      <div className="mb-4 rounded-lg border border-gray-200 dark:border-slate-800 bg-gray-50 dark:bg-slate-900/60 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-gray-800 dark:text-gray-200">
+          Add your location to find your solar system
+        </p>
+        <Link href={settingsHref}>
+          <Button variant="outline" size="sm">Add Location</Button>
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mb-4 rounded-lg border border-gray-200 dark:border-slate-800 bg-gray-50 dark:bg-slate-900/60 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <p className="text-sm font-medium text-gray-900 dark:text-white">
+          Finding your solar system
+        </p>
+        {presentation.statusLine && (
+          <p className="text-xs text-gray-600 dark:text-gray-300">
+            {presentation.statusLine}
+          </p>
+        )}
+      </div>
+      <Link href={settingsHref}>
+        <Button variant="outline" size="sm">Details</Button>
+      </Link>
+    </div>
+  );
+}

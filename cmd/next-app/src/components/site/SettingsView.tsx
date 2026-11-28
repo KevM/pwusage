@@ -10,6 +10,7 @@ import { SankeyRendererForm } from '@/components/SankeyRendererForm';
 import { DEFAULT_RENDERER_ID } from '@/lib/sankey/renderers/registry';
 import { TariffList } from './TariffList';
 import { Connections } from './Connections';
+import { SolarSystemCard } from './solar/SolarSystemCard';
 import { TrmnlLivePreview } from '@/components/trmnl/TrmnlLivePreview';
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '@/components/ui/Card';
 import { Select, Label } from '@/components/ui/Form';
@@ -198,6 +199,8 @@ export function SettingsView({ site, installations, memberEmails, tariffTimeline
                     </div>
                 </CardContent>
             </Card>
+
+            <SolarSystemCard siteId={site.id} />
 
             {memberEmails.length > 1 ? (
                 <Card>

@@ -16,6 +16,7 @@ import type { ScalarHistoryMode, ScalarHistorySnapshot, AggregateHistorySnapshot
 import { siteAuthRestoredSql, siteConnectionUserSql } from '../site-outage-sql';
 import { siteLocalDateString } from '../tariff-timeline';
 import { TariffTimelineRepo } from '../tariff-timeline-repo';
+import { invalidateSettledSolarArchiveCache } from '../settled-solar-archive-cache';
 
 type ArchiveRecord=EnergyDayRecord;
 /**
@@ -372,6 +373,7 @@ export class CompactHistoryStore implements HistorySnapshotStore {
             }
             const revision=await this.replaceDay(client,siteId,start,end,sorted.length,prepared);
             await client.query('COMMIT');
+            invalidateSettledSolarArchiveCache(siteId, siteLocalDate.slice(0, 7));
             return {status:'written',revision,attributionComplete:prepared.attributionComplete,dayStatus:prepared.record.status};
         } catch(error) {await client.query('ROLLBACK');throw error;}
         finally {client.release(this.transactionTimeoutMs!==undefined);}

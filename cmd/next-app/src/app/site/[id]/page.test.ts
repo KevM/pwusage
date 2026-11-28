@@ -35,6 +35,7 @@ vi.mock('@/components/site/SiteTabPanels', () => ({
     LazySettingsView: function LazySettingsView() { return null; },
 }));
 vi.mock('@/components/site/SiteTabs', () => ({ SiteTabs: function SiteTabs() { return null; } }));
+vi.mock('@/components/site/SolarOnboardingBanner', () => ({ SolarOnboardingBanner: function SolarOnboardingBanner() { return null; } }));
 vi.mock('@/components/site/EstimatedBillView', () => ({ EstimatedBillView: function EstimatedBillView() { return null; } }));
 vi.mock('@/components/BillSummary', () => ({ BillSummary: () => null }));
 vi.mock('@/components/BillDateNav', () => ({ BillDateNav: () => null }));

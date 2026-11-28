@@ -22,6 +22,7 @@ import { SiteSetup } from '@/components/SiteSetup';
 import { BillDateNav } from '@/components/BillDateNav';
 
 import { SiteTabs } from '@/components/site/SiteTabs';
+import { SolarOnboardingBanner } from '@/components/site/SolarOnboardingBanner';
 import { EstimatedBillView } from '@/components/site/EstimatedBillView';
 import { LazyHistoryTab, LazySettingsView } from '@/components/site/SiteTabPanels';
 import { parseSiteTab, type SiteTabId } from '@/lib/site-tabs';
@@ -235,6 +236,8 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 <AlertDescription>Stored history is still available. Check each reading’s timestamp.</AlertDescription>
                 <Link href={`/login?callback=${encodeURIComponent(`/site/${id}`)}`} prefetch={false}>Reconnect Tesla</Link>
             </Alert> : <DataSyncer siteId={id} start={start} end={end} viewDate={refDate} historyRevision={historyRevision} />}
+
+            <SolarOnboardingBanner siteId={id} />
 
             <SiteTabs activeTab={activeTab}>
                 {tabContent}

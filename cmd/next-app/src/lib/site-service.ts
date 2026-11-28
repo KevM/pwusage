@@ -240,7 +240,7 @@ export class SiteService {
             return { status: 'not-found' };
         }
 
-        if (!hasData) {
+        if (!hasData && !finalSite.billing_start_day_confirmed_at) {
             return { status: 'needs-setup', siteId };
         }
 
