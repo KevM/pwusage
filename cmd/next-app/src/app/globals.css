@@ -6,11 +6,11 @@
   --foreground: #171717;
 
   /* Frosted theme variables */
-  --theme-primary: #5C7E8F;
+  --theme-primary: #587989;
   --theme-secondary: #A2A2A2;
   --theme-bg-base: #FFFFFF;
   --theme-bg-muted: #D4DDE2;
-  --theme-text-base: #5C7E8F;
+  --theme-text-base: #587989;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -45,7 +45,7 @@
   --color-text-base: var(--theme-text-base);
 
   /* Individual Frosted palette colors */
-  --color-frosted-blue: #5C7E8F;
+  --color-frosted-blue: #587989;
   --color-frosted-gray: #A2A2A2;
   --color-frosted-ice: #D4DDE2;
   --color-frosted-white: #FFFFFF;

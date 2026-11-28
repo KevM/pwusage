@@ -34,8 +34,8 @@ export function Button({
 
     // Variant styles utilizing the new Frosted theme
     const variants = {
-        primary: "bg-primary text-bg-base hover:bg-primary/90 shadow-sm aria-disabled:bg-gray-200 aria-disabled:text-gray-400 dark:aria-disabled:bg-slate-800 dark:aria-disabled:text-slate-500 aria-disabled:shadow-none",
-        secondary: "bg-secondary text-gray-900 dark:text-gray-100 hover:bg-secondary/80 aria-disabled:bg-gray-200 aria-disabled:text-gray-400 dark:aria-disabled:bg-slate-800 dark:aria-disabled:text-slate-500",
+        primary: "bg-primary text-bg-base hover:brightness-90 shadow-sm aria-disabled:bg-gray-200 aria-disabled:text-gray-400 dark:aria-disabled:bg-slate-800 dark:aria-disabled:text-slate-500 aria-disabled:shadow-none",
+        secondary: "bg-secondary text-gray-900 dark:text-gray-900 hover:bg-secondary/80 aria-disabled:bg-gray-200 aria-disabled:text-gray-400 dark:aria-disabled:bg-slate-800 dark:aria-disabled:text-slate-500",
         danger: "bg-red-600 text-white hover:bg-red-700 shadow-sm aria-disabled:bg-gray-200 aria-disabled:text-gray-400 dark:aria-disabled:bg-slate-800 dark:aria-disabled:text-slate-500 aria-disabled:shadow-none",
         outline: "border border-secondary bg-transparent hover:bg-bg-muted text-gray-900 dark:text-gray-100 dark:hover:text-gray-900 aria-disabled:border-gray-200 aria-disabled:text-gray-400 dark:aria-disabled:border-slate-800 dark:aria-disabled:text-slate-500"
     };
