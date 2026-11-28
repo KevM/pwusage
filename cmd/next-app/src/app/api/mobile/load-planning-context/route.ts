@@ -1,40 +1,12 @@
 import { NextResponse } from 'next/server';
-import { Temporal } from '@js-temporal/polyfill';
-import { createEnergyRepo } from '@/lib/energy-repo-factory';
 import { SiteRepo } from '@/lib/site-repo';
 import { verifySiteAccess } from '@/lib/auth-checks';
 import { withRequestContext } from '@/lib/request-context';
-import { buildLoadPlanningContext } from '@/lib/load-planning-context';
-import { buildGridHistory, GRID_HISTORY_DAYS } from '@/lib/load-planning-grid-history';
-import { getCachedHouseholdPattern, type HouseholdPattern } from '@/lib/household-pattern-cache';
-import type { EnergyData } from '@/lib/db-types';
+import { loadHouseholdPatternForSite } from '@/lib/household-pattern-service';
 
 export const dynamic = 'force-dynamic';
 
 const PRIVATE_NO_STORE = 'private, no-store, max-age=0';
-
-/**
- * The 14-day home/battery pattern and the 28-day grid history share one
- * read: `buildLoadPlanningContext` ignores rows before its own window.
- */
-function buildHouseholdPattern(rows: EnergyData[], timeZone: string, asOf: Date): HouseholdPattern {
-    const context = buildLoadPlanningContext(rows, timeZone, asOf);
-    const { slots: gridSlots, ...gridHistory } = buildGridHistory(rows, timeZone, asOf, GRID_HISTORY_DAYS);
-    const gridByMinute = new Map(gridSlots.map((slot) => [slot.localMinute, slot]));
-    return {
-        ...context,
-        gridHistory,
-        slots: context.slots.map((slot) => {
-            const grid = gridByMinute.get(slot.localMinute);
-            return {
-                ...slot,
-                gridNetExportKw: grid?.gridNetExportKw ?? null,
-                cautiousGridNetExportKw: grid?.cautiousGridNetExportKw ?? null,
-                solarKw: grid?.solarKw ?? null,
-            };
-        }),
-    };
-}
 
 function json(body: unknown, status = 200): NextResponse {
     return NextResponse.json(body, {
@@ -54,17 +26,7 @@ export async function GET(request: Request): Promise<NextResponse> {
             if (!site) return json({ error: 'Site not found' }, 404);
 
             const asOf = new Date();
-            const historyEndDate = Temporal.Instant.from(asOf.toISOString())
-                .toZonedDateTimeISO(site.timezone)
-                .toPlainDate();
-            const historyStartDate = historyEndDate.subtract({ days: GRID_HISTORY_DAYS });
-            const historyEnd = new Date(historyEndDate.toZonedDateTime({ timeZone: site.timezone }).epochMilliseconds);
-            const historyStart = new Date(historyStartDate.toZonedDateTime({ timeZone: site.timezone }).epochMilliseconds);
-
-            const pattern = await getCachedHouseholdPattern(siteId, historyEnd, async () => {
-                const rows = await createEnergyRepo(site.timezone).getRawEnergyData(siteId, historyStart, historyEnd);
-                return buildHouseholdPattern(rows, site.timezone, asOf);
-            });
+            const { pattern } = await loadHouseholdPatternForSite(site, asOf);
             return json({
                 version: 1,
                 site: { id: site.id, timezone: site.timezone },

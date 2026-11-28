@@ -11,7 +11,12 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { BillSummary } from '@/components/BillSummary';
+import { loadBillOutlookViewModel, type BillOutlookViewModel } from '@/lib/bill-outlook-service';
 import { pricePreviewBill, warmPreviewBillPricing } from '@/lib/bill-pricing-wasm';
+import { summarizeBillUsage } from '@/lib/mobile-bill-summary';
+import { MOBILE_DASHBOARD_CONTRACT_VERSION, type MobileBillSummary } from '@/lib/mobile-dashboard-contract';
+import { warmPWUsageCoreWasm } from '@/lib/pwusage-core-wasm';
+import type { EnergySiteInfo } from '@/lib/tesla-client';
 import { DataSyncer } from '@/components/DataSyncer';
 import { SiteSetup } from '@/components/SiteSetup';
 import { BillDateNav } from '@/components/BillDateNav';
@@ -49,6 +54,9 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
     const activeTab: SiteTabId = parseSiteTab(view);
     if (activeTab === 'bill') {
         warmPreviewBillPricing(billPricing);
+        if (!queryDate) {
+            warmPWUsageCoreWasm();
+        }
     }
 
     const cookieStore = await cookies();
@@ -124,6 +132,8 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         currentMonthVal,
         fullBillDateStr,
         usage,
+        outlook,
+        billingStatus,
         historyRevision,
         activeTariffId,
         activeTouName,
@@ -162,8 +172,38 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         );
     } else {
         const pricedUsage = await pricePreviewBill(usage ?? [], billPricing);
+        let outlookModel: BillOutlookViewModel | null = null;
+        if (isCurrentPeriod && (outlook || billingStatus === 'incomplete-attribution')) {
+            const siteJson = site.json as EnergySiteInfo | null;
+            const currencyCode = siteJson?.tariff_content_v2?.currency || 'USD';
+            const { estimatedCost, periods } = summarizeBillUsage(pricedUsage);
+            const now = new Date();
+            const summary: MobileBillSummary = {
+                version: MOBILE_DASHBOARD_CONTRACT_VERSION,
+                site: { id: site.id, name: site.name, timezone: site.timezone },
+                currentBill: {
+                    status: billingStatus ?? 'complete',
+                    estimatedCost,
+                    currency: currencyCode,
+                    cycleStart: start.toISOString(),
+                    cycleEnd: end.toISOString(),
+                    periods,
+                },
+                outlook: outlook ?? null,
+                sources: {
+                    calculatedAt: now.toISOString(),
+                    energyDataThrough: outlook?.observedThrough ?? null,
+                },
+            };
+            outlookModel = await loadBillOutlookViewModel({
+                site: { id: site.id, name: site.name, timezone: site.timezone },
+                summary,
+                now,
+            });
+        }
         tabContent = (
             <EstimatedBillView
+                outlookModel={outlookModel}
                 billNavSlot={
                     <BillDateNav
                         siteId={id}

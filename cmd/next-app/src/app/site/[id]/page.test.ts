@@ -1,12 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement, ReactNode } from 'react';
 
-const { loadMock, memberEmailsMock, timelineMock, currentUserMock, connectionMock } = vi.hoisted(() => ({
+const {
+    loadMock,
+    memberEmailsMock,
+    timelineMock,
+    currentUserMock,
+    connectionMock,
+    warmWasmMock,
+    loadBillOutlookMock,
+} = vi.hoisted(() => ({
     loadMock: vi.fn(),
     memberEmailsMock: vi.fn(),
     timelineMock: vi.fn(),
     currentUserMock: vi.fn(),
     connectionMock: vi.fn(),
+    warmWasmMock: vi.fn(),
+    loadBillOutlookMock: vi.fn(),
 }));
 
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => ({ value: 'token' }) }) }));
@@ -17,6 +27,8 @@ vi.mock('@/lib/tariff-timeline-repo', () => ({ TariffTimelineRepo: class { getTi
 vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: currentUserMock }));
 vi.mock('@/lib/tesla-client-factory', () => ({ getSiteConnectionTokens: connectionMock }));
 vi.mock('@/lib/tesla-refresh-outcome', () => ({ requiresTeslaReconnect: () => false }));
+vi.mock('@/lib/pwusage-core-wasm', () => ({ warmPWUsageCoreWasm: warmWasmMock }));
+vi.mock('@/lib/bill-outlook-service', () => ({ loadBillOutlookViewModel: loadBillOutlookMock }));
 // Client components are opaque here: the test inspects which one the page chose.
 vi.mock('@/components/site/SiteTabPanels', () => ({
     LazyHistoryTab: function LazyHistoryTab() { return null; },
@@ -60,15 +72,15 @@ function findTabs(node: ReactNode): Element | null {
     return null;
 }
 
-async function render(view?: string) {
+async function render(view?: string, date?: string) {
     loadMock.mockResolvedValue(readyResult(view === 'history' || view === 'settings' ? view : 'bill'));
     const tree = await SitePage({
         params: Promise.resolve({ id: 's1' }),
-        searchParams: Promise.resolve(view ? { view } : {}),
+        searchParams: Promise.resolve({ ...(view ? { view } : {}), ...(date ? { date } : {}) }),
     });
     const tabs = findTabs(tree as ReactNode);
     const panel = tabs?.props.children as ReactElement | undefined;
-    return { tabs, panelName: (panel?.type as { name?: string } | undefined)?.name };
+    return { tabs, panel, panelName: (panel?.type as { name?: string } | undefined)?.name };
 }
 
 describe('site page tabs', () => {
@@ -78,16 +90,57 @@ describe('site page tabs', () => {
         memberEmailsMock.mockResolvedValue(['a@example.com']);
         currentUserMock.mockResolvedValue({ id: 'u1' });
         timelineMock.mockResolvedValue(null);
+        loadBillOutlookMock.mockResolvedValue({ siteId: 's1' });
     });
 
-    it('a default visit renders the bill with no Settings reads', async () => {
+    it('a default visit warms Wasm and renders the bill with no Settings reads', async () => {
         const { tabs, panelName } = await render();
+        expect(warmWasmMock).toHaveBeenCalledTimes(1);
         expect(loadMock).toHaveBeenCalledWith('s1', undefined, { view: 'bill' });
         expect(tabs?.props.activeTab).toBe('bill');
         expect(panelName).toBe('EstimatedBillView');
         expect(memberEmailsMock).not.toHaveBeenCalled();
         expect(timelineMock).not.toHaveBeenCalled();
         expect(currentUserMock).not.toHaveBeenCalled();
+    });
+
+    it('current cycle with outlook loads BillOutlookViewModel without double-reading usage', async () => {
+        loadMock.mockResolvedValue({
+            ...readyResult('bill'),
+            outlook: {
+                points: [],
+                observedThrough: '2026-11-19T00:00:00Z',
+                complete: true,
+                tariffTimeline: [],
+            },
+            billingStatus: 'complete',
+        });
+        const tree = await SitePage({
+            params: Promise.resolve({ id: 's1' }),
+            searchParams: Promise.resolve({}),
+        });
+        const tabs = findTabs(tree as ReactNode);
+        const panel = tabs?.props.children as ReactElement<{ outlookModel?: unknown }>;
+        expect(warmWasmMock).toHaveBeenCalledTimes(1);
+        expect(loadBillOutlookMock).toHaveBeenCalledTimes(1);
+        expect(panel.props.outlookModel).toEqual({ siteId: 's1' });
+    });
+
+    it('past cycle (?date=...) skips Wasm warmup and BillOutlookViewModel', async () => {
+        loadMock.mockResolvedValue({
+            ...readyResult('bill'),
+            isCurrentPeriod: false,
+            outlook: null,
+        });
+        const tree = await SitePage({
+            params: Promise.resolve({ id: 's1' }),
+            searchParams: Promise.resolve({ date: '2026-10-01' }),
+        });
+        const tabs = findTabs(tree as ReactNode);
+        const panel = tabs?.props.children as ReactElement<{ outlookModel?: unknown }>;
+        expect(warmWasmMock).not.toHaveBeenCalled();
+        expect(loadBillOutlookMock).not.toHaveBeenCalled();
+        expect(panel.props.outlookModel).toBeNull();
     });
 
     it('an unknown view falls back to the bill', async () => {
