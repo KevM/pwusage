@@ -329,4 +329,16 @@ describe('history-onboarding-service', () => {
       expect(res.reason).toBe('no_solar_production');
     }
   });
+
+  it('fast-forwards straight to the 60d checkpoint when history is already stored in EnergyDayArchive', async () => {
+    const { deps, savedCalls } = makeDeps({
+      planMissingWindows: vi.fn().mockResolvedValue([]),
+    });
+
+    const res = await runOnboardingStepForSite('site-1', { deps });
+    expect(res.outcome).toBe('advanced');
+    expect(deps.createTeslaClientForSite).not.toHaveBeenCalled();
+    expect(savedCalls[0].oldestChecked).toBe('2026-09-29'); // 60 days before 2026-11-28
+    expect(deps.classifySolarDays).toHaveBeenCalledTimes(1);
+  });
 });

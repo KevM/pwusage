@@ -39,6 +39,7 @@ export function HomeLocationPicker({
   onSaved,
 }: HomeLocationPickerProps) {
   const [query, setQuery] = useState('');
+  const [lastSearchedQuery, setLastSearchedQuery] = useState<string | null>(null);
   const [results, setResults] = useState<LocationSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -75,6 +76,7 @@ export function HomeLocationPicker({
       }
       setResults([]);
       setQuery('');
+      setLastSearchedQuery(null);
       onSaved?.(data);
     } catch {
       setError('Could not save location.');
@@ -154,7 +156,9 @@ export function HomeLocationPicker({
         setError(typeof data?.error === 'string' ? data.error : 'Location search unavailable.');
         return;
       }
-      setResults(Array.isArray(data.results) ? data.results : []);
+      const nextResults = Array.isArray(data.results) ? (data.results as LocationSearchResult[]) : [];
+      setLastSearchedQuery(trimmed);
+      setResults(nextResults);
     } catch {
       setError('Location search unavailable.');
     } finally {
@@ -237,31 +241,47 @@ export function HomeLocationPicker({
       </div>
 
       {results.length > 0 && (
-        <ul className="divide-y divide-gray-200 dark:divide-slate-800 rounded-md border border-gray-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-          {results.map((item) => (
-            <li key={item.id}>
-              <button
-                type="button"
-                disabled={disabled || saving}
-                onClick={() =>
-                  void saveLocation({
-                    latitude: item.latitude,
-                    longitude: item.longitude,
-                    source: 'searched',
-                    countryCode: item.countryCode,
-                    label: item.label,
-                  })
-                }
-                className="w-full px-3 py-2 text-left text-sm hover:bg-gray-50 dark:hover:bg-slate-800 flex items-center justify-between gap-2"
-              >
-                <span className="text-gray-900 dark:text-gray-100">{item.label}</span>
-                <span className="text-xs text-gray-500">
-                  {item.latitude.toFixed(2)}, {item.longitude.toFixed(2)}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <div className="space-y-1.5">
+          <p className="text-xs font-medium text-gray-600 dark:text-gray-300">
+            Select a location to save:
+          </p>
+          <ul className="divide-y divide-gray-200 dark:divide-slate-800 rounded-md border border-blue-200 dark:border-blue-900/60 bg-white dark:bg-slate-900">
+            {results.map((item) => (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  disabled={disabled || saving}
+                  onClick={() =>
+                    void saveLocation({
+                      latitude: item.latitude,
+                      longitude: item.longitude,
+                      source: 'searched',
+                      countryCode: item.countryCode,
+                      label: item.label,
+                    })
+                  }
+                  className="w-full px-3 py-2 text-left text-sm hover:bg-blue-50/70 dark:hover:bg-slate-800 flex items-center justify-between gap-2"
+                >
+                  <span className="text-gray-900 dark:text-gray-100">{item.label}</span>
+                  <span className="inline-flex items-center gap-2 shrink-0">
+                    <span className="text-xs text-gray-500 tabular-nums">
+                      {item.latitude.toFixed(2)}, {item.longitude.toFixed(2)}
+                    </span>
+                    <span className="rounded bg-blue-600 px-2 py-0.5 text-xs font-medium text-white">
+                      {saving ? 'Saving…' : 'Use'}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {lastSearchedQuery && !searching && results.length === 0 && !error && (
+        <p className="text-xs text-amber-700 dark:text-amber-300">
+          No matching locations found for &ldquo;{lastSearchedQuery}&rdquo;. Try a nearby city name.
+        </p>
       )}
 
       {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}

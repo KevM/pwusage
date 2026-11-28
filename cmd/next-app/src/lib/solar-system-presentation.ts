@@ -206,7 +206,6 @@ function resolvePhase(params: {
   now: Date;
 }): SolarSystemPhase {
   const { onboarding, solarLayout, hasUsableDetected, waitingUntil, now } = params;
-  if (!onboarding && !solarLayout) return 'loading';
   if (onboarding?.status === 'paused') return 'needsReconnect';
 
   const isActive = onboarding?.status === 'active' || onboarding?.status === 'running';

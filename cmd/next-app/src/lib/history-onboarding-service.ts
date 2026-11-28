@@ -325,6 +325,7 @@ async function executeClaimedStep(params: {
       const fromDay = earliest > updatedBound ? earliest : updatedBound;
 
       if (fromDay < claimed.oldestChecked) {
+        let fetchedFromTesla = false;
         if (claimed.oldestChecked > historyStartDay) {
           const importFromDay = fromDay < historyStartDay ? historyStartDay : fromDay;
           const start = parseSiteLocalDateToMidnight(importFromDay, timeZone);
@@ -332,6 +333,7 @@ async function executeClaimedStep(params: {
           const missing = await deps.planMissing(site, start, end);
 
           if (missing.length > 0) {
+            fetchedFromTesla = true;
             let client = await deps.createClient(siteId, { rateLimit: 'surface' });
             if (!client) {
               const repairedUserId = await deps.siteRepo.repairConnection(siteId);
@@ -448,6 +450,37 @@ async function executeClaimedStep(params: {
         failures = 0;
         nextAttemptAt = null;
         waitReason = null;
+
+        // Fast-forward through consecutive already-stored days (0 Tesla fetches) up to the
+        // next coarse checkpoint so sites with existing EnergyDayArchive history detect immediately.
+        const currentChecked = daysBetween(nextOldestChecked, claimed.checkedUntil);
+        const nextCheckpointDays = hasHighConfidenceLayout(layout)
+          ? RECENT_DAYS
+          : !hasUsableLocation(layout)
+            ? INITIAL_CHECKPOINT_DAYS
+            : (COARSE_CHECKPOINTS.find(cp => cp > currentChecked) ?? MAX_DAYS_BACK);
+        const checkpointDay = addDaysToDayString(claimed.checkedUntil, -nextCheckpointDays);
+        const fastForwardTarget = checkpointDay > updatedBound ? checkpointDay : updatedBound;
+
+        if (!fetchedFromTesla && fastForwardTarget < nextOldestChecked && nextOldestChecked > historyStartDay) {
+          const ffFromDay = fastForwardTarget < historyStartDay ? historyStartDay : fastForwardTarget;
+          const ffStart = parseSiteLocalDateToMidnight(ffFromDay, timeZone);
+          const ffEnd = parseSiteLocalDateToMidnight(nextOldestChecked, timeZone);
+          const ffMissing = await deps.planMissing(site, ffStart, ffEnd);
+          if (ffMissing.length === 0) {
+            nextOldestChecked = fastForwardTarget;
+          } else {
+            // Skip any stored days strictly newer than the newest missing window.
+            const newestMissingEnd = ffMissing.reduce(
+              (latest, win) => (win.end > latest ? win.end : latest),
+              ffMissing[0].end,
+            );
+            const newestMissingEndDay = formatSiteDate(newestMissingEnd, timeZone);
+            if (newestMissingEndDay < nextOldestChecked && newestMissingEndDay >= fastForwardTarget) {
+              nextOldestChecked = newestMissingEndDay;
+            }
+          }
+        }
       }
     }
 

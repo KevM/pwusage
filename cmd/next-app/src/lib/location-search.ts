@@ -12,8 +12,70 @@ export interface LocationSearchResult {
 
 const GEOCODING_ENDPOINT = 'https://geocoding-api.open-meteo.com/v1/search';
 const GEOCODING_HOST = 'geocoding-api.open-meteo.com';
+const ZIPPOPOTAM_HOST = 'api.zippopotam.us';
 const REQUEST_TIMEOUT_MS = 8_000;
 const MAX_RESPONSE_BYTES = 256 * 1024;
+
+interface ZippopotamPlace {
+  'place name'?: string;
+  state?: string;
+  latitude?: string;
+  longitude?: string;
+}
+
+interface ZippopotamResponse {
+  country?: string;
+  'country abbreviation'?: string;
+  places?: ZippopotamPlace[];
+}
+
+async function searchUsZipFallback(
+  zip: string,
+  fetchImpl: typeof fetch,
+): Promise<LocationSearchResult[]> {
+  const url = new URL(`https://${ZIPPOPOTAM_HOST}/us/${encodeURIComponent(zip)}`);
+  if (url.protocol !== 'https:' || url.hostname !== ZIPPOPOTAM_HOST) {
+    return [];
+  }
+  const response = await fetchImpl(url.toString(), {
+    method: 'GET',
+    redirect: 'error',
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    headers: { Accept: 'application/json' },
+  });
+  if (!response.ok) return [];
+  const text = await readBoundedText(response, MAX_RESPONSE_BYTES);
+  const data = JSON.parse(text) as ZippopotamResponse;
+  if (!Array.isArray(data.places)) return [];
+
+  const country = typeof data.country === 'string' && data.country.trim() ? data.country.trim() : 'United States';
+  const countryCode =
+    typeof data['country abbreviation'] === 'string' && /^[A-Za-z]{2}$/.test(data['country abbreviation'].trim())
+      ? data['country abbreviation'].trim().toUpperCase()
+      : 'US';
+
+  const results: LocationSearchResult[] = [];
+  for (const place of data.places) {
+    const lat = Number(place.latitude);
+    const lon = Number(place.longitude);
+    const name = typeof place['place name'] === 'string' ? place['place name'].trim() : '';
+    if (!name || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    const region = typeof place.state === 'string' && place.state.trim() ? place.state.trim() : null;
+    const latitude = roundCoord(lat);
+    const longitude = roundCoord(lon);
+    const label = [name, region, country].filter((p): p is string => Boolean(p)).join(', ');
+    results.push({
+      id: `zip-${zip}-${latitude},${longitude}`,
+      label,
+      region,
+      country,
+      countryCode,
+      latitude,
+      longitude,
+    });
+  }
+  return results;
+}
 
 interface OpenMeteoGeocodingItem {
   id?: number;
@@ -105,6 +167,14 @@ export async function searchLocations(
       latitude,
       longitude,
     });
+  }
+
+  if (results.length === 0 && /^\d{5}$/.test(boundedQuery)) {
+    try {
+      return await searchUsZipFallback(boundedQuery, fetchImpl);
+    } catch {
+      return [];
+    }
   }
 
   return results;
