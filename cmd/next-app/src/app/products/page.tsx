@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { observePage, logSessionRejection } from '@/lib/observability';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
@@ -9,6 +10,8 @@ import { NoSupportedProducts } from '@/components/NoSupportedProducts';
 import { NoPowerwallYet } from '@/components/no-powerwall-yet';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PageShell } from '@/components/ui/PageShell';
+
+export const metadata: Metadata = { title: 'Tesla Products | Powerwall Usage' };
 
 export const dynamic = 'force-dynamic';
 
@@ -76,7 +79,7 @@ export default observePage('/products', async function ProductsPage({ searchPara
                 )}
                 {!hasEnergyProducts && (
                     <p className="text-sm text-muted-foreground">
-                        Not planning to use pwusage? <Link href="/account-delete" prefetch={false} className="text-primary underline">Delete your account</Link>.
+                        Not planning to use pwusage? <Link tabIndex={0} href="/account-delete" prefetch={false} className="text-primary underline">Delete your account</Link>.
                     </p>
                 )}
             </div>

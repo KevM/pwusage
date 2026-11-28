@@ -131,7 +131,7 @@ export function SmartShiftBankChart({
                         <p className="text-xs text-slate-500 dark:text-slate-400">{verdict.chartSubtitle}</p>
                     </div>
                     {verdict.slot && selectedChoice === 'now' ? (
-                        <button
+                        <button tabIndex={0}
                             type="button"
                             onClick={onSelectSlot}
                             aria-label={verdict.slot.accessibilityLabel}
@@ -334,7 +334,7 @@ export function SmartShiftBankChart({
                         const state = selectedChoice === 'now' ? bar.now : bar.recommended;
                         const active = tappedPeriodKey === bar.periodKey;
                         return (
-                            <button
+                            <button tabIndex={0}
                                 key={bar.periodKey}
                                 type="button"
                                 aria-pressed={active}
@@ -393,7 +393,7 @@ export function SmartShiftBankChart({
 
                 {usesSolar && solarAttribution ? (
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                        <a
+                        <a tabIndex={0}
                             href={solarAttribution.url}
                             target="_blank"
                             rel="noreferrer"

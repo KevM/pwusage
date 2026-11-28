@@ -128,7 +128,7 @@ export function CarQuickEdit({ job, isUpdating = false, onChangeCharge }: CarQui
                         >
                             −5%
                         </Button>
-                        <input
+                        <input tabIndex={0}
                             type="range"
                             min={0}
                             max={100}
@@ -169,7 +169,7 @@ export function CarQuickEdit({ job, isUpdating = false, onChangeCharge }: CarQui
                         >
                             −5%
                         </Button>
-                        <input
+                        <input tabIndex={0}
                             type="range"
                             min={0}
                             max={100}

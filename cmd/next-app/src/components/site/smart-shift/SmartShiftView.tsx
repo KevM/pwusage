@@ -349,7 +349,7 @@ export function SmartShiftView({
                             <p className="text-sm text-slate-600 dark:text-slate-300">{presentation.message}</p>
                             {model.unavailableReason === 'missingTariff' ? (
                                 <div>
-                                    <Link
+                                    <Link tabIndex={0}
                                         href={siteSettingsHref(siteId, 'billing')}
                                         className="text-sm font-medium text-blue-600 hover:underline dark:text-blue-400"
                                     >

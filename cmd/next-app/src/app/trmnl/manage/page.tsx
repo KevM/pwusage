@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 
 import { siteSettingsHref } from '@/lib/site-settings';
 import { PageBreadcrumbs } from '@/components/PageBreadcrumbs';
+import { ScreenCard } from '@/components/trmnl/ScreenCard';
 import { TrmnlLivePreview } from '@/components/trmnl/TrmnlLivePreview';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
 import { ErrorPanel, LoadingPanel } from '@/components/ui/AsyncState';
@@ -60,6 +61,9 @@ function ManageContent() {
     const [loading, setLoading] = useState<boolean>(Boolean(uuid));
     const [error, setError] = useState<string>(uuid ? '' : 'Missing UUID');
     const [success, setSuccess] = useState('');
+    const [saving, setSaving] = useState(false);
+    const [saveError, setSaveError] = useState('');
+    const [reorderStatus, setReorderStatus] = useState('');
     const [previewByScreen, setPreviewByScreen] = useState<Record<string, ScreenPreviewState>>({});
     const [previewScale, setPreviewScale] = useState<number>(0.5);
     const [draggingScreenId, setDraggingScreenId] = useState<string | null>(null);
@@ -325,12 +329,26 @@ function ManageContent() {
         setSuccess('');
     };
 
-    const handleSave = async () => {
-        if (!selectedSite || !uuid) return;
+    // Reordering must work without a pointer, and keep the focus on the screen that moved.
+    const moveScreen = (screenId: string, offset: -1 | 1) => {
+        const from = componentScreens.findIndex((s) => s.id === screenId);
+        const target = componentScreens[from + offset];
+        if (!target) return;
+        reorderScreens(screenId, target.id, offset < 0 ? 'before' : 'after');
+        setReorderStatus(`Screen moved to position ${from + offset + 1} of ${componentScreens.length}`);
+        requestAnimationFrame(() => {
+            const card = screenCardRefs.current[screenId];
+            const same = card?.querySelector<HTMLButtonElement>(`[data-move="${offset}"]:not([aria-disabled])`);
+            (same ?? card?.querySelector<HTMLButtonElement>(`[data-move="${-offset}"]`))?.focus();
+        });
+    };
 
-        setLoading(true);
+    const handleSave = async () => {
+        if (!selectedSite || !uuid || saving) return;
+
+        setSaving(true);
         setSuccess('');
-        setError('');
+        setSaveError('');
 
         try {
             const payloadScreens = componentScreens.map((screen, index) => ({
@@ -360,9 +378,10 @@ function ManageContent() {
             }
             setSuccess('Settings saved!');
         } catch (err) {
-            setError((err as Error).message);
+            // Stay on the form: replacing the page would lose the edits and the focus.
+            setSaveError((err as Error).message);
         } finally {
-            setLoading(false);
+            setSaving(false);
         }
     };
 
@@ -435,7 +454,7 @@ function ManageContent() {
                                 <AlertDescription className="mb-3">
                                     We couldn&apos;t find any compatible energy sites associated with your account.
                                 </AlertDescription>
-                                <Link href="/" className="text-sm font-medium underline">
+                                <Link tabIndex={0} href="/" className="text-sm font-medium underline">
                                     Return to Dashboard
                                 </Link>
                             </Alert>
@@ -487,8 +506,10 @@ function ManageContent() {
                         )}
                     >
                         <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
-                            Tip: drag the handle to reorder screen rotation.
+                            Drag the handle, or use the arrow buttons, to reorder screen rotation.
                         </p>
+
+                        <p role="status" className="sr-only">{reorderStatus}</p>
 
                         <div className="space-y-4">
                             {componentScreens.map((screen, index) => {
@@ -508,24 +529,39 @@ function ManageContent() {
                                         {isDropBefore && (
                                             <div className="h-1.5 rounded bg-blue-500/80 mb-2 animate-pulse" />
                                         )}
-                                        <Card
-                                            onClick={() => setEditingScreenId(screen.id)}
-                                            onKeyDown={(e) => {
-                                                if (e.key === 'Enter' || e.key === ' ') {
-                                                    e.preventDefault();
-                                                    setEditingScreenId(screen.id);
-                                                }
+                                        <ScreenCard
+                                            label={getScreenLabel(index)}
+                                            isEditing={isEditing}
+                                            isDragging={isDragging}
+                                            canDelete={componentScreens.length > 1}
+                                            canMoveUp={index > 0}
+                                            canMoveDown={index < componentScreens.length - 1}
+                                            onSelect={() => setEditingScreenId(screen.id)}
+                                            onEdit={() => {
+                                                setEditingScreenId(screen.id);
+                                                // The settings are far down the tab order from here.
+                                                formCardRef.current?.focus({ preventScroll: true });
+                                                formCardRef.current?.scrollIntoView({ block: 'nearest' });
                                             }}
-                                            role="button"
-                                            tabIndex={0}
+                                            onDelete={() => handleDeleteScreen(screen.id)}
+                                            onMove={(offset) => moveScreen(screen.id, offset)}
+                                            onDragStart={(e) => {
+                                                e.stopPropagation();
+                                                e.dataTransfer.effectAllowed = 'move';
+                                                e.dataTransfer.setData('text/plain', screen.id);
+                                                setDraggingScreenId(screen.id);
+                                            }}
+                                            onDragEnd={() => {
+                                                setDraggingScreenId(null);
+                                                setDropIndicator(null);
+                                            }}
                                             onDragOver={(e) => {
                                                 e.preventDefault();
-                                                const rect = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
-                                                const pointerY = e.clientY;
+                                                const rect = e.currentTarget.getBoundingClientRect();
                                                 const midpoint = rect.top + rect.height / 2;
                                                 setDropIndicator({
                                                     screenId: screen.id,
-                                                    position: pointerY < midpoint ? 'before' : 'after'
+                                                    position: e.clientY < midpoint ? 'before' : 'after'
                                                 });
                                             }}
                                             onDrop={(e) => {
@@ -536,73 +572,17 @@ function ManageContent() {
                                                 setDraggingScreenId(null);
                                                 setDropIndicator(null);
                                             }}
-                                            className={`cursor-pointer p-3 transition-all duration-150 min-w-0 ${isEditing ? 'border-2 border-zinc-700 dark:border-zinc-200 shadow-lg' : ''} ${isDragging ? 'scale-[0.99] opacity-60' : (isEditing ? 'scale-100 hover:shadow-xl' : 'scale-100 hover:shadow-sm')}`}
                                         >
-                                            <div className="mb-2 flex items-center justify-between gap-2">
-                                                <div className="flex items-center gap-2 min-w-0">
-                                                    <span
-                                                        draggable
-                                                        onDragStart={(e) => {
-                                                            e.stopPropagation();
-                                                            e.dataTransfer.effectAllowed = 'move';
-                                                            e.dataTransfer.setData('text/plain', screen.id);
-                                                            setDraggingScreenId(screen.id);
-                                                        }}
-                                                        onDragEnd={() => {
-                                                            setDraggingScreenId(null);
-                                                            setDropIndicator(null);
-                                                        }}
-                                                        onClick={(e) => e.stopPropagation()}
-                                                        title="Drag to reorder screens"
-                                                        aria-label="Drag to reorder screens"
-                                                        className={`shrink-0 inline-flex items-center justify-center w-5 h-5 rounded border border-gray-300 dark:border-slate-700 text-xs text-gray-600 dark:text-gray-300 transition-transform duration-150 ${isDragging ? 'cursor-grabbing scale-110' : 'cursor-grab hover:scale-110'}`}
-                                                    >
-                                                        ⋮⋮
-                                                    </span>
-                                                    <span className="text-sm font-semibold truncate">{getScreenLabel(index)}</span>
-                                                </div>
-                                                <div className="flex items-center gap-2 shrink-0">
-                                                    <Button
-                                                        type="button"
-                                                        onClick={(e) => {
-                                                            e.stopPropagation();
-                                                            setEditingScreenId(screen.id);
-                                                        }}
-                                                        variant="outline"
-                                                        size="sm"
-                                                    >
-                                                        Edit
-                                                    </Button>
-                                                    <Button
-                                                        type="button"
-                                                        onClick={(e) => {
-                                                            e.stopPropagation();
-                                                            handleDeleteScreen(screen.id);
-                                                        }}
-                                                        disabled={componentScreens.length <= 1}
-                                                        variant="outline"
-                                                        size="sm"
-                                                        className="border-red-300 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20"
-                                                        aria-label={`Delete ${screen.name}`}
-                                                        title={`Delete ${screen.name}`}
-                                                    >
-                                                        <span aria-hidden="true">🗑</span>
-                                                    </Button>
-                                                </div>
-                                            </div>
-
-                                            <div className={isEditing ? 'rounded-md p-2 bg-zinc-200 dark:bg-zinc-800' : ''}>
-                                                <TrmnlLivePreview
-                                                    previewHtml={preview.html}
-                                                    previewError={preview.error}
-                                                    previewLoading={preview.loading}
-                                                    hasSource={Boolean(selectedSite)}
-                                                    maxDisplayScale={1}
-                                                    showScaleControls={false}
-                                                    displayScaleOverride={previewScale}
-                                                />
-                                            </div>
-                                        </Card>
+                                            <TrmnlLivePreview
+                                                previewHtml={preview.html}
+                                                previewError={preview.error}
+                                                previewLoading={preview.loading}
+                                                hasSource={Boolean(selectedSite)}
+                                                maxDisplayScale={1}
+                                                showScaleControls={false}
+                                                displayScaleOverride={previewScale}
+                                            />
+                                        </ScreenCard>
                                         {isDropAfter && (
                                             <div className="h-1.5 rounded bg-blue-500/80 mt-2 animate-pulse" />
                                         )}
@@ -615,6 +595,9 @@ function ManageContent() {
                     <div ref={rightRailRef} className="relative min-w-0">
                         <Card
                             ref={formCardRef}
+                            tabIndex={-1}
+                            role="region"
+                            aria-label="Screen Components"
                             className="transition-transform duration-300 min-w-0"
                             style={{
                                 transform: `translateY(${formOffsetPx}px)`
@@ -641,8 +624,8 @@ function ManageContent() {
                                 >
 
                                 <div className="space-y-4">
-                                    <div className="space-y-2">
-                                        <Label className="block text-xs text-gray-500 dark:text-gray-400">Live stats</Label>
+                                    <fieldset className="space-y-2">
+                                        <legend className="mb-2 block text-xs font-medium text-gray-500 dark:text-gray-400">Live stats</legend>
                                         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-2 2xl:grid-cols-3 gap-3">
                                             <Label className="flex items-start gap-2 text-sm font-normal text-gray-700 dark:text-gray-200 cursor-pointer">
                                                 <Checkbox
@@ -669,10 +652,10 @@ function ManageContent() {
                                                 <span>Battery</span>
                                             </Label>
                                         </div>
-                                    </div>
+                                    </fieldset>
 
-                                    <div className="space-y-2">
-                                        <Label className="block text-xs text-gray-500 dark:text-gray-400">Charts and Tables</Label>
+                                    <fieldset className="space-y-2">
+                                        <legend className="mb-2 block text-xs font-medium text-gray-500 dark:text-gray-400">Charts and Tables</legend>
                                         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-2 2xl:grid-cols-3 gap-x-3 gap-y-4">
                                             <Label className="flex items-start gap-2 text-sm font-normal text-gray-700 dark:text-gray-200 cursor-pointer">
                                                 <Checkbox
@@ -693,6 +676,7 @@ function ManageContent() {
                                                 </Label>
                                                 <div className="pl-6">
                                                     <Select
+                                                        aria-label="Battery level style"
                                                         value={editingScreen?.componentConfig.batterySocMode ?? 'glyph'}
                                                         onChange={(e) => updateEditingConfig((prev) => ({
                                                             ...prev,
@@ -722,12 +706,18 @@ function ManageContent() {
                                                 <span className="leading-tight">Smart Shift</span>
                                             </Label>
                                         </div>
-                                    </div>
+                                    </fieldset>
                                 </div>
                                 </SectionCard>
 
-                                <Button onClick={handleSave} disabled={!selectedSite} className="w-full">
-                                    Save Changes
+                                {saveError ? (
+                                    <Alert variant="danger">
+                                        <AlertDescription>{saveError}</AlertDescription>
+                                    </Alert>
+                                ) : null}
+
+                                <Button onClick={handleSave} disabled={!selectedSite || saving} className="w-full">
+                                    {saving ? 'Saving…' : 'Save Changes'}
                                 </Button>
                             </CardBody>
                         </Card>
@@ -737,6 +727,7 @@ function ManageContent() {
                 <div className="mt-4 text-center">
                     {pluginSettingId && (
                         <a
+                            tabIndex={0}
                             href={`https://trmnl.com/plugin_settings/${pluginSettingId}/edit?force_refresh=true`}
                             target="_blank"
                             rel="noreferrer"

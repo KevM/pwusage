@@ -28,7 +28,7 @@ export function BatterySaverQuickLink({ siteId }: { siteId: string }) {
             </CardHeader>
             <CardContent className="flex flex-col items-center">
                 <div className="bg-white p-3 rounded-lg border border-gray-100 dark:border-gray-800 shadow-sm mb-4">
-                    <canvas ref={canvasRef} className="w-48 h-48" />
+                    <canvas ref={canvasRef} role="img" aria-label="QR code that opens Battery Saver" className="w-48 h-48" />
                 </div>
                 <p className="text-sm text-gray-500 dark:text-gray-400 text-center max-w-sm mb-4 italic">
                     Put this QR code near your EV charger so you can turn on Battery Saver from your phone before charging the car.

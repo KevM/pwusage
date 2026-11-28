@@ -152,10 +152,12 @@ export function TrmnlLivePreview({
                         const selected = Math.abs(resolvedDisplayScaleCap - scale) < 0.005;
                         return (
                             <button
+                                tabIndex={0}
                                 key={scale}
                                 type="button"
-                                disabled={!enabled}
-                                onClick={() => setDisplayScaleCap(scale)}
+                                aria-pressed={selected}
+                                aria-disabled={!enabled || undefined}
+                                onClick={() => { if (enabled) setDisplayScaleCap(scale); }}
                                 className={`rounded border px-2 py-1 transition-colors ${selected
                                     ? 'bg-blue-600 text-white border-blue-600'
                                     : 'bg-white dark:bg-slate-800 border-gray-300 dark:border-slate-600'
@@ -206,6 +208,8 @@ export function TrmnlLivePreview({
                                             >
                                                 <iframe
                                                     title="TRMNL live preview"
+                                                    // A picture of the device; nothing in it to tab to.
+                                                    tabIndex={-1}
                                                     className="block border-0 bg-white"
                                                     width={TRMNL_SCREEN_WIDTH}
                                                     height={TRMNL_SCREEN_HEIGHT}

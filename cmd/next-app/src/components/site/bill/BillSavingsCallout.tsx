@@ -16,7 +16,7 @@ export function BillSavingsCallout({ savings }: BillSavingsCalloutProps) {
     return (
         <SectionCard density="compact">
             <div className="space-y-3">
-                <button
+                <button tabIndex={0}
                     type="button"
                     aria-expanded={expanded}
                     onClick={() => setExpanded((prev) => !prev)}
@@ -39,7 +39,7 @@ export function BillSavingsCallout({ savings }: BillSavingsCalloutProps) {
                             {savings.flowCopy}
                         </p>
                         <div className="flex flex-wrap items-center gap-3">
-                            <Link href={savings.ctaHref}>
+                            <Link tabIndex={0} href={savings.ctaHref}>
                                 <Button size="sm" renderAs="span">
                                     {savings.ctaLabel}
                                 </Button>

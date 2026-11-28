@@ -63,7 +63,7 @@ export default async function RootLayout({
       >
         <ToastProvider>
           <GlobalHeader showStyleGuide={showStyleGuide} />
-          <main className="flex-grow min-h-screen">
+          <main id="main-content" tabIndex={-1} className="flex-grow min-h-screen focus:outline-none">
             {children}
           </main>
           <Footer />

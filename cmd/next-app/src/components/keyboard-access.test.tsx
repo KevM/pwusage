@@ -1,0 +1,248 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('next/navigation', () => ({
+    useParams: () => ({}),
+    usePathname: () => '/',
+    useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+    useSearchParams: () => new URLSearchParams(),
+}));
+vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
+vi.mock('@/app/site/[id]/settings/actions', () => ({
+    updateBillingStartDay: vi.fn(),
+    updateSankeyRenderer: vi.fn(),
+    updateTimezoneDisplayMode: vi.fn(),
+}));
+
+import { BillDateNav } from './BillDateNav';
+import { BillingStartDayForm } from './BillingStartDayForm';
+import { AccountDeleteForm } from './account/AccountDeleteForm';
+import { Footer } from './Footer';
+import { Connections } from './site/Connections';
+import { Checkbox } from './ui/Form';
+import { Markdown } from './ui/Markdown';
+import { Breadcrumbs } from './Breadcrumbs';
+import { GlobalHeader } from './GlobalHeader';
+import { LiveStatsShell } from './HeaderLiveStats';
+import { JobCard } from './JobCard';
+import { LoginAnnouncement } from './LoginAnnouncement';
+import NILMChart from './NILMChart';
+import { SankeyRendererForm } from './SankeyRendererForm';
+import { SiteSetup } from './SiteSetup';
+import TagModal from './TagModal';
+import { TimezoneDisplayForm } from './TimezoneDisplayForm';
+import { ConfirmHoldModal } from './site/live/ConfirmHoldModal';
+import { RunLoadNowWidget } from './site/live/RunLoadNowWidget';
+import { SankeyCard } from './site/live/SankeyCard';
+import { ScreenCard } from './trmnl/ScreenCard';
+import { TrmnlLivePreview } from './trmnl/TrmnlLivePreview';
+import { Alert } from './ui/Alert';
+import { Button } from './ui/Button';
+import { DateNavigatorButton, DateNavigatorLabel } from './ui/DateNavigator';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/Tabs';
+import { planReserve } from '@/lib/battery-hold-rules';
+import type { LoadEvent } from '@/lib/nilm/load-detection';
+
+const noop = () => {};
+const html = renderToStaticMarkup;
+
+/** Form controls with no label, wrapping label or ARIA name. Screen readers announce these as blank. */
+function unnamedControls(markup: string): string[] {
+    const labelledIds = new Set([...markup.matchAll(/<label[^>]*\sfor="([^"]*)"/g)].map(match => match[1]));
+    const unnamed: string[] = [];
+    let insideLabel = 0;
+    for (const [tag, closing, name] of markup.matchAll(/<(\/?)(label|input|select|textarea)\b[^>]*>/g)) {
+        if (name === 'label') {
+            insideLabel += closing ? -1 : 1;
+            continue;
+        }
+        if (closing || tag.includes('type="hidden"') || insideLabel > 0) continue;
+        const id = /\sid="([^"]*)"/.exec(tag)?.[1];
+        if (/aria-label(ledby)?="[^"]+"/.test(tag) || (id && labelledIds.has(id))) continue;
+        unnamed.push(tag);
+    }
+    return unnamed;
+}
+
+/**
+ * Controls Safari leaves out of the Tab order unless they carry an explicit tabindex:
+ * links, buttons, and checkbox, radio, range, file and button inputs.
+ */
+function skippedBySafari(markup: string): string[] {
+    return [...markup.matchAll(/<(a|button|input)\b[^>]*>/g)]
+        .filter(([tag, name]) => name !== 'input' || /type="(button|submit|reset|checkbox|radio|range|file)"/.test(tag))
+        .map(([tag]) => tag)
+        .filter(tag => !/\stabindex="-?\d+"/i.test(tag));
+}
+
+const job: LoadEvent = {
+    startTime: new Date('2026-11-27T18:00:00Z'),
+    endTime: new Date('2026-11-27T19:00:00Z'),
+    durationMinutes: 60,
+    averagePower: 5000,
+    maxPower: 7000,
+    kwh: 5,
+} as LoadEvent;
+
+describe('form controls have names', () => {
+    it.each([
+        ['billing start day', <BillingStartDayForm key="a" siteId="1" initialDay={1} />],
+        ['timezone display', <TimezoneDisplayForm key="b" siteId="1" initialMode="SITE" />],
+        ['Sankey style', <SankeyRendererForm key="c" siteId="1" initialRenderer="direct" options={[{ id: 'direct', label: 'Direct' }]} />],
+        ['site setup', <SiteSetup key="d" siteId="1" />],
+        ['tag job', <TagModal key="e" isOpen onClose={noop} onSave={noop} availableTags={['EV']} />],
+        ['Battery Saver', <ConfirmHoldModal key="f" soc={90} plan={planReserve(90)} onConfirm={noop} onClose={noop} />],
+        ['bill date', <BillDateNav key="g" siteId="1" billingDay={1} prevDateStr="2026-10-01" nextDateStr="2026-12-01" isCurrentPeriod={false} dateRangeLabel="Nov 1" currentMonthVal="2026-11" fullBillDateStr="2026-11-01" />],
+    ])('%s', (_name, element) => {
+        expect(unnamedControls(html(element))).toEqual([]);
+    });
+
+    it('groups the timezone radios under their question', () => {
+        const markup = html(<TimezoneDisplayForm siteId="1" initialMode="SITE" />);
+        expect(markup).toMatch(/<fieldset[^>]*>\s*<legend[^>]*>Timezone Display Mode/);
+    });
+});
+
+describe('everything stays in the tab order', () => {
+    it.each([
+        ['integration token form', <Connections key="a" siteId="1" />],
+        ['header', <GlobalHeader key="b" />],
+        ['Battery Saver', <ConfirmHoldModal key="c" soc={90} plan={planReserve(90)} onConfirm={noop} onClose={noop} />],
+        ['timezone radios', <TimezoneDisplayForm key="d" siteId="1" initialMode="SITE" />],
+        ['load size slider', <RunLoadNowWidget key="e" periods={[{ name: 'OFF_PEAK', marginalCost: 0.1, basis: 'buy', cycleNetExportKwh: 0, isActive: true, nextStartPhrase: null, buyRate: 0.1, sellRate: 0.05 } as never]} />],
+        ['TRMNL checkbox', <Checkbox key="f" aria-label="Grid" />],
+        ['Markdown links', <Markdown key="g">[docs](https://example.com)</Markdown>],
+        ['footer', <Footer key="h" />],
+    ])('Safari tabs to every control in the %s', (_name, element) => {
+        expect(skippedBySafari(html(element))).toEqual([]);
+    });
+
+    // A radio group is one Tab stop, and Safari counts unnamed radios as one group,
+    // so each radio needs a name of its own.
+    it.each([
+        ['Battery Saver', <ConfirmHoldModal key="a" soc={90} plan={planReserve(90)} onConfirm={noop} onClose={noop} />, 4],
+        ['timezone', <TimezoneDisplayForm key="b" siteId="1" initialMode="SITE" />, 2],
+        ['account deletion', <AccountDeleteForm key="c" sharedSites={[{ id: '1', name: 'Home', otherMembers: ['a@b.c'] }]} />, 2],
+    ])('Tab reaches every %s radio', (_name, element, count) => {
+        const radios = html(element).match(/<input[^>]*type="radio"[^>]*>/g) ?? [];
+        expect(radios).toHaveLength(count);
+        const names = radios.map(radio => /\sname="([^"]+)"/.exec(radio)?.[1]);
+        expect(names).not.toContain(undefined);
+        expect(new Set(names).size).toBe(count);
+    });
+
+    it('keeps an unavailable Button focusable', () => {
+        const markup = html(<Button disabled>Save</Button>);
+        expect(markup).toContain('aria-disabled="true"');
+        expect(markup).not.toMatch(/\sdisabled=""/);
+    });
+
+    it('keeps fields focusable while they save', () => {
+        const markup = html(<SankeyRendererForm siteId="1" initialRenderer="direct" options={[{ id: 'direct', label: 'Direct' }]} />);
+        expect(markup).not.toMatch(/\sdisabled=""/);
+    });
+
+    it('names the date arrows, including an unavailable one', () => {
+        expect(html(<DateNavigatorButton direction="prev" onClick={noop} />)).toContain('aria-label="Previous"');
+        const next = html(<DateNavigatorButton direction="next" disabled />);
+        expect(next).toContain('aria-label="Next"');
+        expect(next).toContain('aria-disabled="true"');
+    });
+
+    it('makes a clickable date label a button', () => {
+        expect(html(<DateNavigatorLabel onClick={noop}>Nov 1</DateNavigatorLabel>)).toMatch(/^<button [^>]*type="button"/);
+        expect(html(<DateNavigatorLabel>Nov 1</DateNavigatorLabel>)).toMatch(/^<div/);
+    });
+
+    it('shows chart series toggles as pressable buttons', () => {
+        const markup = html(<NILMChart data={[{ timestamp: new Date('2026-11-27T00:00:00Z').toISOString(), powerWatts: 1 } as never]} events={[]} siteTimezone="UTC" displayMode="SITE" />);
+        for (const series of ['Home', 'Solar', 'Battery', 'Grid']) {
+            expect(markup).toMatch(new RegExp(`<button [^>]*type="button" aria-pressed="true"[^>]*>(?:(?!</button>).)*${series}`));
+        }
+    });
+
+    it('lets the keyboard select a detected job', () => {
+        const markup = html(<JobCard job={job} number={2} selected onSelect={noop} onEditTags={noop} />);
+        expect(markup).toMatch(/<button [^>]*type="button" aria-pressed="true"/);
+        expect(markup).toContain('Highlight job 2 on the chart');
+    });
+
+    it('links the header live stats to the live page', () => {
+        const markup = html(<LiveStatsShell href="/site/1/live" isExpanded={false} setIsExpanded={noop} shellRef={{ current: null }}>Live</LiveStatsShell>);
+        expect(markup).toMatch(/^<a [^>]*href="\/site\/1\/live"/);
+    });
+
+    it('does not nest TRMNL screen actions inside another button, and reorders without dragging', () => {
+        const markup = html(
+            <ScreenCard label="Screen 2" isEditing={false} isDragging={false} canDelete canMoveUp canMoveDown={false}
+                onEdit={noop} onSelect={noop} onDelete={noop} onMove={noop} onDragStart={noop} onDragEnd={noop} onDragOver={noop} onDrop={noop}>
+                preview
+            </ScreenCard>,
+        );
+        expect(markup).not.toContain('role="button"');
+        expect(markup).toContain('aria-label="Move Screen 2 up"');
+        expect(markup).toContain('aria-label="Move Screen 2 down"');
+        expect(markup).toContain('aria-label="Edit Screen 2"');
+        expect(markup).toContain('aria-label="Delete Screen 2"');
+    });
+
+    it('leaves the preview frame out of the tab order', () => {
+        const markup = html(<TrmnlLivePreview previewHtml="<p>x</p>" previewError="" previewLoading={false} hasSource />);
+        expect(markup).toMatch(/<iframe[^>]*tabindex="-1"/i);
+    });
+});
+
+describe('state is announced, not only colored', () => {
+    it('marks the chosen toggle', () => {
+        expect(html(<SankeyCard snapshotSvg="" cumulativeSvg="" />)).toContain('aria-pressed="true"');
+        expect(html(<RunLoadNowWidget periods={[{ name: 'OFF_PEAK', marginalCost: 0.1, basis: 'buy', cycleNetExportKwh: 0, isActive: true, nextStartPhrase: null, buyRate: 0.1, sellRate: 0.05 } as never]} />)).toContain('aria-pressed="true"');
+        expect(html(<ConfirmHoldModal soc={90} plan={planReserve(90)} onConfirm={noop} onClose={noop} />)).toContain('type="radio"');
+    });
+
+    it('only interrupts for danger alerts', () => {
+        expect(html(<Alert variant="danger">x</Alert>)).toContain('role="alert"');
+        expect(html(<Alert>x</Alert>)).toContain('role="status"');
+    });
+
+    it('ties a tab panel to its tab', () => {
+        const markup = html(
+            <Tabs value="a" onValueChange={noop}>
+                <TabsList><TabsTrigger value="a">A</TabsTrigger></TabsList>
+                <TabsContent value="a">panel</TabsContent>
+            </Tabs>,
+        );
+        const tabId = /role="tab"[^>]*id="([^"]+)"|id="([^"]+)"[^>]*role="tab"/.exec(markup);
+        expect(tabId).not.toBeNull();
+        expect(markup).toContain(`aria-labelledby="${tabId?.[1] ?? tabId?.[2]}"`);
+    });
+});
+
+describe('dialogs and navigation', () => {
+    it.each([
+        ['Battery Saver', <ConfirmHoldModal key="a" soc={90} plan={planReserve(90)} onConfirm={noop} onClose={noop} />],
+        ['tag job', <TagModal key="b" isOpen onClose={noop} onSave={noop} availableTags={['EV']} />],
+        ['site setup', <SiteSetup key="c" siteId="1" />],
+    ])('%s is a named dialog', (_name, element) => {
+        const markup = html(element);
+        const labelledBy = /<dialog[^>]*aria-labelledby="([^"]+)"/.exec(markup)?.[1];
+        expect(labelledBy).toBeTruthy();
+        expect(markup).toContain(`id="${labelledBy}"`);
+    });
+
+    it('names icon-only buttons', () => {
+        expect(html(<TagModal isOpen onClose={noop} onSave={noop} availableTags={[]} />)).toContain('aria-label="Close"');
+        expect(html(<LoginAnnouncement announcement={{ id: '1', title: 't', content: 'c', created_at: new Date(), updated_at: null } as never} />)).toContain('aria-label="Dismiss update"');
+    });
+
+    it('offers a skip link first and names the header links', () => {
+        const markup = html(<GlobalHeader />);
+        expect(markup.indexOf('href="#main-content"')).toBeGreaterThan(-1);
+        expect(markup.indexOf('href="#main-content"')).toBeLessThan(markup.indexOf('href="/"'));
+        expect(markup).toContain('aria-label="Powerwall Usage home"');
+        expect(markup).toContain('aria-label="User Profile"');
+    });
+
+    it('marks the current breadcrumb', () => {
+        expect(html(<Breadcrumbs items={[{ label: 'Home', href: '/' }, { label: 'Live' }]} />)).toContain('aria-current="page"');
+    });
+});

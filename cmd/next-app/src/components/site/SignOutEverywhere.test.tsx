@@ -25,7 +25,7 @@ describe('SignOutEverywherePanel', () => {
 
     it('disables both buttons while the request runs and shows an error', () => {
         const html = render({ confirming: true, busy: true, error: 'Couldn’t sign out everywhere. Try again.' });
-        expect(html.match(/disabled=""/g)?.length).toBe(2);
+        expect(html.match(/aria-disabled="true"/g)?.length).toBe(2);
         expect(html).toContain('role="alert"');
     });
 });

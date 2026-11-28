@@ -72,7 +72,7 @@ export function EstimatedBillView({
                     {outlookModel.usesSolar && outlookModel.solarAttribution ? (
                         <p>
                             Solar forecast:{' '}
-                            <a
+                            <a tabIndex={0}
                                 href={outlookModel.solarAttribution.url}
                                 target="_blank"
                                 rel="noreferrer"

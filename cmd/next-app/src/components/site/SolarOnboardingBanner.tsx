@@ -163,8 +163,8 @@ export function SolarOnboardingBanner({ siteId }: SolarOnboardingBannerProps) {
           )}
         </div>
         <div className="flex items-center gap-2">
-          <Link href={settingsHref} onClick={handleAcknowledge}>
-            <Button variant="outline" size="sm">View System</Button>
+          <Link tabIndex={0} href={settingsHref} onClick={handleAcknowledge}>
+            <Button renderAs="span" variant="outline" size="sm">View System</Button>
           </Link>
           <Button type="button" variant="outline" size="sm" onClick={handleAcknowledge}>
             Dismiss
@@ -180,8 +180,8 @@ export function SolarOnboardingBanner({ siteId }: SolarOnboardingBannerProps) {
         <p className="text-sm text-gray-800 dark:text-gray-200">
           Add your location to find your solar system
         </p>
-        <Link href={settingsHref}>
-          <Button variant="outline" size="sm">Add Location</Button>
+        <Link tabIndex={0} href={settingsHref}>
+          <Button renderAs="span" variant="outline" size="sm">Add Location</Button>
         </Link>
       </div>
     );
@@ -199,8 +199,8 @@ export function SolarOnboardingBanner({ siteId }: SolarOnboardingBannerProps) {
           </p>
         )}
       </div>
-      <Link href={settingsHref}>
-        <Button variant="outline" size="sm">Details</Button>
+      <Link tabIndex={0} href={settingsHref}>
+        <Button renderAs="span" variant="outline" size="sm">Details</Button>
       </Link>
     </div>
   );

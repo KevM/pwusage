@@ -36,6 +36,7 @@ export function Switch({
     return (
         <>
             <button
+                tabIndex={0}
                 type="button"
                 role="switch"
                 aria-checked={currentChecked}

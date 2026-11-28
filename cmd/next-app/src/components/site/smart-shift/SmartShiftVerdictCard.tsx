@@ -93,7 +93,7 @@ export function SmartShiftVerdictCard({
                 {betterJobHint && onSelectBetterJob ? (
                     <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
                         <span>{betterJobHint.text}</span>
-                        <button
+                        <button tabIndex={0}
                             type="button"
                             onClick={() => onSelectBetterJob(betterJobHint.id)}
                             className="shrink-0 font-semibold underline hover:no-underline"

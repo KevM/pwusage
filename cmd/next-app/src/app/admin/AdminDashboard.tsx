@@ -98,12 +98,12 @@ export function AdminDashboard({ users, sites }: AdminDashboardProps) {
                                                         </span>
                                                     )}
                                                     {user.last_checked_at && (
-                                                        <span className="text-[10px] text-gray-400">
+                                                        <span className="text-[10px] text-gray-500 dark:text-gray-400">
                                                             Checked: {new Date(user.last_checked_at).toLocaleDateString()}
                                                         </span>
                                                     )}
                                                     {user.auth_lost_at && (
-                                                        <span className="text-[10px] text-gray-400">
+                                                        <span className="text-[10px] text-gray-500 dark:text-gray-400">
                                                             {authOutageLabel(user.auth_lost_at, user.auth_restored_at)}
                                                         </span>
                                                     )}
@@ -120,6 +120,7 @@ export function AdminDashboard({ users, sites }: AdminDashboardProps) {
                                                     {user.sites.length > 0 ? (
                                                         user.sites.map((site) => (
                                                             <Link
+                                                                tabIndex={0}
                                                                 key={site.id}
                                                                 href={`/site/${site.id}`}
                                                                 className="text-xs font-medium text-primary hover:text-primary/80"
@@ -128,7 +129,7 @@ export function AdminDashboard({ users, sites }: AdminDashboardProps) {
                                                             </Link>
                                                         ))
                                                     ) : (
-                                                        <span className="text-xs text-gray-400 italic">No Sites</span>
+                                                        <span className="text-xs text-gray-500 dark:text-gray-400 italic">No Sites</span>
                                                     )}
                                                 </div>
                                             </TableCell>

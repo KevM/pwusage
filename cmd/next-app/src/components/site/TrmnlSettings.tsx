@@ -69,9 +69,10 @@ export function TrmnlSettings({ siteId, installations }: {
             <CardHeader
                 action={
                     <div className="flex items-center gap-3 bg-white dark:bg-slate-900">
-                        <Label className="whitespace-nowrap">Preview size</Label>
+                        <Label htmlFor="trmnl-card-preview-size" className="whitespace-nowrap">Preview size</Label>
                         <div className="w-24">
                             <Select
+                                id="trmnl-card-preview-size"
                                 value={String(previewScale)}
                                 onChange={(e) => setPreviewScale(Number.parseFloat(e.target.value))}
                                 className="h-8 py-1 text-xs m-0"
@@ -115,10 +116,11 @@ export function TrmnlSettings({ siteId, installations }: {
                                     <p className="text-xs text-gray-500">Connected {formatDeviceDate(device.connectedAt)}</p>
                                 </div>
                                 <div className="flex gap-2">
-                                    <a href={`/trmnl/manage?uuid=${encodeURIComponent(device.uuid)}`}>
+                                    <a tabIndex={0} href={`/trmnl/manage?uuid=${encodeURIComponent(device.uuid)}`}>
                                         <Button renderAs="span" variant="outline" size="sm">Screens</Button>
                                     </a>
                                     <a
+                                        tabIndex={0}
                                         href={`https://trmnl.com/plugin_settings/${device.pluginSettingId}/edit`}
                                         target="_blank"
                                         rel="noreferrer"
@@ -133,22 +135,24 @@ export function TrmnlSettings({ siteId, installations }: {
 
                 <div className="flex gap-4 flex-col sm:flex-row">
                     <a
+                        tabIndex={0}
                         href="https://trmnl.com/plugin_settings/new?keyname=powerwall_energy_usage"
                         target="_blank"
                         rel="noreferrer"
                         className="flex-1"
                     >
-                        <Button className="w-full" size="lg">
+                        <Button renderAs="span" className="w-full" size="lg">
                             {devices.length > 0 ? 'Add another device' : 'Add Trmnl Plugin'}
                         </Button>
                     </a>
                     <a
+                        tabIndex={0}
                         href="https://trmnl.com"
                         target="_blank"
                         rel="noreferrer"
                         className="flex-1"
                     >
-                        <Button className="w-full" size="lg" variant="outline">Buy Device</Button>
+                        <Button renderAs="span" className="w-full" size="lg" variant="outline">Buy Device</Button>
                     </a>
                 </div>
             </CardContent>

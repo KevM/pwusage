@@ -218,10 +218,11 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
               {presentation.action === 'reconnectTesla' && (
                 <div>
                   <Link
+                    tabIndex={0}
                     href={`/login?callback=${encodeURIComponent(siteSettingsHref(siteId, 'solar-system'))}`}
                     prefetch={false}
                   >
-                    <Button variant="outline" size="sm">Reconnect Tesla</Button>
+                    <Button renderAs="span" variant="outline" size="sm">Reconnect Tesla</Button>
                   </Link>
                 </div>
               )}

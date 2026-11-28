@@ -30,7 +30,7 @@ export function JobSelectorBar({
                     {jobs.map(job => {
                         const active = selectedJob?.id === job.id;
                         return (
-                            <button
+                            <button tabIndex={0}
                                 key={job.id}
                                 type="button"
                                 role="tab"

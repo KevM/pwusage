@@ -2,10 +2,11 @@
 
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import React, { useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
 import { DateNavigator, DateNavigatorButton, DateNavigatorContent, DateNavigatorLabel } from './ui/DateNavigator';
 import { Button } from './ui/Button';
 import { Input, Label } from './ui/Form';
+import { useEscapeKey } from '@/lib/use-escape-key';
 
 interface BillDateNavProps {
     siteId: string;
@@ -40,6 +41,14 @@ export function BillDateNav({
     const [showCustomPicker, setShowCustomPicker] = useState(false);
     const [startDate, setStartDate] = useState(customStart);
     const [endDate, setEndDate] = useState(customEnd);
+    const id = useId();
+    const pickerTrigger = useRef<HTMLButtonElement>(null);
+
+    const closePicker = () => {
+        setShowCustomPicker(false);
+        pickerTrigger.current?.focus();
+    };
+    useEscapeKey(showCustomPicker, closePicker);
 
     // Sync state with props if they change (e.g. navigation).
     // Uses the React-documented render-phase pattern instead of useEffect:
@@ -71,14 +80,14 @@ export function BillDateNav({
     const applyCustomRange = () => {
         if (startDate && endDate) {
             router.push(`/site/${siteId}/usage?start=${startDate}&end=${endDate}`);
-            setShowCustomPicker(false);
+            closePicker();
         }
     };
 
     const clearCustomRange = () => {
         // Go to default view (no params)
         router.push(`/site/${siteId}/usage`);
-        setShowCustomPicker(false);
+        closePicker();
     };
 
     // Calculate current month value for the input (YYYY-MM based on start date)
@@ -96,7 +105,8 @@ export function BillDateNav({
 
                 <DateNavigatorContent>
                     <DateNavigatorLabel
-                        onClick={() => setShowCustomPicker(!showCustomPicker)}
+                        // In month view the select over this label is the control.
+                        onClick={isCustomRange || showCustomPicker ? () => setShowCustomPicker(!showCustomPicker) : undefined}
                         isCustom={isCustomRange}
                     >
                         {dateRangeLabel}
@@ -105,7 +115,8 @@ export function BillDateNav({
                     {/* Month Picker Overlay (Standard Mode Only) */}
                     {!isCustomRange && !showCustomPicker && (
                         <select
-                            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10 appearance-none"
+                            aria-label="Billing month"
+                            className="absolute inset-0 w-full h-full cursor-pointer z-10 appearance-none rounded bg-bg-base text-center text-sm text-foreground opacity-0 focus-visible:opacity-100"
                             onChange={handleMonthChange}
                             value={currentMonthVal}
                         >
@@ -131,65 +142,6 @@ export function BillDateNav({
                 )}
             </DateNavigator>
 
-            {/* Custom Picker Popover */}
-            {showCustomPicker && (
-                <div className="absolute top-full left-0 mt-2 p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-xl z-50 w-[300px]">
-                    <h4 className="font-semibold mb-3 text-sm text-slate-900 dark:text-slate-100">Select Date Range</h4>
-                    <div className="space-y-3">
-                        <div>
-                            <Label className="block text-xs text-slate-500 mb-1">Start Date</Label>
-                            <Input
-                                type="date"
-                                value={startDate || ''}
-                                onChange={(e) => setStartDate(e.target.value)}
-                                className="w-full h-9 text-sm bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700"
-                            />
-                        </div>
-                        <div>
-                            <Label className="block text-xs text-slate-500 mb-1">End Date</Label>
-                            <Input
-                                type="date"
-                                value={endDate || ''}
-                                onChange={(e) => setEndDate(e.target.value)}
-                                className="w-full h-9 text-sm bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700"
-                            />
-                        </div>
-                        <div className="flex gap-2 pt-2">
-                            <Button
-                                onClick={applyCustomRange}
-                                disabled={!startDate || !endDate}
-                                className="flex-1"
-                            >
-                                Apply
-                            </Button>
-                            {isCustomRange && (
-                                <Button
-                                    onClick={clearCustomRange}
-                                    variant="secondary"
-                                    className="flex-1"
-                                >
-                                    Reset
-                                </Button>
-                            )}
-                            {!isCustomRange && (
-                                <Button
-                                    onClick={() => setShowCustomPicker(false)}
-                                    variant="outline"
-                                    className="flex-1"
-                                >
-                                    Cancel
-                                </Button>
-                            )}
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* Overlay to close picker when clicking outside */}
-            {showCustomPicker && (
-                <div className="fixed inset-0 z-40 bg-transparent" onClick={() => setShowCustomPicker(false)} />
-            )}
-
             {/* Separator */}
             <div className="w-px h-8 bg-slate-200 dark:bg-slate-800 mx-1 shrink-0"></div>
 
@@ -197,12 +149,15 @@ export function BillDateNav({
             <div className='shrink-0 flex items-center'>
                 <Button
                     onClick={() => setShowCustomPicker(!showCustomPicker)}
+                    ref={pickerTrigger}
+                    aria-label="Custom Date Range"
+                    aria-expanded={showCustomPicker}
                     appearance="glyph"
                     size="md"
                     className={isCustomRange ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30' : ''}
                     title="Custom Date Range"
                 >
-                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                         <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
                         <line x1="16" y1="2" x2="16" y2="6" />
                         <line x1="8" y1="2" x2="8" y2="6" />
@@ -210,13 +165,76 @@ export function BillDateNav({
                     </svg>
                 </Button>
 
+                {/* Custom Picker Popover */}
+                {showCustomPicker && (
+                    <div role="dialog" aria-labelledby={`${id}-title`} className="absolute top-full left-0 mt-2 p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-xl z-50 w-[300px]">
+                        <h4 id={`${id}-title`} className="font-semibold mb-3 text-sm text-slate-900 dark:text-slate-100">Select Date Range</h4>
+                        <div className="space-y-3">
+                            <div>
+                                <Label htmlFor={`${id}-start`} className="block text-xs text-slate-500 mb-1">Start Date</Label>
+                                <Input
+                                    id={`${id}-start`}
+                                    autoFocus
+                                    type="date"
+                                    value={startDate || ''}
+                                    onChange={(e) => setStartDate(e.target.value)}
+                                    className="w-full h-9 text-sm bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700"
+                                />
+                            </div>
+                            <div>
+                                <Label htmlFor={`${id}-end`} className="block text-xs text-slate-500 mb-1">End Date</Label>
+                                <Input
+                                    id={`${id}-end`}
+                                    type="date"
+                                    value={endDate || ''}
+                                    onChange={(e) => setEndDate(e.target.value)}
+                                    className="w-full h-9 text-sm bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700"
+                                />
+                            </div>
+                            <div className="flex gap-2 pt-2">
+                                <Button
+                                    onClick={applyCustomRange}
+                                    disabled={!startDate || !endDate}
+                                    className="flex-1"
+                                >
+                                    Apply
+                                </Button>
+                                {isCustomRange && (
+                                    <Button
+                                        onClick={clearCustomRange}
+                                        variant="secondary"
+                                        className="flex-1"
+                                    >
+                                        Reset
+                                    </Button>
+                                )}
+                                {!isCustomRange && (
+                                    <Button
+                                        onClick={closePicker}
+                                        variant="outline"
+                                        className="flex-1"
+                                    >
+                                        Cancel
+                                    </Button>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {/* Overlay to close picker when clicking outside */}
+                {showCustomPicker && (
+                    <div aria-hidden="true" className="fixed inset-0 z-40 bg-transparent" onClick={() => setShowCustomPicker(false)} />
+                )}
+
                 <Link
+                    tabIndex={0}
                     href={`/site/${siteId}/usage?date=${fullBillDateStr}`}
                     title="View Full Bill (Current Cycle)"
                     aria-label="View Full Bill (Current Cycle)"
                 >
                     <Button appearance="glyph" size="md" renderAs="span">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                             <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z" />
                             <path d="M16 8h-6" />
                             <path d="M16 12h-6" />

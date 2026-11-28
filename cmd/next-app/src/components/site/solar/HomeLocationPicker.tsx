@@ -251,7 +251,7 @@ export function HomeLocationPicker({
               <ul className="divide-y divide-gray-200 dark:divide-slate-800 rounded-md border border-blue-200 dark:border-blue-900/60 bg-white dark:bg-slate-900">
                 {results.map((item) => (
                   <li key={item.id}>
-                    <button
+                    <button tabIndex={0}
                       type="button"
                       disabled={disabled || saving}
                       onClick={() =>

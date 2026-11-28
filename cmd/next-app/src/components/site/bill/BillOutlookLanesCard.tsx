@@ -344,7 +344,7 @@ export function BillOutlookLanesCard({ model }: BillOutlookLanesCardProps) {
                         >
                             Prev
                         </Button>
-                        <input
+                        <input tabIndex={0}
                             type="range"
                             min={0}
                             max={Math.max(0, scrubberPoints.length - 1)}
@@ -393,7 +393,7 @@ export function BillOutlookLanesCard({ model }: BillOutlookLanesCardProps) {
                                         ? 'Estimated from expected energy use'
                                         : 'Estimated from recorded energy'}
                                 </span>
-                                <button
+                                <button tabIndex={0}
                                     type="button"
                                     onClick={() => setSelectedDateIso(null)}
                                     className="font-medium text-slate-900 underline-offset-2 hover:underline dark:text-slate-100"

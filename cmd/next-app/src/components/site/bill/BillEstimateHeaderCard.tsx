@@ -84,7 +84,7 @@ export function BillEstimateHeaderCard({ model }: BillEstimateHeaderCardProps) {
                 {fillFraction !== null ? <BillFillBar fraction={fillFraction} /> : null}
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                    <button
+                    <button tabIndex={0}
                         type="button"
                         aria-expanded={showInfo}
                         onClick={() => setShowInfo((prev) => !prev)}

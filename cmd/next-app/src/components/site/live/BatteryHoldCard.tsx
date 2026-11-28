@@ -1,16 +1,16 @@
 'use client';
 
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useId } from 'react';
 import { drawQrWithLogo } from '@/lib/qr-generator';
 import { continueUrl } from '@/app/continue/continue-logic';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { Button } from '@/components/ui/Button';
+import { Dialog } from '@/components/ui/Dialog';
 import { Alert, AlertDescription } from '@/components/ui/Alert';
 import { planReserve } from '@/lib/battery-hold-rules';
 import { commandsDeniedText, holdButtonLabel, holdCardView, holdReserveText, guardNoticeText } from './battery-hold-format';
 import { ConfirmHoldModal, type HoldChoice } from './ConfirmHoldModal';
-import { useToast } from '@/components/ui/Toast';
 
 interface ActiveHold {
   mode: 'auto' | 'timer';
@@ -35,7 +35,9 @@ interface Props {
 export function BatteryHoldCard({ siteId, soc, hasTariff, initialHold, initialNotice }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { toast } = useToast();
+  const id = useId();
+  // Shown inside the QR dialog: toasts sit behind a modal.
+  const [copyStatus, setCopyStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [needsReauth, setNeedsReauth] = useState(false);
@@ -111,6 +113,11 @@ export function BatteryHoldCard({ siteId, soc, hasTariff, initialHold, initialNo
     try { await post({ action: 'dismiss' }); router.refresh(); } catch { /* notice already hidden */ }
   }
 
+  const closeQrModal = () => {
+    setShowQrModal(false);
+    setCopyStatus('');
+  };
+
   const view = holdCardView({ needsReauth, commandsDenied, hasHold: !!initialHold, hasTariff, soc });
   let body: React.ReactNode;
   if (view.warning === 'needs_reauth') {
@@ -118,7 +125,7 @@ export function BatteryHoldCard({ siteId, soc, hasTariff, initialHold, initialNo
       <Alert variant="warning">
         <AlertDescription>
           Battery Saver needs the energy command permission.{' '}
-          <a href="/login" className="underline">Reconnect your Tesla account</a>.
+          <a tabIndex={0} href="/login" className="underline">Reconnect your Tesla account</a>.
         </AlertDescription>
       </Alert>
     );
@@ -161,7 +168,7 @@ export function BatteryHoldCard({ siteId, soc, hasTariff, initialHold, initialNo
         <Alert variant="warning" className="mb-3">
           <AlertDescription>
             {guardNoticeText(notice.current)}{' '}
-            <button onClick={dismissNotice} className="underline">Dismiss</button>
+            <button tabIndex={0} type="button" onClick={dismissNotice} className="underline">Dismiss</button>
           </AlertDescription>
         </Alert>
       )}
@@ -171,8 +178,8 @@ export function BatteryHoldCard({ siteId, soc, hasTariff, initialHold, initialNo
         </Alert>
       )}
       {body}
-      {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
-      <p className="mt-3 text-[11px] text-gray-400 leading-normal italic">
+      {error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
+      <p className="mt-3 text-[11px] text-gray-500 dark:text-gray-400 leading-normal italic">
         Note: The official Tesla app caches settings aggressively. You may need to force-restart it to see updated reserve levels.
       </p>
 
@@ -187,52 +194,51 @@ export function BatteryHoldCard({ siteId, soc, hasTariff, initialHold, initialNo
       )}
 
       {showRestoreConfirm && initialHold && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl shadow-2xl p-6 w-full max-w-sm">
-            <h3 className="text-lg font-bold mb-3">Turn Off Battery Saver?</h3>
-            <p className="text-sm text-gray-600 dark:text-gray-300 mb-4">
-              Turning off Battery Saver sets your backup reserve back to {initialHold.original_reserve}%.
-            </p>
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" disabled={busy} onClick={() => setShowRestoreConfirm(false)}>Cancel</Button>
-              <Button disabled={busy} onClick={restore}>{busy ? 'Turning Off…' : 'Turn Off'}</Button>
-            </div>
+        <Dialog onClose={() => setShowRestoreConfirm(false)} labelledBy={`${id}-restore`} dismissible={!busy} className="max-w-sm p-6">
+          <h3 id={`${id}-restore`} className="text-lg font-bold mb-3">Turn Off Battery Saver?</h3>
+          <p className="text-sm text-gray-600 dark:text-gray-300 mb-4">
+            Turning off Battery Saver sets your backup reserve back to {initialHold.original_reserve}%.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" disabled={busy} onClick={() => setShowRestoreConfirm(false)}>Cancel</Button>
+            <Button disabled={busy} onClick={restore}>{busy ? 'Turning Off…' : 'Turn Off'}</Button>
           </div>
-        </div>
+        </Dialog>
       )}
 
       {showQrModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-xl shadow-2xl p-6 w-full max-w-sm flex flex-col items-center">
-            <h3 className="text-lg font-bold mb-1 text-gray-900 dark:text-gray-100">QR Code</h3>
+        <Dialog onClose={closeQrModal} labelledBy={`${id}-qr`} className="max-w-sm p-6">
+          <div className="flex flex-col items-center">
+            <h3 id={`${id}-qr`} className="text-lg font-bold mb-1 text-gray-900 dark:text-gray-100">QR Code</h3>
             <p className="text-xs text-gray-500 dark:text-gray-400 mb-4 text-center">
               Scan this QR code with your phone to open this page and turn on Battery Saver.
             </p>
-            
+
             <div className="bg-white p-3 rounded-lg border border-gray-100 dark:border-gray-800 shadow-sm mb-4">
-              <canvas ref={canvasRef} className="w-48 h-48" />
+              <canvas ref={canvasRef} role="img" aria-label="QR code that opens Battery Saver" className="w-48 h-48" />
             </div>
 
             <div className="flex gap-2 w-full">
-              <Button 
-                variant="outline" 
-                size="sm" 
+              <Button
+                variant="outline"
+                size="sm"
                 className="flex-1"
                 onClick={() => {
                   const deepLink = continueUrl(window.location.origin, `/site/${siteId}/live?action=park`);
                   navigator.clipboard.writeText(deepLink)
-                    .then(() => toast({ title: 'Link copied', description: 'Battery Saver link copied to the clipboard.', variant: 'success' }))
-                    .catch(() => toast({ title: 'Copy failed', description: 'Failed to copy link.', variant: 'danger' }));
+                    .then(() => setCopyStatus('Battery Saver link copied to the clipboard.'))
+                    .catch(() => setCopyStatus('Failed to copy link.'));
                 }}
               >
                 Copy Link
               </Button>
-              <Button variant="primary" size="sm" className="flex-1" onClick={() => setShowQrModal(false)}>
+              <Button variant="primary" size="sm" className="flex-1" onClick={closeQrModal}>
                 Close
               </Button>
             </div>
+            <p role="status" className="mt-2 text-xs text-gray-600 dark:text-gray-300">{copyStatus}</p>
           </div>
-        </div>
+        </Dialog>
       )}
     </SectionCard>
   );

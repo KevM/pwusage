@@ -41,7 +41,7 @@ export function SmartShiftDetailsPanel({
 
     return (
         <SectionCard density="compact">
-            <button
+            <button tabIndex={0}
                 type="button"
                 aria-expanded={open}
                 onClick={() => setOpen(prev => !prev)}

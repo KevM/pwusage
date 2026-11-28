@@ -1,10 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { updateBillingStartDay } from '@/app/site/[id]/settings/actions';
 import { HomeLocationPicker, type SelectedLocationValue } from '@/components/site/solar/HomeLocationPicker';
 import { Button } from '@/components/ui/Button';
+import { Dialog } from '@/components/ui/Dialog';
 
 interface SiteSetupProps {
     siteId: string;
@@ -16,6 +17,7 @@ export function SiteSetup({ siteId }: SiteSetupProps) {
     const [pendingLocation, setPendingLocation] = useState<SelectedLocationValue | null>(null);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
+    const id = useId();
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -63,10 +65,11 @@ export function SiteSetup({ siteId }: SiteSetupProps) {
     };
 
     return (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-            <div className="bg-white dark:bg-zinc-900 p-8 rounded-xl shadow-2xl max-w-lg w-full space-y-6">
+        // Setup is required, so Escape does not dismiss it.
+        <Dialog onClose={() => {}} dismissible={false} labelledBy={`${id}-title`} className="max-w-lg p-8">
+            <div className="space-y-6">
                 <div>
-                    <h2 className="text-2xl font-bold mb-2">Welcome to Powerwall Usage</h2>
+                    <h2 id={`${id}-title`} className="text-2xl font-bold mb-2">Welcome to Powerwall Usage</h2>
                     <p className="text-sm text-gray-600 dark:text-gray-400">
                         Confirm your billing cycle to open your dashboard. History loads in the background.
                     </p>
@@ -74,11 +77,11 @@ export function SiteSetup({ siteId }: SiteSetupProps) {
 
                 <form className="space-y-6" onSubmit={handleSubmit}>
                     <div>
-                        <label htmlFor="billing-start-day" className="block text-sm font-medium mb-1">
+                        <label htmlFor={`${id}-day`} className="block text-sm font-medium mb-1">
                             Billing Cycle Start Day
                         </label>
                         <input
-                            id="billing-start-day"
+                            id={`${id}-day`}
                             type="number"
                             min="1"
                             max="31"
@@ -106,13 +109,13 @@ export function SiteSetup({ siteId }: SiteSetupProps) {
                         />
                     </div>
 
-                    {error && <p className="text-sm text-red-500">{error}</p>}
+                    {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
 
                     <Button type="submit" className="w-full" disabled={saving}>
                         {saving ? 'Opening Dashboard…' : 'Save & Open Dashboard'}
                     </Button>
                 </form>
             </div>
-        </div>
+        </Dialog>
     );
 }

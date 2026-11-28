@@ -58,18 +58,10 @@ console.log(await response.text());`;
     return (
         <Tabs value={tab} onValueChange={setTab} className="min-w-0 space-y-3 rounded-md border border-border p-3 text-sm">
             <p>Set the <code>PWUSAGE_TOKEN</code> environment variable to the token you created. A successful request returns HTTP 200 and the current bill.</p>
-            <TabsList aria-label="Billing endpoint examples" onKeyDown={event => {
-                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-                const step = event.key === 'ArrowRight' ? 1 : -1;
-                event.preventDefault();
-                const current = examples.findIndex(example => example.value === tab);
-                const next = (current + step + examples.length) % examples.length;
-                event.currentTarget.querySelectorAll('button')[next]?.focus();
-                setTab(examples[next].value);
-            }}>
+            <TabsList aria-label="Billing endpoint examples">
                 {examples.map(({ value, label }) => (
                     <TabsTrigger key={value} id={`${id}-${value}`} value={value}
-                        aria-controls={`${id}-${value}-example`} tabIndex={tab === value ? 0 : -1}>
+                        aria-controls={`${id}-${value}-example`}>
                         {label}
                     </TabsTrigger>
                 ))}

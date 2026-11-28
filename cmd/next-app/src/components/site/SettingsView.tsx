@@ -91,7 +91,7 @@ export function SettingsView(props: SettingsViewProps) {
     return (
         <div className="mx-auto w-full max-w-4xl space-y-6">
             {selected && (
-                <Link href={siteSettingsHref(site.id, undefined, date)} className="text-sm font-medium text-blue-700 hover:underline dark:text-blue-300">
+                <Link tabIndex={0} href={siteSettingsHref(site.id, undefined, date)} className="text-sm font-medium text-blue-700 hover:underline dark:text-blue-300">
                     Back to Site Settings
                 </Link>
             )}
@@ -101,7 +101,7 @@ export function SettingsView(props: SettingsViewProps) {
                     <ul className="divide-y divide-gray-200 rounded-lg border border-gray-200 dark:divide-slate-700 dark:border-slate-700">
                         {SITE_SETTINGS_SECTIONS.map(item => (
                             <li key={item.id}>
-                                <Link
+                                <Link tabIndex={0}
                                     href={siteSettingsHref(site.id, item.id, date)}
                                     prefetch={false}
                                     className="flex items-center justify-between gap-4 rounded-md px-4 py-3 hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-blue-500 dark:hover:bg-slate-800"

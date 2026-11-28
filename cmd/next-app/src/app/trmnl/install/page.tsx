@@ -201,6 +201,7 @@ function InstallContent() {
                     </Button>
 
                     <a
+                        tabIndex={0}
                         href="https://trmnl.com/plugin_settings/new?keyname=powerwall_energy_usage"
                         target="_blank"
                         rel="noreferrer"
