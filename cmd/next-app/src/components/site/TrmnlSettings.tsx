@@ -113,7 +113,7 @@ export function TrmnlSettings({ siteId, installations }: {
                             <li key={device.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                                 <div>
                                     <p className="font-medium text-gray-900 dark:text-white">Device {device.uuid.slice(0, 8)}</p>
-                                    <p className="text-xs text-gray-500">Connected {formatDeviceDate(device.connectedAt)}</p>
+                                    <p className="text-xs text-gray-500 dark:text-gray-400">Connected {formatDeviceDate(device.connectedAt)}</p>
                                 </div>
                                 <div className="flex gap-2">
                                     <a tabIndex={0} href={`/trmnl/manage?uuid=${encodeURIComponent(device.uuid)}`}>

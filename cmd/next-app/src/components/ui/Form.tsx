@@ -13,7 +13,7 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
         return (
             <input
                 type={type}
-                className={`flex h-10 w-full rounded-md border border-gray-300 dark:border-slate-700 bg-bg-base dark:bg-slate-800 px-3 py-2 text-sm text-gray-900 dark:text-white shadow-sm transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-gray-400 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:bg-gray-50 dark:disabled:bg-slate-900 ${className}`}
+                className={`flex h-10 w-full rounded-md border border-gray-300 dark:border-slate-700 bg-bg-base dark:bg-slate-800 px-3 py-2 text-sm text-gray-900 dark:text-white shadow-sm transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-gray-500 dark:placeholder:text-gray-400 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:bg-gray-50 dark:disabled:bg-slate-900 ${className}`}
                 ref={ref}
                 {...props}
             />
@@ -42,7 +42,7 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTML
     ({ className = '', ...props }, ref) => {
         return (
             <textarea
-                className={`flex min-h-24 w-full rounded-md border border-gray-300 dark:border-slate-700 bg-bg-base dark:bg-slate-800 px-3 py-2 text-sm text-gray-900 dark:text-white shadow-sm transition-colors placeholder:text-gray-400 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:bg-gray-50 dark:disabled:bg-slate-900 ${className}`}
+                className={`flex min-h-24 w-full rounded-md border border-gray-300 dark:border-slate-700 bg-bg-base dark:bg-slate-800 px-3 py-2 text-sm text-gray-900 dark:text-white shadow-sm transition-colors placeholder:text-gray-500 dark:placeholder:text-gray-400 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:bg-gray-50 dark:disabled:bg-slate-900 ${className}`}
                 ref={ref}
                 {...props}
             />

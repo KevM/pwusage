@@ -101,7 +101,7 @@ export function BillingSettings({ siteId, billingDay, tariffTimeline }: {
                 <CardContent className="space-y-6">
                     <div>
                         <BillingStartDayForm siteId={siteId} initialDay={billingDay} />
-                        <p className="text-xs text-gray-500 mt-1">
+                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                             Calculates monthly usage starting from this day.
                         </p>
                     </div>

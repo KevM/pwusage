@@ -43,7 +43,7 @@ export function InteractiveExamples() {
     return (
         <div className="space-y-10">
             <div className="space-y-3">
-                <span className="text-xs text-secondary font-mono block">Tabs</span>
+                <span className="text-xs text-gray-600 dark:text-gray-400 font-mono block">Tabs</span>
                 <Tabs value={tab} onValueChange={setTab}>
                     <TabsList>
                         <TabsTrigger value="history">History</TabsTrigger>
@@ -64,7 +64,7 @@ export function InteractiveExamples() {
             </div>
 
             <div className="space-y-3">
-                <span className="text-xs text-secondary font-mono block">Switch</span>
+                <span className="text-xs text-gray-600 dark:text-gray-400 font-mono block">Switch</span>
                 <div className="flex items-center gap-3">
                     <Switch checked={enabled} onCheckedChange={setEnabled} />
                     <Label className="font-normal">Enable live refresh: {enabled ? 'On' : 'Off'}</Label>
@@ -72,7 +72,7 @@ export function InteractiveExamples() {
             </div>
 
             <div className="space-y-3">
-                <span className="text-xs text-secondary font-mono block">Toast</span>
+                <span className="text-xs text-gray-600 dark:text-gray-400 font-mono block">Toast</span>
                 <ToastProvider>
                     <ToastButtons />
                 </ToastProvider>

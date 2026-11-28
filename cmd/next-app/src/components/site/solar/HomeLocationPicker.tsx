@@ -269,7 +269,7 @@ export function HomeLocationPicker({
                     >
                       <span className="text-gray-900 dark:text-gray-100">{item.label}</span>
                       <span className="inline-flex items-center gap-2 shrink-0">
-                        <span className="text-xs text-gray-500 tabular-nums">
+                        <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">
                           {item.latitude.toFixed(2)}, {item.longitude.toFixed(2)}
                         </span>
                         <span className="rounded bg-blue-600 px-2 py-0.5 text-xs font-medium text-white">

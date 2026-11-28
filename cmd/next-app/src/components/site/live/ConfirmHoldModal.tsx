@@ -44,7 +44,7 @@ export function ConfirmHoldModal({ soc, plan, busy = false, onConfirm, onClose }
     <Dialog onClose={onClose} labelledBy={titleId} dismissible={!busy}>
       <div className="flex justify-between items-center mb-3">
         <h3 id={titleId} className="text-lg font-bold text-gray-900 dark:text-white">Turn On Battery Saver</h3>
-        <button tabIndex={0} onClick={onClose} aria-label="Close" className="text-gray-500 hover:text-gray-900 dark:hover:text-white text-2xl leading-none">&times;</button>
+        <button tabIndex={0} onClick={onClose} aria-label="Close" className="text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white text-2xl leading-none">&times;</button>
       </div>
 
       <p className="text-sm text-gray-600 dark:text-gray-300 mb-4">
@@ -54,7 +54,7 @@ export function ConfirmHoldModal({ soc, plan, busy = false, onConfirm, onClose }
       {plan.ambiguous && (
         <fieldset className="mb-4">
           <legend className="text-sm font-medium mb-1">Backup reserve</legend>
-          <p className="text-xs text-gray-500 mb-2">
+          <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">
             At 80%, your Powerwall can discharge to 80% before Battery Saver keeps the rest. At 100%, it doesn’t discharge at all.
           </p>
           <div className="flex gap-2">
@@ -94,7 +94,7 @@ export function ConfirmHoldModal({ soc, plan, busy = false, onConfirm, onClose }
               </button>
             ))}
             <label className="flex items-center gap-1 text-sm">
-              <span className="text-gray-500">custom</span>
+              <span className="text-gray-500 dark:text-gray-400">custom</span>
               <input
                 type="number"
                 aria-label="Custom duration in hours"
@@ -104,7 +104,7 @@ export function ConfirmHoldModal({ soc, plan, busy = false, onConfirm, onClose }
                 onChange={e => setHours(Math.max(1, Math.min(24, Number(e.target.value) || 1)))}
                 className="w-16 rounded-md border border-gray-300 dark:border-gray-600 bg-transparent px-2 py-1"
               />
-              <span className="text-gray-500">h</span>
+              <span className="text-gray-500 dark:text-gray-400">h</span>
             </label>
           </div>
         )}

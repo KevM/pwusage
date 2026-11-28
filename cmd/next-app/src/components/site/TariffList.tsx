@@ -340,7 +340,7 @@ export function TariffList({
                                   <TableCell className="text-red-600 dark:text-red-400">
                                     {formatRate(window.buyRate, currency)}
                                   </TableCell>
-                                  <TableCell className="pr-4 text-green-600 dark:text-green-400">
+                                  <TableCell className="pr-4 text-green-700 dark:text-green-400">
                                     {formatRate(window.sellRate, currency)}
                                   </TableCell>
                                 </TableRow>

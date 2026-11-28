@@ -90,7 +90,7 @@ export function SiteSetup({ siteId }: SiteSetupProps) {
                             disabled={saving}
                             className="w-full p-2 border rounded dark:bg-zinc-800 dark:border-zinc-700"
                         />
-                        <p className="text-xs text-gray-500 mt-1">
+                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                             Day of the month your electricity bill resets.
                         </p>
                     </div>
@@ -109,7 +109,7 @@ export function SiteSetup({ siteId }: SiteSetupProps) {
                         />
                     </div>
 
-                    {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
+                    {error && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{error}</p>}
 
                     <Button type="submit" className="w-full" disabled={saving}>
                         {saving ? 'Opening Dashboard…' : 'Save & Open Dashboard'}

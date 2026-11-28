@@ -731,7 +731,7 @@ function ManageContent() {
                             href={`https://trmnl.com/plugin_settings/${pluginSettingId}/edit?force_refresh=true`}
                             target="_blank"
                             rel="noreferrer"
-                            className="text-sm text-gray-500 hover:text-gray-700 dark:hover:text-gray-300"
+                            className="text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300"
                         >
                             Back to Trmnl
                         </a>

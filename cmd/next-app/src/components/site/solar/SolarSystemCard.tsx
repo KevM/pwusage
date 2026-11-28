@@ -207,7 +207,7 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
 
       <CardContent className="space-y-6">
         {loading && !presentation ? (
-          <p className="text-sm text-gray-500">Loading solar system status…</p>
+          <p className="text-sm text-gray-500 dark:text-gray-400">Loading solar system status…</p>
         ) : presentation ? (
           <>
             <div className="space-y-3">

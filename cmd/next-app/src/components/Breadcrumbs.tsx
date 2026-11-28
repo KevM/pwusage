@@ -20,7 +20,7 @@ export function Breadcrumbs({ items }: { items: BreadcrumbItem[] }) {
                             {index > 0 && (
                                 <svg
                                     aria-hidden="true"
-                                    className="w-4 h-4 mx-2 text-secondary/70"
+                                    className="w-4 h-4 mx-2 text-gray-500 dark:text-gray-400"
                                     fill="none"
                                     stroke="currentColor"
                                     viewBox="0 0 24 24"
@@ -38,7 +38,7 @@ export function Breadcrumbs({ items }: { items: BreadcrumbItem[] }) {
                                 <Link
                                     tabIndex={0}
                                     href={item.href}
-                                    className="rounded px-1 py-0.5 text-gray-600 dark:text-gray-400 hover:text-primary hover:bg-bg-muted transition-colors"
+                                    className="rounded px-1 py-0.5 text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-900 hover:bg-bg-muted transition-colors"
                                 >
                                     {item.label}
                                 </Link>
