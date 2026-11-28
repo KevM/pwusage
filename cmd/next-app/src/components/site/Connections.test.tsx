@@ -4,6 +4,7 @@ import type { UserOAuthGrantSummary } from '@/lib/oauth/oauth-repo';
 import {
     ConnectionsList,
     CreatedToken,
+    McpServerNotice,
     requestConnections,
     requestCreateToken,
     requestRevoke,
@@ -78,5 +79,12 @@ describe('Connections', () => {
 
         fetchFn.mockResolvedValue(json({ error: 'nope' }, 500));
         expect(await requestRevoke('token-1', fetchFn)).toBe(false);
+    });
+
+    it('tells users about the MCP server with its address and setup link', () => {
+        const html = renderToStaticMarkup(<McpServerNotice mcpUrl="https://pwusage.fm.rodeo/api/mcp" />);
+        expect(html).toContain('https://pwusage.fm.rodeo/api/mcp');
+        expect(html).toContain('href="/mcp"');
+        expect(html).toContain('Setup steps');
     });
 });

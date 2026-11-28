@@ -7,6 +7,9 @@ import { Input, Label } from '@/components/ui/Form';
 import type { UserOAuthGrantSummary } from '@/lib/oauth/oauth-repo';
 import { BILLING_ENDPOINT, IntegrationTokenExamples } from './IntegrationTokenExamples';
 import { SignOutEverywhere } from './SignOutEverywhere';
+import Link from 'next/link';
+import { CopyField } from '@/components/ui/CopyField';
+import { mcpServerUrl } from '@/lib/mcp/server-url';
 
 type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -77,6 +80,17 @@ function ConnectionRow({ grant, busy, onRevoke }: {
                 {action}
             </Button>
         </li>
+    );
+}
+
+export function McpServerNotice({ mcpUrl }: { mcpUrl: string }) {
+    return (
+        <div className="space-y-2 text-sm">
+            <p className="font-medium">AI assistants</p>
+            <p>Add this address to Claude, ChatGPT or another AI app to ask questions about this home.</p>
+            <CopyField value={mcpUrl} label="MCP server address" />
+            <Link href="/mcp" className="text-primary underline">Setup steps</Link>
+        </div>
     );
 }
 
@@ -174,6 +188,7 @@ export function Connections({ siteId }: { siteId: string }) {
                 {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
                 {grants === null && !error && <p className="text-sm text-muted-foreground">Loading connections…</p>}
                 {grants && <ConnectionsList grants={grants} busyId={busyId} onRevoke={id => void revoke(id)} />}
+                <McpServerNotice mcpUrl={mcpServerUrl()} />
                 <div className="space-y-1 text-sm">
                     <p>An integration token gives a script read-only access to this home’s current bill and rate period banks.</p>
                     <p>Send a GET request to <code className="break-all">{BILLING_ENDPOINT}</code> with <code>Authorization: Bearer &lt;token&gt;</code>.</p>
