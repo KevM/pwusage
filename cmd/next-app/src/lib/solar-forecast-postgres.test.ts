@@ -58,6 +58,14 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
     await pool.query(gateSql);
     await pool.query(gateSql); // idempotent
 
+    const leaseMigration = (await readdir('db-migrations')).find(file =>
+      file.endsWith('_add_solar_forecast_refresh_lease.sql'),
+    );
+    if (!leaseMigration) throw new Error('add_solar_forecast_refresh_lease migration missing');
+    const leaseSql = await readFile(`db-migrations/${leaseMigration}`, 'utf8');
+    await pool.query(leaseSql);
+    await pool.query(leaseSql); // idempotent
+
     repo = new SolarForecastRepo(pool);
   });
 
@@ -66,7 +74,7 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
   });
 
   beforeEach(async () => {
-    await pool.query('TRUNCATE "SolarForecastCache", "SolarForecastHistory", "SiteSolarLayout", net.calls');
+    await pool.query('TRUNCATE "SolarForecastCache", "SolarForecastRefreshLease", "SolarForecastHistory", "SiteSolarLayout", net.calls');
     await pool.query(
       `INSERT INTO "User" (id, is_active, refresh_token, auth_status, tesla_refresh_state)
        VALUES ('u1', true, 'rt-1', 'active', 'ready')
@@ -91,6 +99,32 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
     );
     expect(res.rows).toHaveLength(3);
     expect(res.rows.every(r => r.rowsecurity)).toBe(true);
+  });
+
+  it('grants one first-forecast refresh lease across instances when no cache row exists', async () => {
+    const now = new Date('2026-11-28T20:00:00Z');
+    const [a, b] = await Promise.all([
+      repo.acquireRefreshLease('s1', 'instance-a', 30, now),
+      repo.acquireRefreshLease('s1', 'instance-b', 30, now),
+    ]);
+    expect([a, b].filter(Boolean)).toHaveLength(1);
+    const winner = a ? 'instance-a' : 'instance-b';
+    const loser = a ? 'instance-b' : 'instance-a';
+
+    // The owner may renew; others wait until it is released or expires.
+    expect(await repo.acquireRefreshLease('s1', winner, 30, now)).toBe(true);
+    expect(await repo.acquireRefreshLease('s1', loser, 30, new Date(now.getTime() + 10_000))).toBe(false);
+    expect(await repo.acquireRefreshLease('s1', loser, 30, new Date(now.getTime() + 31_000))).toBe(true);
+
+    await repo.releaseRefreshLease('s1', loser);
+    expect(await repo.acquireRefreshLease('s1', winner, 30, new Date(now.getTime() + 32_000))).toBe(true);
+  });
+
+  it('enforces RLS on the first-forecast lease table', async () => {
+    const res = await pool.query<{ rowsecurity: boolean }>(
+      `SELECT rowsecurity FROM pg_tables WHERE schemaname = 'public' AND tablename = 'SolarForecastRefreshLease'`,
+    );
+    expect(res.rows).toEqual([{ rowsecurity: true }]);
   });
 
   it('enforces OpenMeteoRequestLedger atomic hourly cap and monotonic GREATEST deferral', async () => {

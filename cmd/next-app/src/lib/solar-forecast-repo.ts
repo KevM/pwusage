@@ -241,7 +241,20 @@ export class SolarForecastRepo {
       'SELECT site_id FROM "SolarForecastCache" WHERE site_id = $1',
       [siteId],
     );
-    return existing.rowCount === 0;
+    if (existing.rowCount !== 0) {
+      return false;
+    }
+    // No cache row yet (first forecast): lease on its own row so instances
+    // racing for the first fetch get exactly one winner.
+    const firstFetch = await this.db.query<{ site_id: string }>(
+      `INSERT INTO "SolarForecastRefreshLease" AS lease (site_id, owner, lease_until)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (site_id) DO UPDATE SET owner = EXCLUDED.owner, lease_until = EXCLUDED.lease_until
+       WHERE lease.lease_until < $4 OR lease.owner = EXCLUDED.owner
+       RETURNING site_id`,
+      [siteId, owner, leaseUntil, now],
+    );
+    return (firstFetch.rowCount ?? 0) > 0;
   }
 
   async releaseRefreshLease(siteId: string, owner: string): Promise<void> {
@@ -251,6 +264,10 @@ export class SolarForecastRepo {
            refresh_owner = NULL,
            updated_at = now()
        WHERE site_id = $1 AND refresh_owner = $2`,
+      [siteId, owner],
+    );
+    await this.db.query(
+      'DELETE FROM "SolarForecastRefreshLease" WHERE site_id = $1 AND owner = $2',
       [siteId, owner],
     );
   }
