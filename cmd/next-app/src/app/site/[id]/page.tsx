@@ -8,6 +8,7 @@ import { SiteRepo } from '@/lib/site-repo';
 import { SiteService } from '@/lib/site-service';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
+import { after } from 'next/server';
 import type { ReactNode } from 'react';
 
 import { BillSummary } from '@/components/BillSummary';
@@ -16,6 +17,7 @@ import { pricePreviewBill, warmPreviewBillPricing } from '@/lib/bill-pricing-was
 import { summarizeBillUsage } from '@/lib/mobile-bill-summary';
 import { MOBILE_DASHBOARD_CONTRACT_VERSION, type MobileBillSummary } from '@/lib/mobile-dashboard-contract';
 import { warmPWUsageCoreWasm } from '@/lib/pwusage-core-wasm';
+import { getSolarForecastForSite } from '@/lib/solar-forecast-service';
 import type { EnergySiteInfo } from '@/lib/tesla-client';
 import { DataSyncer } from '@/components/DataSyncer';
 import { SiteSetup } from '@/components/SiteSetup';
@@ -196,9 +198,24 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                     energyDataThrough: outlook?.observedThrough ?? null,
                 },
             };
+            const solarForecastResult = await getSolarForecastForSite(site, {
+                now,
+                allowBlockingRefresh: false,
+                scheduleBackground: (fn) => {
+                    try {
+                        after(fn);
+                    } catch {
+                        // Outside Next.js request lifecycle (e.g. unit tests).
+                    }
+                },
+            });
+            const solarForecast = solarForecastResult.status === 'ready'
+                ? { intervals: solarForecastResult.intervals, attribution: solarForecastResult.attribution }
+                : null;
             outlookModel = await loadBillOutlookViewModel({
                 site: { id: site.id, name: site.name, timezone: site.timezone },
                 summary,
+                solarForecast,
                 now,
             });
         }

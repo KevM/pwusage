@@ -9,6 +9,7 @@ const {
     connectionMock,
     warmWasmMock,
     loadBillOutlookMock,
+    getSolarForecastMock,
 } = vi.hoisted(() => ({
     loadMock: vi.fn(),
     memberEmailsMock: vi.fn(),
@@ -17,9 +18,11 @@ const {
     connectionMock: vi.fn(),
     warmWasmMock: vi.fn(),
     loadBillOutlookMock: vi.fn(),
+    getSolarForecastMock: vi.fn(),
 }));
 
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => ({ value: 'token' }) }) }));
+vi.mock('next/server', () => ({ after: vi.fn() }));
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class {} }));
 vi.mock('@/lib/site-service', () => ({ SiteService: class { loadSitePageData = loadMock; } }));
 vi.mock('@/lib/user-repo', () => ({ UserRepo: class { getSiteMemberEmails = memberEmailsMock; } }));
@@ -29,6 +32,7 @@ vi.mock('@/lib/tesla-client-factory', () => ({ getSiteConnectionTokens: connecti
 vi.mock('@/lib/tesla-refresh-outcome', () => ({ requiresTeslaReconnect: () => false }));
 vi.mock('@/lib/pwusage-core-wasm', () => ({ warmPWUsageCoreWasm: warmWasmMock }));
 vi.mock('@/lib/bill-outlook-service', () => ({ loadBillOutlookViewModel: loadBillOutlookMock }));
+vi.mock('@/lib/solar-forecast-service', () => ({ getSolarForecastForSite: getSolarForecastMock }));
 // Client components are opaque here: the test inspects which one the page chose.
 vi.mock('@/components/site/SiteTabPanels', () => ({
     LazyHistoryTab: function LazyHistoryTab() { return null; },
@@ -92,6 +96,7 @@ describe('site page tabs', () => {
         currentUserMock.mockResolvedValue({ id: 'u1' });
         timelineMock.mockResolvedValue(null);
         loadBillOutlookMock.mockResolvedValue({ siteId: 's1' });
+        getSolarForecastMock.mockResolvedValue({ status: 'none' });
     });
 
     it('a default visit warms Wasm and renders the bill with no Settings reads', async () => {
@@ -106,6 +111,14 @@ describe('site page tabs', () => {
     });
 
     it('current cycle with outlook loads BillOutlookViewModel without double-reading usage', async () => {
+        const forecastIntervals = [{ periodStart: 1000, periodEnd: 4600, powerKw: 2.5 }];
+        const forecastAttribution = { label: 'Forecast by Open-Meteo.', url: 'https://open-meteo.com/' };
+        getSolarForecastMock.mockResolvedValue({
+            status: 'ready',
+            intervals: forecastIntervals,
+            fetchedAtSec: 1000,
+            attribution: forecastAttribution,
+        });
         loadMock.mockResolvedValue({
             ...readyResult('bill'),
             outlook: {
@@ -123,11 +136,16 @@ describe('site page tabs', () => {
         const tabs = findTabs(tree as ReactNode);
         const panel = tabs?.props.children as ReactElement<{ outlookModel?: unknown }>;
         expect(warmWasmMock).toHaveBeenCalledTimes(1);
-        expect(loadBillOutlookMock).toHaveBeenCalledTimes(1);
+        expect(getSolarForecastMock).toHaveBeenCalledTimes(1);
+        expect(loadBillOutlookMock).toHaveBeenCalledWith(
+            expect.objectContaining({
+                solarForecast: { intervals: forecastIntervals, attribution: forecastAttribution },
+            }),
+        );
         expect(panel.props.outlookModel).toEqual({ siteId: 's1' });
     });
 
-    it('past cycle (?date=...) skips Wasm warmup and BillOutlookViewModel', async () => {
+    it('past cycle (?date=...) skips Wasm warmup, solar forecast, and BillOutlookViewModel', async () => {
         loadMock.mockResolvedValue({
             ...readyResult('bill'),
             isCurrentPeriod: false,
@@ -140,6 +158,7 @@ describe('site page tabs', () => {
         const tabs = findTabs(tree as ReactNode);
         const panel = tabs?.props.children as ReactElement<{ outlookModel?: unknown }>;
         expect(warmWasmMock).not.toHaveBeenCalled();
+        expect(getSolarForecastMock).not.toHaveBeenCalled();
         expect(loadBillOutlookMock).not.toHaveBeenCalled();
         expect(panel.props.outlookModel).toBeNull();
     });
