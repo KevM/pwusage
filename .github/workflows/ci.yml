@@ -346,16 +346,15 @@ jobs:
           # Must stay the first command: everything below drops or rewrites data.
           psql -X -v ON_ERROR_STOP=1 "$DEV_DATABASE_URL" -f scripts/assert-dev-database.sql
 
-          # Reset Dev DB public schema
-          psql "$DEV_DATABASE_URL" -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO postgres; GRANT ALL ON SCHEMA public TO public;"
-          
-          # Restore Schema
-          psql "$DEV_DATABASE_URL" -f schema.sql
-          
-          # Restore Data and scrub it in one transaction, so beta and the dev
-          # pg_cron jobs never see unscrubbed rows. Any error rolls back both.
+          # Reset the public schema, then restore schema and data and scrub them,
+          # all in one transaction. Beta, iOS dev builds and the dev pg_cron jobs
+          # block on the locks until it commits: they never see an empty schema
+          # (a sign-in there once created a User row the COPY then collided with)
+          # or unscrubbed rows. Any error rolls back to the previous copy.
           # load-dev-energy-data.sql reads the day-record CSVs from this directory.
-          psql -X --single-transaction -v ON_ERROR_STOP=1 "$DEV_DATABASE_URL" -f data.sql -f scripts/load-dev-energy-data.sql -f scripts/sanitize-dev-copy.sql
+          psql -X --single-transaction -v ON_ERROR_STOP=1 "$DEV_DATABASE_URL" \
+            -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO postgres; GRANT ALL ON SCHEMA public TO public;" \
+            -f schema.sql -f data.sql -f scripts/load-dev-energy-data.sql -f scripts/sanitize-dev-copy.sql
           
           # Restore Migration History
           # (We truncate first to remove any stale Dev history, then apply Prod's history)
