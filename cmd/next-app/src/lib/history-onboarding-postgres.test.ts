@@ -1,13 +1,21 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { readdir, readFile } from 'node:fs/promises';
 import { createActivityTestDatabase, safeActivityTestSocket as safeSocket } from './battery-hold-activity-test-db';
+
+const local = vi.hoisted(() => ({ pool: undefined as unknown as Pool }));
+vi.mock('./db', () => ({
+  pool: { query: (...args: unknown[]) => Reflect.apply(local.pool.query, local.pool, args) },
+}));
+
+import { HistoryOnboardingRepo } from './history-onboarding-repo';
 
 describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration (isolated PostgreSQL)', () => {
   let pool: Pool;
 
   beforeAll(async () => {
     pool = await createActivityTestDatabase('history_onboarding');
+    local.pool = pool;
     await pool.query(`
       CREATE SCHEMA cron;
       CREATE TABLE cron.job (jobname text PRIMARY KEY, schedule text, command text);
@@ -85,5 +93,67 @@ describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration 
       `SELECT tablename, rowsecurity FROM pg_tables WHERE schemaname = 'public' AND tablename IN ('SiteHistoryOnboarding', 'SiteSolarLayout')`,
     );
     expect(res.rows.every(r => r.rowsecurity)).toBe(true);
+  });
+
+  describe('reactivateForLocationChange', () => {
+    const insertFinished = (finishReason: string) =>
+      pool.query(
+        `INSERT INTO "SiteHistoryOnboarding" (
+           site_id, status, finish_reason, checked_until, oldest_checked, last_assessed_checked_days,
+           detected_targets, sorted_checked_days, producing_days, clear_days, last_outlook,
+           day_ledger_first_day, day_ledger_types, checkpoint_ran_at, checkpoint_azimuth_range_90, days_with_data
+         ) VALUES (
+           's1', 'finished', $1, '2026-11-28', '2026-05-28', 90,
+           ARRAY['solar'], 180, 150, 60, 'usable',
+           '2026-05-28', 'CCPP', now(), '[170, 190]'::jsonb, 180
+         )`,
+        [finishReason],
+      );
+    const read = async () =>
+      (await pool.query('SELECT * FROM "SiteHistoryOnboarding" WHERE site_id = $1', ['s1'])).rows[0];
+
+    it.each(['layout_found', 'layout_already_usable'])(
+      'reactivates a %s row and resets detection checkpoints when the location change cleared the layout',
+      async finishReason => {
+        await insertFinished(finishReason);
+
+        expect(await new HistoryOnboardingRepo().reactivateForLocationChange('s1', { layoutCleared: true })).toBe(true);
+
+        const row = await read();
+        expect(row).toMatchObject({
+          status: 'active',
+          finish_reason: null,
+          last_assessed_checked_days: 0,
+          detected_targets: null,
+          sorted_checked_days: null,
+          producing_days: null,
+          clear_days: null,
+          last_outlook: null,
+          day_ledger_first_day: null,
+          day_ledger_types: '',
+          checkpoint_ran_at: null,
+          checkpoint_azimuth_range_90: null,
+        });
+        // Already-checked history is kept: the next step reassesses it without re-fetching.
+        expect(row.oldest_checked.toISOString().slice(0, 10)).toBe('2026-05-28');
+        expect(row.days_with_data).toBe(180);
+      },
+    );
+
+    it('leaves a finished layout untouched when the layout was not cleared', async () => {
+      await insertFinished('layout_found');
+
+      expect(await new HistoryOnboardingRepo().reactivateForLocationChange('s1', { layoutCleared: false })).toBe(false);
+
+      expect(await read()).toMatchObject({ status: 'finished', finish_reason: 'layout_found', sorted_checked_days: 180 });
+    });
+
+    it('still reactivates a location_needed row when the layout was not cleared', async () => {
+      await insertFinished('location_needed');
+
+      expect(await new HistoryOnboardingRepo().reactivateForLocationChange('s1', { layoutCleared: false })).toBe(true);
+
+      expect(await read()).toMatchObject({ status: 'active', finish_reason: null });
+    });
   });
 });

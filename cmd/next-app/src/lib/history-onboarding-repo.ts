@@ -375,7 +375,18 @@ export class HistoryOnboardingRepo {
     return res.rowCount ?? 0;
   }
 
-  async reactivateForLocationChange(siteId: string): Promise<boolean> {
+  /**
+   * Restarts detection after the site location is saved. Rows that stopped for want of a
+   * location always resume. When the save cleared the detected layout (the coordinates
+   * changed), rows that finished on a layout resume too, and every row's detection
+   * checkpoints reset, because the day classification used the old coordinates. The
+   * checked history range is kept, so the next step reassesses stored days without
+   * re-fetching them from Tesla.
+   */
+  async reactivateForLocationChange(
+    siteId: string,
+    { layoutCleared }: { layoutCleared: boolean },
+  ): Promise<boolean> {
     const res = await pool.query(
       `UPDATE "SiteHistoryOnboarding"
        SET status = 'active',
@@ -383,11 +394,24 @@ export class HistoryOnboardingRepo {
            failures = 0,
            next_attempt_at = NULL,
            wait_reason = NULL,
+           last_assessed_checked_days = CASE WHEN $2 THEN 0 ELSE last_assessed_checked_days END,
+           detected_targets = CASE WHEN $2 THEN NULL ELSE detected_targets END,
+           sorted_checked_days = CASE WHEN $2 THEN NULL ELSE sorted_checked_days END,
+           producing_days = CASE WHEN $2 THEN NULL ELSE producing_days END,
+           clear_days = CASE WHEN $2 THEN NULL ELSE clear_days END,
+           last_outlook = CASE WHEN $2 THEN NULL ELSE last_outlook END,
+           day_ledger_first_day = CASE WHEN $2 THEN NULL ELSE day_ledger_first_day END,
+           day_ledger_types = CASE WHEN $2 THEN '' ELSE day_ledger_types END,
+           checkpoint_ran_at = CASE WHEN $2 THEN NULL ELSE checkpoint_ran_at END,
+           checkpoint_azimuth_range_90 = CASE WHEN $2 THEN NULL ELSE checkpoint_azimuth_range_90 END,
            updated_at = now()
        WHERE site_id = $1
          AND status = 'finished'
-         AND finish_reason IN ('location_needed', 'detector_needs_other_action')`,
-      [siteId],
+         AND (
+           finish_reason IN ('location_needed', 'detector_needs_other_action')
+           OR ($2 AND finish_reason IN ('layout_found', 'layout_already_usable'))
+         )`,
+      [siteId, layoutCleared],
     );
     return (res.rowCount ?? 0) > 0;
   }

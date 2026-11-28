@@ -55,6 +55,26 @@ vi.mock('@/lib/tariff-timeline-repo', () => ({
 
 import { DELETE, PUT } from './route';
 
+const pendingLayout = () => ({
+  siteId: 's1',
+  latitude: 45.52,
+  longitude: -122.68,
+  locationSource: 'searched',
+  locationSetAt: new Date(),
+  result: null,
+  status: 'pending',
+  detectedAt: null,
+  attemptedAt: null,
+  detectorVersion: null,
+  resultLatitude: null,
+  resultLongitude: null,
+  resultLocationSource: null,
+  manualLayout: null,
+  manualSetAt: null,
+  revealOwed: false,
+  updatedAt: new Date(),
+});
+
 describe('/api/site/[id]/solar-layout/location', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -62,25 +82,7 @@ describe('/api/site/[id]/solar-layout/location', () => {
     mocks.getCurrentUser.mockResolvedValue({ id: 'u1' });
     mocks.verifySiteAccess.mockResolvedValue(true);
     mocks.getSite.mockResolvedValue({ id: 's1', user_id: 'u1', timezone: 'UTC' });
-    mocks.setLocation.mockResolvedValue({
-      siteId: 's1',
-      latitude: 45.52,
-      longitude: -122.68,
-      locationSource: 'searched',
-      locationSetAt: new Date(),
-      result: null,
-      status: 'pending',
-      detectedAt: null,
-      attemptedAt: null,
-      detectorVersion: null,
-      resultLatitude: null,
-      resultLongitude: null,
-      resultLocationSource: null,
-      manualLayout: null,
-      manualSetAt: null,
-      revealOwed: false,
-      updatedAt: new Date(),
-    });
+    mocks.setLocation.mockResolvedValue(pendingLayout());
     mocks.clearLocation.mockResolvedValue(null);
     mocks.reactivateForLocationChange.mockResolvedValue(false);
     mocks.getBySiteId.mockResolvedValue(null);
@@ -115,11 +117,27 @@ describe('/api/site/[id]/solar-layout/location', () => {
       longitude: -122.68,
       source: 'searched',
     });
-    expect(mocks.reactivateForLocationChange).toHaveBeenCalledWith('s1');
+    expect(mocks.reactivateForLocationChange).toHaveBeenCalledWith('s1', { layoutCleared: true });
     expect(mocks.setSiteRateCountry).toHaveBeenCalledWith('s1', 'u1', {
       countryCode: 'US',
       source: 'solar_location',
     });
+  });
+
+  it('does not restart a finished layout when the saved location kept the detected layout', async () => {
+    mocks.setLocation.mockResolvedValueOnce({
+      ...pendingLayout(),
+      result: { status: 'detected', confidence: 'high', planes: [{ dcKwp: 7.2, tiltDegrees: 25, azimuthDegrees: 180 }] },
+      status: 'detected',
+    });
+    const req = new NextRequest('http://localhost/api/site/s1/solar-layout/location', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ latitude: 45.52, longitude: -122.68, source: 'searched' }),
+    });
+    const res = await PUT(req, { params: Promise.resolve({ id: 's1' }) });
+    expect(res.status).toBe(200);
+    expect(mocks.reactivateForLocationChange).toHaveBeenCalledWith('s1', { layoutCleared: false });
   });
 
   it('clears location on DELETE', async () => {

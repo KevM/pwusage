@@ -61,7 +61,8 @@ export function PUT(req: NextRequest, context: { params: Promise<{ id: string }>
       const layoutRepo = new SolarLayoutRepo();
       const onboardingRepo = new HistoryOnboardingRepo();
       const solarLayout = await layoutRepo.setLocation(siteId, { ...coords, source });
-      await onboardingRepo.reactivateForLocationChange(siteId);
+      // A coordinate change clears the detected layout, so detection must run again.
+      await onboardingRepo.reactivateForLocationChange(siteId, { layoutCleared: solarLayout.result === null });
 
       if (typeof payload.countryCode === 'string' && payload.countryCode.trim()) {
         const validatedCountry = validateSiteRateCountryInput({
