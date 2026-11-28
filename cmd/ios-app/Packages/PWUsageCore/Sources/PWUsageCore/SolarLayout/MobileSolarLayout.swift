@@ -90,7 +90,7 @@ public struct SolarLayout: Codable, Equatable, Sendable {
     /// three-plane limit does not apply. Never serialized: it is derived on the phone.
     public let isManual: Bool
 
-    private enum CodingKeys: String, CodingKey { case planes, acClipKw, confidence, detectedAt }
+    private enum CodingKeys: String, CodingKey { case planes, acClipKw, confidence, detectedAt, isManual }
 
     public init(
         planes: [SolarLayoutPlane], acClipKw: Double?, confidence: SolarLayoutConfidence, detectedAt: Date?,
@@ -112,11 +112,22 @@ public struct SolarLayout: Codable, Equatable, Sendable {
         acClipKw = try values.decodeIfPresent(Double.self, forKey: .acClipKw)
         confidence = try values.decode(SolarLayoutConfidence.self, forKey: .confidence)
         detectedAt = try values.decodeIfPresent(Date.self, forKey: .detectedAt)
-        isManual = false
-        guard (1 ... 3).contains(planes.count), planes.allSatisfy(\.isValid),
+        isManual = try values.decodeIfPresent(Bool.self, forKey: .isManual) ?? false
+        guard hasValidPlaneCount, planes.allSatisfy(\.isValid),
               acClipKw.map({ $0.isFinite && $0 > 0 }) ?? true else {
             throw DecodingError.dataCorruptedError(
                 forKey: .planes, in: values, debugDescription: "Invalid solar layout")
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(planes, forKey: .planes)
+        try container.encodeIfPresent(acClipKw, forKey: .acClipKw)
+        try container.encode(confidence, forKey: .confidence)
+        try container.encodeIfPresent(detectedAt, forKey: .detectedAt)
+        if isManual {
+            try container.encode(true, forKey: .isManual)
         }
     }
 }

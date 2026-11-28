@@ -8,12 +8,12 @@ trap 'rm -rf "$build_dir"' EXIT
 
 mkdir -p "$build_dir/Sources/PWUsageCoreWasm"
 cp "$app_dir/wasm/PWUsageCoreBridge.swift" "$build_dir/Sources/PWUsageCoreWasm/"
-cp "$core_dir"/BillPricing/{BillPricing,BillUsageAggregator,RatePeriodResolver}.swift \
-   "$core_dir"/SharedModels/{EnergyFlowDay,LoadTimingTimelineModels,SiteTimeZone,TariffMetadataDTOs,TariffTimelineDTOs}.swift \
+cp "$core_dir"/BillPricing/{BillOutlook,BillOutlookShift,BillPricing,BillUsageAggregator,RatePeriodResolver}.swift \
+   "$core_dir"/SharedModels/{BillOutlookModels,EnergyFlowDay,LoadTimingTimelineModels,SiteTimeZone,TariffMetadataDTOs,TariffTimelineDTOs}.swift \
    "$core_dir"/SolarLayout/{LayoutFit,LayoutFit+PlaneCount,LayoutFit+Refine,LayoutPOA,LayoutSelection,LayoutSunSample,MobileSolarLayout,ShadeMask,SiteHistoryCheckpoints,SolarLayoutDetector,SolarLayoutDetector+ClearDays,SolarLayoutDetector+Support,SolarLayoutReadiness,SolarPosition}.swift \
    "$core_dir"/SolarHealth/OpenMeteoArrayModel.swift \
    "$core_dir"/SolarForecast/{OpenMeteoClientError,OpenMeteoWeather,SolarForecast,SolarForecastCorrection}.swift \
-   "$core_dir"/LoadTiming/{Array+PartitionPoint,CarChargeSource,CarChargeSteps,EnergyFlowProjection,LoadProfile,LoadTimingEstimator,LoadTimingForecastEstimator,LoadTimingForecastEstimator+Evaluate,LoadTimingForecastEstimator+Model,LoadTimingForecastEstimator+Plan,LoadTimingForecastEstimator+Projection,LoadTimingForecastEstimator+Selection,SmartShiftEvaluation}.swift \
+   "$core_dir"/LoadTiming/{Array+PartitionPoint,CarChargeSource,CarChargeSteps,EnergyFlowProjection,JobGlyphs,JobTemplates,LoadProfile,LoadTimingEstimator,LoadTimingForecastEstimator,LoadTimingForecastEstimator+Evaluate,LoadTimingForecastEstimator+Model,LoadTimingForecastEstimator+Plan,LoadTimingForecastEstimator+Projection,LoadTimingForecastEstimator+Selection,ProfileDraft,SmartShiftEvaluation}.swift \
    "$build_dir/Sources/PWUsageCoreWasm/"
 
 cat > "$build_dir/Package.swift" <<'SWIFT'
@@ -33,11 +33,16 @@ build_args=(--package-path "$build_dir" -c release --swift-sdk "$sdk"
     -Xlinker --export=pw_allocate
     -Xlinker --export=pw_free
     -Xlinker --export=bill_price
+    -Xlinker --export=bill_outlook_evaluate
     -Xlinker --export=solar_layout_detect
     -Xlinker --export=solar_layout_readiness
+    -Xlinker --export=solar_layout_classify_days
+    -Xlinker --export=site_history_checkpoint_eval
     -Xlinker --export=solar_forecast_open_meteo
     -Xlinker --export=solar_forecast_correct
     -Xlinker --export=smart_shift_evaluate
+    -Xlinker --export=smart_shift_job_metadata
+    -Xlinker --export=smart_shift_car_estimate
     -Xlinker --strip-all)
 swift build "${build_args[@]}"
 binary_dir="$(swift build "${build_args[@]}" --show-bin-path)"

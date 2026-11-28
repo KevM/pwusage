@@ -1,4 +1,8 @@
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 public struct BillOutlookBucket: Codable, Equatable, Sendable {
     public let tariffName: String

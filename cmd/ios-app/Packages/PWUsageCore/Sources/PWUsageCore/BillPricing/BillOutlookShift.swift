@@ -1,11 +1,22 @@
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// Moving imports out of a gap into a cushion on the same plan, priced exactly as the bill settles.
-public struct BillOutlookShift: Equatable {
+public struct BillOutlookShift: Codable, Equatable, Sendable {
     public let cushion: BillOutlookTariff
     public let gap: BillOutlookTariff
     public let energyKwh: Double
     public let savings: Double
+
+    public init(cushion: BillOutlookTariff, gap: BillOutlookTariff, energyKwh: Double, savings: Double) {
+        self.cushion = cushion
+        self.gap = gap
+        self.energyKwh = energyKwh
+        self.savings = savings
+    }
 }
 
 extension BillOutlook {

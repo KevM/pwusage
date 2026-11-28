@@ -98,11 +98,21 @@ export async function computeOpenMeteoForecastWasm(
 export async function correctSolarForecastWasm(
     input: SolarForecastCorrectInput,
 ): Promise<SolarForecastCorrectOutput> {
-    const endSec = input.intervals.reduce(
-        (max, interval) => Math.max(max, interval.periodEnd),
-        Math.max(input.nowSec, input.fetchedAtSec),
-    );
-    const startSec = Math.min(input.nowSec, input.fetchedAtSec);
+    let startSec = Math.min(input.nowSec - 15 * 86_400, input.fetchedAtSec);
+    for (const item of input.actuals) {
+        if (item.hourStartSec < startSec) startSec = item.hourStartSec;
+    }
+    for (const item of input.sameDayPastForecast) {
+        if (item.hourStartSec < startSec) startSec = item.hourStartSec;
+    }
+    for (const item of input.dayAheadPastForecast) {
+        if (item.hourStartSec < startSec) startSec = item.hourStartSec;
+    }
+    let endSec = Math.max(input.nowSec, input.fetchedAtSec);
+    for (const interval of input.intervals) {
+        if (interval.periodStart < startSec) startSec = interval.periodStart;
+        if (interval.periodEnd > endSec) endSec = interval.periodEnd;
+    }
     const siteTimeZone = buildSiteTimeZone(input.timeZone, startSec, endSec);
     return callPWUsageCoreJson('solar_forecast_correct', {
         intervals: input.intervals,

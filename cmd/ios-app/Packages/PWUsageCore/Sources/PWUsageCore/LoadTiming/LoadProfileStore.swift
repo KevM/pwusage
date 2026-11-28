@@ -9,25 +9,8 @@ public final class LoadProfileStore: ObservableObject {
     /// into range instead of discarding every profile. Larger values fail validation.
     private static let maximumLegacyCarCapacityKwh = 250.0
 
-    // All seeded example values live here so the defaults remain easy to review and adjust.
-    public enum Defaults {
-        public static let carCapacityKwh = 60.0
-        public static let carInitialSOC = 20.0
-        public static let carTargetSOC = 80.0
-        public static let carLevel: CarChargingLevel = .level2
-        public static let carEnergyKwh = 36.0
-        public static let carDurationHours = 4.0
-        public static let dishwasherKwh = 5.0
-        public static let dishwasherHours = 2.0
-        public static let washerKwh = 2.0
-        public static let washerHours = 1.5
-        public static let dryerKwh = 3.0
-        public static let dryerHours = 1.0
-        public static let comboKwh = 8.0
-        public static let comboHours = 3.0
-        public static let customExampleKwh = 20.0
-        public static let customExampleHours = 4.0
-    }
+    // All seeded example values live in `LoadProfileDefaults` so Wasm and iOS share one source.
+    public typealias Defaults = LoadProfileDefaults
 
     @Published public private(set) var profiles: [LoadProfile]
     @Published public private(set) var selectedProfileID: String?
@@ -251,7 +234,7 @@ public final class LoadProfileStore: ObservableObject {
         return renamed
     }
 
-    private static let customExampleID = "custom-example"
+    private static var customExampleID: String { LoadProfileDefaults.customExampleID }
     private static let versionOneCustomExampleName = "Custom"
 
     private static func isValidCollection(_ collection: PersistedCollection) -> Bool {
@@ -303,27 +286,5 @@ public final class LoadProfileStore: ObservableObject {
         return cars.first?.id
     }
 
-    private static let defaultProfiles: [LoadProfile] = [
-        LoadProfile(
-            id: "car", name: "Charge the car", kind: .car, energyKwh: Defaults.carEnergyKwh,
-            durationHours: Defaults.carDurationHours,
-            carSettings: CarLoadSettings(
-                capacityKwh: Defaults.carCapacityKwh, initialStateOfCharge: Defaults.carInitialSOC,
-                targetStateOfCharge: Defaults.carTargetSOC, chargingLevel: Defaults.carLevel)),
-        LoadProfile(
-            id: "dishwasher", name: "Wash the dishes", kind: .appliance, energyKwh: Defaults.dishwasherKwh,
-            durationHours: Defaults.dishwasherHours, carSettings: nil),
-        LoadProfile(
-            id: "washer", name: "Wash the laundry", kind: .appliance, energyKwh: Defaults.washerKwh,
-            durationHours: Defaults.washerHours, carSettings: nil),
-        LoadProfile(
-            id: "dryer", name: "Dry the laundry", kind: .appliance, energyKwh: Defaults.dryerKwh,
-            durationHours: Defaults.dryerHours, carSettings: nil),
-        LoadProfile(
-            id: "washer-dryer-combo", name: "Wash and dry the laundry", kind: .appliance,
-            energyKwh: Defaults.comboKwh, durationHours: Defaults.comboHours, carSettings: nil),
-        LoadProfile(
-            id: customExampleID, name: "Bake bread", kind: .custom,
-            energyKwh: Defaults.customExampleKwh, durationHours: Defaults.customExampleHours, carSettings: nil)
-    ]
+    public static var defaultProfiles: [LoadProfile] { LoadProfileDefaults.defaultProfiles }
 }

@@ -4,23 +4,47 @@ import { WASI } from 'node:wasi';
 import { logEvent } from './observability';
 
 export type PWUsageCoreJsonExport =
+    | 'bill_outlook_evaluate'
     | 'solar_layout_detect'
     | 'solar_layout_readiness'
+    | 'solar_layout_classify_days'
+    | 'site_history_checkpoint_eval'
     | 'solar_forecast_open_meteo'
     | 'solar_forecast_correct'
-    | 'smart_shift_evaluate';
+    | 'smart_shift_evaluate'
+    | 'smart_shift_job_metadata'
+    | 'smart_shift_car_estimate';
 
 export type PWUsageCoreExports = WebAssembly.Exports & {
     memory: WebAssembly.Memory;
     pw_allocate: (bytes: number) => number;
     pw_free: (pointer: number) => void;
     bill_price: (input: number, inputBytes: number, output: number, outputCount: number) => number;
+    bill_outlook_evaluate: (input: number, inputBytes: number, outPtr: number, outBytes: number) => number;
     solar_layout_detect: (input: number, inputBytes: number, outPtr: number, outBytes: number) => number;
     solar_layout_readiness: (input: number, inputBytes: number, outPtr: number, outBytes: number) => number;
+    solar_layout_classify_days: (input: number, inputBytes: number, outPtr: number, outBytes: number) => number;
+    site_history_checkpoint_eval: (input: number, inputBytes: number, outPtr: number, outBytes: number) => number;
     solar_forecast_open_meteo: (input: number, inputBytes: number, outPtr: number, outBytes: number) => number;
     solar_forecast_correct: (input: number, inputBytes: number, outPtr: number, outBytes: number) => number;
     smart_shift_evaluate: (input: number, inputBytes: number, outPtr: number, outBytes: number) => number;
+    smart_shift_job_metadata: (input: number, inputBytes: number, outPtr: number, outBytes: number) => number;
+    smart_shift_car_estimate: (input: number, inputBytes: number, outPtr: number, outBytes: number) => number;
 };
+
+export class PWUsageCoreWasmError extends Error {
+    readonly code: string;
+    readonly status: number;
+    readonly exportName: PWUsageCoreJsonExport;
+
+    constructor(exportName: PWUsageCoreJsonExport, status: number, code: string, message: string) {
+        super(`Swift Wasm ${exportName} failed [${code}]: ${message}`);
+        this.name = 'PWUsageCoreWasmError';
+        this.exportName = exportName;
+        this.status = status;
+        this.code = code;
+    }
+}
 
 export interface WasmTimeZoneTransition {
     atEpochSeconds: number;
@@ -95,8 +119,36 @@ export async function callPWUsageCoreJson<TRequest, TResponse>(
         const header = new Int32Array(exports.memory.buffer, inputPtr, 2);
         responsePtr = header[0] >>> 0;
         const responseBytes = header[1];
-        if (status !== 0 || responsePtr === 0 || responseBytes < 0) {
-            throw new Error(`Swift Wasm ${exportName} failed with status ${status}`);
+        if (status !== 0) {
+            if (responsePtr !== 0 && responseBytes > 0) {
+                const rawError = Buffer.from(exports.memory.buffer, responsePtr, responseBytes).toString('utf8');
+                let parsed: { error?: unknown; code?: unknown } | null = null;
+                try {
+                    parsed = JSON.parse(rawError) as { error?: unknown; code?: unknown };
+                } catch {
+                    parsed = null;
+                }
+                if (parsed && typeof parsed.error === 'string' && parsed.error.length > 0) {
+                    const code = typeof parsed.code === 'string' && parsed.code.length > 0
+                        ? parsed.code
+                        : `status_${status}`;
+                    throw new PWUsageCoreWasmError(exportName, status, code, parsed.error);
+                }
+            }
+            throw new PWUsageCoreWasmError(
+                exportName,
+                status,
+                `status_${status}`,
+                `Exited with status ${status}`,
+            );
+        }
+        if (responsePtr === 0 || responseBytes < 0) {
+            throw new PWUsageCoreWasmError(
+                exportName,
+                status,
+                'empty_response',
+                'Returned an empty response buffer',
+            );
         }
         const json = Buffer.from(exports.memory.buffer, responsePtr, responseBytes).toString('utf8');
         return JSON.parse(json) as TResponse;

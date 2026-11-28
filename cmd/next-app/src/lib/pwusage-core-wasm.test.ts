@@ -1,9 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildSiteTimeZone } from './pwusage-core-wasm';
+import { buildSiteTimeZone, PWUsageCoreWasmError } from './pwusage-core-wasm';
 import {
+    estimateCarChargeWasm,
     evaluateSmartShiftWasm,
+    getSmartShiftJobMetadataWasm,
     type SmartShiftLoadProfileDTO,
     type SmartShiftLoadTimingDTO,
     type SmartShiftPlanningSlotDTO,
@@ -17,7 +19,11 @@ import {
 } from './solar-forecast-wasm';
 import {
     checkSolarLayoutReadinessWasm,
+    classifySolarDaysWasm,
+    decodeDayLedger,
     detectSolarLayoutWasm,
+    encodeDayLedger,
+    evaluateHistoryCheckpointWasm,
     type SolarLayoutDTO,
     type SolarLayoutSample,
 } from './solar-layout-wasm';
@@ -337,14 +343,16 @@ describe('PWUsageCore Wasm bridge', () => {
             profiles,
         });
 
-        expect(forecastEval).toHaveLength(2);
-        for (const item of forecastEval) {
+        expect(forecastEval.minorUnit).toBe(0.01);
+        expect(forecastEval.evaluations).toHaveLength(2);
+        for (const item of forecastEval.evaluations) {
             expect(item.projection).toBe('forecast');
             expect(item.unavailableReason ?? null).toBeNull();
             expect(item.comparison).toBeDefined();
             expect(item.comparison!.savings).toBeGreaterThan(0);
             expect(item.comparison!.recommendedCost).toBeLessThan(item.comparison!.costNow);
             expect(item.comparison!.lanes.length).toBeGreaterThan(0);
+            expect(item.comparison!.safety).toEqual({ kind: 'nowSafe' });
         }
 
         const flatEval = await evaluateSmartShiftWasm({
@@ -359,7 +367,236 @@ describe('PWUsageCore Wasm bridge', () => {
             timeZone: 'America/Los_Angeles',
             profiles: [profiles[0]],
         });
-        expect(flatEval[0].projection).toBe('flat');
-        expect(flatEval[0].comparison?.savings).toBeGreaterThan(0);
+        expect(flatEval.minorUnit).toBe(0.01);
+        expect(flatEval.evaluations[0].projection).toBe('flat');
+        expect(flatEval.evaluations[0].comparison?.savings).toBeGreaterThan(0);
+        expect(flatEval.evaluations[0].comparison?.safety).toEqual({ kind: 'nowSafe' });
+
+        // JPY minorUnit is 1, which suppresses a 0.80 saving into 0 saving while keeping bestAlternativeSavings.
+        const jpyEval = await evaluateSmartShiftWasm({
+            nowSec,
+            timing,
+            forecastAvailable: false,
+            intervals: null,
+            context: null,
+            balanceSourceTimeSec,
+            billingCycleEndSec,
+            currencyCode: 'JPY',
+            timeZone: 'America/Los_Angeles',
+            profiles: [profiles[0]],
+        });
+        expect(jpyEval.minorUnit).toBe(1);
+        expect(jpyEval.evaluations[0].comparison?.savings).toBe(0);
+        expect(jpyEval.evaluations[0].comparison?.bestAlternativeSavings).toBeCloseTo(0.8, 6);
+
+        // Verify nowUnsafe safety DTO carries periodKey when starting now dips below -3 kWh on cautious run.
+        const unsafeEval = await evaluateSmartShiftWasm({
+            nowSec,
+            timing: {
+                ...timing,
+                periods: [
+                    { ...periods[0], cycleNetExportKwh: 5 },
+                    { ...periods[1], cycleNetExportKwh: 50 },
+                ],
+                pricingPeriods: [
+                    { ...periods[0], cycleNetExportKwh: 5 },
+                    { ...periods[1], cycleNetExportKwh: 50 },
+                ],
+            },
+            forecastAvailable: false,
+            intervals: null,
+            context: {
+                timeZone: 'America/Los_Angeles',
+                slots: slots.map(slot => ({
+                    ...slot,
+                    gridNetExportKw: 0.2,
+                    cautiousGridNetExportKw: -1.5,
+                })),
+                asOf: nowSec,
+            },
+            balanceSourceTimeSec,
+            billingCycleEndSec,
+            currencyCode: 'KWD',
+            timeZone: 'America/Los_Angeles',
+            profiles: [profiles[0]],
+        });
+        expect(unsafeEval.minorUnit).toBe(0.001);
+        expect(unsafeEval.evaluations[0].comparison?.safety).toEqual({
+            kind: 'nowUnsafe',
+            periodKey: 'Peak',
+        });
+    });
+
+    it.runIf(shouldTestWasm)('classifies solar days, evaluates history checkpoints, and round-trips day ledgers', async () => {
+        const fullData = loadSolarLayoutFixture('east-west-clipped-60d.json');
+        const classified = await classifySolarDaysWasm({
+            samples: fullData.samples,
+            latitude: fullData.fixture.input.latitude,
+            longitude: fullData.fixture.input.longitude,
+            timeZone: fullData.fixture.input.timeZone,
+        });
+        expect(classified.producingDays).toBe(fullData.fixture.result.historyDays);
+        expect(classified.clearDays).toBe(fullData.fixture.result.clearDays);
+        const dayValues = Object.values(classified.days);
+        expect(dayValues.length).toBeGreaterThanOrEqual(classified.producingDays);
+        expect(dayValues.every(value => value === 'clear' || value === 'cloudy' || value === 'none')).toBe(true);
+
+        const encoded = encodeDayLedger(classified.days);
+        expect(encoded.firstDay).toBe(fullData.fixture.result.firstDay);
+        expect(decodeDayLedger(encoded.firstDay, encoded.types)).toEqual(classified.days);
+
+        const sparse = {
+            '2026-05-01': 'clear',
+            '2026-05-03': 'cloudy',
+            '2026-05-05': 'none',
+        } as const;
+        const sparseEncoded = encodeDayLedger(sparse);
+        expect(sparseEncoded).toEqual({ firstDay: '2026-05-01', types: 'c-o-n' });
+        expect(decodeDayLedger(sparseEncoded.firstDay, sparseEncoded.types)).toEqual(sparse);
+
+        const checkpoint1 = await evaluateHistoryCheckpointWasm({
+            checkedDays: 60,
+            sortedCheckedDays: 54,
+            lastAssessedCheckedDays: 0,
+            detectedTargets: null,
+            clearDays: 15,
+            producingDays: 42,
+            hasLocation: true,
+            layoutConfidence: null,
+            lastDetectionResult: null,
+            atBound: false,
+            recentDays: 14,
+            initialCheckpointDays: 90,
+        });
+        expect(checkpoint1).toEqual({
+            sortDue: true,
+            detectionDue: true,
+            reachedTargets: ['clear15'],
+            finishReason: null,
+        });
+
+        const highFinish = await evaluateHistoryCheckpointWasm({
+            checkedDays: 14,
+            sortedCheckedDays: null,
+            lastAssessedCheckedDays: 0,
+            detectedTargets: null,
+            clearDays: 0,
+            producingDays: 0,
+            hasLocation: false,
+            layoutConfidence: 'high',
+            lastDetectionResult: null,
+            atBound: false,
+            recentDays: 14,
+            initialCheckpointDays: 90,
+        });
+        expect(highFinish.finishReason).toBe('layoutAlreadyUsable');
+        expect(highFinish.sortDue).toBe(true);
+
+        const noLocation = await evaluateHistoryCheckpointWasm({
+            checkedDays: 90,
+            sortedCheckedDays: null,
+            lastAssessedCheckedDays: 0,
+            detectedTargets: null,
+            clearDays: 0,
+            producingDays: 0,
+            hasLocation: false,
+            layoutConfidence: null,
+            lastDetectionResult: null,
+            atBound: false,
+            recentDays: 14,
+            initialCheckpointDays: 90,
+        });
+        expect(noLocation.finishReason).toBe('locationNeeded');
+
+        const highDetectedFinish = await evaluateHistoryCheckpointWasm({
+            checkedDays: 60,
+            sortedCheckedDays: 60,
+            lastAssessedCheckedDays: 60,
+            detectedTargets: ['clear15', 'clear40', 'producing180'],
+            clearDays: 40,
+            producingDays: 180,
+            hasLocation: true,
+            layoutConfidence: null,
+            lastDetectionResult: {
+                status: 'detected',
+                confidence: 'high',
+                reasons: [],
+                planes: [],
+                acClipKw: null,
+                historyDays: 180,
+                clearDays: 40,
+                firstDay: '2026-01-01',
+                lastDay: '2026-06-30',
+            },
+            atBound: false,
+            recentDays: 14,
+            initialCheckpointDays: 90,
+        });
+        expect(highDetectedFinish.finishReason).toBe('layoutFound');
+        expect(highDetectedFinish.reachedTargets).toEqual(['clear15', 'clear40', 'producing180']);
+    }, 30_000);
+
+    it.runIf(shouldTestWasm)('exposes Smart Shift job metadata, car charge estimates, and structured errors', async () => {
+        const metadata = await getSmartShiftJobMetadataWasm();
+        expect(metadata.maximumCarCapacityKwh).toBe(200);
+        expect(metadata.carChargeStep).toBe(5);
+        expect(metadata.defaults.carCapacityKwh).toBe(60);
+        expect(metadata.defaultProfiles.map(profile => profile.id)).toEqual([
+            'car',
+            'dishwasher',
+            'washer',
+            'dryer',
+            'washer-dryer-combo',
+            'custom-example',
+        ]);
+        expect(metadata.jobTemplates.map(template => template.id)).toEqual([
+            'ev',
+            'dishwasher',
+            'washer',
+            'dryer',
+            'washer-dryer-combo',
+            'custom',
+        ]);
+        expect(metadata.jobSizes.map(preset => preset.size)).toEqual(['small', 'medium', 'large']);
+
+        const estimate = await estimateCarChargeWasm({
+            capacityKwh: 60,
+            initialStateOfCharge: 20,
+            targetStateOfCharge: 80,
+            chargingLevel: 'level2',
+        });
+        expect(estimate.batteryKwh).toBeCloseTo(36, 6);
+        expect(estimate.wallKwh).toBeCloseTo(40, 6);
+        expect(estimate.durationHours).toBeCloseTo(40 / 9, 6);
+
+        const snapped = await estimateCarChargeWasm({
+            capacityKwh: 60,
+            initialStateOfCharge: 22,
+            targetStateOfCharge: 78,
+            chargingLevel: 'level2',
+            snapStatesOfCharge: true,
+        });
+        expect(snapped.initialStateOfCharge).toBe(20);
+        expect(snapped.targetStateOfCharge).toBe(80);
+
+        await expect(estimateCarChargeWasm({
+            capacityKwh: -5,
+            initialStateOfCharge: 20,
+            targetStateOfCharge: 80,
+            chargingLevel: 'level2',
+        })).rejects.toMatchObject({
+            name: 'PWUsageCoreWasmError',
+            code: 'invalid_car_settings',
+        });
+
+        await expect(correctSolarForecastWasm({
+            intervals: [{ periodStart: 2000, periodEnd: 1000, powerKw: 2 }],
+            fetchedAtSec: 1000,
+            nowSec: 1000,
+            timeZone: 'UTC',
+            sameDayPastForecast: [],
+            dayAheadPastForecast: [],
+            actuals: [],
+        })).rejects.toBeInstanceOf(PWUsageCoreWasmError);
     });
 });

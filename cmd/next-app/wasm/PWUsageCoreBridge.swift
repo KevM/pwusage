@@ -14,6 +14,40 @@ private struct SiteTimeZonePayload: Decodable {
     }
 }
 
+private struct BridgeError: Error {
+    let code: String
+    let message: String
+}
+
+private struct BridgeErrorPayload: Encodable {
+    let error: String
+    let code: String
+}
+
+private func bridgeErrorPayload(for error: Error) -> BridgeErrorPayload {
+    if let bridgeError = error as? BridgeError {
+        return BridgeErrorPayload(error: bridgeError.message, code: bridgeError.code)
+    }
+    if let decodingError = error as? DecodingError {
+        return BridgeErrorPayload(error: "Invalid request JSON: \(decodingError)", code: "invalid_request")
+    }
+    if let forecastError = error as? SolarForecastError {
+        let code = switch forecastError {
+        case .duplicateInterval: "duplicate_interval"
+        case .incompleteCoverage: "incomplete_coverage"
+        case .nonFiniteValue: "non_finite_value"
+        }
+        return BridgeErrorPayload(error: "Solar forecast error: \(forecastError)", code: code)
+    }
+    if let openMeteoError = error as? OpenMeteoClientError {
+        return BridgeErrorPayload(error: "Open-Meteo error: \(openMeteoError)", code: "invalid_weather_response")
+    }
+    if let arrayError = error as? OpenMeteoArrayModel.Error {
+        return BridgeErrorPayload(error: "Array model error: \(arrayError)", code: "invalid_input")
+    }
+    return BridgeErrorPayload(error: String(describing: error), code: "bridge_error")
+}
+
 private func makeDecoder() -> JSONDecoder {
     let decoder = JSONDecoder()
     decoder.dateDecodingStrategy = .secondsSince1970
@@ -51,11 +85,13 @@ private func runJsonBridge<Request: Decodable, Response: Encodable>(
     outPtr.pointee = 0
     outBytes.pointee = 0
     do {
-        let data = Data(bytes: input, count: Int(byteCount))
+        let data = byteCount > 0 ? Data(bytes: input, count: Int(byteCount)) : Data("{}".utf8)
         let request = try makeDecoder().decode(Request.self, from: data)
         let response = try body(request)
         return try encodeResponse(response, outPtr: outPtr, outBytes: outBytes)
     } catch {
+        let payload = bridgeErrorPayload(for: error)
+        _ = try? encodeResponse(payload, outPtr: outPtr, outBytes: outBytes)
         return 1
     }
 }
@@ -70,7 +106,7 @@ func pwFree(_ pointer: UnsafeMutableRawPointer) {
     pointer.deallocate()
 }
 
-// MARK: - BillPricing
+// MARK: - BillPricing & BillOutlook
 
 private struct BillInputBucket: Decodable {
     let planName: String
@@ -108,7 +144,79 @@ func billPrice(
     }
 }
 
-// MARK: - SolarLayout
+private struct BillOutlookEvaluateRequest: Decodable {
+    let history: BillOutlookHistory
+    let context: LoadTimingForecastEstimator.PlanningContext
+    let forecast: [SolarForecastInterval]?
+    let now: Date
+    let cycleEnd: Date
+    let siteTimeZone: SiteTimeZonePayload
+}
+
+private struct BillOutlookEvaluateResponse: Encodable {
+    let points: [BillOutlookPoint]
+    let usesSolar: Bool
+    let usesHistory: Bool
+    let bestShift: BillOutlookShift?
+}
+
+@_cdecl("bill_outlook_evaluate")
+func billOutlookEvaluate(
+    _ input: UnsafeRawPointer,
+    _ byteCount: Int32,
+    _ outPtr: UnsafeMutablePointer<Int32>,
+    _ outBytes: UnsafeMutablePointer<Int32>
+) -> Int32 {
+    runJsonBridge(input, byteCount, outPtr, outBytes) { (req: BillOutlookEvaluateRequest) in
+        guard req.now.timeIntervalSince1970.isFinite,
+              req.cycleEnd.timeIntervalSince1970.isFinite,
+              req.context.asOf.timeIntervalSince1970.isFinite else {
+            throw BridgeError(code: "invalid_input", message: "Non-finite timestamp in bill outlook request")
+        }
+        let result = BillOutlook.evaluate(BillOutlook.Inputs(
+            history: req.history,
+            context: req.context,
+            forecast: req.forecast ?? [],
+            now: req.now,
+            cycleEnd: req.cycleEnd,
+            siteTimeZone: req.siteTimeZone.siteTimeZone
+        ))
+        let bestShift: BillOutlookShift? = if let end = result.points.last, end.date == req.cycleEnd {
+            BillOutlook.bestShift(projected: end, remaining: req.history.tariffTimeline)
+        } else {
+            nil
+        }
+        return BillOutlookEvaluateResponse(
+            points: result.points,
+            usesSolar: result.usesSolar,
+            usesHistory: result.usesHistory,
+            bestShift: bestShift
+        )
+    }
+}
+
+// MARK: - SolarLayout & SiteHistoryCheckpoints
+
+private func validateSolarSamples(
+    timestamps: [Double],
+    solarWh: [Double],
+    latitude: Double,
+    longitude: Double
+) throws -> [(timestamp: Date, solarWh: Double)] {
+    guard timestamps.count == solarWh.count else {
+        throw BridgeError(code: "invalid_input", message: "timestamps and solarWh must have equal length")
+    }
+    guard latitude.isFinite, (-90 ... 90).contains(latitude),
+          longitude.isFinite, (-180 ... 180).contains(longitude) else {
+        throw BridgeError(code: "invalid_input", message: "Invalid latitude or longitude")
+    }
+    guard timestamps.allSatisfy(\.isFinite), solarWh.allSatisfy(\.isFinite) else {
+        throw BridgeError(code: "non_finite_value", message: "timestamps and solarWh must contain finite numbers")
+    }
+    return zip(timestamps, solarWh).map {
+        (timestamp: Date(timeIntervalSince1970: $0), solarWh: $1)
+    }
+}
 
 private struct SolarLayoutDetectRequest: Decodable {
     let timestamps: [Double]
@@ -133,12 +241,10 @@ func solarLayoutDetect(
     _ outBytes: UnsafeMutablePointer<Int32>
 ) -> Int32 {
     runJsonBridge(input, byteCount, outPtr, outBytes) { (req: SolarLayoutDetectRequest) in
-        guard req.timestamps.count == req.solarWh.count else {
-            throw SolarForecastError.nonFiniteValue
-        }
-        let samples = zip(req.timestamps, req.solarWh).map {
-            (timestamp: Date(timeIntervalSince1970: $0), solarWh: $1)
-        }
+        let samples = try validateSolarSamples(
+            timestamps: req.timestamps, solarWh: req.solarWh,
+            latitude: req.latitude, longitude: req.longitude
+        )
         let result = try SolarLayoutDetector.detect(
             samples: samples,
             latitude: req.latitude,
@@ -177,12 +283,10 @@ func solarLayoutReadiness(
     _ outBytes: UnsafeMutablePointer<Int32>
 ) -> Int32 {
     runJsonBridge(input, byteCount, outPtr, outBytes) { (req: SolarLayoutReadinessRequest) in
-        guard req.timestamps.count == req.solarWh.count else {
-            throw SolarForecastError.nonFiniteValue
-        }
-        let samples = zip(req.timestamps, req.solarWh).map {
-            (timestamp: Date(timeIntervalSince1970: $0), solarWh: $1)
-        }
+        let samples = try validateSolarSamples(
+            timestamps: req.timestamps, solarWh: req.solarWh,
+            latitude: req.latitude, longitude: req.longitude
+        )
         let readiness = SolarLayoutDetector.readiness(
             samples: samples,
             latitude: req.latitude,
@@ -193,6 +297,132 @@ func solarLayoutReadiness(
             producingDays: readiness.producingDays,
             isReady: readiness.isReady,
             daysNeeded: readiness.daysNeeded
+        )
+    }
+}
+
+private struct SolarLayoutClassifyDaysResponse: Encodable {
+    let days: [String: SolarDayType]
+    let clearDays: Int
+    let producingDays: Int
+}
+
+@_cdecl("solar_layout_classify_days")
+func solarLayoutClassifyDays(
+    _ input: UnsafeRawPointer,
+    _ byteCount: Int32,
+    _ outPtr: UnsafeMutablePointer<Int32>,
+    _ outBytes: UnsafeMutablePointer<Int32>
+) -> Int32 {
+    runJsonBridge(input, byteCount, outPtr, outBytes) { (req: SolarLayoutReadinessRequest) in
+        let samples = try validateSolarSamples(
+            timestamps: req.timestamps, solarWh: req.solarWh,
+            latitude: req.latitude, longitude: req.longitude
+        )
+        let classification = try SolarLayoutDetector.classifyDays(
+            samples: samples,
+            latitude: req.latitude,
+            longitude: req.longitude,
+            siteTimeZone: req.siteTimeZone.siteTimeZone,
+            checkCancellation: {}
+        )
+        return SolarLayoutClassifyDaysResponse(
+            days: classification.days,
+            clearDays: classification.clearDays,
+            producingDays: classification.producingDays
+        )
+    }
+}
+
+private struct SiteHistoryCheckpointEvalRequest: Decodable {
+    let checkedDays: Int
+    let sortedCheckedDays: Int?
+    let lastAssessedCheckedDays: Int
+    let detectedTargets: [SiteHistoryCheckpoints.Target]?
+    let clearDays: Int
+    let producingDays: Int
+    let hasLocation: Bool
+    let layoutConfidence: SolarLayoutConfidence?
+    let lastDetectionResult: DetectedSolarLayout?
+    let atBound: Bool
+    let recentDays: Int
+    let initialCheckpointDays: Int
+}
+
+private struct SiteHistoryCheckpointEvalResponse: Encodable {
+    let sortDue: Bool
+    let detectionDue: Bool
+    let reachedTargets: [SiteHistoryCheckpoints.Target]
+    let finishReason: SiteHistoryFinishReason?
+}
+
+@_cdecl("site_history_checkpoint_eval")
+func siteHistoryCheckpointEval(
+    _ input: UnsafeRawPointer,
+    _ byteCount: Int32,
+    _ outPtr: UnsafeMutablePointer<Int32>,
+    _ outBytes: UnsafeMutablePointer<Int32>
+) -> Int32 {
+    runJsonBridge(input, byteCount, outPtr, outBytes) { (req: SiteHistoryCheckpointEvalRequest) in
+        guard req.checkedDays >= 0, req.clearDays >= 0, req.producingDays >= req.clearDays,
+              req.lastAssessedCheckedDays >= 0, req.recentDays >= 0, req.initialCheckpointDays >= 0 else {
+            throw BridgeError(code: "invalid_input", message: "Invalid checkpoint counts")
+        }
+        var days: [String: SolarDayType] = [:]
+        for index in 0 ..< req.clearDays { days["c\(index)"] = .clear }
+        for index in 0 ..< (req.producingDays - req.clearDays) { days["o\(index)"] = .cloudy }
+        let classification = SolarDayClassification(days: days)
+        let reachedTargets = SiteHistoryCheckpoints.Target.reached(
+            producingDays: req.producingDays,
+            clearDays: req.clearDays
+        ).sorted { $0.rawValue < $1.rawValue }
+
+        if req.layoutConfidence == .high {
+            let finished = req.checkedDays >= req.recentDays || req.atBound
+            let sortDue = finished && req.sortedCheckedDays != req.checkedDays
+            let finishReason: SiteHistoryFinishReason? = finished
+                ? (req.lastAssessedCheckedDays == 0 ? .layoutAlreadyUsable : .layoutFound)
+                : nil
+            return SiteHistoryCheckpointEvalResponse(
+                sortDue: sortDue,
+                detectionDue: false,
+                reachedTargets: reachedTargets,
+                finishReason: finishReason
+            )
+        }
+        guard req.hasLocation else {
+            let finishReason: SiteHistoryFinishReason? =
+                (!req.atBound && req.checkedDays >= req.initialCheckpointDays) ? .locationNeeded : nil
+            return SiteHistoryCheckpointEvalResponse(
+                sortDue: false,
+                detectionDue: false,
+                reachedTargets: reachedTargets,
+                finishReason: finishReason
+            )
+        }
+        let sortDue = req.atBound
+            ? true
+            : SiteHistoryCheckpoints.sortDue(checked: req.checkedDays, sortedCheckedDays: req.sortedCheckedDays)
+        let detectionDue = req.atBound
+            ? (req.producingDays >= SolarLayoutDetector.minHistoryDays
+                && req.checkedDays > req.lastAssessedCheckedDays)
+            : SiteHistoryCheckpoints.detectionDue(
+                classification,
+                checked: req.checkedDays,
+                lastAssessedCheckedDays: req.lastAssessedCheckedDays,
+                detectedTargets: req.detectedTargets
+            )
+        let detectorFinish = req.lastDetectionResult.flatMap {
+            SiteHistoryCheckpoints.finishReason($0, atBound: req.atBound)
+        }
+        let finishReason = detectorFinish
+            ?? ((!req.atBound && req.checkedDays >= req.initialCheckpointDays && req.producingDays == 0)
+                ? .noSolarProduction : nil)
+        return SiteHistoryCheckpointEvalResponse(
+            sortDue: sortDue,
+            detectionDue: detectionDue,
+            reachedTargets: reachedTargets,
+            finishReason: finishReason
         )
     }
 }
@@ -221,7 +451,7 @@ func solarForecastOpenMeteo(
 ) -> Int32 {
     runJsonBridge(input, byteCount, outPtr, outBytes) { (req: OpenMeteoForecastRequest) in
         guard req.windowEnd > req.windowStart else {
-            throw OpenMeteoClientError.invalidResponse
+            throw BridgeError(code: "invalid_window", message: "windowEnd must be greater than windowStart")
         }
         let window = DateInterval(start: req.windowStart, end: req.windowEnd)
         let intervals = try req.weather.intervals(
@@ -276,6 +506,32 @@ func solarForecastCorrect(
     _ outBytes: UnsafeMutablePointer<Int32>
 ) -> Int32 {
     runJsonBridge(input, byteCount, outPtr, outBytes) { (req: SolarForecastCorrectRequest) in
+        guard req.fetchedAt.timeIntervalSince1970.isFinite,
+              req.now.timeIntervalSince1970.isFinite else {
+            throw BridgeError(code: "invalid_input", message: "Non-finite fetchedAt or now timestamp")
+        }
+        if let acClipKw = req.acClipKw {
+            guard acClipKw.isFinite, acClipKw > 0 else {
+                throw BridgeError(code: "invalid_input", message: "acClipKw must be finite and greater than 0")
+            }
+        }
+        for interval in req.intervals {
+            guard interval.periodStart.timeIntervalSince1970.isFinite,
+                  interval.periodEnd.timeIntervalSince1970.isFinite,
+                  interval.periodStart < interval.periodEnd,
+                  interval.powerKw.isFinite, interval.powerKw >= 0,
+                  interval.cautiousPowerKw.map({ $0.isFinite && $0 >= 0 }) ?? true else {
+                throw BridgeError(
+                    code: "invalid_input",
+                    message: "Forecast intervals must have periodStart < periodEnd and finite non-negative power"
+                )
+            }
+        }
+        for entry in req.sameDayPastForecast + req.dayAheadPastForecast {
+            guard entry.hourStart.timeIntervalSince1970.isFinite, entry.energyWh.isFinite else {
+                throw BridgeError(code: "invalid_input", message: "Past forecast entries must be finite")
+            }
+        }
         let zone = req.siteTimeZone.siteTimeZone
         let sameDayMap = Dictionary(
             req.sameDayPastForecast.map { ($0.hourStart, $0.energyWh) },
@@ -318,16 +574,82 @@ private struct SmartShiftEvaluateRequest: Decodable {
     let profiles: [LoadProfile]
 }
 
+private struct SmartShiftSafetyDTO: Encodable {
+    let kind: String
+    let periodKey: String?
+
+    init(_ safety: LoadTimingForecastEstimator.Safety) {
+        switch safety {
+        case .nowSafe:
+            kind = "nowSafe"
+            periodKey = nil
+        case .nowUnsafe(let key):
+            kind = "nowUnsafe"
+            periodKey = key
+        case .noSafeStart(let key):
+            kind = "noSafeStart"
+            periodKey = key
+        }
+    }
+}
+
+private struct SmartShiftComparisonDTO: Encodable {
+    let costNow: Double
+    let recommendedStart: Date
+    let recommendedEnd: Date
+    let recommendedCost: Double
+    let savings: Double
+    let bestAlternativeSavings: Double
+    let estimatedSolarContribution: Double
+    let horizonStart: Date
+    let horizonEnd: Date
+    let evaluatedStarts: [Date]
+    let assumptions: [String]
+    let hasUnobservedBalance: Bool
+    let lanes: [LoadTimingForecastEstimator.BalanceLane]
+    let periodSwitches: [Date]
+    let projectionEnd: Date
+    let projectionEndsAtRateChange: Bool
+    let safetyEnd: Date
+    let safety: SmartShiftSafetyDTO
+    let ruledOut: LoadTimingForecastEstimator.RuledOut?
+    let usesHistory: Bool
+
+    init(_ comparison: LoadTimingForecastEstimator.Comparison) {
+        costNow = comparison.costNow
+        recommendedStart = comparison.recommendedStart
+        recommendedEnd = comparison.recommendedEnd
+        recommendedCost = comparison.recommendedCost
+        savings = comparison.savings
+        bestAlternativeSavings = comparison.bestAlternativeSavings
+        estimatedSolarContribution = comparison.estimatedSolarContribution
+        horizonStart = comparison.horizonStart
+        horizonEnd = comparison.horizonEnd
+        evaluatedStarts = comparison.evaluatedStarts
+        assumptions = comparison.assumptions
+        hasUnobservedBalance = comparison.hasUnobservedBalance
+        lanes = comparison.lanes
+        periodSwitches = comparison.periodSwitches
+        projectionEnd = comparison.projectionEnd
+        projectionEndsAtRateChange = comparison.projectionEndsAtRateChange
+        safetyEnd = comparison.safetyEnd
+        safety = SmartShiftSafetyDTO(comparison.safety)
+        ruledOut = comparison.ruledOut
+        usesHistory = comparison.usesHistory
+    }
+}
+
 private struct SmartShiftEvaluationItem: Encodable {
     let profileId: String
     let projection: LoadTimingForecastEstimator.Projection.Kind?
     let forecastUnavailableReason: LoadTimingForecastEstimator.UnavailableReason?
-    let comparison: LoadTimingForecastEstimator.Comparison?
+    let comparison: SmartShiftComparisonDTO?
     let unavailableReason: LoadTimingForecastEstimator.UnavailableReason?
 }
 
 private struct SmartShiftEvaluateResponse: Encodable {
     let evaluations: [SmartShiftEvaluationItem]
+    let minorUnit: Double
 }
 
 @_cdecl("smart_shift_evaluate")
@@ -365,10 +687,184 @@ func smartShiftEvaluate(
                 profileId: profile.id,
                 projection: evaluation.projection,
                 forecastUnavailableReason: forecastReason,
-                comparison: evaluation.result.comparison,
+                comparison: evaluation.result.comparison.map(SmartShiftComparisonDTO.init),
                 unavailableReason: evaluation.result.unavailableReason
             )
         }
-        return SmartShiftEvaluateResponse(evaluations: items)
+        return SmartShiftEvaluateResponse(
+            evaluations: items,
+            minorUnit: LoadTimingForecastEstimator.currencyMinorUnit(req.currencyCode)
+        )
+    }
+}
+
+private struct EmptyBridgeRequest: Decodable {}
+
+private struct LoadProfileDefaultsDTO: Encodable {
+    let carCapacityKwh: Double
+    let carInitialSOC: Double
+    let carTargetSOC: Double
+    let carLevel: CarChargingLevel
+    let carEnergyKwh: Double
+    let carDurationHours: Double
+    let dishwasherKwh: Double
+    let dishwasherHours: Double
+    let washerKwh: Double
+    let washerHours: Double
+    let dryerKwh: Double
+    let dryerHours: Double
+    let comboKwh: Double
+    let comboHours: Double
+    let customExampleKwh: Double
+    let customExampleHours: Double
+}
+
+private struct ProfileDraftDTO: Encodable {
+    let name: String
+    let kind: LoadProfileKind
+    let energyKwh: Double
+    let durationHours: Double
+    let carSettings: CarLoadSettings?
+    let size: JobSize?
+    let actionVerb: String?
+    let symbol: String?
+    let energyStepKwh: Double
+    let editorTitle: String
+
+    init(_ draft: ProfileDraft) {
+        name = draft.name
+        kind = draft.kind
+        energyKwh = draft.energyKwh
+        durationHours = draft.durationHours
+        carSettings = draft.carSettings
+        size = draft.size
+        actionVerb = draft.actionVerb
+        symbol = draft.symbol
+        energyStepKwh = draft.energyStepKwh
+        editorTitle = draft.editorTitle
+    }
+}
+
+private struct JobTemplateDTO: Encodable {
+    let id: String
+    let title: String
+    let subtitle: String
+    let symbol: String
+    let draft: ProfileDraftDTO
+
+    init(_ template: JobTemplate) {
+        id = template.id
+        title = template.title
+        subtitle = template.subtitle
+        symbol = template.symbol
+        draft = ProfileDraftDTO(template.draft)
+    }
+}
+
+private struct JobSizePresetDTO: Encodable {
+    let size: JobSize
+    let title: String
+    let defaultEnergyKwh: Double
+    let energyStepKwh: Double
+    let defaultDurationHours: Double
+
+    init(_ size: JobSize) {
+        self.size = size
+        title = size.title
+        defaultEnergyKwh = size.defaultEnergyKwh
+        energyStepKwh = size.energyStepKwh
+        defaultDurationHours = size.defaultDurationHours
+    }
+}
+
+private struct SmartShiftJobMetadataResponse: Encodable {
+    let defaults: LoadProfileDefaultsDTO
+    let defaultProfiles: [LoadProfile]
+    let jobTemplates: [JobTemplateDTO]
+    let jobSizes: [JobSizePresetDTO]
+    let maximumCarCapacityKwh: Double
+    let carChargeStep: Double
+}
+
+@_cdecl("smart_shift_job_metadata")
+func smartShiftJobMetadata(
+    _ input: UnsafeRawPointer,
+    _ byteCount: Int32,
+    _ outPtr: UnsafeMutablePointer<Int32>,
+    _ outBytes: UnsafeMutablePointer<Int32>
+) -> Int32 {
+    runJsonBridge(input, byteCount, outPtr, outBytes) { (_: EmptyBridgeRequest) in
+        SmartShiftJobMetadataResponse(
+            defaults: LoadProfileDefaultsDTO(
+                carCapacityKwh: LoadProfileDefaults.carCapacityKwh,
+                carInitialSOC: LoadProfileDefaults.carInitialSOC,
+                carTargetSOC: LoadProfileDefaults.carTargetSOC,
+                carLevel: LoadProfileDefaults.carLevel,
+                carEnergyKwh: LoadProfileDefaults.carEnergyKwh,
+                carDurationHours: LoadProfileDefaults.carDurationHours,
+                dishwasherKwh: LoadProfileDefaults.dishwasherKwh,
+                dishwasherHours: LoadProfileDefaults.dishwasherHours,
+                washerKwh: LoadProfileDefaults.washerKwh,
+                washerHours: LoadProfileDefaults.washerHours,
+                dryerKwh: LoadProfileDefaults.dryerKwh,
+                dryerHours: LoadProfileDefaults.dryerHours,
+                comboKwh: LoadProfileDefaults.comboKwh,
+                comboHours: LoadProfileDefaults.comboHours,
+                customExampleKwh: LoadProfileDefaults.customExampleKwh,
+                customExampleHours: LoadProfileDefaults.customExampleHours
+            ),
+            defaultProfiles: LoadProfileDefaults.defaultProfiles,
+            jobTemplates: JobTemplates.all.map(JobTemplateDTO.init),
+            jobSizes: JobSize.allCases.map(JobSizePresetDTO.init),
+            maximumCarCapacityKwh: LoadProfile.maximumCarCapacityKwh,
+            carChargeStep: CarChargeSteps.step
+        )
+    }
+}
+
+private struct SmartShiftCarEstimateRequest: Decodable {
+    let capacityKwh: Double
+    let initialStateOfCharge: Double
+    let targetStateOfCharge: Double
+    let chargingLevel: CarChargingLevel
+    let snapStatesOfCharge: Bool?
+}
+
+private struct SmartShiftCarEstimateResponse: Encodable {
+    let batteryKwh: Double
+    let wallKwh: Double
+    let durationHours: Double
+    let initialStateOfCharge: Double
+    let targetStateOfCharge: Double
+}
+
+@_cdecl("smart_shift_car_estimate")
+func smartShiftCarEstimate(
+    _ input: UnsafeRawPointer,
+    _ byteCount: Int32,
+    _ outPtr: UnsafeMutablePointer<Int32>,
+    _ outBytes: UnsafeMutablePointer<Int32>
+) -> Int32 {
+    runJsonBridge(input, byteCount, outPtr, outBytes) { (req: SmartShiftCarEstimateRequest) in
+        var settings = CarLoadSettings(
+            capacityKwh: req.capacityKwh,
+            initialStateOfCharge: req.initialStateOfCharge,
+            targetStateOfCharge: req.targetStateOfCharge,
+            chargingLevel: req.chargingLevel
+        )
+        if req.snapStatesOfCharge == true {
+            settings = CarChargeSteps.settings(settings, settingCurrent: req.initialStateOfCharge)
+            settings = CarChargeSteps.settings(settings, settingTarget: req.targetStateOfCharge)
+        }
+        guard let estimate = LoadTimingEstimator.carChargeEstimate(settings: settings) else {
+            throw BridgeError(code: "invalid_car_settings", message: "Invalid car charge settings")
+        }
+        return SmartShiftCarEstimateResponse(
+            batteryKwh: estimate.batteryKwh,
+            wallKwh: estimate.wallKwh,
+            durationHours: estimate.durationHours,
+            initialStateOfCharge: settings.initialStateOfCharge,
+            targetStateOfCharge: settings.targetStateOfCharge
+        )
     }
 }

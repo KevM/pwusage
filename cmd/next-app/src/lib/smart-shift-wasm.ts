@@ -111,6 +111,11 @@ export interface SmartShiftBalanceLaneDTO {
     projectedAfterStartNowKwh: number;
 }
 
+export type SmartShiftSafetyDTO =
+    | { kind: 'nowSafe' }
+    | { kind: 'nowUnsafe'; periodKey: string }
+    | { kind: 'noSafeStart'; periodKey: string };
+
 export interface SmartShiftComparisonDTO {
     costNow: number;
     recommendedStart: number;
@@ -129,7 +134,7 @@ export interface SmartShiftComparisonDTO {
     projectionEnd: number;
     projectionEndsAtRateChange: boolean;
     safetyEnd: number;
-    safety: Record<string, unknown>;
+    safety: SmartShiftSafetyDTO;
     ruledOut?: { start: number; cost: number; periodKey: string } | null;
     usesHistory: boolean;
 }
@@ -142,13 +147,94 @@ export interface SmartShiftEvaluationDTO {
     unavailableReason?: SmartShiftUnavailableReason | null;
 }
 
+export interface SmartShiftEvaluateOutput {
+    evaluations: SmartShiftEvaluationDTO[];
+    minorUnit: number;
+}
+
+export interface SmartShiftDefaultsDTO {
+    carCapacityKwh: number;
+    carInitialSOC: number;
+    carTargetSOC: number;
+    carLevel: 'level1' | 'level2';
+    carEnergyKwh: number;
+    carDurationHours: number;
+    dishwasherKwh: number;
+    dishwasherHours: number;
+    washerKwh: number;
+    washerHours: number;
+    dryerKwh: number;
+    dryerHours: number;
+    comboKwh: number;
+    comboHours: number;
+    customExampleKwh: number;
+    customExampleHours: number;
+}
+
+export interface SmartShiftProfileDraftDTO {
+    name: string;
+    kind: 'car' | 'appliance' | 'custom';
+    energyKwh: number;
+    durationHours: number;
+    carSettings?: SmartShiftCarSettingsDTO | null;
+    size?: 'small' | 'medium' | 'large' | null;
+    actionVerb?: string | null;
+    symbol?: string | null;
+    energyStepKwh: number;
+    editorTitle: string;
+}
+
+export interface SmartShiftJobTemplateDTO {
+    id: string;
+    title: string;
+    subtitle: string;
+    symbol: string;
+    draft: SmartShiftProfileDraftDTO;
+}
+
+export interface SmartShiftJobSizePresetDTO {
+    size: 'small' | 'medium' | 'large';
+    title: string;
+    defaultEnergyKwh: number;
+    energyStepKwh: number;
+    defaultDurationHours: number;
+}
+
+export interface SmartShiftJobMetadataDTO {
+    defaults: SmartShiftDefaultsDTO;
+    defaultProfiles: SmartShiftLoadProfileDTO[];
+    jobTemplates: SmartShiftJobTemplateDTO[];
+    jobSizes: SmartShiftJobSizePresetDTO[];
+    maximumCarCapacityKwh: number;
+    carChargeStep: number;
+}
+
+export interface SmartShiftCarEstimateInput {
+    capacityKwh: number;
+    initialStateOfCharge: number;
+    targetStateOfCharge: number;
+    chargingLevel: 'level1' | 'level2';
+    snapStatesOfCharge?: boolean;
+}
+
+export interface SmartShiftCarEstimateOutput {
+    batteryKwh: number;
+    wallKwh: number;
+    durationHours: number;
+    initialStateOfCharge: number;
+    targetStateOfCharge: number;
+}
+
 export async function evaluateSmartShiftWasm(
     input: SmartShiftEvaluateInput,
-): Promise<SmartShiftEvaluationDTO[]> {
+): Promise<SmartShiftEvaluateOutput> {
     const startSec = Math.min(input.nowSec, input.balanceSourceTimeSec ?? input.nowSec);
-    const endSec = Math.max(input.nowSec, input.billingCycleEndSec);
+    let endSec = Math.max(input.nowSec, input.billingCycleEndSec);
+    for (const interval of input.intervals ?? []) {
+        if (interval.periodEnd > endSec) endSec = interval.periodEnd;
+    }
     const siteTimeZone = buildSiteTimeZone(input.timeZone, startSec, endSec);
-    const response = await callPWUsageCoreJson<unknown, { evaluations: SmartShiftEvaluationDTO[] }>(
+    return callPWUsageCoreJson<unknown, SmartShiftEvaluateOutput>(
         'smart_shift_evaluate',
         {
             now: input.nowSec,
@@ -163,5 +249,23 @@ export async function evaluateSmartShiftWasm(
             profiles: input.profiles,
         },
     );
-    return response.evaluations;
+}
+
+export async function getSmartShiftJobMetadataWasm(): Promise<SmartShiftJobMetadataDTO> {
+    return callPWUsageCoreJson<Record<string, never>, SmartShiftJobMetadataDTO>(
+        'smart_shift_job_metadata',
+        {},
+    );
+}
+
+export async function estimateCarChargeWasm(
+    input: SmartShiftCarEstimateInput,
+): Promise<SmartShiftCarEstimateOutput> {
+    return callPWUsageCoreJson('smart_shift_car_estimate', {
+        capacityKwh: input.capacityKwh,
+        initialStateOfCharge: input.initialStateOfCharge,
+        targetStateOfCharge: input.targetStateOfCharge,
+        chargingLevel: input.chargingLevel,
+        snapStatesOfCharge: input.snapStatesOfCharge ?? false,
+    });
 }
