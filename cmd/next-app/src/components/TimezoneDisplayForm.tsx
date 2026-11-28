@@ -39,7 +39,6 @@ export function TimezoneDisplayForm({ siteId, initialMode }: TimezoneDisplayForm
                 <div className="flex gap-6">
                     <Label className="inline-flex items-center cursor-pointer font-normal">
                         <Radio
-                            name="displayMode"
                             value="SITE"
                             checked={currentMode === 'SITE'}
                             onChange={() => handleSubmit('SITE')}
@@ -48,7 +47,6 @@ export function TimezoneDisplayForm({ siteId, initialMode }: TimezoneDisplayForm
                     </Label>
                     <Label className="inline-flex items-center cursor-pointer font-normal">
                         <Radio
-                            name="displayMode"
                             value="BROWSER"
                             checked={currentMode === 'BROWSER'}
                             onChange={() => handleSubmit('BROWSER')}

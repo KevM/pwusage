@@ -3,6 +3,7 @@
 import { useId, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
+import { Radio } from '@/components/ui/Radio';
 import type { ReservePlan } from '@/lib/battery-hold-rules';
 import { holdReserveText } from './battery-hold-format';
 
@@ -59,7 +60,7 @@ export function ConfirmHoldModal({ soc, plan, busy = false, onConfirm, onClose }
           <div className="flex gap-2">
             {([80, 100] as const).map(v => (
               <label key={v} className={`flex-1 cursor-pointer rounded-md border px-3 py-2 text-sm text-center has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary ${reserveChoice === v ? 'border-primary bg-primary/10 font-semibold' : 'border-gray-300 dark:border-gray-600'}`}>
-                <input tabIndex={0} type="radio" name="reserve" className="sr-only" checked={reserveChoice === v} onChange={() => setReserveChoice(v)} />
+                <Radio className="sr-only" checked={reserveChoice === v} onChange={() => setReserveChoice(v)} />
                 {holdReserveText(v)}
               </label>
             ))}
@@ -70,11 +71,11 @@ export function ConfirmHoldModal({ soc, plan, busy = false, onConfirm, onClose }
       <fieldset className="mb-4">
         <legend className="text-sm font-medium mb-2">Duration</legend>
         <label className={`flex items-center gap-2 rounded-md border px-3 py-2 text-sm mb-2 cursor-pointer ${mode === 'auto' ? 'border-primary bg-primary/10' : 'border-gray-300 dark:border-gray-600'}`}>
-          <input tabIndex={0} type="radio" name="mode" checked={mode === 'auto'} onChange={() => setMode('auto')} />
+          <Radio checked={mode === 'auto'} onChange={() => setMode('auto')} />
           Until the job finishes (detected automatically)
         </label>
         <label className={`flex items-center gap-2 rounded-md border px-3 py-2 text-sm cursor-pointer ${mode === 'timer' ? 'border-primary bg-primary/10' : 'border-gray-300 dark:border-gray-600'}`}>
-          <input tabIndex={0} type="radio" name="mode" checked={mode === 'timer'} onChange={() => setMode('timer')} />
+          <Radio checked={mode === 'timer'} onChange={() => setMode('timer')} />
           For a set time
         </label>
 

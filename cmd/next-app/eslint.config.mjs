@@ -38,6 +38,9 @@ const eslintConfig = defineConfig([
       }, {
         selector: "JSXOpeningElement[name.name='input']:has(JSXAttribute[name.name='type'][value.value=/^(button|submit|reset|checkbox|radio|range|file)$/]):not(:has(JSXAttribute[name.name='tabIndex']))",
         message: "Safari skips this input type on Tab without an explicit tabIndex. Add tabIndex={0}.",
+      }, {
+        selector: "JSXOpeningElement[name.name='input']:has(JSXAttribute[name.name='type'][value.value='radio'])",
+        message: "Use Radio from @/components/ui/Radio so Tab reaches every option.",
       }],
       // Markdown links need the same tabIndex; ui/Markdown adds it.
       "no-restricted-imports": ["error", { paths: [{ name: "react-markdown", message: "Use @/components/ui/Markdown." }] }],

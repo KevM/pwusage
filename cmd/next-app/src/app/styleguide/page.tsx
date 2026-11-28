@@ -473,15 +473,15 @@ export default function StyleGuidePage() {
                             <Label>Radio Buttons</Label>
                             <div className="flex gap-4">
                                 <Label className="flex items-center gap-2 cursor-pointer font-normal">
-                                    <Radio name="style-guide-radio" defaultChecked />
+                                    <Radio defaultChecked />
                                     <span>Option A</span>
                                 </Label>
                                 <Label className="flex items-center gap-2 cursor-pointer font-normal">
-                                    <Radio name="style-guide-radio" />
+                                    <Radio />
                                     <span>Option B</span>
                                 </Label>
                                 <Label className="flex items-center gap-2 cursor-not-allowed opacity-50 font-normal">
-                                    <Radio name="style-guide-radio-disabled" disabled />
+                                    <Radio disabled />
                                     <span>Disabled</span>
                                 </Label>
                             </div>

@@ -84,6 +84,8 @@ npm run build
   - Safari skips links, buttons, checkboxes, radios, sliders and file inputs on Tab without an
     explicit `tabIndex={0}`. `ui/Button`, `ui/Form` and `ui/Tabs` set it; lint requires it on raw
     elements, and Markdown renders through `ui/Markdown`.
+  - Radios use `ui/Radio` in a `<fieldset>`, controlled. It names each one uniquely so Tab reaches
+    every option.
   - Modals use `ui/Dialog`; menus and popovers close with `useEscapeKey`.
   - Toggle buttons carry `aria-pressed`; drag actions have a button equivalent.
   - `npm run lint` enforces the mouse-only and nested-button cases;

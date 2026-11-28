@@ -16,6 +16,7 @@ vi.mock('@/app/site/[id]/settings/actions', () => ({
 
 import { BillDateNav } from './BillDateNav';
 import { BillingStartDayForm } from './BillingStartDayForm';
+import { AccountDeleteForm } from './account/AccountDeleteForm';
 import { Footer } from './Footer';
 import { Connections } from './site/Connections';
 import { Checkbox } from './ui/Form';
@@ -114,6 +115,20 @@ describe('everything stays in the tab order', () => {
         ['footer', <Footer key="h" />],
     ])('Safari tabs to every control in the %s', (_name, element) => {
         expect(skippedBySafari(html(element))).toEqual([]);
+    });
+
+    // A radio group is one Tab stop, and Safari counts unnamed radios as one group,
+    // so each radio needs a name of its own.
+    it.each([
+        ['Battery Saver', <ConfirmHoldModal key="a" soc={90} plan={planReserve(90)} onConfirm={noop} onClose={noop} />, 4],
+        ['timezone', <TimezoneDisplayForm key="b" siteId="1" initialMode="SITE" />, 2],
+        ['account deletion', <AccountDeleteForm key="c" sharedSites={[{ id: '1', name: 'Home', otherMembers: ['a@b.c'] }]} />, 2],
+    ])('Tab reaches every %s radio', (_name, element, count) => {
+        const radios = html(element).match(/<input[^>]*type="radio"[^>]*>/g) ?? [];
+        expect(radios).toHaveLength(count);
+        const names = radios.map(radio => /\sname="([^"]+)"/.exec(radio)?.[1]);
+        expect(names).not.toContain(undefined);
+        expect(new Set(names).size).toBe(count);
     });
 
     it('keeps an unavailable Button focusable', () => {

@@ -35,20 +35,8 @@ export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttrib
 );
 Select.displayName = 'Select';
 
-export const Radio = React.forwardRef<HTMLInputElement, Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'>>(
-    ({ className = '', ...props }, ref) => {
-        return (
-            <input
-                tabIndex={0}
-                type="radio"
-                className={`h-4 w-4 rounded-full border border-gray-300 dark:border-slate-700 text-primary focus:ring-primary focus:ring-offset-2 dark:bg-slate-800 dark:ring-offset-slate-900 dark:checked:bg-primary transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
-                ref={ref}
-                {...props}
-            />
-        );
-    }
-);
-Radio.displayName = 'Radio';
+// A client component: it handles keys.
+export { Radio } from './Radio';
 
 export const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttributes<HTMLTextAreaElement>>(
     ({ className = '', ...props }, ref) => {

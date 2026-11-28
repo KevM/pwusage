@@ -47,7 +47,6 @@ export function AccountDeleteForm({ sharedSites = [] }: { sharedSites?: SharedSi
                     <p className="text-sm">Also has access: {site.otherMembers.join(', ')}</p>
                     <label className="flex items-start gap-2 text-sm">
                         <Radio
-                            name={`site-${site.id}`}
                             checked={!deleteIds.has(site.id)}
                             onChange={() => setDeleteIds(prev => { const next = new Set(prev); next.delete(site.id); return next; })}
                         />
@@ -55,7 +54,6 @@ export function AccountDeleteForm({ sharedSites = [] }: { sharedSites?: SharedSi
                     </label>
                     <label className="flex items-start gap-2 text-sm">
                         <Radio
-                            name={`site-${site.id}`}
                             checked={deleteIds.has(site.id)}
                             onChange={() => setDeleteIds(prev => new Set(prev).add(site.id))}
                         />
