@@ -1,12 +1,17 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
-import type { SiteHistoryOnboardingRow } from '@/lib/history-onboarding-repo';
+import type { SiteHistoryOnboardingRow, StoredHistorySummary } from '@/lib/history-onboarding-repo';
+import { siteSettingsHref } from '@/lib/site-settings';
 import type { SiteSolarLayoutRow } from '@/lib/solar-layout-repo';
-import { SolarSystemCompass, type SolarSystemPresentation } from '@/lib/solar-system-presentation';
+import {
+  formatDaysCount,
+  SolarSystemCompass,
+  type SolarSystemPresentation,
+} from '@/lib/solar-system-presentation';
 import { HomeLocationPicker } from './HomeLocationPicker';
 import { ManualSolarLayoutDialog } from './ManualSolarLayoutDialog';
 import { SolarDayStrip } from './SolarDayStrip';
@@ -14,6 +19,7 @@ import { SolarDayStrip } from './SolarDayStrip';
 interface SolarSystemResponse {
   onboarding: SiteHistoryOnboardingRow | null;
   solarLayout: SiteSolarLayoutRow | null;
+  storedHistory?: StoredHistorySummary | null;
   presentation: SolarSystemPresentation;
 }
 
@@ -27,6 +33,7 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
   const [restarting, setRestarting] = useState(false);
   const [clearingManual, setClearingManual] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const stepTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -47,6 +54,93 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
       active = false;
     };
   }, [siteId]);
+
+  const onboardingStatus = data?.onboarding?.status ?? null;
+  const isOnboardingActive = onboardingStatus === 'active' || onboardingStatus === 'running';
+
+  // Drive foreground /step progress directly while this settings page is open and onboarding is active.
+  useEffect(() => {
+    if (!isOnboardingActive) {
+      if (stepTimerRef.current) {
+        clearTimeout(stepTimerRef.current);
+        stepTimerRef.current = null;
+      }
+      return;
+    }
+
+    let cancelled = false;
+    const clearTimer = () => {
+      if (stepTimerRef.current) {
+        clearTimeout(stepTimerRef.current);
+        stepTimerRef.current = null;
+      }
+    };
+
+    const scheduleNext = (delayMs: number) => {
+      clearTimer();
+      stepTimerRef.current = setTimeout(() => {
+        if (!cancelled) void stepOnce();
+      }, delayMs);
+    };
+
+    const stepOnce = async () => {
+      if (cancelled || document.visibilityState !== 'visible') return;
+      try {
+        const res = await fetch(`/api/site/${siteId}/onboarding/step`, {
+          method: 'POST',
+          credentials: 'include',
+        });
+        if (cancelled) return;
+        const json = (await res.json()) as SolarSystemResponse & {
+          outcome?: string;
+          retryAfterSeconds?: number;
+        };
+        if (json.presentation) {
+          setData({
+            onboarding: json.onboarding,
+            solarLayout: json.solarLayout,
+            storedHistory: json.storedHistory,
+            presentation: json.presentation,
+          });
+        }
+        if (res.status === 529 || json.outcome === 'rate_limited') {
+          scheduleNext(Math.max(json.retryAfterSeconds ?? 60, 5) * 1000);
+          return;
+        }
+        if (json.outcome === 'leased') {
+          scheduleNext(3_000);
+          return;
+        }
+        if (json.outcome === 'waiting' && json.onboarding?.nextAttemptAt) {
+          const untilMs = new Date(json.onboarding.nextAttemptAt).getTime() - Date.now();
+          scheduleNext(Math.max(untilMs, 5_000));
+          return;
+        }
+        if (json.onboarding?.status === 'active' || json.onboarding?.status === 'running') {
+          scheduleNext(200);
+        }
+      } catch {
+        if (!cancelled) scheduleNext(10_000);
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void stepOnce();
+      } else {
+        clearTimer();
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    scheduleNext(250);
+
+    return () => {
+      cancelled = true;
+      clearTimer();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [siteId, isOnboardingActive]);
 
   const handleRestart = async () => {
     setRestarting(true);
@@ -83,6 +177,10 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
   const presentation = data?.presentation ?? null;
   const solarLayout = data?.solarLayout ?? null;
   const effective = presentation?.effectiveLayout ?? null;
+  const progressPct =
+    presentation && presentation.checkedDays > 0
+      ? Math.min(100, Math.round((presentation.checkedDays / 365) * 100))
+      : 0;
 
   return (
     <Card id="solar-system">
@@ -113,13 +211,59 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
 
               {presentation.action === 'reconnectTesla' && (
                 <div>
-                  <Link href={`/login?callback=${encodeURIComponent(`/site/${siteId}?view=settings#solar-system`)}`} prefetch={false}>
+                  <Link
+                    href={`/login?callback=${encodeURIComponent(siteSettingsHref(siteId, 'solar-system'))}`}
+                    prefetch={false}
+                  >
                     <Button variant="outline" size="sm">Reconnect Tesla</Button>
                   </Link>
                 </div>
               )}
 
-              <SolarDayStrip days={presentation.days} countsText={presentation.countsText} />
+              {/* Always-visible loaded history summary */}
+              <div className="rounded-lg border border-gray-200 dark:border-slate-800 bg-gray-50/70 dark:bg-slate-900/50 p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <p className="text-sm font-medium text-gray-900 dark:text-white tabular-nums">
+                    {presentation.downloadedDays > 0
+                      ? `${formatDaysCount(presentation.downloadedDays)} of history loaded`
+                      : 'No energy history loaded yet'}
+                  </p>
+                  {presentation.historyRangeText ? (
+                    <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">
+                      {presentation.historyRangeText}
+                    </span>
+                  ) : null}
+                </div>
+
+                {presentation.isOnboardingActive ? (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-xs text-gray-600 dark:text-gray-300">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-blue-600 motion-reduce:animate-none dark:bg-blue-400" />
+                        Loading history…
+                      </span>
+                      <span className="tabular-nums">
+                        {formatDaysCount(presentation.checkedDays)} checked
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-slate-800">
+                      <div
+                        className="h-full rounded-full bg-blue-600 transition-all duration-300 dark:bg-blue-500"
+                        style={{ width: `${Math.max(4, progressPct)}%` }}
+                      />
+                    </div>
+                  </div>
+                ) : null}
+
+                <SolarDayStrip
+                  days={presentation.days}
+                  countsText={
+                    presentation.producingDays > 0
+                      ? `${presentation.clearDays.toLocaleString('en-US')} clear · ${presentation.producingDays.toLocaleString('en-US')} producing days classified`
+                      : ''
+                  }
+                />
+              </div>
 
               {effective && (
                 <div className="rounded-lg border border-gray-200 dark:border-slate-800 p-4 space-y-2">
@@ -135,7 +279,7 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
                     {effective.planes.map((plane, idx) => (
                       <li key={idx}>
                         {plane.label ? `${plane.label} · ` : ''}
-                        {plane.dcKwp.toFixed(1)} kW · {SolarSystemCompass.abbreviation(plane.azimuth)} ({Math.round(plane.azimuth)}°) · {Math.round(plane.tilt)}° tilt
+                        {plane.dcKwp.toFixed(1)} kW · {SolarSystemCompass.abbreviation(plane.azimuth)} ({Math.round(plane.azimuth)}°) · {Number(plane.tilt.toFixed(1))}° tilt
                       </li>
                     ))}
                   </ul>

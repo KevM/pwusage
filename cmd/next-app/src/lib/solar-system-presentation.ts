@@ -1,4 +1,4 @@
-import type { SiteHistoryOnboardingRow } from './history-onboarding-repo';
+import type { SiteHistoryOnboardingRow, StoredHistorySummary } from './history-onboarding-repo';
 import type { ManualSolarLayout, SiteSolarLayoutRow } from './solar-layout-repo';
 import type { DetectedSolarLayoutDTO, DetectedSolarPlane, SolarDayType } from './solar-layout-wasm';
 
@@ -66,6 +66,9 @@ export interface SolarSystemPresentation {
   bannerTitle: string;
   bannerDetailText: string;
   downloadedDays: number;
+  checkedDays: number;
+  historyRangeText: string;
+  isOnboardingActive: boolean;
   producingDays: number;
   clearDays: number;
   days: SolarSystemDayItem[];
@@ -230,14 +233,48 @@ function resolvePhase(params: {
   return 'unavailable';
 }
 
+function parseIsoDayUtc(day: string | null | undefined): number | null {
+  if (!day) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!match) return null;
+  return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+}
+
+function formatHistoryDate(day: string, includeYear: boolean): string {
+  const ms = parseIsoDayUtc(day);
+  if (ms === null) return day;
+  return new Date(ms).toLocaleDateString('en-US', {
+    timeZone: 'UTC',
+    month: 'short',
+    day: 'numeric',
+    ...(includeYear ? { year: 'numeric' } : {}),
+  });
+}
+
+function buildHistoryRangeText(earliestDay: string | null, latestDay: string | null): string {
+  if (!earliestDay || !latestDay) return '';
+  if (earliestDay === latestDay) return formatHistoryDate(earliestDay, true);
+  const sameYear = earliestDay.slice(0, 4) === latestDay.slice(0, 4);
+  return `${formatHistoryDate(earliestDay, !sameYear)} – ${formatHistoryDate(latestDay, true)}`;
+}
+
+function computeCheckedDays(onboarding: SiteHistoryOnboardingRow | null): number {
+  if (!onboarding) return 0;
+  const startMs = parseIsoDayUtc(onboarding.oldestChecked);
+  const endMs = parseIsoDayUtc(onboarding.checkedUntil);
+  if (startMs === null || endMs === null || endMs <= startMs) return 0;
+  return Math.round((endMs - startMs) / 86_400_000);
+}
+
 export function buildSolarSystemPresentation(params: {
   onboarding: SiteHistoryOnboardingRow | null;
   solarLayout: SiteSolarLayoutRow | null;
+  storedHistory?: StoredHistorySummary | null;
   userRetryAfter?: Date | null;
   now?: Date;
   timeZone?: string;
 }): SolarSystemPresentation {
-  const { onboarding, solarLayout } = params;
+  const { onboarding, solarLayout, storedHistory } = params;
   const now = params.now ?? new Date();
   const timeZone = params.timeZone ?? 'UTC';
   const userRetryAfter = params.userRetryAfter ?? null;
@@ -249,7 +286,11 @@ export function buildSolarSystemPresentation(params: {
     .sort()
     .map(day => ({ day, type: ledgerMap[day] ?? null }));
 
-  const downloadedDays = Math.max(onboarding?.daysWithData ?? 0, days.length);
+  const downloadedDays = Math.max(storedHistory?.storedDays ?? 0, onboarding?.daysWithData ?? 0, days.length);
+  const checkedDays = computeCheckedDays(onboarding);
+  const earliestDay = storedHistory?.earliestDay ?? days[0]?.day ?? null;
+  const latestDay = storedHistory?.latestDay ?? days[days.length - 1]?.day ?? null;
+  const historyRangeText = buildHistoryRangeText(earliestDay, latestDay);
   const producingDays = onboarding?.producingDays ?? days.filter(d => d.type === 'clear' || d.type === 'cloudy').length;
   const clearDays = onboarding?.clearDays ?? days.filter(d => d.type === 'clear').length;
   const countsText = buildCountsText(downloadedDays, producingDays, clearDays);
@@ -384,6 +425,9 @@ export function buildSolarSystemPresentation(params: {
     bannerTitle: 'Found your solar system',
     bannerDetailText,
     downloadedDays,
+    checkedDays,
+    historyRangeText,
+    isOnboardingActive: isActive,
     producingDays,
     clearDays,
     days,

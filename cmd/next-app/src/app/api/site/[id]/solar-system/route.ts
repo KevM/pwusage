@@ -28,10 +28,13 @@ export function GET(req: NextRequest, context: { params: Promise<{ id: string }>
     const layoutRepo = new SolarLayoutRepo();
     const ackReveal = req.nextUrl.searchParams.get('ackReveal') === '1';
 
-    const [onboarding, initialLayout, userRetryAfter] = await Promise.all([
+    const [onboarding, initialLayout, userRetryAfter, storedHistory] = await Promise.all([
       onboardingRepo.getBySiteId(siteId),
       layoutRepo.getBySiteId(siteId),
       onboardingRepo.getUserHistoryRetryAfter(site.token_owner_id ?? site.user_id),
+      typeof onboardingRepo.getStoredHistorySummary === 'function'
+        ? onboardingRepo.getStoredHistorySummary(siteId, site.timezone)
+        : Promise.resolve(null),
     ]);
 
     let solarLayout = initialLayout;
@@ -43,10 +46,11 @@ export function GET(req: NextRequest, context: { params: Promise<{ id: string }>
     const presentation = buildSolarSystemPresentation({
       onboarding,
       solarLayout,
+      storedHistory,
       userRetryAfter,
       timeZone: site.timezone,
     });
 
-    return json({ onboarding, solarLayout, presentation }, 200);
+    return json({ onboarding, solarLayout, storedHistory, presentation }, 200);
   })(req);
 }

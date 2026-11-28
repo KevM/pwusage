@@ -37,12 +37,17 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
       return json({ error: 'Site not found' }, 404);
     }
 
-    const userRetryAfter = await new HistoryOnboardingRepo().getUserHistoryRetryAfter(
-      site.token_owner_id ?? site.user_id,
-    );
+    const onboardingRepo = new HistoryOnboardingRepo();
+    const [userRetryAfter, storedHistory] = await Promise.all([
+      onboardingRepo.getUserHistoryRetryAfter(site.token_owner_id ?? site.user_id),
+      typeof onboardingRepo.getStoredHistorySummary === 'function'
+        ? onboardingRepo.getStoredHistorySummary(siteId, site.timezone)
+        : Promise.resolve(null),
+    ]);
     const presentation = buildSolarSystemPresentation({
       onboarding: step.onboarding,
       solarLayout: step.layout,
+      storedHistory,
       userRetryAfter: step.outcome === 'rate_limited' ? step.retryAt : userRetryAfter,
       timeZone: site.timezone,
     });

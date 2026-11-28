@@ -32,19 +32,23 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
     const onboardingRepo = new HistoryOnboardingRepo();
     const layoutRepo = new SolarLayoutRepo();
     const siteToday = formatSiteDate(new Date(), site.timezone);
-    const [onboarding, solarLayout, userRetryAfter] = await Promise.all([
+    const [onboarding, solarLayout, userRetryAfter, storedHistory] = await Promise.all([
       onboardingRepo.restart(siteId, siteToday),
       layoutRepo.getBySiteId(siteId),
       onboardingRepo.getUserHistoryRetryAfter(site.token_owner_id ?? site.user_id),
+      typeof onboardingRepo.getStoredHistorySummary === 'function'
+        ? onboardingRepo.getStoredHistorySummary(siteId, site.timezone)
+        : Promise.resolve(null),
     ]);
 
     const presentation = buildSolarSystemPresentation({
       onboarding,
       solarLayout,
+      storedHistory,
       userRetryAfter,
       timeZone: site.timezone,
     });
 
-    return json({ onboarding, solarLayout, presentation }, 200);
+    return json({ onboarding, solarLayout, storedHistory, presentation }, 200);
   })(req);
 }

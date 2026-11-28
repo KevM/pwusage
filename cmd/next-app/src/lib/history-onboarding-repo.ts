@@ -1,6 +1,13 @@
 import { pool } from './db';
+import { formatSiteDate } from './date-utils';
 import { siteConnectionUserSql } from './site-outage-sql';
 import type { SiteHistoryTarget, SolarLayoutHistoryOutlook } from './solar-layout-wasm';
+
+export interface StoredHistorySummary {
+  storedDays: number;
+  earliestDay: string | null;
+  latestDay: string | null;
+}
 
 export type OnboardingStatus = 'active' | 'running' | 'paused' | 'finished';
 export type OnboardingPauseReason = 'reconnect_tesla' | 'sign_in';
@@ -401,5 +408,29 @@ export class HistoryOnboardingRepo {
        WHERE id = $1`,
       [userId, retryAt],
     );
+  }
+
+  async getStoredHistorySummary(siteId: string, timeZone: string): Promise<StoredHistorySummary> {
+    const res = await pool.query<{
+      stored_days: number | string | null;
+      earliest_day: Date | string | null;
+      latest_day: Date | string | null;
+    }>(
+      `SELECT
+         COUNT(*) FILTER (WHERE status IS NOT NULL AND status <> 'empty')::int AS stored_days,
+         MIN(day_start) FILTER (WHERE status IS NOT NULL AND status <> 'empty') AS earliest_day,
+         MAX(day_start) FILTER (WHERE status IS NOT NULL AND status <> 'empty') AS latest_day
+       FROM "EnergyDayArchive"
+       WHERE site_id = $1`,
+      [siteId],
+    );
+    const row = res.rows[0];
+    const earliestDate = toNullableDate(row?.earliest_day);
+    const latestDate = toNullableDate(row?.latest_day);
+    return {
+      storedDays: Number(row?.stored_days ?? 0),
+      earliestDay: earliestDate ? formatSiteDate(earliestDate, timeZone) : null,
+      latestDay: latestDate ? formatSiteDate(latestDate, timeZone) : null,
+    };
   }
 }

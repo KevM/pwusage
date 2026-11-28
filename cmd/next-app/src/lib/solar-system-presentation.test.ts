@@ -144,4 +144,36 @@ describe('solar-system-presentation', () => {
       planes: [{ label: undefined, dcKwp: 4.8, azimuth: 195, tilt: 25, isManual: true }],
     });
   });
+
+  it('surfaces stored EnergyDayArchive counts and date range even when onboarding has not run yet', () => {
+    const pres = buildSolarSystemPresentation({
+      onboarding: null,
+      solarLayout: makeLayout(),
+      storedHistory: {
+        storedDays: 142,
+        earliestDay: '2026-07-09',
+        latestDay: '2026-11-28',
+      },
+    });
+    expect(pres.downloadedDays).toBe(142);
+    expect(pres.historyRangeText).toBe('Jul 9 – Nov 28, 2026');
+    expect(pres.countsText).toBe('142 days downloaded');
+    expect(pres.checkedDays).toBe(0);
+    expect(pres.isOnboardingActive).toBe(false);
+  });
+
+  it('computes checkedDays and active progress when onboarding is running', () => {
+    const pres = buildSolarSystemPresentation({
+      onboarding: makeOnboarding({ checkedUntil: '2026-11-28', oldestChecked: '2026-10-29', status: 'active' }),
+      solarLayout: makeLayout(),
+      storedHistory: {
+        storedDays: 30,
+        earliestDay: '2026-10-29',
+        latestDay: '2026-11-28',
+      },
+    });
+    expect(pres.checkedDays).toBe(30);
+    expect(pres.isOnboardingActive).toBe(true);
+    expect(pres.downloadedDays).toBe(30);
+  });
 });
