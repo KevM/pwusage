@@ -150,7 +150,7 @@ export function ManualSolarLayoutDialog({
                   <Label className="text-xs">Inverter AC kW (optional)</Label>
                   <Input
                     type="number"
-                    step="0.1"
+                    step="any"
                     min="0.1"
                     value={sys.inverterAcKw ?? ''}
                     onChange={(e) => {
@@ -190,6 +190,7 @@ export function ManualSolarLayoutDialog({
                         <Label className="text-xs">Panels</Label>
                         <Input
                           type="number"
+                          step="1"
                           min="1"
                           required
                           value={face.panelCount}
@@ -202,6 +203,7 @@ export function ManualSolarLayoutDialog({
                         <Label className="text-xs">Watts each</Label>
                         <Input
                           type="number"
+                          step="any"
                           min="1"
                           required
                           value={face.panelWatts}
@@ -214,6 +216,7 @@ export function ManualSolarLayoutDialog({
                         <Label className="text-xs">Azimuth (°)</Label>
                         <Input
                           type="number"
+                          step="any"
                           min="0"
                           max="360"
                           placeholder="180"
@@ -229,6 +232,7 @@ export function ManualSolarLayoutDialog({
                         <Label className="text-xs">Tilt (°)</Label>
                         <Input
                           type="number"
+                          step="any"
                           min="0"
                           max="90"
                           placeholder="20"
