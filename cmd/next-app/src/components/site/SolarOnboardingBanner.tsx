@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
+import { createOnboardingRefreshNotifier } from '@/lib/onboarding-refresh-notifier';
 import { siteSettingsHref } from '@/lib/site-settings';
 import type { SiteHistoryOnboardingRow } from '@/lib/history-onboarding-repo';
 import type { SiteSolarLayoutRow } from '@/lib/solar-layout-repo';
@@ -28,7 +30,12 @@ export function shouldStepOnboardingOnLoad(
   return onboarding.status === 'active' || onboarding.status === 'running';
 }
 
+/** Steps closer together than this count as one burst of imports. */
+const MORE_STEPS_SOON_MS = 5_000;
+const REFRESH_INTERVAL_MS = 30_000;
+
 export function SolarOnboardingBanner({ siteId }: SolarOnboardingBannerProps) {
+  const router = useRouter();
   const [state, setState] = useState<SolarSystemResponse | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -36,6 +43,13 @@ export function SolarOnboardingBanner({ siteId }: SolarOnboardingBannerProps) {
 
   useEffect(() => {
     let cancelled = false;
+    // Onboarding imports older history that DataSyncer never reports, so refresh
+    // the server-rendered views (Bill Outlook, Smart Shift) as it lands.
+    const notifier = createOnboardingRefreshNotifier({
+      minIntervalMs: REFRESH_INTERVAL_MS,
+      now: () => Date.now(),
+      refresh: () => router.refresh(),
+    });
 
     const clearTimer = () => {
       if (timerRef.current) {
@@ -72,22 +86,22 @@ export function SolarOnboardingBanner({ siteId }: SolarOnboardingBannerProps) {
           presentation: json.presentation,
         });
 
+        let nextDelayMs: number | null = null;
         if (res.status === 529 || json.outcome === 'rate_limited') {
-          const waitSec = Math.max(json.retryAfterSeconds ?? 60, 5);
-          scheduleNext(waitSec * 1000);
-          return;
-        }
-        if (json.outcome === 'leased') {
-          scheduleNext(4_000);
-          return;
-        }
-        if (json.outcome === 'waiting' && json.onboarding?.nextAttemptAt) {
+          nextDelayMs = Math.max(json.retryAfterSeconds ?? 60, 5) * 1000;
+        } else if (json.outcome === 'leased') {
+          nextDelayMs = 4_000;
+        } else if (json.outcome === 'waiting' && json.onboarding?.nextAttemptAt) {
           const untilMs = new Date(json.onboarding.nextAttemptAt).getTime() - Date.now();
-          scheduleNext(Math.max(untilMs, 5_000));
-          return;
+          nextDelayMs = Math.max(untilMs, 5_000);
+        } else if (json.onboarding?.status === 'active' || json.onboarding?.status === 'running') {
+          nextDelayMs = 150;
         }
-        if (json.onboarding?.status === 'active' || json.onboarding?.status === 'running') {
-          scheduleNext(150);
+        notifier.observe(json.onboarding, {
+          moreStepsSoon: nextDelayMs !== null && nextDelayMs < MORE_STEPS_SOON_MS,
+        });
+        if (nextDelayMs !== null) {
+          scheduleNext(nextDelayMs);
         }
       } catch {
         if (!cancelled) {
@@ -105,6 +119,7 @@ export function SolarOnboardingBanner({ siteId }: SolarOnboardingBannerProps) {
         const json = (await res.json()) as SolarSystemResponse;
         statusRef.current = json.onboarding?.status ?? null;
         setState(json);
+        notifier.observe(json.onboarding, { moreStepsSoon: true });
         if (shouldStepOnboardingOnLoad(json.onboarding, json.presentation)) {
           void stepOnce();
         }
@@ -132,7 +147,7 @@ export function SolarOnboardingBanner({ siteId }: SolarOnboardingBannerProps) {
       clearTimer();
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [siteId]);
+  }, [siteId, router]);
 
   if (dismissed || !state?.presentation.showsBanner) {
     return null;
