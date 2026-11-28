@@ -87,6 +87,8 @@ npm run build
   - Radios use `ui/Radio` in a `<fieldset>`, controlled. It names each one uniquely so Tab reaches
     every option.
   - Modals use `ui/Dialog`; menus and popovers close with `useEscapeKey`.
+  - A select or date field that navigates or loads on change uses `useDeferredCommit`, so arrowing
+    or typing waits for Enter or leaving the field.
   - Toggle buttons carry `aria-pressed`; drag actions have a button equivalent.
   - `npm run lint` enforces the mouse-only and nested-button cases;
     `src/components/keyboard-access.test.tsx` covers names and tab order.
