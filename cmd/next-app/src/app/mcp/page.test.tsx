@@ -10,7 +10,7 @@ describe('/mcp page', () => {
     it('shows the absolute server address, setup per app, scope and how to disconnect', () => {
         const html = renderToStaticMarkup(<McpPage />);
         expect(html).toContain('https://pwusage.fm.rodeo/api/mcp');
-        for (const text of ['Claude', 'ChatGPT', 'Cursor', 'VS Code', 'Smart Shift', 'never changes your Powerwall', 'Connections', 'Sign out everywhere']) {
+        for (const text of ['Claude', 'ChatGPT', 'Cursor', 'VS Code', 'Should I charge my car now?', 'never changes your Powerwall', 'Connections', 'Sign out everywhere']) {
             expect(html).toContain(text);
         }
     });

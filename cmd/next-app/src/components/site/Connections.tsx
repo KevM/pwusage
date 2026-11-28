@@ -195,11 +195,6 @@ export function Connections({ siteId }: { siteId: string }) {
                 {grants === null && !error && <p className="text-sm text-muted-foreground">Loading connections…</p>}
                 {grants && <ConnectionsList grants={grants} busyId={busyId} onRevoke={id => void revoke(id)} />}
                 <McpServerNotice mcpUrl={mcpUrl} />
-                <div className="space-y-1 text-sm">
-                    <p>An integration token gives a script read-only access to this home’s current bill and rate period banks.</p>
-                    <p>Send a GET request to <code className="break-all">{BILLING_ENDPOINT}</code> with <code>Authorization: Bearer &lt;token&gt;</code>.</p>
-                    <p>Send the returned ETag as <code>If-None-Match</code> on later requests. A 304 response means you can reuse the previous bill.</p>
-                </div>
                 <form onSubmit={createToken} className="flex flex-wrap items-end gap-2">
                     <div className="flex-1 space-y-1">
                         <Label htmlFor="integration-token-name">Integration name</Label>
@@ -210,6 +205,15 @@ export function Connections({ siteId }: { siteId: string }) {
                 </form>
                 {created && <CreatedToken token={created.token} copied={copied} onCopy={() => void copyToken(created.token)} />}
                 {hasToken && <IntegrationTokenExamples />}
+                <details className="text-sm">
+                    <summary tabIndex={0} className="cursor-pointer font-medium">Connection FAQ</summary>
+                    <div className="mt-2 space-y-1">
+                        <p className="font-medium">How do I use an integration token?</p>
+                        <p>An integration token gives a script read-only access to this home’s current bill and rate period banks.</p>
+                        <p>Send a GET request to <code className="break-all">{BILLING_ENDPOINT}</code> with <code>Authorization: Bearer &lt;token&gt;</code>.</p>
+                        <p>Send the returned ETag as <code>If-None-Match</code> on later requests. A 304 response means you can reuse the previous bill.</p>
+                    </div>
+                </details>
                 <SignOutEverywhere />
             </CardContent>
         </Card>

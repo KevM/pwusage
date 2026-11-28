@@ -74,7 +74,8 @@ and setup alongside AI apps and integration tokens.
 ## Integration Tokens
 
 Create an integration token under **Site Settings → Connections** to read the
-current bill from a script or another app. See [integration tokens](../../Authentication.md#integration-tokens)
+current bill from a script or another app. Open **Connection FAQ** on that page
+for request instructions. See [integration tokens](../../Authentication.md#integration-tokens)
 for the endpoint, ETags, and data freshness.
 
 ## Remote MCP Server (OAuth 2.1)

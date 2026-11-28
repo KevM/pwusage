@@ -31,7 +31,7 @@ export default function McpPage() {
         <PageShell maxWidth="lg" padding="default" fullHeight={false}>
             <PageHeader
                 title="Ask your AI assistant about your Powerwall"
-                description="Connect pwusage to Claude, ChatGPT and other AI apps, then ask questions like “Can I charge my car right now?”"
+                description="Connect pwusage to Claude, ChatGPT and other AI apps, then ask questions about your home’s energy use."
                 className="mb-8"
             />
             <div className="space-y-6 text-gray-700 dark:text-gray-300">
@@ -45,7 +45,7 @@ export default function McpPage() {
                         <li>Live power: solar, battery, grid and home use</li>
                         <li>Daily energy use</li>
                         <li>This billing cycle’s bill</li>
-                        <li>The Smart Shift outlook: when energy is cheapest to use</li>
+                        <li>“Should I charge my car now?”</li>
                     </ul>
                     <p>Access is read-only. Your AI app can read this data, and it never changes your Powerwall.</p>
                 </SectionCard>
