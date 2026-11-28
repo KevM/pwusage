@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { Dialog } from '@/components/ui/Dialog';
 import {
     JOB_SIZE_PRESETS,
     JOB_TEMPLATES,
@@ -61,20 +62,6 @@ export function ManageJobsDialog({
         setError(null);
         onClose();
     };
-
-    useEffect(() => {
-        if (!open) return;
-        const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') {
-                setMode({ view: 'list' });
-                setConfirmDeleteId(null);
-                setError(null);
-                onClose();
-            }
-        };
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [open, onClose]);
 
     if (!open) return null;
 
@@ -175,13 +162,10 @@ export function ManageJobsDialog({
     };
 
     return (
-        <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="manage-jobs-title"
-        >
-            <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+        // Native modal: focus moves in, the page behind is inert, Escape closes
+        // (not mid-save) and focus returns to the opener.
+        <Dialog onClose={handleClose} dismissible={!saving} labelledBy="manage-jobs-title" className="max-w-lg p-5">
+            <div>
                 <div className="flex items-center justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800">
                     <h2 id="manage-jobs-title" className="text-lg font-semibold text-slate-900 dark:text-slate-100">
                         {mode.view === 'list'
@@ -516,6 +500,6 @@ export function ManageJobsDialog({
                     </form>
                 )}
             </div>
-        </div>
+        </Dialog>
     );
 }
