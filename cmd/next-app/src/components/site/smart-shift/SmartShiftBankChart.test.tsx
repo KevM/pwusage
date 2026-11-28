@@ -89,5 +89,8 @@ describe('SmartShiftBankChart', () => {
         expect(html).toContain('Off-Peak');
         expect(html).toContain('513 kWh owed');
         expect(html).toContain('+23');
+        // When now is the only choice, show the explanation directly instead of the tap hint
+        expect(html).toContain('Off-Peak: 490 kWh owed without this job, 513 kWh owed with it.');
+        expect(html).not.toContain('Tap a bar to see what it means.');
     });
 });

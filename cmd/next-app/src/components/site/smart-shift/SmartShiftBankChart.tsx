@@ -106,12 +106,19 @@ export function SmartShiftBankChart({
     const nameLabelY = lowestPlotY + 20;
     const svgHeight = Math.ceil(Math.max(geometry.height, lowestPlotY) + LABEL_BAND_HEIGHT);
 
-    const tappedBar: SmartShiftBar | null = tappedPeriodKey
-        ? bars.find(b => b.periodKey === tappedPeriodKey) ?? null
-        : null;
-    const tappedExplanation = tappedBar
-        ? (selectedChoice === 'now' ? tappedBar.now : tappedBar.recommended).explanation
-        : SMART_SHIFT_COPY.barHint;
+    const isOnlyNow = verdict.isNow && verdict.choices.length <= 1;
+    const defaultBar: SmartShiftBar | null =
+        isOnlyNow && bars.length > 0
+            ? bars.reduce((best, bar) => (bar.now.runKwh > best.now.runKwh ? bar : best), bars[0])
+            : null;
+    const activeBar: SmartShiftBar | null = tappedPeriodKey
+        ? bars.find(b => b.periodKey === tappedPeriodKey) ?? defaultBar
+        : defaultBar;
+    const tappedExplanation = activeBar
+        ? (selectedChoice === 'now' ? activeBar.now : activeBar.recommended).explanation
+        : isOnlyNow
+          ? null
+          : SMART_SHIFT_COPY.barHint;
 
     return (
         <SectionCard>
@@ -367,12 +374,14 @@ export function SmartShiftBankChart({
                     })}
                 </div>
 
-                <p
-                    aria-live="polite"
-                    className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700 dark:bg-slate-900/70 dark:text-slate-300"
-                >
-                    {tappedExplanation}
-                </p>
+                {tappedExplanation ? (
+                    <p
+                        aria-live="polite"
+                        className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700 dark:bg-slate-900/70 dark:text-slate-300"
+                    >
+                        {tappedExplanation}
+                    </p>
+                ) : null}
 
                 {verdict.notes.length > 0 ? (
                     <ul className="space-y-1 text-xs text-slate-500 dark:text-slate-400">
