@@ -63,6 +63,17 @@ describe('createDeferredCommit', () => {
         expect(month.committed).toEqual(['2026-08']);
     });
 
+    // Back or Forward replaces what the field shows; the earlier edit must not load later.
+    it('forgets the held value when the field is replaced from outside', () => {
+        const date = field();
+        date.press('ArrowDown', '2026-10-20');
+        date.drop();
+        date.keyDown('Enter');
+        date.flush();
+        expect(date.committed).toEqual([]);
+        expect(date.reverts()).toBe(0);
+    });
+
     it('drops the held value on Escape', () => {
         const month = field();
         month.press('ArrowDown', '2026-10');

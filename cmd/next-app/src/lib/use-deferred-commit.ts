@@ -32,6 +32,10 @@ export function createDeferredCommit({ commit, revert, isValid, later }: Deferre
 
     return {
         flush,
+        /** Forgets a held value: the field was given a new one from outside. */
+        drop() {
+            held = null;
+        },
         keyDown(key: string) {
             if (key === 'Enter') return flush();
             if (key === 'Escape' && held !== null) {
@@ -72,6 +76,11 @@ export function useDeferredCommit(value: string, onCommit: (value: string) => vo
         latest.current = { value, onCommit, isValid };
     });
     const gate = useRef<ReturnType<typeof createDeferredCommit>>(null);
+    // A new value (Back, Forward, a button) replaces the draft, so any edit held against the
+    // old one must not load later.
+    useEffect(() => {
+        gate.current?.drop();
+    }, [value]);
     const getGate = () => gate.current ??= createDeferredCommit({
         commit: next => { if (next !== latest.current.value) latest.current.onCommit(next); },
         revert: () => setDraft(latest.current.value),
