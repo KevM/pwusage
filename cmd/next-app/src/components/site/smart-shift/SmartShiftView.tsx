@@ -28,11 +28,55 @@ interface SmartShiftViewProps {
 
 const CAR_EDIT_DEBOUNCE_MS = 220;
 
+export function reconcileRefreshedSmartShift(params: {
+    nextModel: SmartShiftViewModel | null;
+    nextPresentation: SmartShiftScreenPresentation | null;
+    currentSelectedJobId: string | null;
+    currentChoice: SmartShiftChoiceID;
+    previousModelState: SmartShiftViewModel['state'] | null;
+}): {
+    model: SmartShiftViewModel | null;
+    presentation: SmartShiftScreenPresentation | null;
+    selectedJobId: string | null;
+    selectedChoice: SmartShiftChoiceID;
+} {
+    const { nextModel, nextPresentation, currentSelectedJobId, currentChoice, previousModelState } = params;
+    const preservedJobId =
+        currentSelectedJobId && nextModel?.jobs.some(j => j.id === currentSelectedJobId)
+            ? currentSelectedJobId
+            : (nextModel?.selectedJobId ?? nextModel?.jobs[0]?.id ?? null);
+
+    const presentation =
+        nextModel && preservedJobId
+            ? buildSmartShiftPresentation(nextModel, { jobId: preservedJobId })
+            : nextPresentation;
+
+    let selectedChoice = currentChoice;
+    if (presentation?.kind === 'verdict') {
+        if (presentation.verdict.isNow) {
+            selectedChoice = 'now';
+        } else if (previousModelState !== 'ready') {
+            selectedChoice = 'recommended';
+        }
+    }
+
+    return {
+        model: nextModel,
+        presentation,
+        selectedJobId: preservedJobId,
+        selectedChoice,
+    };
+}
+
 export function SmartShiftView({
     siteId,
     initialModel,
     initialPresentation,
 }: SmartShiftViewProps) {
+    const [syncedInitial, setSyncedInitial] = useState({
+        model: initialModel,
+        presentation: initialPresentation,
+    });
     const [model, setModel] = useState<SmartShiftViewModel | null>(initialModel);
     const [presentation, setPresentation] = useState<SmartShiftScreenPresentation | null>(
         initialPresentation,
@@ -41,6 +85,24 @@ export function SmartShiftView({
         initialModel?.selectedJobId ?? initialModel?.jobs[0]?.id ?? null,
     );
     const [selectedChoice, setSelectedChoice] = useState<SmartShiftChoiceID>('recommended');
+
+    if (
+        initialModel !== syncedInitial.model ||
+        initialPresentation !== syncedInitial.presentation
+    ) {
+        const reconciled = reconcileRefreshedSmartShift({
+            nextModel: initialModel,
+            nextPresentation: initialPresentation,
+            currentSelectedJobId: selectedJobId,
+            currentChoice: selectedChoice,
+            previousModelState: model?.state ?? null,
+        });
+        setSyncedInitial({ model: initialModel, presentation: initialPresentation });
+        setModel(reconciled.model);
+        setPresentation(reconciled.presentation);
+        setSelectedJobId(reconciled.selectedJobId);
+        setSelectedChoice(reconciled.selectedChoice);
+    }
     const [tappedPeriodKey, setTappedPeriodKey] = useState<string | null>(null);
     const [manageOpen, setManageOpen] = useState(false);
     const [isUpdating, setIsUpdating] = useState(false);

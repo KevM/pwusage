@@ -56,11 +56,17 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
   }, [siteId]);
 
   const onboardingStatus = data?.onboarding?.status ?? null;
-  const isOnboardingActive = onboardingStatus === 'active' || onboardingStatus === 'running';
+  const shouldStep =
+    onboardingStatus === 'active' ||
+    onboardingStatus === 'running' ||
+    (data !== null &&
+      data.onboarding === null &&
+      data.presentation.hasLocation &&
+      !data.presentation.hasManualLayout);
 
   // Drive foreground /step progress directly while this settings page is open and onboarding is active.
   useEffect(() => {
-    if (!isOnboardingActive) {
+    if (!shouldStep) {
       if (stepTimerRef.current) {
         clearTimeout(stepTimerRef.current);
         stepTimerRef.current = null;
@@ -140,7 +146,7 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
       clearTimer();
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [siteId, isOnboardingActive]);
+  }, [siteId, shouldStep]);
 
   const handleRestart = async () => {
     setRestarting(true);

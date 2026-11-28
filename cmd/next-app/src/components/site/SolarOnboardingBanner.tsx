@@ -18,10 +18,21 @@ interface SolarOnboardingBannerProps {
   siteId: string;
 }
 
+export function shouldStepOnboardingOnLoad(
+  onboarding: SiteHistoryOnboardingRow | null,
+  presentation: Pick<SolarSystemPresentation, 'hasManualLayout'>,
+): boolean {
+  if (!onboarding) {
+    return !presentation.hasManualLayout;
+  }
+  return onboarding.status === 'active' || onboarding.status === 'running';
+}
+
 export function SolarOnboardingBanner({ siteId }: SolarOnboardingBannerProps) {
   const [state, setState] = useState<SolarSystemResponse | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const statusRef = useRef<SiteHistoryOnboardingRow['status'] | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -54,6 +65,7 @@ export function SolarOnboardingBanner({ siteId }: SolarOnboardingBannerProps) {
           outcome?: string;
           retryAfterSeconds?: number;
         };
+        statusRef.current = json.onboarding?.status ?? null;
         setState({
           onboarding: json.onboarding,
           solarLayout: json.solarLayout,
@@ -91,9 +103,9 @@ export function SolarOnboardingBanner({ siteId }: SolarOnboardingBannerProps) {
         });
         if (!res.ok || cancelled) return;
         const json = (await res.json()) as SolarSystemResponse;
+        statusRef.current = json.onboarding?.status ?? null;
         setState(json);
-        const status = json.onboarding?.status;
-        if (status === 'active' || status === 'running') {
+        if (shouldStepOnboardingOnLoad(json.onboarding, json.presentation)) {
           void stepOnce();
         }
       } catch {
@@ -103,7 +115,7 @@ export function SolarOnboardingBanner({ siteId }: SolarOnboardingBannerProps) {
 
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        const status = state?.onboarding?.status;
+        const status = statusRef.current;
         if (status === 'active' || status === 'running') {
           void stepOnce();
         }
@@ -120,7 +132,6 @@ export function SolarOnboardingBanner({ siteId }: SolarOnboardingBannerProps) {
       clearTimer();
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [siteId]);
 
   if (dismissed || !state?.presentation.showsBanner) {
