@@ -302,15 +302,20 @@ export function SolarSystemCard({ siteId }: SolarSystemCardProps) {
               )}
 
               <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={restarting}
-                  onClick={handleRestart}
-                >
-                  {restarting ? 'Checking…' : 'Check History Again'}
-                </Button>
+                {presentation.hasLocation &&
+                  !presentation.hasManualLayout &&
+                  !presentation.hasUsableLayout &&
+                  !presentation.isOnboardingActive && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={restarting}
+                      onClick={handleRestart}
+                    >
+                      {restarting ? 'Checking…' : 'Check History Again'}
+                    </Button>
+                  )}
                 <Button
                   type="button"
                   variant="outline"
