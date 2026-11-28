@@ -167,6 +167,7 @@ export function HomeLocationPicker({
   };
 
   const hasSaved = latitude !== null && longitude !== null;
+  const hasSelection = hasSaved || Boolean(pendingLabel);
 
   return (
     <div className="space-y-3">
@@ -177,7 +178,7 @@ export function HomeLocationPicker({
             Used to work out which way your panels face. Stored rounded to about 1 km.
           </p>
         </div>
-        {(hasSaved || pendingLabel) && (
+        {hasSelection && (
           <Button
             type="button"
             variant="outline"
@@ -203,85 +204,89 @@ export function HomeLocationPicker({
         </p>
       )}
 
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={disabled || saving}
-          onClick={handleBrowserLocation}
-        >
-          Use Browser Location
-        </Button>
-        <div className="flex flex-1 gap-2">
-          <Input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                void handleSearch();
-              }
-            }}
-            placeholder="ZIP code or city"
-            disabled={disabled || saving}
-            aria-label="ZIP code or city"
-          />
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={disabled || saving || searching || query.trim().length < 2}
-            onClick={handleSearch}
-          >
-            {searching ? 'Searching…' : 'Search'}
-          </Button>
-        </div>
-      </div>
-
-      {results.length > 0 && (
-        <div className="space-y-1.5">
-          <p className="text-xs font-medium text-gray-600 dark:text-gray-300">
-            Select a location to save:
-          </p>
-          <ul className="divide-y divide-gray-200 dark:divide-slate-800 rounded-md border border-blue-200 dark:border-blue-900/60 bg-white dark:bg-slate-900">
-            {results.map((item) => (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  disabled={disabled || saving}
-                  onClick={() =>
-                    void saveLocation({
-                      latitude: item.latitude,
-                      longitude: item.longitude,
-                      source: 'searched',
-                      countryCode: item.countryCode,
-                      label: item.label,
-                    })
+      {!hasSelection && (
+        <>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={disabled || saving}
+              onClick={handleBrowserLocation}
+            >
+              Use Browser Location
+            </Button>
+            <div className="flex flex-1 gap-2">
+              <Input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleSearch();
                   }
-                  className="w-full px-3 py-2 text-left text-sm hover:bg-blue-50/70 dark:hover:bg-slate-800 flex items-center justify-between gap-2"
-                >
-                  <span className="text-gray-900 dark:text-gray-100">{item.label}</span>
-                  <span className="inline-flex items-center gap-2 shrink-0">
-                    <span className="text-xs text-gray-500 tabular-nums">
-                      {item.latitude.toFixed(2)}, {item.longitude.toFixed(2)}
-                    </span>
-                    <span className="rounded bg-blue-600 px-2 py-0.5 text-xs font-medium text-white">
-                      {saving ? 'Saving…' : 'Use'}
-                    </span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+                }}
+                placeholder="ZIP code or city"
+                disabled={disabled || saving}
+                aria-label="ZIP code or city"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={disabled || saving || searching || query.trim().length < 2}
+                onClick={handleSearch}
+              >
+                {searching ? 'Searching…' : 'Search'}
+              </Button>
+            </div>
+          </div>
 
-      {lastSearchedQuery && !searching && results.length === 0 && !error && (
-        <p className="text-xs text-amber-700 dark:text-amber-300">
-          No matching locations found for &ldquo;{lastSearchedQuery}&rdquo;. Try a nearby city name.
-        </p>
+          {results.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium text-gray-600 dark:text-gray-300">
+                Select a location to save:
+              </p>
+              <ul className="divide-y divide-gray-200 dark:divide-slate-800 rounded-md border border-blue-200 dark:border-blue-900/60 bg-white dark:bg-slate-900">
+                {results.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      disabled={disabled || saving}
+                      onClick={() =>
+                        void saveLocation({
+                          latitude: item.latitude,
+                          longitude: item.longitude,
+                          source: 'searched',
+                          countryCode: item.countryCode,
+                          label: item.label,
+                        })
+                      }
+                      className="w-full px-3 py-2 text-left text-sm hover:bg-blue-50/70 dark:hover:bg-slate-800 flex items-center justify-between gap-2"
+                    >
+                      <span className="text-gray-900 dark:text-gray-100">{item.label}</span>
+                      <span className="inline-flex items-center gap-2 shrink-0">
+                        <span className="text-xs text-gray-500 tabular-nums">
+                          {item.latitude.toFixed(2)}, {item.longitude.toFixed(2)}
+                        </span>
+                        <span className="rounded bg-blue-600 px-2 py-0.5 text-xs font-medium text-white">
+                          {saving ? 'Saving…' : 'Use'}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {lastSearchedQuery && !searching && results.length === 0 && !error && (
+            <p className="text-xs text-amber-700 dark:text-amber-300">
+              No matching locations found for &ldquo;{lastSearchedQuery}&rdquo;. Try a nearby city name.
+            </p>
+          )}
+        </>
       )}
 
       {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
