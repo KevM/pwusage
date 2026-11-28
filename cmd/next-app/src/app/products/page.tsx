@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { observePage, logSessionRejection } from '@/lib/observability';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
@@ -9,6 +10,8 @@ import { NoSupportedProducts } from '@/components/NoSupportedProducts';
 import { NoPowerwallYet } from '@/components/no-powerwall-yet';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PageShell } from '@/components/ui/PageShell';
+
+export const metadata: Metadata = { title: 'Tesla Products | Powerwall Usage' };
 
 export const dynamic = 'force-dynamic';
 

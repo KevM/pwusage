@@ -1,9 +1,12 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PageShell } from '@/components/ui/PageShell';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { P } from '@/components/ui/Typography';
 import { resolveOAuthClient } from '@/lib/oauth/client-resolver';
 import { validateRedirectUri } from '@/lib/oauth/validation';
+
+export const metadata: Metadata = { title: 'No Powerwall Access | Powerwall Usage' };
 
 async function resolveOAuthCancelUrl(callback: string | undefined): Promise<{
     retryHref: string;

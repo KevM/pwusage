@@ -65,7 +65,9 @@ export function SystemAnnouncementsManager() {
         const date = new Date(item.created_at);
         const formattedDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
         setCreatedAt(formattedDate);
+        // Take keyboard focus to the form being filled in, not just the viewport.
         window.scrollTo({ top: 0, behavior: 'smooth' });
+        document.getElementById('announcement-title')?.focus({ preventScroll: true });
     }
 
     function handleCancel() {
@@ -230,11 +232,12 @@ export function SystemAnnouncementsManager() {
 
                         {previewMode ? (
                             <div className="min-h-[9rem] rounded-md border border-gray-200 bg-gray-50 p-4 prose prose-sm max-w-none dark:border-slate-700 dark:bg-slate-900 dark:prose-invert">
-                                {content ? <ReactMarkdown>{content}</ReactMarkdown> : <span className="text-gray-400 italic">Nothing to preview</span>}
+                                {content ? <ReactMarkdown>{content}</ReactMarkdown> : <span className="text-gray-500 dark:text-gray-400 italic">Nothing to preview</span>}
                             </div>
                         ) : (
                             <Textarea
                                 ref={textareaRef}
+                                aria-label="Content"
                                 value={content}
                                 onChange={(e) => setContent(e.target.value)}
                                 rows={4}
@@ -301,6 +304,7 @@ function AnnouncementListItem({
                         variant="outline"
                         size="sm"
                         onClick={() => onEdit(item)}
+                        aria-label={`Edit ${item.title}`}
                     >
                         Edit
                     </Button>
@@ -309,6 +313,7 @@ function AnnouncementListItem({
                         variant="outline"
                         size="sm"
                         onClick={() => onDelete(item.id)}
+                        aria-label={`Delete ${item.title}`}
                         className="border-red-200 text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/30"
                     >
                         Delete

@@ -58,7 +58,8 @@ body {
 }
 
 /* hover-reveal affordance styling for header live stats */
-.group:hover .view-details-pill {
+.group:hover .view-details-pill,
+a.group:focus-visible .view-details-pill {
   opacity: 1 !important;
   width: 6rem !important; /* equivalent to w-24 */
   padding-left: 0.5rem !important; /* equivalent to px-2 */
@@ -75,4 +76,36 @@ body {
    paints; the site header and footer are then redundant. */
 html[data-embedded] [data-site-chrome] {
   display: none;
+}
+
+/* A visible focus ring for keyboard users. In the base layer, so a component's own ring wins. */
+@layer base {
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--theme-primary);
+    outline-offset: 2px;
+  }
+}
+
+/* A link that wraps a button draws the ring around the button, not the inline link box. */
+a:has(> [data-button]):focus-visible {
+  outline: none;
+}
+
+a:focus-visible > [data-button] {
+  outline: 2px solid var(--theme-primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .animate-ping,
+  .animate-pulse {
+    animation: none !important;
+  }
 }

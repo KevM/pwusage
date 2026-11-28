@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { observePage, logSessionRejection } from '@/lib/observability';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
@@ -14,6 +15,8 @@ import { Button } from '@/components/ui/Button';
 import { PageShell } from '@/components/ui/PageShell';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SectionCard } from '@/components/ui/SectionCard';
+
+export const metadata: Metadata = { title: 'User Profile | Powerwall Usage' };
 
 export const dynamic = 'force-dynamic';
 
@@ -85,7 +88,7 @@ export default observePage('/profile', async function ProfilePage() {
                 { label: firstSite.name, href: `/site/${firstSite.id}` },
                 { label: 'Profile' }
             ]} />
-            <PageHeader title="User Profile" titleTag="h2" density="compact" className="mb-6 mt-4" />
+            <PageHeader title="User Profile" density="compact" className="mb-6 mt-4" />
 
             <SectionCard
                 title="Account Details"

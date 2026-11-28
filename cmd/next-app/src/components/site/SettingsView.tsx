@@ -221,9 +221,10 @@ export function SettingsView({ site, installations, memberEmails, tariffTimeline
                 <CardHeader
                     action={
                         <div className="flex items-center gap-3 bg-white dark:bg-slate-900">
-                            <Label className="whitespace-nowrap">Preview size</Label>
+                            <Label htmlFor="trmnl-card-preview-size" className="whitespace-nowrap">Preview size</Label>
                             <div className="w-24">
                                 <Select
+                                    id="trmnl-card-preview-size"
                                     value={String(previewScale)}
                                     onChange={(e) => setPreviewScale(Number.parseFloat(e.target.value))}
                                     className="h-8 py-1 text-xs m-0"
@@ -290,7 +291,7 @@ export function SettingsView({ site, installations, memberEmails, tariffTimeline
                             rel="noreferrer"
                             className="flex-1"
                         >
-                            <Button className="w-full" size="lg">
+                            <Button renderAs="span" className="w-full" size="lg">
                                 {devices.length > 0 ? 'Add another device' : 'Add Trmnl Plugin'}
                             </Button>
                         </a>
@@ -300,7 +301,7 @@ export function SettingsView({ site, installations, memberEmails, tariffTimeline
                             rel="noreferrer"
                             className="flex-1"
                         >
-                            <Button className="w-full" size="lg" variant="outline">Buy Device</Button>
+                            <Button renderAs="span" className="w-full" size="lg" variant="outline">Buy Device</Button>
                         </a>
                     </div>
                 </CardContent>
@@ -315,7 +316,7 @@ export function SettingsView({ site, installations, memberEmails, tariffTimeline
                 </CardHeader>
                 <CardContent className="flex flex-col items-center">
                     <div className="bg-white p-3 rounded-lg border border-gray-100 dark:border-gray-800 shadow-sm mb-4">
-                        <canvas ref={canvasRef} className="w-48 h-48" />
+                        <canvas ref={canvasRef} role="img" aria-label="QR code that opens Battery Saver" className="w-48 h-48" />
                     </div>
                     <p className="text-sm text-gray-500 dark:text-gray-400 text-center max-w-sm mb-4 italic">
                         Put this QR code near your EV charger so you can turn on Battery Saver from your phone before charging the car.

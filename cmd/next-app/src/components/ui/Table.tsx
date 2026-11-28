@@ -22,9 +22,10 @@ export function TableRow({ className = '', children, ...props }: React.HTMLAttri
     return <tr className={`bg-white dark:bg-slate-900 ${className}`} {...props}>{children}</tr>;
 }
 
-export function TableHead({ className = '', children, ...props }: React.ThHTMLAttributes<HTMLTableCellElement>) {
+export function TableHead({ className = '', children, scope = 'col', ...props }: React.ThHTMLAttributes<HTMLTableCellElement>) {
     return (
         <th
+            scope={scope}
             className={`px-4 py-3 text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 ${className}`}
             {...props}
         >

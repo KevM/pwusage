@@ -12,13 +12,14 @@ export function Breadcrumbs({ items }: { items: BreadcrumbItem[] }) {
 
     return (
         <nav aria-label="Breadcrumb">
-            <ol className="flex flex-wrap items-center space-x-2 text-sm text-secondary">
+            <ol className="flex flex-wrap items-center space-x-2 text-sm text-gray-600 dark:text-gray-400">
                 {items.map((item, index) => {
                     const isLast = index === items.length - 1;
                     return (
                         <li key={index} className="flex items-center">
                             {index > 0 && (
                                 <svg
+                                    aria-hidden="true"
                                     className="w-4 h-4 mx-2 text-secondary/70"
                                     fill="none"
                                     stroke="currentColor"
@@ -36,12 +37,12 @@ export function Breadcrumbs({ items }: { items: BreadcrumbItem[] }) {
                             {item.href && !isLast ? (
                                 <Link
                                     href={item.href}
-                                    className="rounded px-1 py-0.5 text-secondary hover:text-primary hover:bg-bg-muted transition-colors"
+                                    className="rounded px-1 py-0.5 text-gray-600 dark:text-gray-400 hover:text-primary hover:bg-bg-muted transition-colors"
                                 >
                                     {item.label}
                                 </Link>
                             ) : (
-                                <div className={isLast ? 'font-semibold text-primary' : 'text-secondary'}>
+                                <div aria-current={isLast ? 'page' : undefined} className={isLast ? 'font-semibold text-primary' : ''}>
                                     {item.label}
                                 </div>
                             )}

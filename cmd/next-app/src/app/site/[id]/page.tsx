@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { requiresTeslaReconnect } from '@/lib/tesla-refresh-outcome';
 import { getSiteConnectionTokens } from '@/lib/tesla-client-factory';
 import { getCurrentUser } from '@/lib/auth-checks';
@@ -24,6 +25,8 @@ import { Button } from '@/components/ui/Button';
 import { PageShell } from '@/components/ui/PageShell';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SectionCard } from '@/components/ui/SectionCard';
+
+export const metadata: Metadata = { title: 'Site Overview | Powerwall Usage' };
 
 export const dynamic = 'force-dynamic';
 
@@ -73,7 +76,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                             </AlertDescription>
                         </Alert>
                         <Link href="/products">
-                            <Button variant="outline">Return to My Products</Button>
+                            <Button renderAs="span" variant="outline">Return to My Products</Button>
                         </Link>
                     </div>
                 </SectionCard>
@@ -97,7 +100,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 >
                     <div>
                         <Link href="/products">
-                            <Button variant="outline">Back to Products</Button>
+                            <Button renderAs="span" variant="outline">Back to Products</Button>
                         </Link>
                     </div>
                 </SectionCard>

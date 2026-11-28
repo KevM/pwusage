@@ -48,10 +48,10 @@ export function DailyByPeriodTable({ today }: DailyByPeriodTableProps) {
             <table className="min-w-full text-sm">
                 <thead>
                     <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-gray-500 dark:border-slate-700 dark:text-gray-400">
-                        <th className="py-2 pr-4">Period</th>
-                        <th className="py-2 pr-4 text-right">Grid</th>
-                        <th className="py-2 pr-4 text-right">Solar</th>
-                        <th className="py-2 pr-4 text-right">Used</th>
+                        <th scope="col" className="py-2 pr-4">Period</th>
+                        <th scope="col" className="py-2 pr-4 text-right">Grid</th>
+                        <th scope="col" className="py-2 pr-4 text-right">Solar</th>
+                        <th scope="col" className="py-2 pr-4 text-right">Used</th>
                     </tr>
                 </thead>
                 <tbody>

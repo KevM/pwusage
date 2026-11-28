@@ -14,6 +14,8 @@ export function TimezoneDisplayForm({ siteId, initialMode }: TimezoneDisplayForm
     const [isPending, setIsPending] = useState(false);
 
     const handleSubmit = async (mode: 'SITE' | 'BROWSER') => {
+        // The radios stay enabled while saving: disabling one would drop keyboard focus.
+        if (isPending) return;
         setIsPending(true);
         const formData = new FormData();
         formData.append('siteId', siteId);
@@ -32,10 +34,8 @@ export function TimezoneDisplayForm({ siteId, initialMode }: TimezoneDisplayForm
 
     return (
         <form className="space-y-4">
-            <div className="flex flex-col gap-3">
-                <Label className="block">
-                    Timezone Display Mode
-                </Label>
+            <fieldset className="flex flex-col gap-3" aria-busy={isPending}>
+                <legend className="mb-3 text-sm font-medium leading-none text-gray-700 dark:text-gray-300">Timezone Display Mode</legend>
                 <div className="flex gap-6">
                     <Label className="inline-flex items-center cursor-pointer font-normal">
                         <Radio
@@ -43,7 +43,6 @@ export function TimezoneDisplayForm({ siteId, initialMode }: TimezoneDisplayForm
                             value="SITE"
                             checked={currentMode === 'SITE'}
                             onChange={() => handleSubmit('SITE')}
-                            disabled={isPending}
                         />
                         <span className="ml-2">Site Timezone</span>
                     </Label>
@@ -53,7 +52,6 @@ export function TimezoneDisplayForm({ siteId, initialMode }: TimezoneDisplayForm
                             value="BROWSER"
                             checked={currentMode === 'BROWSER'}
                             onChange={() => handleSubmit('BROWSER')}
-                            disabled={isPending}
                         />
                         <span className="ml-2">My Local Timezone (Browser)</span>
                     </Label>
@@ -61,7 +59,7 @@ export function TimezoneDisplayForm({ siteId, initialMode }: TimezoneDisplayForm
                 <p className="text-xs text-gray-500 mt-1">
                     Choose whether to display charts and data in the site&apos;s physical timezone or your current local timezone.
                 </p>
-            </div>
+            </fieldset>
         </form>
     );
 }

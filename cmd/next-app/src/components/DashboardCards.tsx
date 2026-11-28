@@ -105,13 +105,13 @@ export function DashboardCards({ initialProducts }: { initialProducts: ProductWi
                                         <span className="font-mono">{meta?.vehicle_id}</span>
                                     </div>
                                     {meta?.option_codes ? (
-                                        <div className="truncate text-xs text-gray-400" title={meta.option_codes}>
+                                        <div className="truncate text-xs text-gray-500 dark:text-gray-400" title={meta.option_codes}>
                                             Options: {meta.option_codes}
                                         </div>
                                     ) : null}
                                 </div>
                                 <div className="flex justify-end border-t border-gray-100 pt-3 dark:border-slate-700">
-                                    <span className="text-xs italic text-gray-400">
+                                    <span className="text-xs italic text-gray-500 dark:text-gray-400">
                                         Integrated via Tesla Fleet API
                                     </span>
                                 </div>
@@ -154,7 +154,7 @@ export function DashboardCards({ initialProducts }: { initialProducts: ProductWi
             </div>
 
             <div className="mt-8 text-center">
-                <p className="text-xs text-slate-400 dark:text-slate-600">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                     Last updated: {lastUpdate ? lastUpdate.toLocaleTimeString() : '...'}
                 </p>
             </div>

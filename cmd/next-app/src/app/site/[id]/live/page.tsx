@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { randomUUID } from 'node:crypto';
 import Link from 'next/link';
 import { Suspense } from 'react';
@@ -24,6 +25,8 @@ import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
+
+export const metadata: Metadata = { title: 'Live Detail | Powerwall Usage' };
 
 export const dynamic = 'force-dynamic';
 
@@ -71,7 +74,7 @@ export default async function SiteLivePage({
                             <AlertTitle>Access denied</AlertTitle>
                             <AlertDescription>Your account is not authorized for this site.</AlertDescription>
                         </Alert>
-                        <Link href="/products"><Button variant="outline">Return to My Products</Button></Link>
+                        <Link href="/products"><Button renderAs="span" variant="outline">Return to My Products</Button></Link>
                     </div>
                 </SectionCard>
             </PageShell>

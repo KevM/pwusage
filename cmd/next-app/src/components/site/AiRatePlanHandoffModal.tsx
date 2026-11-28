@@ -11,6 +11,7 @@ import type {
   TariffSelectionPreviewResponse,
 } from '@/lib/tariff-contract';
 import { Button } from '@/components/ui/Button';
+import { Dialog } from '@/components/ui/Dialog';
 
 interface AiRatePlanHandoffModalProps {
   timeline: SiteTariffsTimelineResponse;
@@ -231,13 +232,8 @@ export function AiRatePlanHandoffModal({
     preview !== null && (preview.actualPreviews.length > 0 || preview.referencePreviews.length > 0);
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="ai-handoff-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-    >
-      <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 shadow-xl p-6 space-y-4">
+    <Dialog onClose={onClose} labelledBy="ai-handoff-modal-title" dismissible={!isApplying} className="max-w-3xl p-6">
+      <div className="space-y-4">
         <div className="flex items-center justify-between border-b border-gray-100 dark:border-slate-800 pb-3">
           <h3 id="ai-handoff-modal-title" className="text-lg font-semibold text-gray-900 dark:text-white">
             Check with Your AI Assistant
@@ -251,6 +247,7 @@ export function AiRatePlanHandoffModal({
           <Button
             size="sm"
             variant={step === 'export' ? 'primary' : 'outline'}
+            aria-pressed={step === 'export'}
             onClick={() => setStep('export')}
           >
             1. Export for Your AI Assistant
@@ -258,6 +255,7 @@ export function AiRatePlanHandoffModal({
           <Button
             size="sm"
             variant={step === 'import' ? 'primary' : 'outline'}
+            aria-pressed={step === 'import'}
             onClick={() => setStep('import')}
           >
             2. Import AI Reply
@@ -275,7 +273,7 @@ export function AiRatePlanHandoffModal({
 
             <div className="flex flex-wrap gap-2">
               <Button size="sm" onClick={handleCopy}>
-                {copied ? 'Copied to clipboard' : 'Copy Markdown'}
+                <span aria-live="polite">{copied ? 'Copied to clipboard' : 'Copy Markdown'}</span>
               </Button>
               <Button size="sm" variant="outline" onClick={handleDownload}>
                 Download .md
@@ -285,7 +283,10 @@ export function AiRatePlanHandoffModal({
               </Button>
             </div>
 
+            {/* Focusable so the keyboard can scroll it. */}
             <pre
+              role="region"
+              tabIndex={0}
               aria-label="Exported rate plan Markdown"
               className="max-h-80 overflow-y-auto rounded-lg border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800/60 p-3 text-xs font-mono whitespace-pre-wrap text-gray-800 dark:text-gray-200"
             >
@@ -321,13 +322,13 @@ export function AiRatePlanHandoffModal({
             </div>
 
             {errorMessage && (
-              <div className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50/80 dark:bg-red-900/20 px-3 py-2 text-xs text-red-900 dark:text-red-200">
+              <div role="alert" className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50/80 dark:bg-red-900/20 px-3 py-2 text-xs text-red-900 dark:text-red-200">
                 {errorMessage}
               </div>
             )}
 
             {staleNotice && (
-              <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-900/20 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+              <div role="status" className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-900/20 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
                 {staleNotice}
               </div>
             )}
@@ -409,6 +410,6 @@ export function AiRatePlanHandoffModal({
           </div>
         )}
       </div>
-    </div>
+    </Dialog>
   );
 }

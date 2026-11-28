@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { updateSankeyRenderer } from '@/app/site/[id]/settings/actions';
 import { Label, Select } from '@/components/ui/Form';
 
@@ -14,7 +14,11 @@ export function SankeyRendererForm({ siteId, initialRenderer, options }: SankeyR
     const [current, setCurrent] = useState(initialRenderer);
     const [isPending, setIsPending] = useState(false);
 
+    const id = useId();
+
     const handleChange = async (rendererId: string) => {
+        // The field stays enabled while saving: disabling it would drop keyboard focus.
+        if (isPending) return;
         setIsPending(true);
         const formData = new FormData();
         formData.append('siteId', siteId);
@@ -32,11 +36,12 @@ export function SankeyRendererForm({ siteId, initialRenderer, options }: SankeyR
 
     return (
         <form className="space-y-2">
-            <Label className="block">Energy Flow Diagram Style</Label>
+            <Label htmlFor={id} className="block">Energy Flow Diagram Style</Label>
             <Select
+                id={id}
+                aria-busy={isPending}
                 value={current}
                 onChange={(e) => handleChange(e.target.value)}
-                disabled={isPending || options.length <= 1}
             >
                 {options.map(o => (
                     <option key={o.id} value={o.id}>{o.label}</option>

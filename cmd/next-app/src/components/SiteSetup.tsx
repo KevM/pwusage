@@ -1,6 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
+
+import { Dialog } from '@/components/ui/Dialog';
 
 import { updateBillingStartDay } from '@/app/site/[id]/settings/actions';
 
@@ -14,6 +16,7 @@ export function SiteSetup({ siteId }: SiteSetupProps) {
     const [status, setStatus] = useState<'idle' | 'running' | 'complete' | 'error'>('idle');
     const [progress, setProgress] = useState<{ current: string, percent: number }>({ current: '', percent: 0 });
     const [error, setError] = useState<string>('');
+    const id = useId();
 
     const startSetup = async () => {
         setStatus('running');
@@ -112,76 +115,76 @@ export function SiteSetup({ siteId }: SiteSetupProps) {
     };
 
     return (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-            <div className="bg-white dark:bg-zinc-900 p-8 rounded-xl shadow-2xl max-w-md w-full">
-                <h2 className="text-2xl font-bold mb-4">Welcome to Powerwall Usage</h2>
-                <p className="text-gray-600 dark:text-gray-400 mb-6">
-                    It looks like this is a new site. Let&apos;s get things set up.
-                </p>
+        // Setup is required, so Escape does not dismiss it.
+        <Dialog onClose={() => {}} dismissible={false} labelledBy={`${id}-title`} className="max-w-md p-8">
+            <h2 id={`${id}-title`} className="text-2xl font-bold mb-4">Welcome to Powerwall Usage</h2>
+            <p className="text-gray-600 dark:text-gray-400 mb-6">
+                It looks like this is a new site. Let&apos;s get things set up.
+            </p>
 
-                {status === 'idle' && (
-                    <form
-                        className="space-y-4"
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            startSetup();
-                        }}
+            {status === 'idle' && (
+                <form
+                    className="space-y-4"
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        startSetup();
+                    }}
+                >
+                    <div>
+                        <label htmlFor={`${id}-day`} className="block text-sm font-medium mb-1">Billing Cycle Start Day</label>
+                        <input
+                            id={`${id}-day`}
+                            type="number"
+                            min="1"
+                            max="31"
+                            value={billingDay}
+                            onChange={(e) => setBillingDay(parseInt(e.target.value))}
+                            className="w-full p-2 border rounded dark:bg-zinc-800 dark:border-zinc-700"
+                        />
+                        <p className="text-xs text-gray-500 mt-1">Day of the month your electricity bill resets.</p>
+                    </div>
+
+                    <button
+                        type="submit"
+                        className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded transition-colors"
                     >
-                        <div>
-                            <label className="block text-sm font-medium mb-1">Billing Cycle Start Day</label>
-                            <input
-                                type="number"
-                                min="1"
-                                max="31"
-                                value={billingDay}
-                                onChange={(e) => setBillingDay(parseInt(e.target.value))}
-                                className="w-full p-2 border rounded dark:bg-zinc-800 dark:border-zinc-700"
-                            />
-                            <p className="text-xs text-gray-500 mt-1">Day of the month your electricity bill resets.</p>
-                        </div>
+                        Initialize & Import Data
+                    </button>
+                </form>
+            )}
 
-                        <button
-                            type="submit"
-                            className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded transition-colors"
-                        >
-                            Initialize & Import Data
-                        </button>
-                    </form>
-                )}
-
-                {status === 'running' && (
-                    <div className="space-y-4">
-                        <div className="h-4 bg-gray-200 rounded-full overflow-hidden">
-                            <div
-                                className="h-full bg-blue-600 transition-all duration-300"
-                                style={{ width: `${progress.percent}%` }}
-                            />
-                        </div>
-                        <p className="text-center text-sm text-gray-500">
-                            Importing data... {progress.current && `(${progress.current})`}
-                        </p>
+            {status === 'running' && (
+                <div className="space-y-4">
+                    <div role="progressbar" aria-label="Import progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent} className="h-4 bg-gray-200 rounded-full overflow-hidden">
+                        <div
+                            className="h-full bg-blue-600 transition-all duration-300"
+                            style={{ width: `${progress.percent}%` }}
+                        />
                     </div>
-                )}
+                    <p className="text-center text-sm text-gray-500">
+                        Importing data... {progress.current && `(${progress.current})`}
+                    </p>
+                </div>
+            )}
 
-                {status === 'complete' && (
-                    <div className="text-center text-green-600">
-                        <p className="text-xl font-bold">Setup Complete!</p>
-                        <p>loading dashboard...</p>
-                    </div>
-                )}
+            {status === 'complete' && (
+                <div role="status" className="text-center text-green-700 dark:text-green-400">
+                    <p className="text-xl font-bold">Setup Complete!</p>
+                    <p>loading dashboard...</p>
+                </div>
+            )}
 
-                {status === 'error' && (
-                    <div className="text-center">
-                        <p className="text-red-500 mb-4">{error}</p>
-                        <button
-                            onClick={() => setStatus('idle')}
-                            className="bg-gray-200 hover:bg-gray-300 dark:bg-gray-700 text-gray-800 dark:text-white font-bold py-2 px-4 rounded"
-                        >
-                            Try Again
-                        </button>
-                    </div>
-                )}
-            </div>
-        </div>
+            {status === 'error' && (
+                <div className="text-center">
+                    <p role="alert" className="text-red-600 mb-4">{error}</p>
+                    <button
+                        onClick={() => setStatus('idle')}
+                        className="bg-gray-200 hover:bg-gray-300 dark:bg-gray-700 text-gray-800 dark:text-white font-bold py-2 px-4 rounded"
+                    >
+                        Try Again
+                    </button>
+                </div>
+            )}
+        </Dialog>
     );
 }

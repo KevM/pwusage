@@ -29,13 +29,14 @@ export function RunLoadNowWidget({ periods }: RunLoadNowWidgetProps) {
                         key={p.id}
                         type="button"
                         onClick={() => { setSelected(p); setLoadKwh(p.kwh); }}
+                        aria-pressed={selected?.id === p.id}
                         className={`rounded-full border px-3 py-1 text-xs ${
                             selected?.id === p.id
                                 ? 'border-blue-500 text-blue-700 dark:text-blue-400'
                                 : 'border-slate-200 text-gray-600 dark:border-slate-700 dark:text-gray-300'
                         }`}
                     >
-                        {p.label} <span className="text-gray-400">{p.kwh} kWh</span>
+                        {p.label} <span className="text-gray-500 dark:text-gray-400">{p.kwh} kWh</span>
                     </button>
                 ))}
             </div>

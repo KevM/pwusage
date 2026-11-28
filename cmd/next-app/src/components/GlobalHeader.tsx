@@ -8,6 +8,7 @@ import { useParams, usePathname } from 'next/navigation';
 import { HeaderLiveStats } from './HeaderLiveStats';
 import { NewsNotificationIcon } from './NewsNotificationIcon';
 import { Button } from '@/components/ui/Button';
+import { useEscapeKey } from '@/lib/use-escape-key';
 
 interface GlobalHeaderProps {
     showStyleGuide?: boolean;
@@ -31,6 +32,11 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
         setPrevPathname(pathname);
         setIsMenuOpen(false);
     }
+
+    useEscapeKey(isMenuOpen, () => {
+        setIsMenuOpen(false);
+        buttonRef.current?.focus();
+    });
 
     // Close menu when clicking outside
     useEffect(() => {
@@ -64,15 +70,21 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
 
     return (
         <header data-site-chrome className="w-full bg-white dark:bg-slate-900 p-4 md:px-8 shadow-sm relative">
+            <a
+                href="#main-content"
+                className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[60] focus:rounded-md focus:bg-bg-base focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-lg"
+            >
+                Skip to Main Content
+            </a>
             <div className="max-w-screen-2xl mx-auto">
                 <div className="flex flex-nowrap items-center gap-x-2 md:gap-x-4 justify-between relative">
                     {/* Logo Group - Always First */}
                     <div className="flex items-center gap-6 shrink-0">
-                        <Link href="/" className="flex items-center gap-3 group shrink-0">
+                        <Link href="/" aria-label="Powerwall Usage home" className="flex items-center gap-3 group shrink-0">
                             <div className="w-10 h-10 flex-shrink-0 relative overflow-hidden" style={{ width: '40px', height: '40px', minWidth: '40px', maxWidth: '40px' }}>
                                 <Image
                                     src="/icon.png"
-                                    alt="App Icon"
+                                    alt=""
                                     className="w-full h-full block object-cover group-hover:opacity-90 transition-opacity"
                                     width={40}
                                     height={40}
@@ -92,21 +104,22 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
                     )}
 
                     {/* Nav Icons / Hamburger Group - Always Last (Right-aligned) */}
-                    <div className="flex justify-end items-center shrink-0">
+                    <nav aria-label="Main" className="flex justify-end items-center shrink-0">
                         {/* Hamburger Menu Toggle Button (only when live chip is present) */}
                         <button
                             ref={buttonRef}
                             onClick={() => setIsMenuOpen(!isMenuOpen)}
                             aria-expanded={isMenuOpen}
+                            aria-controls="mobile-menu"
                             aria-label="Toggle navigation menu"
                             className={`${showLiveStats ? 'inline-flex md:hidden' : 'hidden'} items-center justify-center rounded-full text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-800 h-10 w-10 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer active:scale-95`}
                         >
                             {isMenuOpen ? (
-                                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
+                                <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
                                     <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
                                 </svg>
                             ) : (
-                                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
+                                <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
                                     <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
                                 </svg>
                             )}
@@ -117,10 +130,10 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
                             {showStyleGuide && (
                                 <Link
                                     href="/styleguide"
-                                    title="Style Guide"
+                                    title="Style Guide" aria-label="Style Guide"
                                 >
                                     <Button appearance="glyph" renderAs="span" className="hover:text-indigo-600 dark:hover:text-indigo-400">
-                                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
+                                        <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
                                             <path strokeLinecap="round" strokeLinejoin="round" d="M11.25 4.5l7.5 7.5-7.5 7.5m-6-15l7.5 7.5-7.5 7.5" />
                                         </svg>
                                     </Button>
@@ -129,10 +142,10 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
 
                             <Link
                                 href="/profile"
-                                title="User Profile"
+                                title="User Profile" aria-label="User Profile"
                             >
                                 <Button appearance="glyph" renderAs="span" className="hover:text-blue-600 dark:hover:text-blue-400">
-                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
+                                    <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
                                         <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
                                     </svg>
                                 </Button>
@@ -148,17 +161,18 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
                                     title="Logout"
                                     aria-label="Logout"
                                 >
-                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
+                                    <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
                                         <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M12 9l-3 3m0 0l3 3m-3-3h12.75" />
                                     </svg>
                                 </Button>
                             </form>
                         </div>
-                    </div>
+                    </nav>
                 </div>
 
                 {/* Animated Mobile Dropdown Menu (disclosed right under the hamburger button, visible below md) */}
                 <div
+                    id="mobile-menu"
                     ref={menuRef}
                     className={`absolute top-[calc(100%-4px)] right-4 z-50 bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 shadow-lg md:hidden p-1.5 rounded-2xl flex flex-col gap-1.5 items-center transition-all duration-200 ease-in-out ${
                         isMenuOpen
@@ -169,11 +183,11 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
                     {showStyleGuide && (
                         <Link
                             href="/styleguide"
-                            title="Style Guide"
+                            title="Style Guide" aria-label="Style Guide"
                             onClick={() => setIsMenuOpen(false)}
                         >
                             <Button appearance="glyph" renderAs="span" className="hover:text-indigo-600 dark:hover:text-indigo-400">
-                                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
+                                <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
                                     <path strokeLinecap="round" strokeLinejoin="round" d="M11.25 4.5l7.5 7.5-7.5 7.5m-6-15l7.5 7.5-7.5 7.5" />
                                 </svg>
                             </Button>
@@ -182,11 +196,11 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
 
                     <Link
                         href="/profile"
-                        title="User Profile"
+                        title="User Profile" aria-label="User Profile"
                         onClick={() => setIsMenuOpen(false)}
                     >
                         <Button appearance="glyph" renderAs="span" className="hover:text-blue-600 dark:hover:text-blue-400">
-                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
+                            <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
                                 <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
                             </svg>
                         </Button>
@@ -202,7 +216,7 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
                             title="Logout"
                             aria-label="Logout"
                         >
-                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
+                            <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
                                 <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M12 9l-3 3m0 0l3 3m-3-3h12.75" />
                             </svg>
                         </Button>
