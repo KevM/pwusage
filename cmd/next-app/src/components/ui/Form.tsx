@@ -13,7 +13,7 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
         return (
             <input
                 type={type}
-                className={`flex h-10 w-full rounded-md border border-gray-300 dark:border-slate-700 bg-bg-base dark:bg-slate-800 px-3 py-2 text-sm text-gray-900 dark:text-white shadow-sm transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-gray-400 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:bg-gray-50 dark:disabled:bg-slate-900 ${className}`}
+                className={`flex h-10 w-full rounded-md border border-gray-300 dark:border-slate-700 bg-bg-base dark:bg-slate-800 px-3 py-2 text-sm text-gray-900 dark:text-white shadow-sm transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-gray-500 dark:placeholder:text-gray-400 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:bg-gray-50 dark:disabled:bg-slate-900 ${className}`}
                 ref={ref}
                 {...props}
             />
@@ -35,25 +35,14 @@ export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttrib
 );
 Select.displayName = 'Select';
 
-export const Radio = React.forwardRef<HTMLInputElement, Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'>>(
-    ({ className = '', ...props }, ref) => {
-        return (
-            <input
-                type="radio"
-                className={`h-4 w-4 rounded-full border border-gray-300 dark:border-slate-700 text-primary focus:ring-primary focus:ring-offset-2 dark:bg-slate-800 dark:ring-offset-slate-900 dark:checked:bg-primary transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
-                ref={ref}
-                {...props}
-            />
-        );
-    }
-);
-Radio.displayName = 'Radio';
+// A client component: it handles keys.
+export { Radio } from './Radio';
 
 export const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttributes<HTMLTextAreaElement>>(
     ({ className = '', ...props }, ref) => {
         return (
             <textarea
-                className={`flex min-h-24 w-full rounded-md border border-gray-300 dark:border-slate-700 bg-bg-base dark:bg-slate-800 px-3 py-2 text-sm text-gray-900 dark:text-white shadow-sm transition-colors placeholder:text-gray-400 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:bg-gray-50 dark:disabled:bg-slate-900 ${className}`}
+                className={`flex min-h-24 w-full rounded-md border border-gray-300 dark:border-slate-700 bg-bg-base dark:bg-slate-800 px-3 py-2 text-sm text-gray-900 dark:text-white shadow-sm transition-colors placeholder:text-gray-500 dark:placeholder:text-gray-400 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:bg-gray-50 dark:disabled:bg-slate-900 ${className}`}
                 ref={ref}
                 {...props}
             />
@@ -66,6 +55,7 @@ export const Checkbox = React.forwardRef<HTMLInputElement, Omit<React.InputHTMLA
     ({ className = '', ...props }, ref) => {
         return (
             <input
+                tabIndex={0}
                 type="checkbox"
                 className={`h-4 w-4 rounded border border-gray-300 dark:border-slate-700 text-primary focus:ring-primary focus:ring-offset-2 dark:bg-slate-800 dark:ring-offset-slate-900 transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
                 ref={ref}

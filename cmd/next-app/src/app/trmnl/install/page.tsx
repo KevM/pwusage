@@ -177,7 +177,7 @@ function InstallContent() {
                     </div>
                 ) : sites.length === 1 ? (
                     <div className="mb-6">
-                        <p className="mb-1 text-sm font-medium text-gray-500">Link to Site:</p>
+                        <p className="mb-1 text-sm font-medium text-gray-500 dark:text-gray-400">Link to Site:</p>
                         <p className="text-lg font-bold text-gray-900 dark:text-white">{sites[0].name}</p>
                     </div>
                 ) : (
@@ -201,6 +201,7 @@ function InstallContent() {
                     </Button>
 
                     <a
+                        tabIndex={0}
                         href="https://trmnl.com/plugin_settings/new?keyname=powerwall_energy_usage"
                         target="_blank"
                         rel="noreferrer"

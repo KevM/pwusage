@@ -26,16 +26,18 @@ export function RunLoadNowWidget({ periods }: RunLoadNowWidgetProps) {
             <div className="mt-3 flex flex-wrap gap-2">
                 {LOAD_PROFILES.map((p) => (
                     <button
+                        tabIndex={0}
                         key={p.id}
                         type="button"
                         onClick={() => { setSelected(p); setLoadKwh(p.kwh); }}
+                        aria-pressed={selected?.id === p.id}
                         className={`rounded-full border px-3 py-1 text-xs ${
                             selected?.id === p.id
                                 ? 'border-blue-500 text-blue-700 dark:text-blue-400'
                                 : 'border-slate-200 text-gray-600 dark:border-slate-700 dark:text-gray-300'
                         }`}
                     >
-                        {p.label} <span className="text-gray-400">{p.kwh} kWh</span>
+                        {p.label} <span className="text-gray-500 dark:text-gray-400">{p.kwh} kWh</span>
                     </button>
                 ))}
             </div>
@@ -45,6 +47,7 @@ export function RunLoadNowWidget({ periods }: RunLoadNowWidgetProps) {
                     Load size: {loadKwh} kWh
                 </span>
                 <input
+                    tabIndex={0}
                     type="range"
                     min={1}
                     max={MAX_PROFILE_KWH}

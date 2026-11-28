@@ -38,11 +38,13 @@ function siteDate(value: DateLike, timezone: string): string {
         .format(new Date(value));
 }
 
-function CopyButton({ text, label }: { text: string; label: string }) {
+function CopyButton({ text, label, name }: { text: string; label: string; name: string }) {
     const [copied, setCopied] = useState(false);
     return (
         <button
+            tabIndex={0}
             type="button"
+            aria-label={copied ? `Copied ${name}` : `${label} ${name}`}
             className="text-xs font-medium text-primary hover:text-primary/80"
             onClick={async () => {
                 try {
@@ -77,12 +79,12 @@ export function SiteHistoryTable({ sites }: { sites: SiteHistoryRow[] }) {
                     return (
                         <TableRow key={site.id}>
                             <TableCell className="px-6 py-4 whitespace-nowrap">
-                                <Link href={`/site/${site.id}`} className="text-sm font-medium text-primary hover:text-primary/80">
+                                <Link tabIndex={0} href={`/site/${site.id}`} className="text-sm font-medium text-primary hover:text-primary/80">
                                     {site.name}
                                 </Link>
                                 <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
                                     <span className="font-mono select-all">{site.id}</span>
-                                    <CopyButton text={site.id} label="Copy" />
+                                    <CopyButton text={site.id} label="Copy" name={`site ID for ${site.name}`} />
                                 </div>
                                 <div className="text-xs text-gray-500 dark:text-gray-400">{site.owner_email ?? 'No owner'}</div>
                             </TableCell>
@@ -90,7 +92,7 @@ export function SiteHistoryTable({ sites }: { sites: SiteHistoryRow[] }) {
                                 <div className="flex flex-col gap-1">
                                     <StatusPill status={status.status} label={status.label} />
                                     {site.history_migrated_at && (
-                                        <span className="text-[10px] text-gray-400">
+                                        <span className="text-[10px] text-gray-500 dark:text-gray-400">
                                             {siteDate(site.history_migrated_at, site.timezone)}
                                         </span>
                                     )}
@@ -118,13 +120,13 @@ export function SiteHistoryTable({ sites }: { sites: SiteHistoryRow[] }) {
                                         </span>
                                     </div>
                                 ) : (
-                                    <span className="text-xs text-gray-400 italic">None</span>
+                                    <span className="text-xs text-gray-500 dark:text-gray-400 italic">None</span>
                                 )}
                             </TableCell>
                             <TableCell className="px-6 py-4">
                                 <div className="flex items-center gap-2">
                                     <code className="text-[11px] text-gray-500 dark:text-gray-400 select-all break-all">{command}</code>
-                                    <CopyButton text={command} label="Copy" />
+                                    <CopyButton text={command} label="Copy" name={`migrate command for ${site.name}`} />
                                 </div>
                             </TableCell>
                         </TableRow>

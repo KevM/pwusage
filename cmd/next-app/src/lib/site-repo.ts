@@ -6,6 +6,7 @@ import { UPSERT_SITE_SQL } from './site-upsert-sql';
 import { decryptToken } from './token-crypto';
 import { siteMembershipEnabled } from './site-membership-flag';
 import { logEvent } from './observability';
+import { HistoryOnboardingRepo } from './history-onboarding-repo';
 import { createHash } from 'node:crypto';
 import { siteAuthLostSql, siteAuthRestoredSql, siteConnectionUserSql } from './site-outage-sql';
 
@@ -169,6 +170,7 @@ export class SiteRepo {
             this.invalidateCache(moved.site_id);
             logEvent('info', 'site.connection.moved', { siteId: moved.site_id,
                 previousAccountId: accountId(moved.previous_user_id), accountId: accountId(moved.user_id) });
+            await new HistoryOnboardingRepo().resumePausedForSite(moved.site_id).catch(() => 0);
         }
         return rows;
     }

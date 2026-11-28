@@ -1,4 +1,8 @@
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 public enum BillOutlookHistoryBuilder {
     private static let slotSeconds: TimeInterval = 300
@@ -107,32 +111,11 @@ public enum BillOutlookHistoryBuilder {
 
     /// Mirrors priceBillUsage: merge rate buckets first, then proportionally net each plan/period.
     public static func cost(_ buckets: [BillOutlookBucket]) -> Double {
-        Dictionary(grouping: merged(buckets), by: \.key).values.reduce(0) { total, group in
-            let imports = group.reduce(0) { $0 + max($1.netGridKwh, 0) }
-            let exports = group.reduce(0) { $0 + max(-$1.netGridKwh, 0) }
-            let net = imports - exports
-            return total + group.reduce(0) { sum, bucket in
-                if net > 0 && bucket.netGridKwh > 0 {
-                    return sum + bucket.netGridKwh * (net / imports) * bucket.buyRate
-                }
-                if net < 0 && bucket.netGridKwh < 0 {
-                    return sum + bucket.netGridKwh * (-net / exports) * abs(bucket.sellRate)
-                }
-                return sum
-            }
-        }
+        BillOutlook.cost(buckets)
     }
 
     public static func merged(_ buckets: [BillOutlookBucket]) -> [BillOutlookBucket] {
-        var result: [BillOutlookBucket] = []
-        for bucket in buckets {
-            if let index = result.firstIndex(where: {
-                $0.key == bucket.key && $0.buyRate == bucket.buyRate && $0.sellRate == bucket.sellRate
-            }) {
-                result[index].netGridKwh += bucket.netGridKwh
-            } else { result.append(bucket) }
-        }
-        return result
+        BillOutlook.merged(buckets)
     }
 
     private static func buildTariffTimeline(

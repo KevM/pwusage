@@ -152,10 +152,12 @@ export function TrmnlLivePreview({
                         const selected = Math.abs(resolvedDisplayScaleCap - scale) < 0.005;
                         return (
                             <button
+                                tabIndex={0}
                                 key={scale}
                                 type="button"
-                                disabled={!enabled}
-                                onClick={() => setDisplayScaleCap(scale)}
+                                aria-pressed={selected}
+                                aria-disabled={!enabled || undefined}
+                                onClick={() => { if (enabled) setDisplayScaleCap(scale); }}
                                 className={`rounded border px-2 py-1 transition-colors ${selected
                                     ? 'bg-blue-600 text-white border-blue-600'
                                     : 'bg-white dark:bg-slate-800 border-gray-300 dark:border-slate-600'
@@ -168,7 +170,7 @@ export function TrmnlLivePreview({
                 </div>
             )}
             {previewError && (
-                <div className="mb-3 p-2 bg-red-100 text-red-700 rounded text-sm">
+                <div className="mb-3 p-2 bg-red-100 dark:bg-red-950/40 text-red-700 dark:text-red-300 rounded text-sm">
                     Error loading preview: {previewError}
                 </div>
             )}
@@ -206,6 +208,8 @@ export function TrmnlLivePreview({
                                             >
                                                 <iframe
                                                     title="TRMNL live preview"
+                                                    // A picture of the device; nothing in it to tab to.
+                                                    tabIndex={-1}
                                                     className="block border-0 bg-white"
                                                     width={TRMNL_SCREEN_WIDTH}
                                                     height={TRMNL_SCREEN_HEIGHT}
@@ -228,13 +232,13 @@ export function TrmnlLivePreview({
                         </div>
                     </div>
                     {showOverflowHint && (
-                        <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                        <p className="mt-2 text-xs text-gray-600 dark:text-gray-400">
                             Scroll right to view full preview.
                         </p>
                     )}
                 </div>
             )}
-            <p className="mt-3 text-xs italic text-gray-500 dark:text-gray-400">
+            <p className="mt-3 text-xs italic text-gray-600 dark:text-gray-400">
                 This preview is an approximation. The actual TRMNL device view may look different.
             </p>
         </div>

@@ -94,7 +94,7 @@ export function LiveDetailView({
 
             <Suspense fallback={
                 <SectionCard title="Battery Saver" density="compact">
-                    <p className="text-sm text-gray-500">Loading Battery Saver…</p>
+                    <p className="text-sm text-gray-500 dark:text-gray-400">Loading Battery Saver…</p>
                 </SectionCard>
             }>
                 <BatteryHoldCard

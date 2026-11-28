@@ -54,7 +54,7 @@ export default function AboutPage() {
                             />
                         </div>
                     </SectionCard>
-                    <p className="mt-2 text-center text-sm text-gray-500">
+                    <p className="mt-2 text-center text-sm text-gray-500 dark:text-gray-400">
                         The cost difference between selling excess solar and using it from a battery.
                     </p>
                 </section>
@@ -81,15 +81,15 @@ export default function AboutPage() {
                                 <ul className="list-disc space-y-2 pl-6">
                                     <li>
                                         Export 500 kWh of solar during Peak, credited at $0.055/kWh:{' '}
-                                        <strong className="text-green-600">$27.50</strong>
+                                        <strong className="text-green-800 dark:text-green-400">$27.50</strong>
                                     </li>
                                     <li>
                                         Buy 500 kWh back Off-Peak at $0.106/kWh:{' '}
-                                        <strong className="text-red-600">$53.00</strong>
+                                        <strong className="text-red-700 dark:text-red-400">$53.00</strong>
                                     </li>
                                 </ul>
                                 <p className="mt-4 font-semibold text-gray-900 dark:text-gray-100">
-                                    You pay <span className="text-red-600">$25.50</span> more each month than if your
+                                    You pay <span className="text-red-700 dark:text-red-400">$25.50</span> more each month than if your
                                     Powerwall had stored that energy for later.
                                 </p>
                             </CardBody>
@@ -117,7 +117,7 @@ export default function AboutPage() {
                             cycle and estimates the total.
                         </li>
                         <li>
-                            Take it with you in the <Link href="/ios" className="text-primary underline">iPhone and iPad app</Link>,
+                            Take it with you in the <Link tabIndex={0} href="/ios" className="text-primary underline">iPhone and iPad app</Link>,
                             now in beta.
                         </li>
                     </ul>
@@ -156,7 +156,7 @@ export default function AboutPage() {
                                         {entry.example ? (
                                             <>
                                                 <br />
-                                                <span className="text-sm italic text-gray-500">{entry.example}</span>
+                                                <span className="text-sm italic text-gray-500 dark:text-gray-400">{entry.example}</span>
                                             </>
                                         ) : null}
                                     </dd>

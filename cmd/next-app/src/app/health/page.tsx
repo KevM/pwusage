@@ -135,7 +135,7 @@ export default function HealthPage() {
                                 </div>
                             ) : null}
                             {detailedData.schema?.message ? (
-                                <p className="text-sm text-red-500">{detailedData.schema.message}</p>
+                                <p className="text-sm text-red-700 dark:text-red-400">{detailedData.schema.message}</p>
                             ) : null}
                         </div>
                     </SectionCard>

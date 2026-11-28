@@ -93,7 +93,7 @@ export default function TrmnlPage() {
                 <FeatureCard
                     title="Time of Use Rates"
                     description="See your energy use in each rate period of your Time of Use rate plan, like Peak and Off-Peak, so you know when power costs the most."
-                    iconToneClassName="bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400"
+                    iconToneClassName="bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
                     icon={(
                         <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -122,6 +122,7 @@ export default function TrmnlPage() {
                 </p>
                 <div className="flex flex-col justify-center gap-4 sm:flex-row">
                     <a
+                        tabIndex={0}
                         href="https://trmnl.com/plugin_settings/new?keyname=powerwall_energy_usage"
                         target="_blank"
                         rel="noopener noreferrer"
@@ -131,6 +132,7 @@ export default function TrmnlPage() {
                         </Button>
                     </a>
                     <a
+                        tabIndex={0}
                         href="https://trmnl.com"
                         target="_blank"
                         rel="noopener noreferrer"

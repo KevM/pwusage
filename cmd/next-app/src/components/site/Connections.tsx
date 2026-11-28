@@ -94,7 +94,7 @@ export function McpServerNotice({ mcpUrl }: { mcpUrl: string }) {
             <p className="font-medium">AI assistants</p>
             <p>Add this address to Claude, ChatGPT or another AI app to ask questions about this home.</p>
             <CopyField value={mcpUrl} label="MCP server address" />
-            <Link href="/mcp" className="text-primary underline">Setup steps</Link>
+            <Link tabIndex={0} href="/mcp" className="text-primary underline">Setup steps</Link>
         </div>
     );
 }
@@ -187,7 +187,7 @@ export function Connections({ siteId }: { siteId: string }) {
     return (
         <Card>
             <CardHeader>
-                <CardTitle>Connections</CardTitle>
+                <CardTitle>AI apps and integration tokens</CardTitle>
                 <CardDescription>AI apps and integration tokens that can read this home’s data.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">

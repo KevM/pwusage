@@ -547,7 +547,7 @@ export default function NILMChart({ data, events, tariffs, highlightedEvent, sel
 
     if (!data || data.length === 0) {
         return (
-            <div className={`w-full h-[500px] flex items-center justify-center rounded-xl border ${isDarkMode ? 'bg-gray-900/50 border-gray-800 text-gray-500' : 'bg-gray-50 border-gray-200 text-gray-400'}`}>
+            <div className="w-full h-[500px] flex items-center justify-center rounded-xl border bg-gray-50 border-gray-200 text-gray-600 dark:bg-gray-900/50 dark:border-gray-800 dark:text-gray-400">
                 No graph data available to display.
             </div>
         );
@@ -559,83 +559,43 @@ export default function NILMChart({ data, events, tariffs, highlightedEvent, sel
 
     return (
         <div className="w-full h-full">
-            <div className="flex flex-wrap items-center gap-4 mb-4 text-xs font-medium select-none">
-                <label
-                    className={`flex items-center gap-2 cursor-pointer transition-opacity ${visibleSeries.load ? 'opacity-100' : 'opacity-40 hover:opacity-60'} ${isToggleDisabled('load') ? 'opacity-50 cursor-not-allowed' : ''}`}
-                    onClick={(e) => {
-                        e.preventDefault();
-                        if (!isToggleDisabled('load')) toggleSeries('load');
-                    }}
-                >
-                    <div className={`w-3 h-3 rounded-full ${visibleSeries.load ? '' : 'ring-1 ring-offset-1 ring-offset-transparent'}`}
-                        style={{
-                            backgroundColor: visibleSeries.load ? themeColors.load : 'transparent',
-                            borderColor: themeColors.load,
-                            borderWidth: visibleSeries.load ? 0 : 1
+            <div role="group" aria-label="Chart series" className="flex flex-wrap items-center gap-4 mb-4 text-xs font-medium select-none">
+                {([
+                    ['load', 'Home', themeColors.load],
+                    ['solar', 'Solar', themeColors.solar],
+                    ['battery', 'Battery', themeColors.battery],
+                    ['grid', 'Grid', themeColors.gridTrace],
+                ] as const).map(([series, label, color]) => (
+                    <button
+                        tabIndex={0}
+                        key={series}
+                        type="button"
+                        aria-pressed={visibleSeries[series]}
+                        // The last visible series cannot be turned off; it stays focusable.
+                        aria-disabled={isToggleDisabled(series) || undefined}
+                        className={`flex items-center gap-2 rounded cursor-pointer transition-opacity ${visibleSeries[series] ? 'opacity-100' : 'opacity-60 hover:opacity-80'} ${isToggleDisabled(series) ? 'cursor-not-allowed' : ''}`}
+                        onClick={() => {
+                            if (!isToggleDisabled(series)) toggleSeries(series);
                         }}
-                    />
-                    <input type="checkbox" className="hidden" checked={visibleSeries.load} readOnly />
-                    <span style={{ color: themeColors.text }}>Home</span>
-                </label>
-
-                <label
-                    className={`flex items-center gap-2 cursor-pointer transition-opacity ${visibleSeries.solar ? 'opacity-100' : 'opacity-40 hover:opacity-60'} ${isToggleDisabled('solar') ? 'opacity-50 cursor-not-allowed' : ''}`}
-                    onClick={(e) => {
-                        e.preventDefault();
-                        if (!isToggleDisabled('solar')) toggleSeries('solar');
-                    }}
-                >
-                    <div className={`w-3 h-3 rounded-full ${visibleSeries.solar ? '' : 'ring-1 ring-offset-1 ring-offset-transparent'}`}
-                        style={{
-                            backgroundColor: visibleSeries.solar ? themeColors.solar : 'transparent',
-                            borderColor: themeColors.solar,
-                            borderWidth: visibleSeries.solar ? 0 : 1
-                        }}
-                    />
-                    <input type="checkbox" className="hidden" checked={visibleSeries.solar} readOnly />
-                    <span style={{ color: themeColors.text }}>Solar</span>
-                </label>
-
-                <label
-                    className={`flex items-center gap-2 cursor-pointer transition-opacity ${visibleSeries.battery ? 'opacity-100' : 'opacity-40 hover:opacity-60'} ${isToggleDisabled('battery') ? 'opacity-50 cursor-not-allowed' : ''}`}
-                    onClick={(e) => {
-                        e.preventDefault();
-                        if (!isToggleDisabled('battery')) toggleSeries('battery');
-                    }}
-                >
-                    <div className={`w-3 h-3 rounded-full ${visibleSeries.battery ? '' : 'ring-1 ring-offset-1 ring-offset-transparent'}`}
-                        style={{
-                            backgroundColor: visibleSeries.battery ? themeColors.battery : 'transparent',
-                            borderColor: themeColors.battery,
-                            borderWidth: visibleSeries.battery ? 0 : 1
-                        }}
-                    />
-                    <input type="checkbox" className="hidden" checked={visibleSeries.battery} readOnly />
-                    <span style={{ color: themeColors.text }}>Battery</span>
-                </label>
-
-                <label
-                    className={`flex items-center gap-2 cursor-pointer transition-opacity ${visibleSeries.grid ? 'opacity-100' : 'opacity-40 hover:opacity-60'} ${isToggleDisabled('grid') ? 'opacity-50 cursor-not-allowed' : ''}`}
-                    onClick={(e) => {
-                        e.preventDefault();
-                        if (!isToggleDisabled('grid')) toggleSeries('grid');
-                    }}
-                >
-                    <div className={`w-3 h-3 rounded-full ${visibleSeries.grid ? '' : 'ring-1 ring-offset-1 ring-offset-transparent'}`}
-                        style={{
-                            backgroundColor: visibleSeries.grid ? themeColors.gridTrace : 'transparent',
-                            borderColor: themeColors.gridTrace,
-                            borderWidth: visibleSeries.grid ? 0 : 1
-                        }}
-                    />
-                    <input type="checkbox" className="hidden" checked={visibleSeries.grid} readOnly />
-                    <span style={{ color: themeColors.text }}>Grid</span>
-                </label>
+                    >
+                        <span
+                            aria-hidden="true"
+                            className={`w-3 h-3 rounded-full ${visibleSeries[series] ? '' : 'ring-1 ring-offset-1 ring-offset-transparent'}`}
+                            style={{
+                                backgroundColor: visibleSeries[series] ? color : 'transparent',
+                                borderColor: color,
+                                borderWidth: visibleSeries[series] ? 0 : 1
+                            }}
+                        />
+                        <span className={visibleSeries[series] ? '' : 'line-through'} style={{ color: themeColors.text }}>{label}</span>
+                    </button>
+                ))}
             </div>
 
             <div style={{ width: '100%', height: 520 }}>
                 <style>{`
-                .recharts-wrapper, .recharts-surface, .recharts-layer {
+                /* Hide the outline a mouse click leaves, never the keyboard focus ring. */
+                .recharts-wrapper :focus:not(:focus-visible), .recharts-wrapper:focus:not(:focus-visible) {
                     outline: none !important;
                 }
             `}</style>
@@ -741,17 +701,17 @@ export default function NILMChart({ data, events, tariffs, highlightedEvent, sel
                                     key={index}
                                     x1={event.startMs}
                                     x2={event.endMs}
-                                    stroke={active ? '#5C7E8F' : 'transparent'}
+                                    stroke={active ? '#587989' : 'transparent'}
                                     strokeWidth={active ? 2 : 0}
                                     strokeOpacity={1}
-                                    fill="#5C7E8F"
+                                    fill="#587989"
                                     fillOpacity={active ? 0.42 : 0.22}
                                     onClick={() => onEventClick && onEventClick(event)}
                                     className="cursor-pointer" // Show pointer to indicate clickable
                                     label={{
                                         value: "Job",
                                         position: 'insideBottom',
-                                        fill: active ? '#f8fafc' : '#5C7E8F',
+                                        fill: isDarkMode ? '#f8fafc' : '#1e293b',
                                         fontSize: 12,
                                         fontWeight: 'bold',
                                         offset: 5

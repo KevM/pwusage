@@ -1,4 +1,8 @@
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// The glyphs a job can wear. Each is an SF Symbol name; a job with none saved shows its usual glyph.
 public enum JobGlyphs {
@@ -18,8 +22,9 @@ public enum JobGlyphs {
     ]
 
     public static func symbol(for profile: LoadProfile) -> String {
-        if let chosen = profile.symbol?.trimmingCharacters(in: .whitespacesAndNewlines), !chosen.isEmpty {
-            return chosen
+        if let raw = profile.symbol {
+            let chosen = trimmedWhitespace(raw)
+            if !chosen.isEmpty { return chosen }
         }
         if let starter = starterSymbols[profile.id] { return starter }
         switch profile.kind {
@@ -27,5 +32,16 @@ public enum JobGlyphs {
         case .appliance: return "powerplug.fill"
         case .custom: return "slider.horizontal.3"
         }
+    }
+
+    static func trimmedWhitespace(_ value: String) -> String {
+        #if canImport(FoundationEssentials)
+            let scalars = value.unicodeScalars
+            guard let start = scalars.firstIndex(where: { !$0.properties.isWhitespace }),
+                  let end = scalars.lastIndex(where: { !$0.properties.isWhitespace }) else { return "" }
+            return String(scalars[start ... end])
+        #else
+            return value.trimmingCharacters(in: .whitespacesAndNewlines)
+        #endif
     }
 }

@@ -5,14 +5,14 @@ import NILMChart from '@/components/NILMChart';
 import { PowerData } from '@/lib/nilm/types';
 import { LoadEvent } from '@/lib/nilm/load-detection';
 import { DateNavigator, DateNavigatorButton, DateNavigatorContent, DateNavigatorLabel } from '@/components/ui/DateNavigator';
-import { Card, CardBody, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
+import { JobCard } from '@/components/JobCard';
 import { Spinner } from '@/components/ui/Spinner';
 
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import { todayDateStrInTimeZone } from '@/lib/format-utils';
+import { useDeferredCommit } from '@/lib/use-deferred-commit';
 
 import TagModal from '@/components/TagModal';
 import { HISTORY_CHANGED_EVENT, changedDaysTouchDate, type HistoryChangedDetail } from '@/lib/data-sync-client';
@@ -24,6 +24,9 @@ interface LoadAnalysisClientPageProps {
     siteTimezone: string;
     displayMode: 'SITE' | 'BROWSER';
 }
+
+/** Before any Powerwall history. */
+const EARLIEST_DATE = '2015-01-01';
 
 export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezone, displayMode }: LoadAnalysisClientPageProps) {
     const router = useRouter();
@@ -77,7 +80,6 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
         'EV', 'Oven', 'Dryer', 'HVAC', 'Microwave'
     ]);
 
-    const dateInputRef = React.useRef<HTMLInputElement>(null);
     const displayDateStr = React.useMemo(() => {
         const [y, m, d] = date.split('-').map(Number);
         const dt = new Date(y, m - 1, d, 12, 0, 0);
@@ -233,14 +235,15 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
 
     // const handleRemoveTag = async (e: React.MouseEvent, event: LoadEvent, tag: string) => { ... } // Unused
 
-    // Formatting Helpers
-    const formatTime = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const formatDuration = (minutes: number) => {
-        const h = Math.floor(minutes / 60);
-        const m = Math.round(minutes % 60);
-        if (h > 0) return `${h}h ${m}m`;
-        return `${m}m`;
-    };
+    const dateField = useDeferredCommit(
+        date,
+        (next) => {
+            setDate(next);
+            updateUrl(next);
+        },
+        // A year still being typed reads as 0002, 0020, ...
+        (next) => next >= EARLIEST_DATE && next <= todayDateStrInTimeZone(siteTimezone),
+    );
 
     // Date Navigation Helpers
     const changeDate = (days: number) => {
@@ -284,35 +287,29 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
                             />
 
                             <DateNavigatorContent>
-                                <DateNavigatorLabel
-                                    className="hover:underline decoration-blue-500 decoration-2 underline-offset-4"
-                                    title="Click to pick a date"
-                                    onClick={() => {
-                                        try {
-                                            dateInputRef.current?.showPicker();
-                                        } catch {
-                                            // Fallback
-                                        }
-                                    }}
-                                >
+                                <DateNavigatorLabel className="decoration-blue-500 decoration-2 underline-offset-4 group-hover:underline">
                                     {displayDateStr}
                                     {isToday && ' (Today)'}
                                 </DateNavigatorLabel>
+                                {/* Invisible over the label until it has focus, so typing can be seen. */}
                                 <input
-                                    ref={dateInputRef}
                                     type="date"
-                                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
-                                    value={date}
-                                    onChange={(e) => {
-                                        setDate(e.target.value);
-                                        updateUrl(e.target.value);
-                                    }}
-                                    onClick={(e) => {
-                                        // Stop propagation so label onClick handles it if needed
-                                        e.stopPropagation();
-                                    }}
+                                    aria-label="Date"
+                                    aria-describedby="history-date-hint"
+                                    title="Click to pick a date, or type one and press Enter"
+                                    className="absolute inset-0 w-full h-full cursor-pointer z-10 rounded bg-bg-base text-center text-sm text-foreground opacity-0 focus:opacity-100"
+                                    min={EARLIEST_DATE}
                                     max={todayDateStrInTimeZone(siteTimezone)}
+                                    {...dateField}
+                                    onClick={(e) => {
+                                        try {
+                                            e.currentTarget.showPicker();
+                                        } catch {
+                                            // Browsers without showPicker keep their own behavior.
+                                        }
+                                    }}
                                 />
+                                <span id="history-date-hint" className="sr-only">Type a date and press Enter to load it</span>
                             </DateNavigatorContent>
 
                             <DateNavigatorButton
@@ -365,87 +362,17 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
                                 />
                             </div>
                         ) : (
-                            events.map((ev, i) => {
-                                const isSelected = selectedEvent && new Date(selectedEvent.startTime).getTime() === new Date(ev.startTime).getTime();
-                                let cardClass = "transition-shadow cursor-pointer hover:shadow-md ";
-                                if (isSelected) {
-                                    cardClass += "ring-1 ring-gray-300 dark:ring-slate-600 ";
-                                }
-
-                                return (
-                                    <Card
-                                        key={i}
-                                        ref={el => { eventRefs.current[i] = el }}
-                                        density="compact"
-                                        className={`relative ${cardClass}`}
-                                        onClick={() => handleEventClick(ev)}
-                                    >
-                                        <Badge className="absolute right-1.5 top-1.5 font-mono text-[10px] px-0 py-0 m-0 rounded-md">
-                                            #{i + 1}
-                                        </Badge>
-
-                                        <CardBody density="compact">
-                                            {/* Header: Compact Time & Id */}
-                                            <div className="mb-1.5 min-w-0 pr-10">
-                                                <CardTitle density="compact" className="leading-tight">
-                                                    {formatTime(ev.startTime.toString())} - {formatTime(ev.endTime.toString())}
-                                                </CardTitle>
-                                            </div>
-                                            <div className="text-xs text-gray-500 mb-2">
-                                                {formatDuration(ev.durationMinutes)}
-                                            </div>
-
-                                            {/* Stats Grid: Compact */}
-                                            <div className="grid grid-cols-3 gap-2 mb-2 text-xs">
-                                                <div>
-                                                    <div className="text-[10px] text-gray-500 uppercase font-semibold">Avg</div>
-                                                    <div className="font-semibold text-sm text-gray-900 dark:text-gray-100">{(ev.averagePower / 1000).toFixed(1)}kW</div>
-                                                </div>
-                                                <div>
-                                                    <div className="text-[10px] text-gray-500 uppercase font-semibold">Max</div>
-                                                    <div className="font-semibold text-sm text-gray-900 dark:text-gray-100">{(ev.maxPower / 1000).toFixed(1)}kW</div>
-                                                </div>
-                                                <div>
-                                                    <div className="text-[10px] text-gray-500 uppercase font-semibold">kWh</div>
-                                                    <div className="font-semibold text-sm text-gray-900 dark:text-gray-100">{ev.kwh.toFixed(1)}</div>
-                                                </div>
-                                            </div>
-
-                                            {/* Tags & Actions */}
-                                            <div className="flex items-center justify-between gap-2">
-                                                <div className="flex flex-wrap gap-0.5 min-h-[1.25rem]">
-                                                    {ev.tags?.slice(0, 3).map(tag => (
-                                                        <Badge key={tag} className="text-[10px] px-1.5 py-0 rounded-md max-w-[84px]">
-                                                            <span className="truncate">{tag}</span>
-                                                        </Badge>
-                                                    ))}
-                                                    {(ev.tags?.length || 0) > 3 && (
-                                                        <Badge className="text-[10px] px-1.5 py-0 rounded-md">
-                                                            +{ev.tags!.length - 3}
-                                                        </Badge>
-                                                    )}
-                                                </div>
-                                                <Button
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        setTaggingEvent(ev);
-                                                    }}
-                                                    appearance="glyph"
-                                                    size="sm"
-                                                    className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
-                                                    title="Edit Tags"
-                                                    aria-label="Edit tags"
-                                                >
-                                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4">
-                                                        <path d="M5.433 13.917l1.262-3.155A4 4 0 017.58 9.42l6.92-6.918a2.121 2.121 0 013 3l-6.92 6.918c-.383.383-.84.685-1.343.886l-3.154 1.262a.5.5 0 01-.65-.65z" />
-                                                        <path d="M3.5 5.75c0-.69.56-1.25 1.25-1.25H10A.75.75 0 0010 3H4.75A2.75 2.75 0 002 5.75v9.5A2.75 2.75 0 004.75 18h9.5A2.75 2.75 0 0017 15.25V10a.75.75 0 00-1.5 0v5.25c0 .69-.56 1.25-1.25 1.25h-9.5c-.69 0-1.25-.56-1.25-1.25v-9.5z" />
-                                                    </svg>
-                                                </Button>
-                                            </div>
-                                        </CardBody>
-                                    </Card>
-                                );
-                            })
+                            events.map((ev, i) => (
+                                <JobCard
+                                    key={i}
+                                    ref={el => { eventRefs.current[i] = el }}
+                                    job={ev}
+                                    number={i + 1}
+                                    selected={!!selectedEvent && new Date(selectedEvent.startTime).getTime() === new Date(ev.startTime).getTime()}
+                                    onSelect={() => handleEventClick(ev)}
+                                    onEditTags={() => setTaggingEvent(ev)}
+                                />
+                            ))
                         )}
                     </div>
                 </CardContent>

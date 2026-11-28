@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { headers } from 'next/headers';
 import { getCurrentUser } from '@/lib/auth-checks';
@@ -6,6 +7,8 @@ import { SectionCard } from '@/components/ui/SectionCard';
 import { Button } from '@/components/ui/Button';
 import { safeInternalPath, isIOSUserAgent } from './continue-logic';
 import { CameraScanInfographic } from './CameraScanInfographic';
+
+export const metadata: Metadata = { title: 'Sign In to Continue | Powerwall Usage' };
 
 export const dynamic = 'force-dynamic';
 
@@ -46,8 +49,8 @@ export default async function ContinuePage({
       <SectionCard className="w-full" title="Sign in to continue" description="We couldn't find your session on this device.">
         <div className="space-y-6">
           {/* Primary path: just sign in. */}
-          <a href={signInHref} className="block">
-            <Button className="w-full sm:w-auto">Sign in</Button>
+          <a tabIndex={0} href={signInHref} className="block">
+            <Button renderAs="span" className="w-full sm:w-auto">Sign in</Button>
           </a>
 
           {/* Secondary: for folks who expected to already be signed in. */}

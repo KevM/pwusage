@@ -72,7 +72,7 @@ export default function StyleGuidePage() {
                         <div className="h-16 w-full rounded-md bg-secondary shadow-inner border border-gray-200 dark:border-slate-700"></div>
                         <div>
                             <p className="text-sm font-medium text-gray-900 dark:text-white">Secondary</p>
-                            <p className="text-xs text-gray-500 dark:text-gray-400">bg-secondary / text-secondary</p>
+                            <p className="text-xs text-gray-500 dark:text-gray-400">bg-secondary / text-gray-600 dark:text-gray-400</p>
                         </div>
                     </div>
                     <div className="rounded-lg border border-gray-200 dark:border-slate-800 p-4 space-y-3">
@@ -102,7 +102,7 @@ export default function StyleGuidePage() {
                             <div>
                                 <p className="text-sm font-medium text-gray-900 dark:text-white">Solar</p>
                                 <p className="text-xs text-gray-500 dark:text-gray-400">bg-amber-500 / text-amber-700</p>
-                                <p className="text-[10px] text-gray-400 dark:text-gray-500 font-mono mt-1">#f59e0b (L) / #fbbf24 (D)</p>
+                                <p className="text-[10px] text-gray-500 dark:text-gray-400 font-mono mt-1">#f59e0b (L) / #fbbf24 (D)</p>
                             </div>
                         </div>
                         <div className="rounded-lg border border-gray-200 dark:border-slate-800 p-4 space-y-3">
@@ -110,7 +110,7 @@ export default function StyleGuidePage() {
                             <div>
                                 <p className="text-sm font-medium text-gray-900 dark:text-white">Grid</p>
                                 <p className="text-xs text-gray-500 dark:text-gray-400">bg-gray-500 / text-gray-700</p>
-                                <p className="text-[10px] text-gray-400 dark:text-gray-500 font-mono mt-1">#6b7280 (L) / #9ca3af (D)</p>
+                                <p className="text-[10px] text-gray-500 dark:text-gray-400 font-mono mt-1">#6b7280 (L) / #9ca3af (D)</p>
                             </div>
                         </div>
                         <div className="rounded-lg border border-gray-200 dark:border-slate-800 p-4 space-y-3">
@@ -118,7 +118,7 @@ export default function StyleGuidePage() {
                             <div>
                                 <p className="text-sm font-medium text-gray-900 dark:text-white">Battery</p>
                                 <p className="text-xs text-gray-500 dark:text-gray-400">bg-emerald-500 / text-emerald-700</p>
-                                <p className="text-[10px] text-gray-400 dark:text-gray-500 font-mono mt-1">#10b981 (L) / #4ade80 (D)</p>
+                                <p className="text-[10px] text-gray-500 dark:text-gray-400 font-mono mt-1">#10b981 (L) / #4ade80 (D)</p>
                             </div>
                         </div>
                         <div className="rounded-lg border border-gray-200 dark:border-slate-800 p-4 space-y-3">
@@ -126,7 +126,7 @@ export default function StyleGuidePage() {
                             <div>
                                 <p className="text-sm font-medium text-gray-900 dark:text-white">Home (Usage)</p>
                                 <p className="text-xs text-gray-500 dark:text-gray-400">bg-blue-600 / text-blue-700</p>
-                                <p className="text-[10px] text-gray-400 dark:text-gray-500 font-mono mt-1">#2563eb (L) / #60a5fa (D)</p>
+                                <p className="text-[10px] text-gray-500 dark:text-gray-400 font-mono mt-1">#2563eb (L) / #60a5fa (D)</p>
                             </div>
                         </div>
                     </div>
@@ -142,7 +142,7 @@ export default function StyleGuidePage() {
                 <div className="bg-white dark:bg-slate-900 p-8 rounded-lg border border-gray-200 dark:border-slate-800 space-y-8">
                     {/* H1 */}
                     <div>
-                        <span className="text-xs text-secondary font-mono mb-2 block">Heading 1 / text-4xl / font-bold / text-primary</span>
+                        <span className="text-xs text-gray-600 dark:text-gray-400 font-mono mb-2 block">Heading 1 / text-4xl / font-bold / text-primary</span>
                         <H1>
                             The quick brown fox jumps over the lazy dog
                         </H1>
@@ -150,7 +150,7 @@ export default function StyleGuidePage() {
 
                     {/* H2 */}
                     <div>
-                        <span className="text-xs text-secondary font-mono mb-2 block">Heading 2 / text-2xl / font-semibold / text-gray-900</span>
+                        <span className="text-xs text-gray-600 dark:text-gray-400 font-mono mb-2 block">Heading 2 / text-2xl / font-semibold / text-gray-900</span>
                         <H2>
                             The quick brown fox jumps over the lazy dog
                         </H2>
@@ -158,7 +158,7 @@ export default function StyleGuidePage() {
 
                     {/* H3 */}
                     <div>
-                        <span className="text-xs text-secondary font-mono mb-2 block">Heading 3 / text-lg / font-medium / text-gray-700</span>
+                        <span className="text-xs text-gray-600 dark:text-gray-400 font-mono mb-2 block">Heading 3 / text-lg / font-medium / text-gray-700</span>
                         <H3>
                             The quick brown fox jumps over the lazy dog
                         </H3>
@@ -166,7 +166,7 @@ export default function StyleGuidePage() {
 
                     {/* Body */}
                     <div>
-                        <span className="text-xs text-secondary font-mono mb-2 block">Body / text-base / text-gray-600</span>
+                        <span className="text-xs text-gray-600 dark:text-gray-400 font-mono mb-2 block">Body / text-base / text-gray-600</span>
                         <P className="max-w-2xl leading-relaxed">
                             To make the &quot;Frosted Aura&quot; look truly cohesive, we pair it with a clean sans-serif font (like Inter or Roboto, standard in Next.js) and consistent padding. The ice blue works brilliantly as a background for data cards sitting on a white main background.
                         </P>
@@ -199,7 +199,7 @@ export default function StyleGuidePage() {
                                     <Button variant="primary">Primary Action</Button>
                                 </td>
                                 <td className="py-4 px-6">
-                                    <Button variant="primary" className="bg-primary/90 shadow-sm pointer-events-none">
+                                    <Button variant="primary" className="brightness-90 shadow-sm pointer-events-none">
                                         Hover State
                                     </Button>
                                 </td>
@@ -215,7 +215,7 @@ export default function StyleGuidePage() {
                                     <Button variant="secondary">Cancel</Button>
                                 </td>
                                 <td className="py-4 px-6">
-                                    <Button variant="secondary" className="bg-secondary/80 text-gray-900 dark:text-gray-100 pointer-events-none">
+                                    <Button variant="secondary" className="bg-secondary/80 pointer-events-none">
                                         Hover State
                                     </Button>
                                 </td>
@@ -231,7 +231,7 @@ export default function StyleGuidePage() {
                                     <Button variant="outline">Sign Out</Button>
                                 </td>
                                 <td className="py-4 px-6">
-                                    <Button variant="outline" className="bg-bg-muted text-gray-900 dark:text-gray-900 pointer-events-none">
+                                    <Button variant="outline" className="bg-bg-muted! text-gray-900 dark:text-gray-900 pointer-events-none">
                                         Hover State
                                     </Button>
                                 </td>
@@ -326,15 +326,15 @@ export default function StyleGuidePage() {
                 <div className="flex items-end gap-6 bg-white dark:bg-slate-900 p-6 rounded-lg border border-gray-200 dark:border-slate-800">
                     <div className="flex flex-col items-center gap-2">
                         <Button size="sm">Small (sm)</Button>
-                        <span className="text-xs text-gray-500 font-mono">h-8 px-3</span>
+                        <span className="text-xs text-gray-500 dark:text-gray-400 font-mono">h-8 px-3</span>
                     </div>
                     <div className="flex flex-col items-center gap-2">
                         <Button size="md">Medium (md)</Button>
-                        <span className="text-xs text-gray-500 font-mono">h-10 px-4</span>
+                        <span className="text-xs text-gray-500 dark:text-gray-400 font-mono">h-10 px-4</span>
                     </div>
                     <div className="flex flex-col items-center gap-2">
                         <Button size="lg">Large (lg)</Button>
-                        <span className="text-xs text-gray-500 font-mono">h-12 px-8</span>
+                        <span className="text-xs text-gray-500 dark:text-gray-400 font-mono">h-12 px-8</span>
                     </div>
                 </div>
             </section>
@@ -348,7 +348,7 @@ export default function StyleGuidePage() {
                 <div className="bg-white dark:bg-slate-900 p-8 rounded-lg border border-gray-200 dark:border-slate-800 space-y-8 flex flex-col items-start min-w-full overflow-x-auto">
 
                     <div>
-                        <span className="text-xs text-secondary font-mono mb-3 block">Standard Period (e.g., Monthly Bill)</span>
+                        <span className="text-xs text-gray-600 dark:text-gray-400 font-mono mb-3 block">Standard Period (e.g., Monthly Bill)</span>
                         <DateNavigator>
                             <DateNavigatorButton direction="prev" />
                             <DateNavigatorContent>
@@ -361,7 +361,7 @@ export default function StyleGuidePage() {
                     </div>
 
                     <div>
-                        <span className="text-xs text-secondary font-mono mb-3 block">Current Period (Next Disabled)</span>
+                        <span className="text-xs text-gray-600 dark:text-gray-400 font-mono mb-3 block">Current Period (Next Disabled)</span>
                         <DateNavigator>
                             <DateNavigatorButton direction="prev" />
                             <DateNavigatorContent>
@@ -374,7 +374,7 @@ export default function StyleGuidePage() {
                     </div>
 
                     <div>
-                        <span className="text-xs text-secondary font-mono mb-3 block">Custom Range Mode</span>
+                        <span className="text-xs text-gray-600 dark:text-gray-400 font-mono mb-3 block">Custom Range Mode</span>
                         <DateNavigator isCustom>
                             {/* Typically arrows are hidden in custom mode, leaving only the label */}
                             <DateNavigatorContent>
@@ -473,15 +473,15 @@ export default function StyleGuidePage() {
                             <Label>Radio Buttons</Label>
                             <div className="flex gap-4">
                                 <Label className="flex items-center gap-2 cursor-pointer font-normal">
-                                    <Radio name="style-guide-radio" defaultChecked />
+                                    <Radio defaultChecked />
                                     <span>Option A</span>
                                 </Label>
                                 <Label className="flex items-center gap-2 cursor-pointer font-normal">
-                                    <Radio name="style-guide-radio" />
+                                    <Radio />
                                     <span>Option B</span>
                                 </Label>
                                 <Label className="flex items-center gap-2 cursor-not-allowed opacity-50 font-normal">
-                                    <Radio name="style-guide-radio-disabled" disabled />
+                                    <Radio disabled />
                                     <span>Disabled</span>
                                 </Label>
                             </div>
@@ -685,7 +685,7 @@ export default function StyleGuidePage() {
                     <InteractiveExamples />
                 </div>
                 <div>
-                    <a href="#top" className="text-sm text-primary hover:underline">Back to top</a>
+                    <a tabIndex={0} href="#top" className="text-sm text-primary hover:underline">Back to top</a>
                 </div>
             </section>
                 </div>

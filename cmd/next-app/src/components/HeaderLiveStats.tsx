@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { fetchSiteLiveData, isValidSiteId, SiteLiveDataFetchError } from '@/lib/site-live-data-client';
 import type { SiteLiveData, SiteLiveSparklinePoint, SiteLiveSparklineScale, SiteLiveDataHeadroom } from '@/lib/site-live-data-client';
 import { Spinner } from '@/components/ui/Spinner';
@@ -9,6 +9,7 @@ import { MiniSparkline } from '@/components/ui/MiniSparkline';
 import { BatteryStatusGlyph } from '@/components/ui/BatteryStatusGlyph';
 import { LoadHeadroomGlyph } from '@/components/ui/LoadHeadroomGlyph';
 import { useVisiblePolling } from '@/lib/use-visible-polling';
+import { useEscapeKey } from '@/lib/use-escape-key';
 import { buildHeaderMetricsModel } from '@/lib/header-metrics';
 import type { HeaderMetricsModel } from '@/lib/header-metrics';
 import type { BatteryActivity } from '@/lib/live-indicators';
@@ -103,7 +104,7 @@ function BatteryActivityGlyph({ status }: { status: Exclude<BatteryActivity, 'id
     );
 }
 
-function LiveStatsShell({
+export function LiveStatsShell({
     children,
     href,
     isExpanded,
@@ -114,24 +115,15 @@ function LiveStatsShell({
     href?: string;
     isExpanded: boolean;
     setIsExpanded: (v: boolean) => void;
-    shellRef: React.RefObject<HTMLDivElement | null>;
+    shellRef: React.RefObject<HTMLElement | null>;
 }) {
-    const router = useRouter();
 
     const handleClick = (e: React.MouseEvent) => {
-        // On tablet and desktop (md: 768px+), navigate immediately
-        if (window.innerWidth >= 768) {
-            if (href) router.push(href);
-            return;
-        }
-
-        if (!isExpanded) {
+        // On a phone the first activation expands the metrics; the next one follows the link.
+        if (href && !isExpanded && window.innerWidth < 768) {
             e.preventDefault();
             e.stopPropagation();
             setIsExpanded(true);
-        } else {
-            // If already expanded, navigate
-            if (href) router.push(href);
         }
     };
 
@@ -143,15 +135,23 @@ function LiveStatsShell({
         ? "Click to view live detail page"
         : "Click to expand live metrics";
 
+    if (!href) {
+        return <div className={shellClass}>{children}</div>;
+    }
+
     return (
-        <div
-            ref={shellRef}
+        <Link
+            tabIndex={0}
+            ref={shellRef as React.RefObject<HTMLAnchorElement>}
+            href={href}
+            // The live page refreshes from Tesla when rendered; do not prefetch it.
+            prefetch={false}
             onClick={handleClick}
             className={shellClass}
             title={titleText}
         >
             {children}
-        </div>
+        </Link>
     );
 }
 
@@ -204,14 +204,14 @@ export function HeaderMetricsStrip({
 }: HeaderMetricsStripProps) {
     const batteryValueClassName =
         model.batteryPercentage >= 80
-            ? 'text-green-500 dark:text-green-300'
+            ? 'text-green-800 dark:text-green-300'
             : model.batteryPercentage >= 60
-                ? 'text-green-600 dark:text-green-400'
+                ? 'text-green-800 dark:text-green-400'
                 : model.batteryPercentage >= 40
-                    ? 'text-green-700 dark:text-green-500'
+                    ? 'text-green-800 dark:text-green-400'
                     : model.batteryPercentage >= 20
-                        ? 'text-green-800 dark:text-green-600'
-                        : 'text-green-900 dark:text-green-700';
+                        ? 'text-green-900 dark:text-green-500'
+                        : 'text-green-900 dark:text-green-500';
 
     return (
         <div className={`flex ${isExpanded ? 'flex-wrap justify-center lg:justify-start gap-y-1.5' : 'flex-nowrap'} items-center gap-x-2 md:gap-x-3 flex-1 min-w-0 group`}>
@@ -238,10 +238,10 @@ export function HeaderMetricsStrip({
                 <span className="text-amber-500 dark:text-amber-400 shrink-0">
                     <SolarIcon />
                 </span>
-                <span className={`${isExpanded ? 'inline' : 'hidden sm:inline'} text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mr-0.5`}>
+                <span className={`${isExpanded ? 'inline' : 'hidden sm:inline'} text-[10px] font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-400 mr-0.5`}>
                     Solar
                 </span>
-                <span className="text-sm font-semibold tabular-nums text-amber-700 dark:text-amber-300">
+                <span className="text-sm font-semibold tabular-nums text-amber-800 dark:text-amber-300">
                     {model.solarFormatted}
                 </span>
                 <span className={`${isExpanded ? 'inline-flex' : 'hidden lg:inline-flex'} items-center ml-1 shrink-0`}>
@@ -260,7 +260,7 @@ export function HeaderMetricsStrip({
                 <span className="text-blue-500 dark:text-blue-400 shrink-0">
                     <LoadIcon />
                 </span>
-                <span className={`${isExpanded ? 'inline' : 'hidden sm:inline'} text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mr-0.5`}>
+                <span className={`${isExpanded ? 'inline' : 'hidden sm:inline'} text-[10px] font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-400 mr-0.5`}>
                     Home
                 </span>
                 <span className="text-sm font-semibold tabular-nums text-blue-700 dark:text-blue-300">
@@ -279,10 +279,10 @@ export function HeaderMetricsStrip({
 
             {/* Grid */}
             <div className="flex items-center gap-0.5 md:gap-1 shrink-0">
-                <span className="text-gray-500 dark:text-gray-400 shrink-0">
+                <span className="text-gray-600 dark:text-gray-400 shrink-0">
                     <GridIcon />
                 </span>
-                <span className={`${isExpanded ? 'inline' : 'hidden sm:inline'} text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mr-0.5`}>
+                <span className={`${isExpanded ? 'inline' : 'hidden sm:inline'} text-[10px] font-semibold uppercase tracking-wider text-gray-600 dark:text-gray-400 mr-0.5`}>
                     Grid
                 </span>
                 <span className="text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-100 flex items-center">
@@ -308,7 +308,7 @@ export function HeaderMetricsStrip({
             </div>
 
             {/* Shared unit */}
-            <span className="text-[11px] font-medium text-gray-500 dark:text-gray-400 shrink-0 select-none">
+            <span className="text-[11px] font-medium text-gray-600 dark:text-gray-400 shrink-0 select-none">
                 kW
             </span>
 
@@ -321,7 +321,7 @@ export function HeaderMetricsStrip({
                     : 'opacity-0 w-0 px-0 border-transparent ml-0 overflow-hidden hidden lg:inline-flex lg:group-hover:opacity-100 lg:group-hover:w-24 lg:group-hover:px-2 lg:group-hover:border-blue-100 dark:lg:group-hover:border-blue-900/50 lg:group-hover:ml-1.5'
             }`}>
                 <span>View details</span>
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-3 h-3">
+                <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-3 h-3">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
                 </svg>
             </span>
@@ -334,7 +334,9 @@ export function HeaderLiveStats({ siteId }: { siteId: string }) {
     const [loading, setLoading] = useState(isValidSiteId(siteId));
     const redirectedToLogin = useRef(false);
     const [isExpanded, setIsExpanded] = useState(false);
-    const shellRef = useRef<HTMLDivElement | null>(null);
+    const shellRef = useRef<HTMLElement | null>(null);
+
+    useEscapeKey(isExpanded, () => setIsExpanded(false));
 
     // Document click listener to collapse on click outside
     useEffect(() => {

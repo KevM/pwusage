@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
@@ -19,6 +20,8 @@ import {
     validateRedirectUri,
 } from '@/lib/oauth/validation';
 import { getAppBaseUrl } from '@/lib/url-utils';
+
+export const metadata: Metadata = { title: 'Connect an App | Powerwall Usage' };
 
 const SCOPE_DESCRIPTIONS: Record<OAuthScope, string> = {
     'billing:read': 'Read your current bill, rate plan, export cushion, and Smart Shift outlook',
@@ -137,6 +140,7 @@ export default async function OAuthAuthorizePage({
                             PWUsage uses your Tesla account to read your Powerwall energy data and rate plan, then lets you choose which home to share.
                         </P>
                         <Link
+                            tabIndex={0}
                             href={`/login?callback=${encodeURIComponent(authorizePath)}`}
                             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
                         >
@@ -180,8 +184,8 @@ export default async function OAuthAuthorizePage({
                         <input type="hidden" name="resource" value={resource ?? ''} />
                         <input type="hidden" name="scope" value={parsedScopes.scopes.join(' ')} />
 
-                        <div className="space-y-2">
-                            <h2 className="text-sm font-semibold">Homes to share</h2>
+                        <fieldset className="space-y-2">
+                            <legend className="mb-2 text-sm font-semibold">Homes to share</legend>
                             {sites.length === 1 ? (
                                 <div className="rounded-md border border-border px-3 py-2 text-sm">
                                     <input type="hidden" name="site_ids" value={sites[0].id} />
@@ -195,6 +199,7 @@ export default async function OAuthAuthorizePage({
                                             className="flex items-center gap-2 rounded-md border border-border px-3 py-2 text-sm cursor-pointer"
                                         >
                                             <input
+                                                tabIndex={0}
                                                 type="checkbox"
                                                 name="site_ids"
                                                 value={site.id}
@@ -206,7 +211,7 @@ export default async function OAuthAuthorizePage({
                                     ))}
                                 </div>
                             )}
-                        </div>
+                        </fieldset>
 
                         <div className="space-y-2">
                             <h2 className="text-sm font-semibold">Permissions</h2>

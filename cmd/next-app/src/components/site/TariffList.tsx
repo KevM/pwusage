@@ -148,7 +148,7 @@ export function TariffList({
       >
         {refreshLoading ? (
           <>
-            <span className="inline-block animate-spin">⟳</span>
+            <span aria-hidden="true" className="inline-block animate-spin">⟳</span>
             Syncing...
           </>
         ) : (
@@ -166,6 +166,7 @@ export function TariffList({
         </p>
         {refreshStatus && (
           <div
+            role={refreshStatus.type === 'error' ? 'alert' : 'status'}
             className={`p-2 rounded text-xs shrink-0 ${
               refreshStatus.type === 'success'
                 ? 'bg-green-50 dark:bg-green-900/20 text-green-800 dark:text-green-200'
@@ -339,7 +340,7 @@ export function TariffList({
                                   <TableCell className="text-red-600 dark:text-red-400">
                                     {formatRate(window.buyRate, currency)}
                                   </TableCell>
-                                  <TableCell className="pr-4 text-green-600 dark:text-green-400">
+                                  <TableCell className="pr-4 text-green-700 dark:text-green-400">
                                     {formatRate(window.sellRate, currency)}
                                   </TableCell>
                                 </TableRow>

@@ -5,7 +5,7 @@ import { Spinner } from '@/components/ui/Spinner';
 
 function PanelLoading() {
     return (
-        <div className="flex justify-center py-12" role="status" aria-label="Loading">
+        <div className="flex justify-center py-12">
             <Spinner />
         </div>
     );
@@ -21,5 +21,10 @@ export const LazyHistoryTab = dynamic(() => import('./HistoryTab'), { loading: P
 
 export const LazySettingsView = dynamic(
     () => import('./SettingsView').then(module => module.SettingsView),
+    { loading: PanelLoading }
+);
+
+export const LazySmartShiftView = dynamic(
+    () => import('./smart-shift/SmartShiftView').then(module => module.SmartShiftView),
     { loading: PanelLoading }
 );

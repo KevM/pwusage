@@ -78,6 +78,23 @@ npm run build
   `cron.schedule`). `vercel.json` holds only the daily `check-users` cron: the Vercel Hobby plan
   allows daily crons at most, so anything more frequent must be a `pg_cron` job.
 - **User-facing copy**: follow [`docs/voice-and-terms.md`](../../docs/voice-and-terms.md).
+- **Accessibility**: every control is reachable and operable with the keyboard and has a name.
+  - Use `ui/Button` (its `disabled` keeps the button focusable via `aria-disabled`) and pass
+    `renderAs="span"` inside links. Don't `disabled` a field while it saves; that drops focus.
+  - Safari skips links, buttons, checkboxes, radios, sliders and file inputs on Tab without an
+    explicit `tabIndex={0}`. `ui/Button`, `ui/Form` and `ui/Tabs` set it; lint requires it on raw
+    elements, and Markdown renders through `ui/Markdown`.
+  - Radios use `ui/Radio` in a `<fieldset>`, controlled. It names each one uniquely so Tab reaches
+    every option.
+  - Modals use `ui/Dialog`; menus and popovers close with `useEscapeKey`.
+  - A select or date field that navigates or loads on change uses `useDeferredCommit`, so arrowing
+    or typing waits for Enter or leaving the field.
+  - Toggle buttons carry `aria-pressed`; drag actions have a button equivalent.
+  - `npm run lint` enforces the mouse-only and nested-button cases;
+    `src/components/keyboard-access.test.tsx` covers names and tab order.
+  - Text needs 4.5:1 in light and dark. Give coloured and gray text a `dark:` colour, use the 700
+    shades or darker on white (800 on tinted surfaces), and keep `text-primary` off
+    `bg-bg-muted`. `src/app/contrast.test.ts` guards these.
 
 ## Key data models
 
@@ -204,3 +221,13 @@ record's segment timeline.
 - **TRMNL device not rendering**: verify the `TrmnlInstallation` row (UUID and token), check
   `/api/trmnl/markup` returns 200, and allow up to 15 minutes for the next poll.
 - **Multiple dev servers fail**: see "Agent dev environment" above.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->

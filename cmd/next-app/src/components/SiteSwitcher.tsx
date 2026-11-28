@@ -41,6 +41,7 @@ export function SiteSwitcher({ sites }: { sites: Site[] }) {
     return (
         <div className="relative" ref={dropdownRef}>
             <button
+                tabIndex={0}
                 onClick={() => setIsOpen(!isOpen)}
                 className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors"
                 aria-haspopup="true"
@@ -50,7 +51,7 @@ export function SiteSwitcher({ sites }: { sites: Site[] }) {
                     {currentSite?.name || 'Select Site'}
                 </span>
                 <svg
-                    className={`w-4 h-4 text-gray-500 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                    className={`w-4 h-4 text-gray-500 dark:text-gray-400 transition-transform ${isOpen ? 'rotate-180' : ''}`}
                     fill="none"
                     viewBox="0 0 24 24"
                     stroke="currentColor"
@@ -63,6 +64,7 @@ export function SiteSwitcher({ sites }: { sites: Site[] }) {
                 <div className="absolute top-full left-0 mt-1 w-56 bg-white dark:bg-slate-900 rounded-lg shadow-lg border border-gray-200 dark:border-slate-700 py-1 z-50">
                     {sites.map((site) => (
                         <button
+                            tabIndex={0}
                             key={site.id}
                             onClick={() => handleSiteClick(site.id)}
                             className={`w-full text-left px-4 py-2 text-sm hover:bg-gray-50 dark:hover:bg-slate-800 transition-colors

@@ -1,3 +1,5 @@
+'use client';
+
 import React from 'react';
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -7,6 +9,7 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
     icon?: React.ReactNode;
     iconPosition?: 'left' | 'right';
     renderAs?: 'button' | 'span';
+    ref?: React.Ref<HTMLButtonElement>;
 }
 
 export function Button({
@@ -18,18 +21,23 @@ export function Button({
     iconPosition = 'left',
     renderAs = 'button',
     className = '',
+    disabled,
+    onClick,
     ...props
 }: ButtonProps) {
+    // An unavailable button stays in the tab order, so keyboard and screen reader users can
+    // find it and keep their place while it works. It ignores activation (and form submit).
+    const inactive = disabled || props['aria-disabled'] === true || props['aria-disabled'] === 'true';
 
     // Base styles that apply to all buttons
-    const baseStyles = "inline-flex items-center justify-center rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:pointer-events-none disabled:cursor-not-allowed";
+    const baseStyles = "inline-flex items-center justify-center rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-bg-base aria-disabled:pointer-events-none aria-disabled:cursor-not-allowed";
 
     // Variant styles utilizing the new Frosted theme
     const variants = {
-        primary: "bg-primary text-bg-base hover:bg-primary/90 shadow-sm disabled:bg-gray-200 disabled:text-gray-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-500 disabled:shadow-none",
-        secondary: "bg-secondary text-gray-900 dark:text-gray-100 hover:bg-secondary/80 disabled:bg-gray-200 disabled:text-gray-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-500",
-        danger: "bg-red-600 text-white hover:bg-red-700 shadow-sm disabled:bg-gray-200 disabled:text-gray-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-500 disabled:shadow-none",
-        outline: "border border-secondary bg-transparent hover:bg-bg-muted text-gray-900 dark:text-gray-100 dark:hover:text-gray-900 disabled:border-gray-200 disabled:text-gray-400 dark:disabled:border-slate-800 dark:disabled:text-slate-500"
+        primary: "bg-primary text-bg-base hover:brightness-90 shadow-sm aria-disabled:bg-gray-200 aria-disabled:text-gray-400 dark:aria-disabled:bg-slate-800 dark:aria-disabled:text-slate-500 aria-disabled:shadow-none",
+        secondary: "bg-secondary text-gray-900 dark:text-gray-900 hover:bg-secondary/80 aria-disabled:bg-gray-200 aria-disabled:text-gray-400 dark:aria-disabled:bg-slate-800 dark:aria-disabled:text-slate-500",
+        danger: "bg-red-600 text-white hover:bg-red-700 shadow-sm aria-disabled:bg-gray-200 aria-disabled:text-gray-400 dark:aria-disabled:bg-slate-800 dark:aria-disabled:text-slate-500 aria-disabled:shadow-none",
+        outline: "border border-secondary bg-transparent hover:bg-bg-muted text-gray-900 dark:text-gray-100 dark:hover:text-gray-900 aria-disabled:border-gray-200 aria-disabled:text-gray-400 dark:aria-disabled:border-slate-800 dark:aria-disabled:text-slate-500"
     };
 
     const sizes = {
@@ -59,13 +67,16 @@ export function Button({
     );
 
     if (renderAs === 'span') {
-        return <span className={`${resolvedStyles} ${className}`}>{content}</span>;
+        return <span data-button className={`${resolvedStyles} ${className}`}>{content}</span>;
     }
 
     return (
         <button
+            tabIndex={0}
             className={`${resolvedStyles} ${className}`}
             {...props}
+            aria-disabled={inactive || undefined}
+            onClick={inactive ? (event) => event.preventDefault() : onClick}
         >
             {content}
         </button>

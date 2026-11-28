@@ -1,9 +1,12 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PageShell } from '@/components/ui/PageShell';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { P } from '@/components/ui/Typography';
 import { resolveOAuthClient } from '@/lib/oauth/client-resolver';
 import { validateRedirectUri } from '@/lib/oauth/validation';
+
+export const metadata: Metadata = { title: 'No Powerwall Access | Powerwall Usage' };
 
 async function resolveOAuthCancelUrl(callback: string | undefined): Promise<{
     retryHref: string;
@@ -58,15 +61,15 @@ export default async function NoSitesPage({
                 <P>When you add a Powerwall, sign in again and your energy site will appear automatically.</P>
                 {oauthActions ? (
                     <div className="flex flex-wrap items-center gap-4 pt-2">
-                        <Link href={oauthActions.retryHref} className="underline">Try a different Tesla account</Link>
+                        <Link tabIndex={0} href={oauthActions.retryHref} className="underline">Try a different Tesla account</Link>
                         {oauthActions.cancelHref && (
-                            <a href={oauthActions.cancelHref} className="text-sm text-muted-foreground underline">
+                            <a tabIndex={0} href={oauthActions.cancelHref} className="text-sm text-muted-foreground underline">
                                 Cancel and return to app
                             </a>
                         )}
                     </div>
                 ) : (
-                    <Link href="/login" className="underline">Sign in with another Tesla account</Link>
+                    <Link tabIndex={0} href="/login" className="underline">Sign in with another Tesla account</Link>
                 )}
             </PageShell>
         );
@@ -78,18 +81,18 @@ export default async function NoSitesPage({
             <P>If someone removed your access in Tesla, ask them to add you again. Then sign in to pwusage.</P>
             {oauthActions ? (
                 <div className="flex flex-wrap items-center gap-4 pt-2">
-                    <Link href={oauthActions.retryHref} className="underline">Try a different Tesla account</Link>
+                    <Link tabIndex={0} href={oauthActions.retryHref} className="underline">Try a different Tesla account</Link>
                     {oauthActions.cancelHref && (
-                        <a href={oauthActions.cancelHref} className="text-sm text-muted-foreground underline">
+                        <a tabIndex={0} href={oauthActions.cancelHref} className="text-sm text-muted-foreground underline">
                             Cancel and return to app
                         </a>
                     )}
                 </div>
             ) : (
-                <Link href="/login" className="underline">Sign in with another Tesla account</Link>
+                <Link tabIndex={0} href="/login" className="underline">Sign in with another Tesla account</Link>
             )}
             <P className="text-sm text-muted-foreground">
-                Not planning to use pwusage? <Link href="/login?callback=/account-delete" prefetch={false} className="text-primary underline">Delete your account</Link>.
+                Not planning to use pwusage? <Link tabIndex={0} href="/login?callback=/account-delete" prefetch={false} className="text-primary underline">Delete your account</Link>.
             </P>
         </PageShell>
     );
