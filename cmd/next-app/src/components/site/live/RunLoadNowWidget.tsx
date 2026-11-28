@@ -26,6 +26,7 @@ export function RunLoadNowWidget({ periods }: RunLoadNowWidgetProps) {
             <div className="mt-3 flex flex-wrap gap-2">
                 {LOAD_PROFILES.map((p) => (
                     <button
+                        tabIndex={0}
                         key={p.id}
                         type="button"
                         onClick={() => { setSelected(p); setLoadKwh(p.kwh); }}
@@ -46,6 +47,7 @@ export function RunLoadNowWidget({ periods }: RunLoadNowWidgetProps) {
                     Load size: {loadKwh} kWh
                 </span>
                 <input
+                    tabIndex={0}
                     type="range"
                     min={1}
                     max={MAX_PROFILE_KWH}

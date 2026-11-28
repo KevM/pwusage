@@ -42,6 +42,7 @@ function CopyButton({ text, label, name }: { text: string; label: string; name: 
     const [copied, setCopied] = useState(false);
     return (
         <button
+            tabIndex={0}
             type="button"
             aria-label={copied ? `Copied ${name}` : `${label} ${name}`}
             className="text-xs font-medium text-primary hover:text-primary/80"
@@ -78,7 +79,7 @@ export function SiteHistoryTable({ sites }: { sites: SiteHistoryRow[] }) {
                     return (
                         <TableRow key={site.id}>
                             <TableCell className="px-6 py-4 whitespace-nowrap">
-                                <Link href={`/site/${site.id}`} className="text-sm font-medium text-primary hover:text-primary/80">
+                                <Link tabIndex={0} href={`/site/${site.id}`} className="text-sm font-medium text-primary hover:text-primary/80">
                                     {site.name}
                                 </Link>
                                 <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">

@@ -43,7 +43,7 @@ export function ConfirmHoldModal({ soc, plan, busy = false, onConfirm, onClose }
     <Dialog onClose={onClose} labelledBy={titleId} dismissible={!busy}>
       <div className="flex justify-between items-center mb-3">
         <h3 id={titleId} className="text-lg font-bold text-gray-900 dark:text-white">Turn On Battery Saver</h3>
-        <button onClick={onClose} aria-label="Close" className="text-gray-500 hover:text-gray-900 dark:hover:text-white text-2xl leading-none">&times;</button>
+        <button tabIndex={0} onClick={onClose} aria-label="Close" className="text-gray-500 hover:text-gray-900 dark:hover:text-white text-2xl leading-none">&times;</button>
       </div>
 
       <p className="text-sm text-gray-600 dark:text-gray-300 mb-4">
@@ -59,7 +59,7 @@ export function ConfirmHoldModal({ soc, plan, busy = false, onConfirm, onClose }
           <div className="flex gap-2">
             {([80, 100] as const).map(v => (
               <label key={v} className={`flex-1 cursor-pointer rounded-md border px-3 py-2 text-sm text-center has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary ${reserveChoice === v ? 'border-primary bg-primary/10 font-semibold' : 'border-gray-300 dark:border-gray-600'}`}>
-                <input type="radio" name="reserve" className="sr-only" checked={reserveChoice === v} onChange={() => setReserveChoice(v)} />
+                <input tabIndex={0} type="radio" name="reserve" className="sr-only" checked={reserveChoice === v} onChange={() => setReserveChoice(v)} />
                 {holdReserveText(v)}
               </label>
             ))}
@@ -70,11 +70,11 @@ export function ConfirmHoldModal({ soc, plan, busy = false, onConfirm, onClose }
       <fieldset className="mb-4">
         <legend className="text-sm font-medium mb-2">Duration</legend>
         <label className={`flex items-center gap-2 rounded-md border px-3 py-2 text-sm mb-2 cursor-pointer ${mode === 'auto' ? 'border-primary bg-primary/10' : 'border-gray-300 dark:border-gray-600'}`}>
-          <input type="radio" name="mode" checked={mode === 'auto'} onChange={() => setMode('auto')} />
+          <input tabIndex={0} type="radio" name="mode" checked={mode === 'auto'} onChange={() => setMode('auto')} />
           Until the job finishes (detected automatically)
         </label>
         <label className={`flex items-center gap-2 rounded-md border px-3 py-2 text-sm cursor-pointer ${mode === 'timer' ? 'border-primary bg-primary/10' : 'border-gray-300 dark:border-gray-600'}`}>
-          <input type="radio" name="mode" checked={mode === 'timer'} onChange={() => setMode('timer')} />
+          <input tabIndex={0} type="radio" name="mode" checked={mode === 'timer'} onChange={() => setMode('timer')} />
           For a set time
         </label>
 
@@ -82,6 +82,7 @@ export function ConfirmHoldModal({ soc, plan, busy = false, onConfirm, onClose }
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {DURATION_CHIPS.map(h => (
               <button
+                tabIndex={0}
                 key={h}
                 type="button"
                 onClick={() => setHours(h)}

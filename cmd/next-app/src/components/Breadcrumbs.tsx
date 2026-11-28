@@ -36,6 +36,7 @@ export function Breadcrumbs({ items }: { items: BreadcrumbItem[] }) {
                             )}
                             {item.href && !isLast ? (
                                 <Link
+                                    tabIndex={0}
                                     href={item.href}
                                     className="rounded px-1 py-0.5 text-gray-600 dark:text-gray-400 hover:text-primary hover:bg-bg-muted transition-colors"
                                 >

@@ -453,7 +453,7 @@ function ManageContent() {
                                 <AlertDescription className="mb-3">
                                     We couldn&apos;t find any compatible energy sites associated with your account.
                                 </AlertDescription>
-                                <Link href="/" className="text-sm font-medium underline">
+                                <Link tabIndex={0} href="/" className="text-sm font-medium underline">
                                     Return to Dashboard
                                 </Link>
                             </Alert>
@@ -726,6 +726,7 @@ function ManageContent() {
                 <div className="mt-4 text-center">
                     {pluginSettingId && (
                         <a
+                            tabIndex={0}
                             href={`https://trmnl.com/plugin_settings/${pluginSettingId}/edit?force_refresh=true`}
                             target="_blank"
                             rel="noreferrer"

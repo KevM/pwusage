@@ -25,7 +25,7 @@ export default function TagModal({ isOpen, onClose, onSave, currentTags = [], av
         <Dialog onClose={onClose} labelledBy={titleId}>
             <div className="flex justify-between items-center mb-4">
                 <h3 id={titleId} className="text-xl font-bold text-gray-900 dark:text-white">Tag Job</h3>
-                <button type="button" onClick={onClose} aria-label="Close" className="rounded text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white text-2xl">&times;</button>
+                <button tabIndex={0} type="button" onClick={onClose} aria-label="Close" className="rounded text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white text-2xl">&times;</button>
             </div>
 
             <div className="mb-4">
@@ -33,6 +33,7 @@ export default function TagModal({ isOpen, onClose, onSave, currentTags = [], av
                 <div className="flex flex-wrap gap-2">
                     {availableTags.map(tag => (
                         <button
+                            tabIndex={0}
                             key={tag}
                             type="button"
                             onClick={() => { if (!currentTags.includes(tag)) handleSave(tag); }}
@@ -69,6 +70,7 @@ export default function TagModal({ isOpen, onClose, onSave, currentTags = [], av
                         placeholder="e.g., Workshop"
                     />
                     <button
+                        tabIndex={0}
                         type="submit"
                         className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-medium"
                     >

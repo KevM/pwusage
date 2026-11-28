@@ -140,6 +140,7 @@ export default async function OAuthAuthorizePage({
                             PWUsage uses your Tesla account to read your Powerwall energy data and rate plan, then lets you choose which home to share.
                         </P>
                         <Link
+                            tabIndex={0}
                             href={`/login?callback=${encodeURIComponent(authorizePath)}`}
                             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
                         >
@@ -198,6 +199,7 @@ export default async function OAuthAuthorizePage({
                                             className="flex items-center gap-2 rounded-md border border-border px-3 py-2 text-sm cursor-pointer"
                                         >
                                             <input
+                                                tabIndex={0}
                                                 type="checkbox"
                                                 name="site_ids"
                                                 value={site.id}

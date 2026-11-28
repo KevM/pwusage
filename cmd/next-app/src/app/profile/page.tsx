@@ -152,7 +152,7 @@ export default observePage('/profile', async function ProfilePage() {
                 {isAdmin && (
                     <div className="border-t pt-4">
                         <h4 className="text-sm font-medium text-muted-foreground mb-3">Administration</h4>
-                        <Link href="/admin">
+                        <Link tabIndex={0} href="/admin">
                             <Button renderAs="span">Access Admin Dashboard</Button>
                         </Link>
                     </div>
@@ -166,7 +166,7 @@ export default observePage('/profile', async function ProfilePage() {
                 title="Delete Account"
                 description="Permanently delete your pwusage account and sole-member sites."
             >
-                <Link href="/account-delete" prefetch={false}>
+                <Link tabIndex={0} href="/account-delete" prefetch={false}>
                     <Button renderAs="span" variant="danger">Delete Account</Button>
                 </Link>
             </SectionCard>

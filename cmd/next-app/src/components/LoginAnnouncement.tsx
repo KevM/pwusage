@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import ReactMarkdown from 'react-markdown';
+import { Markdown } from '@/components/ui/Markdown';
 import type { SystemAnnouncement } from '@/lib/announcement-repo';
 
 interface LoginAnnouncementProps {
@@ -36,6 +36,7 @@ export function LoginAnnouncement({ announcement }: LoginAnnouncementProps) {
                     </span>
                 </div>
                 <button
+                    tabIndex={0}
                     type="button"
                     aria-label="Dismiss update"
                     onClick={handleDismiss}
@@ -51,7 +52,7 @@ export function LoginAnnouncement({ announcement }: LoginAnnouncementProps) {
                     {announcement.title}
                 </h4>
                 <div className="prose prose-sm dark:prose-invert max-w-none text-gray-600 dark:text-gray-300">
-                    <ReactMarkdown>{announcement.content}</ReactMarkdown>
+                    <Markdown>{announcement.content}</Markdown>
                 </div>
             </div>
         </div>

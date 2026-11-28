@@ -228,6 +228,7 @@ export function BillDateNav({
                 )}
 
                 <Link
+                    tabIndex={0}
                     href={`/site/${siteId}/usage?date=${fullBillDateStr}`}
                     title="View Full Bill (Current Cycle)"
                     aria-label="View Full Bill (Current Cycle)"

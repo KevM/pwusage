@@ -125,7 +125,7 @@ export function BatteryHoldCard({ siteId, soc, hasTariff, initialHold, initialNo
       <Alert variant="warning">
         <AlertDescription>
           Battery Saver needs the energy command permission.{' '}
-          <a href="/login" className="underline">Reconnect your Tesla account</a>.
+          <a tabIndex={0} href="/login" className="underline">Reconnect your Tesla account</a>.
         </AlertDescription>
       </Alert>
     );
@@ -168,7 +168,7 @@ export function BatteryHoldCard({ siteId, soc, hasTariff, initialHold, initialNo
         <Alert variant="warning" className="mb-3">
           <AlertDescription>
             {guardNoticeText(notice.current)}{' '}
-            <button type="button" onClick={dismissNotice} className="underline">Dismiss</button>
+            <button tabIndex={0} type="button" onClick={dismissNotice} className="underline">Dismiss</button>
           </AlertDescription>
         </Alert>
       )}

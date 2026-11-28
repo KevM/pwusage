@@ -72,6 +72,7 @@ export function Button({
 
     return (
         <button
+            tabIndex={0}
             className={`${resolvedStyles} ${className}`}
             {...props}
             aria-disabled={inactive || undefined}

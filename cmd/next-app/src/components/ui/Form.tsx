@@ -39,6 +39,7 @@ export const Radio = React.forwardRef<HTMLInputElement, Omit<React.InputHTMLAttr
     ({ className = '', ...props }, ref) => {
         return (
             <input
+                tabIndex={0}
                 type="radio"
                 className={`h-4 w-4 rounded-full border border-gray-300 dark:border-slate-700 text-primary focus:ring-primary focus:ring-offset-2 dark:bg-slate-800 dark:ring-offset-slate-900 dark:checked:bg-primary transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
                 ref={ref}
@@ -66,6 +67,7 @@ export const Checkbox = React.forwardRef<HTMLInputElement, Omit<React.InputHTMLA
     ({ className = '', ...props }, ref) => {
         return (
             <input
+                tabIndex={0}
                 type="checkbox"
                 className={`h-4 w-4 rounded border border-gray-300 dark:border-slate-700 text-primary focus:ring-primary focus:ring-offset-2 dark:bg-slate-800 dark:ring-offset-slate-900 transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
                 ref={ref}

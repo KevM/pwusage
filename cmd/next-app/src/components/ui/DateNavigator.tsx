@@ -28,7 +28,7 @@ export function DateNavigatorButton({ href, onClick, direction, disabled }: { hr
     // Inert but still focusable, so reaching the end does not drop keyboard focus.
     if (disabled) {
         return (
-            <button type="button" aria-disabled="true" title={label} aria-label={label} className="p-1.5 text-gray-300 dark:text-gray-700 cursor-not-allowed rounded-md flex-none">
+            <button tabIndex={0} type="button" aria-disabled="true" title={label} aria-label={label} className="p-1.5 text-gray-300 dark:text-gray-700 cursor-not-allowed rounded-md flex-none">
                 {icon}
             </button>
         );
@@ -37,9 +37,9 @@ export function DateNavigatorButton({ href, onClick, direction, disabled }: { hr
     const btnClass = "p-1.5 text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white hover:bg-bg-muted dark:hover:bg-slate-800 rounded-md transition-colors flex-none cursor-pointer";
 
     if (href) {
-        return <Link href={href} className={btnClass} title={label} aria-label={label}>{icon}</Link>;
+        return <Link tabIndex={0} href={href} className={btnClass} title={label} aria-label={label}>{icon}</Link>;
     }
-    return <button type="button" onClick={onClick} className={btnClass} title={label} aria-label={label}>{icon}</button>;
+    return <button tabIndex={0} type="button" onClick={onClick} className={btnClass} title={label} aria-label={label}>{icon}</button>;
 }
 
 export function DateNavigatorContent({ children, className = '' }: React.HTMLAttributes<HTMLDivElement>) {
@@ -67,6 +67,6 @@ export function DateNavigatorLabel({
 
     // Without a click handler an input overlaid on it is the control, so it is plain text.
     return onClick
-        ? <button type="button" onClick={onClick} className={labelClass} {...props}>{content}</button>
+        ? <button tabIndex={0} type="button" onClick={onClick} className={labelClass} {...props}>{content}</button>
         : <div className={labelClass} {...props}>{content}</div>;
 }

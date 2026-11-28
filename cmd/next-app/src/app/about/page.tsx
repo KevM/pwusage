@@ -117,7 +117,7 @@ export default function AboutPage() {
                             cycle and estimates the total.
                         </li>
                         <li>
-                            Take it with you in the <Link href="/ios" className="text-primary underline">iPhone and iPad app</Link>,
+                            Take it with you in the <Link tabIndex={0} href="/ios" className="text-primary underline">iPhone and iPad app</Link>,
                             now in beta.
                         </li>
                     </ul>

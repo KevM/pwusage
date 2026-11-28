@@ -32,7 +32,15 @@ const eslintConfig = defineConfig([
       "no-restricted-syntax": ["error", {
         selector: "JSXElement[openingElement.name.name=/^(Link|a)$/] > JSXElement > JSXOpeningElement[name.name='Button']:not(:has(JSXAttribute[name.name='renderAs']))",
         message: "A button inside a link is two tab stops and invalid HTML. Pass renderAs=\"span\" to the Button.",
+      }, {
+        selector: "JSXOpeningElement[name.name=/^(button|a|Link)$/]:not(:has(JSXAttribute[name.name='tabIndex']))",
+        message: "Safari skips this on Tab without an explicit tabIndex. Add tabIndex={0}, or use ui/Button.",
+      }, {
+        selector: "JSXOpeningElement[name.name='input']:has(JSXAttribute[name.name='type'][value.value=/^(button|submit|reset|checkbox|radio|range|file)$/]):not(:has(JSXAttribute[name.name='tabIndex']))",
+        message: "Safari skips this input type on Tab without an explicit tabIndex. Add tabIndex={0}.",
       }],
+      // Markdown links need the same tabIndex; ui/Markdown adds it.
+      "no-restricted-imports": ["error", { paths: [{ name: "react-markdown", message: "Use @/components/ui/Markdown." }] }],
     }
   }
 ]);

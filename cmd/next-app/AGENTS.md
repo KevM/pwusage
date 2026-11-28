@@ -81,6 +81,9 @@ npm run build
 - **Accessibility**: every control is reachable and operable with the keyboard and has a name.
   - Use `ui/Button` (its `disabled` keeps the button focusable via `aria-disabled`) and pass
     `renderAs="span"` inside links. Don't `disabled` a field while it saves; that drops focus.
+  - Safari skips links, buttons, checkboxes, radios, sliders and file inputs on Tab without an
+    explicit `tabIndex={0}`. `ui/Button`, `ui/Form` and `ui/Tabs` set it; lint requires it on raw
+    elements, and Markdown renders through `ui/Markdown`.
   - Modals use `ui/Dialog`; menus and popovers close with `useEscapeKey`.
   - Toggle buttons carry `aria-pressed`; drag actions have a button equivalent.
   - `npm run lint` enforces the mouse-only and nested-button cases;

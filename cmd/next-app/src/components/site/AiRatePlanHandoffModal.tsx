@@ -378,6 +378,7 @@ export function AiRatePlanHandoffModal({
                     <div className="space-y-2 text-xs">
                       <label className="flex items-center gap-2 text-gray-800 dark:text-gray-200">
                         <input
+                          tabIndex={0}
                           type="checkbox"
                           checked={isAcknowledged}
                           onChange={e => setIsAcknowledged(e.target.checked)}
@@ -386,6 +387,7 @@ export function AiRatePlanHandoffModal({
                       </label>
                       <label className="flex items-center gap-2 text-gray-800 dark:text-gray-200">
                         <input
+                          tabIndex={0}
                           type="checkbox"
                           checked={isVerifiedAgainstBill}
                           onChange={e => setIsVerifiedAgainstBill(e.target.checked)}

@@ -71,6 +71,7 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
     return (
         <header data-site-chrome className="w-full bg-white dark:bg-slate-900 p-4 md:px-8 shadow-sm relative">
             <a
+                tabIndex={0}
                 href="#main-content"
                 className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[60] focus:rounded-md focus:bg-bg-base focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-lg"
             >
@@ -80,7 +81,7 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
                 <div className="flex flex-nowrap items-center gap-x-2 md:gap-x-4 justify-between relative">
                     {/* Logo Group - Always First */}
                     <div className="flex items-center gap-6 shrink-0">
-                        <Link href="/" aria-label="Powerwall Usage home" className="flex items-center gap-3 group shrink-0">
+                        <Link tabIndex={0} href="/" aria-label="Powerwall Usage home" className="flex items-center gap-3 group shrink-0">
                             <div className="w-10 h-10 flex-shrink-0 relative overflow-hidden" style={{ width: '40px', height: '40px', minWidth: '40px', maxWidth: '40px' }}>
                                 <Image
                                     src="/icon.png"
@@ -107,6 +108,7 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
                     <nav aria-label="Main" className="flex justify-end items-center shrink-0">
                         {/* Hamburger Menu Toggle Button (only when live chip is present) */}
                         <button
+                            tabIndex={0}
                             ref={buttonRef}
                             onClick={() => setIsMenuOpen(!isMenuOpen)}
                             aria-expanded={isMenuOpen}
@@ -129,6 +131,7 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
                         <div className={`flex ${showLiveStats ? 'max-md:hidden' : ''} justify-end gap-3 items-center`}>
                             {showStyleGuide && (
                                 <Link
+                                    tabIndex={0}
                                     href="/styleguide"
                                     title="Style Guide" aria-label="Style Guide"
                                 >
@@ -141,6 +144,7 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
                             )}
 
                             <Link
+                                tabIndex={0}
                                 href="/profile"
                                 title="User Profile" aria-label="User Profile"
                             >
@@ -182,6 +186,7 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
                 >
                     {showStyleGuide && (
                         <Link
+                            tabIndex={0}
                             href="/styleguide"
                             title="Style Guide" aria-label="Style Guide"
                             onClick={() => setIsMenuOpen(false)}
@@ -195,6 +200,7 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
                     )}
 
                     <Link
+                        tabIndex={0}
                         href="/profile"
                         title="User Profile" aria-label="User Profile"
                         onClick={() => setIsMenuOpen(false)}

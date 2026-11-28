@@ -141,6 +141,7 @@ export function LiveStatsShell({
 
     return (
         <Link
+            tabIndex={0}
             ref={shellRef as React.RefObject<HTMLAnchorElement>}
             href={href}
             // The live page refreshes from Tesla when rendered; do not prefetch it.

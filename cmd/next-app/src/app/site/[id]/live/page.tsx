@@ -74,7 +74,7 @@ export default async function SiteLivePage({
                             <AlertTitle>Access denied</AlertTitle>
                             <AlertDescription>Your account is not authorized for this site.</AlertDescription>
                         </Alert>
-                        <Link href="/products"><Button renderAs="span" variant="outline">Return to My Products</Button></Link>
+                        <Link tabIndex={0} href="/products"><Button renderAs="span" variant="outline">Return to My Products</Button></Link>
                     </div>
                 </SectionCard>
             </PageShell>

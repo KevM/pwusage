@@ -22,6 +22,7 @@ export function StyleGuideToc({ items }: StyleGuideTocProps) {
             <div className="grid grid-cols-1 gap-1.5 text-sm">
                 {items.map((item) => (
                     <button
+                        tabIndex={0}
                         key={item.id}
                         type="button"
                         onClick={() => handleScroll(item.id)}

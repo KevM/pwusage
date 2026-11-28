@@ -80,7 +80,7 @@ export function AccountDeleteForm({ sharedSites = [] }: { sharedSites?: SharedSi
             </div>
             <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
                 {/* A plain link: the cancel route records telemetry, so it must not be prefetched. */}
-                <a href="/account-delete/cancel" className="sm:order-first">
+                <a tabIndex={0} href="/account-delete/cancel" className="sm:order-first">
                     <Button renderAs="span" variant="outline" className="w-full">Cancel</Button>
                 </a>
                 <Button

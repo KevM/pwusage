@@ -1,5 +1,5 @@
 
-import ReactMarkdown from 'react-markdown';
+import { Markdown } from '@/components/ui/Markdown';
 import { AnnouncementRepo } from '@/lib/announcement-repo';
 import { Metadata } from 'next';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card';
@@ -164,7 +164,7 @@ export default async function NewsPage() {
                                     </CardHeader>
                                     <CardContent>
                                         <div className="prose dark:prose-invert max-w-none text-gray-600 dark:text-gray-300">
-                                        <ReactMarkdown>{post.content}</ReactMarkdown>
+                                        <Markdown>{post.content}</Markdown>
                                         </div>
                                     </CardContent>
                                 </Card>

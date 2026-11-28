@@ -122,6 +122,7 @@ export default function TrmnlPage() {
                 </p>
                 <div className="flex flex-col justify-center gap-4 sm:flex-row">
                     <a
+                        tabIndex={0}
                         href="https://trmnl.com/plugin_settings/new?keyname=powerwall_energy_usage"
                         target="_blank"
                         rel="noopener noreferrer"
@@ -131,6 +132,7 @@ export default function TrmnlPage() {
                         </Button>
                     </a>
                     <a
+                        tabIndex={0}
                         href="https://trmnl.com"
                         target="_blank"
                         rel="noopener noreferrer"

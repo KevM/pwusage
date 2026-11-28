@@ -47,6 +47,7 @@ export function NewsNotificationIcon({
 
     return (
         <Link
+            tabIndex={0}
             href="/news"
             onClick={handleClick}
             className="relative"

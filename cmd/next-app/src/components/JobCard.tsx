@@ -40,6 +40,7 @@ export function JobCard({ job, number, selected, onSelect, onEditTags, ref }: Jo
                 <div className="mb-1.5 min-w-0 pr-10">
                     <CardTitle density="compact" className="leading-tight">
                         <button
+                            tabIndex={0}
                             type="button"
                             aria-pressed={selected}
                             className="rounded text-left"

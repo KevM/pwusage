@@ -152,6 +152,7 @@ export function TrmnlLivePreview({
                         const selected = Math.abs(resolvedDisplayScaleCap - scale) < 0.005;
                         return (
                             <button
+                                tabIndex={0}
                                 key={scale}
                                 type="button"
                                 aria-pressed={selected}

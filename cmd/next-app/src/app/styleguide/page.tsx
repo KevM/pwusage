@@ -685,7 +685,7 @@ export default function StyleGuidePage() {
                     <InteractiveExamples />
                 </div>
                 <div>
-                    <a href="#top" className="text-sm text-primary hover:underline">Back to top</a>
+                    <a tabIndex={0} href="#top" className="text-sm text-primary hover:underline">Back to top</a>
                 </div>
             </section>
                 </div>

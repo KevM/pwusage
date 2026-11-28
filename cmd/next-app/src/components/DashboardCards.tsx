@@ -121,6 +121,7 @@ export function DashboardCards({ initialProducts }: { initialProducts: ProductWi
 
                     return (
                         <Link
+                            tabIndex={0}
                             key={product.id}
                             href={`/site/${product.energy_site_id}/live`}
                             className="block"

@@ -7,6 +7,7 @@ vi.mock('next/navigation', () => ({
     useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
     useSearchParams: () => new URLSearchParams(),
 }));
+vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@/app/site/[id]/settings/actions', () => ({
     updateBillingStartDay: vi.fn(),
     updateSankeyRenderer: vi.fn(),
@@ -15,6 +16,10 @@ vi.mock('@/app/site/[id]/settings/actions', () => ({
 
 import { BillDateNav } from './BillDateNav';
 import { BillingStartDayForm } from './BillingStartDayForm';
+import { Footer } from './Footer';
+import { Connections } from './site/Connections';
+import { Checkbox } from './ui/Form';
+import { Markdown } from './ui/Markdown';
 import { Breadcrumbs } from './Breadcrumbs';
 import { GlobalHeader } from './GlobalHeader';
 import { LiveStatsShell } from './HeaderLiveStats';
@@ -58,6 +63,17 @@ function unnamedControls(markup: string): string[] {
     return unnamed;
 }
 
+/**
+ * Controls Safari leaves out of the Tab order unless they carry an explicit tabindex:
+ * links, buttons, and checkbox, radio, range, file and button inputs.
+ */
+function skippedBySafari(markup: string): string[] {
+    return [...markup.matchAll(/<(a|button|input)\b[^>]*>/g)]
+        .filter(([tag, name]) => name !== 'input' || /type="(button|submit|reset|checkbox|radio|range|file)"/.test(tag))
+        .map(([tag]) => tag)
+        .filter(tag => !/\stabindex="-?\d+"/i.test(tag));
+}
+
 const job: LoadEvent = {
     startTime: new Date('2026-11-27T18:00:00Z'),
     endTime: new Date('2026-11-27T19:00:00Z'),
@@ -87,6 +103,19 @@ describe('form controls have names', () => {
 });
 
 describe('everything stays in the tab order', () => {
+    it.each([
+        ['integration token form', <Connections key="a" siteId="1" />],
+        ['header', <GlobalHeader key="b" />],
+        ['Battery Saver', <ConfirmHoldModal key="c" soc={90} plan={planReserve(90)} onConfirm={noop} onClose={noop} />],
+        ['timezone radios', <TimezoneDisplayForm key="d" siteId="1" initialMode="SITE" />],
+        ['load size slider', <RunLoadNowWidget key="e" periods={[{ name: 'OFF_PEAK', marginalCost: 0.1, basis: 'buy', cycleNetExportKwh: 0, isActive: true, nextStartPhrase: null, buyRate: 0.1, sellRate: 0.05 } as never]} />],
+        ['TRMNL checkbox', <Checkbox key="f" aria-label="Grid" />],
+        ['Markdown links', <Markdown key="g">[docs](https://example.com)</Markdown>],
+        ['footer', <Footer key="h" />],
+    ])('Safari tabs to every control in the %s', (_name, element) => {
+        expect(skippedBySafari(html(element))).toEqual([]);
+    });
+
     it('keeps an unavailable Button focusable', () => {
         const markup = html(<Button disabled>Save</Button>);
         expect(markup).toContain('aria-disabled="true"');
@@ -106,20 +135,20 @@ describe('everything stays in the tab order', () => {
     });
 
     it('makes a clickable date label a button', () => {
-        expect(html(<DateNavigatorLabel onClick={noop}>Nov 1</DateNavigatorLabel>)).toMatch(/^<button type="button"/);
+        expect(html(<DateNavigatorLabel onClick={noop}>Nov 1</DateNavigatorLabel>)).toMatch(/^<button [^>]*type="button"/);
         expect(html(<DateNavigatorLabel>Nov 1</DateNavigatorLabel>)).toMatch(/^<div/);
     });
 
     it('shows chart series toggles as pressable buttons', () => {
         const markup = html(<NILMChart data={[{ timestamp: new Date('2026-11-27T00:00:00Z').toISOString(), powerWatts: 1 } as never]} events={[]} siteTimezone="UTC" displayMode="SITE" />);
         for (const series of ['Home', 'Solar', 'Battery', 'Grid']) {
-            expect(markup).toMatch(new RegExp(`<button type="button" aria-pressed="true"[^>]*>(?:(?!</button>).)*${series}`));
+            expect(markup).toMatch(new RegExp(`<button [^>]*type="button" aria-pressed="true"[^>]*>(?:(?!</button>).)*${series}`));
         }
     });
 
     it('lets the keyboard select a detected job', () => {
         const markup = html(<JobCard job={job} number={2} selected onSelect={noop} onEditTags={noop} />);
-        expect(markup).toMatch(/<button type="button" aria-pressed="true"/);
+        expect(markup).toMatch(/<button [^>]*type="button" aria-pressed="true"/);
         expect(markup).toContain('Highlight job 2 on the chart');
     });
 

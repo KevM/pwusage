@@ -75,7 +75,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                                 Your account is not authorized for this site.
                             </AlertDescription>
                         </Alert>
-                        <Link href="/products">
+                        <Link tabIndex={0} href="/products">
                             <Button renderAs="span" variant="outline">Return to My Products</Button>
                         </Link>
                     </div>
@@ -86,7 +86,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
 
     if (result.status === 'auth-failure') {
         return <PageShell><Alert><AlertTitle>Reconnect Tesla to update your data.</AlertTitle>
-            <Link href={`/login?callback=${encodeURIComponent(`/site/${id}`)}`} prefetch={false}>Reconnect Tesla</Link>
+            <Link tabIndex={0} href={`/login?callback=${encodeURIComponent(`/site/${id}`)}`} prefetch={false}>Reconnect Tesla</Link>
         </Alert></PageShell>;
     }
 
@@ -99,7 +99,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                     description="We could not find a site for the selected id."
                 >
                     <div>
-                        <Link href="/products">
+                        <Link tabIndex={0} href="/products">
                             <Button renderAs="span" variant="outline">Back to Products</Button>
                         </Link>
                     </div>
@@ -191,7 +191,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
             {reconnectRequired ? <Alert className="mb-4">
                 <AlertTitle>Reconnect Tesla to update your data.</AlertTitle>
                 <AlertDescription>Stored history is still available. Check each reading’s timestamp.</AlertDescription>
-                <Link href={`/login?callback=${encodeURIComponent(`/site/${id}`)}`} prefetch={false}>Reconnect Tesla</Link>
+                <Link tabIndex={0} href={`/login?callback=${encodeURIComponent(`/site/${id}`)}`} prefetch={false}>Reconnect Tesla</Link>
             </Alert> : <DataSyncer siteId={id} start={start} end={end} viewDate={refDate} historyRevision={historyRevision} />}
 
             <SiteTabs activeTab={activeTab}>

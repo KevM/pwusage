@@ -69,6 +69,7 @@ export function TabsTrigger({ value, className = '', children, ...props }: TabsT
 
     return (
         <button
+            tabIndex={0}
             type="button"
             role="tab"
             id={`${ctx.baseId}-tab-${value}`}

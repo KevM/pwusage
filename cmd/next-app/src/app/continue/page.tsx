@@ -49,7 +49,7 @@ export default async function ContinuePage({
       <SectionCard className="w-full" title="Sign in to continue" description="We couldn't find your session on this device.">
         <div className="space-y-6">
           {/* Primary path: just sign in. */}
-          <a href={signInHref} className="block">
+          <a tabIndex={0} href={signInHref} className="block">
             <Button renderAs="span" className="w-full sm:w-auto">Sign in</Button>
           </a>
 

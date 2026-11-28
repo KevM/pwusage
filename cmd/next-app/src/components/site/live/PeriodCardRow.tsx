@@ -56,7 +56,7 @@ export function PeriodCardRow({ siteId, hasTariff, loadTiming }: PeriodCardRowPr
         return (
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-gray-600 dark:border-slate-700 dark:bg-slate-800 dark:text-gray-300">
                 Add your rate plan to see the cheapest times to start a job.{' '}
-                <Link href={`/site/${siteId}/settings`} className="underline">Open site settings →</Link>
+                <Link tabIndex={0} href={`/site/${siteId}/settings`} className="underline">Open site settings →</Link>
             </div>
         );
     }

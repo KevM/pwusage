@@ -120,6 +120,7 @@ export function AdminDashboard({ users, sites }: AdminDashboardProps) {
                                                     {user.sites.length > 0 ? (
                                                         user.sites.map((site) => (
                                                             <Link
+                                                                tabIndex={0}
                                                                 key={site.id}
                                                                 href={`/site/${site.id}`}
                                                                 className="text-xs font-medium text-primary hover:text-primary/80"

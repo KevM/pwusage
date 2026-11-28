@@ -19,6 +19,7 @@ export function SankeyCard({ snapshotSvg, cumulativeSvg }: SankeyCardProps) {
         >
             <div className="mb-3 inline-flex rounded-md border border-gray-300 overflow-hidden text-sm">
                 <button
+                    tabIndex={0}
                     type="button"
                     onClick={() => setBasis('snapshot')}
                     aria-pressed={basis === 'snapshot'}
@@ -27,6 +28,7 @@ export function SankeyCard({ snapshotSvg, cumulativeSvg }: SankeyCardProps) {
                     Now
                 </button>
                 <button
+                    tabIndex={0}
                     type="button"
                     onClick={() => setBasis('cumulative')}
                     aria-pressed={basis === 'cumulative'}

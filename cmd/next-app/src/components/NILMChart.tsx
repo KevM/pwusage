@@ -567,6 +567,7 @@ export default function NILMChart({ data, events, tariffs, highlightedEvent, sel
                     ['grid', 'Grid', themeColors.gridTrace],
                 ] as const).map(([series, label, color]) => (
                     <button
+                        tabIndex={0}
                         key={series}
                         type="button"
                         aria-pressed={visibleSeries[series]}

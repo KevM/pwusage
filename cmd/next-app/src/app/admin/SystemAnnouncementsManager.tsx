@@ -3,7 +3,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import type { SystemAnnouncement } from '@/lib/announcement-repo';
-import ReactMarkdown from 'react-markdown';
+import { Markdown } from '@/components/ui/Markdown';
 import { Button } from '@/components/ui/Button';
 import { Input, Label, Textarea } from '@/components/ui/Form';
 import { SectionCard } from '@/components/ui/SectionCard';
@@ -203,6 +203,7 @@ export function SystemAnnouncementsManager() {
 
                             <div className="flex items-center">
                                 <input
+                                    tabIndex={0}
                                     type="file"
                                     ref={fileInputRef}
                                     className="hidden"
@@ -232,7 +233,7 @@ export function SystemAnnouncementsManager() {
 
                         {previewMode ? (
                             <div className="min-h-[9rem] rounded-md border border-gray-200 bg-gray-50 p-4 prose prose-sm max-w-none dark:border-slate-700 dark:bg-slate-900 dark:prose-invert">
-                                {content ? <ReactMarkdown>{content}</ReactMarkdown> : <span className="text-gray-500 dark:text-gray-400 italic">Nothing to preview</span>}
+                                {content ? <Markdown>{content}</Markdown> : <span className="text-gray-500 dark:text-gray-400 italic">Nothing to preview</span>}
                             </div>
                         ) : (
                             <Textarea
@@ -295,7 +296,7 @@ function AnnouncementListItem({
                         )}
                     </p>
                     <div className="text-sm text-gray-600 dark:text-gray-300 mt-2 prose prose-sm dark:prose-invert max-w-none">
-                        <ReactMarkdown>{item.content}</ReactMarkdown>
+                        <Markdown>{item.content}</Markdown>
                     </div>
                 </div>
                 <div className="flex space-x-3 shrink-0">

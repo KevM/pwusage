@@ -79,7 +79,7 @@ export default observePage('/products', async function ProductsPage({ searchPara
                 )}
                 {!hasEnergyProducts && (
                     <p className="text-sm text-muted-foreground">
-                        Not planning to use pwusage? <Link href="/account-delete" prefetch={false} className="text-primary underline">Delete your account</Link>.
+                        Not planning to use pwusage? <Link tabIndex={0} href="/account-delete" prefetch={false} className="text-primary underline">Delete your account</Link>.
                     </p>
                 )}
             </div>

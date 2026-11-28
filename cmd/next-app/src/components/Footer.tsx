@@ -17,19 +17,19 @@ export function Footer() {
                     {/* Links Section */}
                     <div className="flex flex-col md:items-end space-y-2">
                         <h3 className="text-white text-lg font-bold mb-2">Quick Links</h3>
-                        <Link href="/ios" className="hover:text-white transition-colors">
+                        <Link tabIndex={0} href="/ios" className="hover:text-white transition-colors">
                             iPhone App (Beta)
                         </Link>
-                        <Link href="/about" className="hover:text-white transition-colors">
+                        <Link tabIndex={0} href="/about" className="hover:text-white transition-colors">
                             About
                         </Link>
-                        <Link href="/support" className="hover:text-white transition-colors">
+                        <Link tabIndex={0} href="/support" className="hover:text-white transition-colors">
                             Support
                         </Link>
-                        <Link href="/privacy" className="hover:text-white transition-colors">
+                        <Link tabIndex={0} href="/privacy" className="hover:text-white transition-colors">
                             Privacy Policy
                         </Link>
-                        <a href="https://discord.gg/KCweVtVNAB" target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">
+                        <a tabIndex={0} href="https://discord.gg/KCweVtVNAB" target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">
                             Discord
                         </a>
                     </div>
