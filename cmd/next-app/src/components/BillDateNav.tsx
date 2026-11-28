@@ -6,6 +6,7 @@ import React, { useId, useRef, useState } from 'react';
 import { DateNavigator, DateNavigatorButton, DateNavigatorContent, DateNavigatorLabel } from './ui/DateNavigator';
 import { Button } from './ui/Button';
 import { Input, Label } from './ui/Form';
+import { useDeferredCommit } from '@/lib/use-deferred-commit';
 import { useEscapeKey } from '@/lib/use-escape-key';
 
 interface BillDateNavProps {
@@ -66,16 +67,12 @@ export function BillDateNav({
         }
     }
 
-    const handleMonthChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-        const value = e.target.value; // YYYY-MM
-        if (value) {
-            // Construct date using the billing day
-            const [year, month] = value.split('-');
-            // Create target date: YYYY-MM-{billingDay}
-            const targetDate = `${year}-${month}-${String(billingDay).padStart(2, '0')}`;
-            router.push(`/site/${siteId}/usage?date=${targetDate}`);
-        }
-    };
+    const monthField = useDeferredCommit(currentMonthVal, (value) => {
+        // value is YYYY-MM; the cycle starts on the billing day.
+        const [year, month] = value.split('-');
+        const targetDate = `${year}-${month}-${String(billingDay).padStart(2, '0')}`;
+        router.push(`/site/${siteId}/usage?date=${targetDate}`);
+    });
 
     const applyCustomRange = () => {
         if (startDate && endDate) {
@@ -117,8 +114,9 @@ export function BillDateNav({
                         <select
                             aria-label="Billing month"
                             className="absolute inset-0 w-full h-full cursor-pointer z-10 appearance-none rounded bg-bg-base text-center text-sm text-foreground opacity-0 focus-visible:opacity-100"
-                            onChange={handleMonthChange}
-                            value={currentMonthVal}
+                            title="Press Enter to load the month"
+                            aria-describedby={`${id}-month-hint`}
+                            {...monthField}
                         >
                             {Array.from({ length: 24 }).map((_, i) => {
                                 const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
@@ -131,6 +129,7 @@ export function BillDateNav({
                             })}
                         </select>
                     )}
+                    <span id={`${id}-month-hint`} className="sr-only">Press Enter to load the month</span>
                 </DateNavigatorContent>
 
                 {!isCustomRange && (
