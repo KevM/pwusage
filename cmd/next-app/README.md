@@ -55,6 +55,8 @@ CIMD, consent (`/oauth/authorize`), token exchange/rotation (`POST /api/oauth/to
 revocation (`POST /api/oauth/revoke`), and Site Settings management under
 **Connections** (`/api/oauth/grants`), which also lists integration tokens. See
 [Remote MCP Server & OAuth 2.1](../../Authentication.md#remote-mcp-server--oauth-21).
+Users find the server address and per-app setup steps on the public `/mcp` page
+(linked from the footer and the Connections card).
 
 ## Cron Jobs
 
