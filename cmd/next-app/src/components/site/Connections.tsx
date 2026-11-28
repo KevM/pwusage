@@ -104,9 +104,6 @@ export function ConnectionsList({ grants, busyId, onRevoke }: {
     busyId: string | null;
     onRevoke: (grantId: string) => void;
 }) {
-    if (grants.length === 0) {
-        return <p className="text-sm text-muted-foreground">Nothing is connected to this home yet.</p>;
-    }
     return (
         <ul className="divide-y divide-border">
             {grants.map(grant => (
@@ -182,7 +179,9 @@ export function Connections({ siteId }: { siteId: string }) {
         }
     }
 
-    const hasToken = grants?.some(grant => grant.kind === 'token') ?? false;
+    const apps = grants?.filter(grant => grant.kind !== 'token') ?? [];
+    const tokens = grants?.filter(grant => grant.kind === 'token') ?? [];
+    const onRevoke = (id: string) => void revoke(id);
     const mcpUrl = useSyncExternalStore(subscribeToOrigin, browserMcpUrl, serverMcpUrl);
     return (
         <Card>
@@ -193,8 +192,10 @@ export function Connections({ siteId }: { siteId: string }) {
             <CardContent className="space-y-4">
                 {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
                 {grants === null && !error && <p className="text-sm text-muted-foreground">Loading connections…</p>}
-                {grants && <ConnectionsList grants={grants} busyId={busyId} onRevoke={id => void revoke(id)} />}
                 <McpServerNotice mcpUrl={mcpUrl} />
+                {apps.length > 0 && <ConnectionsList grants={apps} busyId={busyId} onRevoke={onRevoke} />}
+                <h3 className="text-sm font-medium">Billing integration tokens</h3>
+                {tokens.length > 0 && <ConnectionsList grants={tokens} busyId={busyId} onRevoke={onRevoke} />}
                 <form onSubmit={createToken} className="flex flex-wrap items-end gap-2">
                     <div className="flex-1 space-y-1">
                         <Label htmlFor="integration-token-name">Integration name</Label>
@@ -204,7 +205,7 @@ export function Connections({ siteId }: { siteId: string }) {
                     <Button type="submit" disabled={busy || grants === null || !name.trim()}>Create Token</Button>
                 </form>
                 {created && <CreatedToken token={created.token} copied={copied} onCopy={() => void copyToken(created.token)} />}
-                {hasToken && <IntegrationTokenExamples />}
+                {tokens.length > 0 && <IntegrationTokenExamples />}
                 <details className="text-sm">
                     <summary tabIndex={0} className="cursor-pointer font-medium">Connection FAQ</summary>
                     <div className="mt-2 space-y-1">
