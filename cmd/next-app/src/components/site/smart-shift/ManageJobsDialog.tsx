@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import {
@@ -45,6 +45,7 @@ export function ManageJobsDialog({
     const [mode, setMode] = useState<DialogMode>({ view: 'list' });
     const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
+    const fieldId = useId();
     const [error, setError] = useState<string | null>(null);
 
     const [name, setName] = useState('');
@@ -340,10 +341,11 @@ export function ManageJobsDialog({
                 ) : (
                     <form onSubmit={handleSubmit} className="mt-4 space-y-4">
                         <div>
-                            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                            <label htmlFor={`${fieldId}-name`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                                 Job name
                             </label>
                             <input
+                                id={`${fieldId}-name`}
                                 type="text"
                                 required
                                 maxLength={120}
@@ -356,10 +358,11 @@ export function ManageJobsDialog({
                         {mode.kind === 'car' ? (
                             <div className="space-y-3">
                                 <div>
-                                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                                    <label htmlFor={`${fieldId}-capacity`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                                         Battery size (kWh)
                                     </label>
                                     <input
+                                        id={`${fieldId}-capacity`}
                                         type="number"
                                         required
                                         min={1}
@@ -372,10 +375,11 @@ export function ManageJobsDialog({
                                 </div>
                                 <div className="grid grid-cols-2 gap-3">
                                     <div>
-                                        <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                                        <label htmlFor={`${fieldId}-initial-soc`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                                             Charge now (%)
                                         </label>
                                         <input
+                                            id={`${fieldId}-initial-soc`}
                                             type="number"
                                             required
                                             min={0}
@@ -387,10 +391,11 @@ export function ManageJobsDialog({
                                         />
                                     </div>
                                     <div>
-                                        <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                                        <label htmlFor={`${fieldId}-target-soc`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                                             Target charge (%)
                                         </label>
                                         <input
+                                            id={`${fieldId}-target-soc`}
                                             type="number"
                                             required
                                             min={0}
@@ -403,10 +408,11 @@ export function ManageJobsDialog({
                                     </div>
                                 </div>
                                 <div>
-                                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                                    <label htmlFor={`${fieldId}-charging-level`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                                         Charging level
                                     </label>
                                     <select
+                                        id={`${fieldId}-charging-level`}
                                         value={chargingLevel}
                                         onChange={e => setChargingLevel(e.target.value as CarChargingLevel)}
                                         className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
@@ -453,10 +459,11 @@ export function ManageJobsDialog({
 
                                 <div className="grid grid-cols-2 gap-3">
                                     <div>
-                                        <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                                        <label htmlFor={`${fieldId}-energy`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                                             Energy (kWh)
                                         </label>
                                         <input
+                                            id={`${fieldId}-energy`}
                                             type="number"
                                             required
                                             min={0.1}
@@ -467,10 +474,11 @@ export function ManageJobsDialog({
                                         />
                                     </div>
                                     <div>
-                                        <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                                        <label htmlFor={`${fieldId}-duration`} className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                                             Duration (hours)
                                         </label>
                                         <input
+                                            id={`${fieldId}-duration`}
                                             type="number"
                                             required
                                             min={0.1}

@@ -22,4 +22,32 @@ describe('ManualSolarLayoutDialog', () => {
     expect(html).toMatch(/<button[^>]*tabindex="0"[^>]*>Cancel<\/button>/i);
     expect(html).toMatch(/<button[^>]*tabindex="0"[^>]*>Save System<\/button>/i);
   });
+
+  it('gives every field a label associated by id, unique per system and panel group', () => {
+    const html = renderToStaticMarkup(
+      <ManualSolarLayoutDialog
+        siteId="site-1"
+        open={true}
+        initialManual={{
+          systems: [
+            { faces: [{ panelCount: 10, panelWatts: 400 }, { panelCount: 8, panelWatts: 400 }] },
+            { faces: [{ panelCount: 6, panelWatts: 350 }] },
+          ],
+        }}
+        detectedResult={null}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+
+    const inputIds = [...html.matchAll(/<input[^>]*\bid="([^"]+)"/g)].map(m => m[1]);
+    const inputCount = [...html.matchAll(/<input\b/g)].length;
+    const labelFors = new Set([...html.matchAll(/<label[^>]*\bfor="([^"]+)"/g)].map(m => m[1]));
+
+    // 2 system fields per system + 4 per panel group: 2*2 + 3*4.
+    expect(inputCount).toBe(16);
+    expect(inputIds).toHaveLength(inputCount);
+    expect(new Set(inputIds).size).toBe(inputIds.length);
+    for (const id of inputIds) expect(labelFors.has(id)).toBe(true);
+  });
 });

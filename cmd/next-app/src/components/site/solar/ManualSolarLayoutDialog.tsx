@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { Input, Label } from '@/components/ui/Form';
@@ -52,6 +52,7 @@ export function ManualSolarLayoutDialog({
     buildInitialSystems(initialManual, detectedResult),
   );
   const [saving, setSaving] = useState(false);
+  const fieldId = useId();
   const [error, setError] = useState<string | null>(null);
   if (!open) return null;
 
@@ -138,8 +139,9 @@ export function ManualSolarLayoutDialog({
           >
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <Label className="text-xs">System Label (optional)</Label>
+                <Label htmlFor={`${fieldId}-s${sysIdx}-label`} className="text-xs">System Label (optional)</Label>
                 <Input
+                  id={`${fieldId}-s${sysIdx}-label`}
                   type="text"
                   value={sys.label ?? ''}
                   onChange={(e) =>
@@ -151,8 +153,9 @@ export function ManualSolarLayoutDialog({
                 />
               </div>
               <div>
-                <Label className="text-xs">Inverter AC kW (optional)</Label>
+                <Label htmlFor={`${fieldId}-s${sysIdx}-inverter`} className="text-xs">Inverter AC kW (optional)</Label>
                 <Input
+                  id={`${fieldId}-s${sysIdx}-inverter`}
                   type="number"
                   step="any"
                   min="0.1"
@@ -192,8 +195,9 @@ export function ManualSolarLayoutDialog({
                   </div>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     <div>
-                      <Label className="text-xs">Panels</Label>
+                      <Label htmlFor={`${fieldId}-s${sysIdx}-g${faceIdx}-panels`} className="text-xs">Panels</Label>
                       <Input
+                        id={`${fieldId}-s${sysIdx}-g${faceIdx}-panels`}
                         type="number"
                         step="1"
                         min="1"
@@ -205,8 +209,9 @@ export function ManualSolarLayoutDialog({
                       />
                     </div>
                     <div>
-                      <Label className="text-xs">Watts each</Label>
+                      <Label htmlFor={`${fieldId}-s${sysIdx}-g${faceIdx}-watts`} className="text-xs">Watts each</Label>
                       <Input
+                        id={`${fieldId}-s${sysIdx}-g${faceIdx}-watts`}
                         type="number"
                         step="any"
                         min="1"
@@ -218,8 +223,9 @@ export function ManualSolarLayoutDialog({
                       />
                     </div>
                     <div>
-                      <Label className="text-xs">Azimuth (°)</Label>
+                      <Label htmlFor={`${fieldId}-s${sysIdx}-g${faceIdx}-azimuth`} className="text-xs">Azimuth (°)</Label>
                       <Input
+                        id={`${fieldId}-s${sysIdx}-g${faceIdx}-azimuth`}
                         type="number"
                         step="any"
                         min="0"
@@ -234,8 +240,9 @@ export function ManualSolarLayoutDialog({
                       />
                     </div>
                     <div>
-                      <Label className="text-xs">Tilt (°)</Label>
+                      <Label htmlFor={`${fieldId}-s${sysIdx}-g${faceIdx}-tilt`} className="text-xs">Tilt (°)</Label>
                       <Input
+                        id={`${fieldId}-s${sysIdx}-g${faceIdx}-tilt`}
                         type="number"
                         step="any"
                         min="0"
