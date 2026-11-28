@@ -34,12 +34,15 @@ full copy was downloaded only for most of it to be deleted.
    share a snapshot, so the export goes first: every `Site` and `Tariff` a record
    references then already exists when `data.sql` is taken.
 3. **Restores to dev.** The first command is the dev guard
-   (`scripts/assert-dev-database.sql`); only then does it drop and recreate the
-   `public` schema and load the schema. Data is loaded and scrubbed in one
-   transaction that stops on the first error:
-   `psql --single-transaction -v ON_ERROR_STOP=1 -f data.sql -f scripts/load-dev-energy-data.sql -f scripts/sanitize-dev-copy.sql`.
-   Beta and the dev pg_cron jobs never see unscrubbed rows, and a failed load
-   leaves the data tables empty instead of half-loaded.
+   (`scripts/assert-dev-database.sql`). Only then, in one transaction that stops
+   on the first error, does it drop and recreate the `public` schema, load the
+   schema and the data, and scrub them:
+   `psql --single-transaction -v ON_ERROR_STOP=1 -c "DROP SCHEMA public CASCADE; …" -f schema.sql -f data.sql -f scripts/load-dev-energy-data.sql -f scripts/sanitize-dev-copy.sql`.
+   Beta, iOS dev builds and the dev pg_cron jobs block on its locks until it
+   commits, so they never see an empty schema or unscrubbed rows. (When the
+   schema reset ran on its own, a sign-in during the restore created a `User`
+   row that the data load then collided with.) A failed restore rolls back to
+   the previous copy.
    `load-dev-energy-data.sql` loads the day-record files from its working
    directory, with triggers paused, as the dump's own load does, and refuses a
    CSV whose columns differ from the table (`HEADER MATCH`). It drops a whole day

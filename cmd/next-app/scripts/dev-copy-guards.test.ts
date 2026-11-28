@@ -91,10 +91,17 @@ describe('dev-only database scripts stay away from prod', () => {
         expect(restore.indexOf('psql')).toBe(restore.indexOf('psql -X -v ON_ERROR_STOP=1 "$DEV_DATABASE_URL" -f scripts/assert-dev-database.sql'));
     });
 
-    it('restores data, the day-record subset and the scrub in one transaction that stops on errors', () => {
-        expect(stepNamed(verifyDb, 'Restore to Dev DB')).toMatch(
-            /psql -X --single-transaction -v ON_ERROR_STOP=1 "\$DEV_DATABASE_URL" -f data\.sql -f scripts\/load-dev-energy-data\.sql -f scripts\/sanitize-dev-copy\.sql$/m,
+    it('resets the schema and restores schema, data, the day-record subset and the scrub in one transaction that stops on errors', () => {
+        // One transaction from DROP SCHEMA to the scrub: a client (beta, an iOS
+        // dev build, pg_cron) that connects mid-restore blocks on the locks
+        // instead of writing rows into an empty schema that the COPY then
+        // collides with.
+        const restore = stepNamed(verifyDb, 'Restore to Dev DB');
+        expect(restore).toMatch(
+            /psql -X --single-transaction -v ON_ERROR_STOP=1 "\$DEV_DATABASE_URL" \\\n\s+-c "DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO postgres; GRANT ALL ON SCHEMA public TO public;" \\\n\s+-f schema\.sql -f data\.sql -f scripts\/load-dev-energy-data\.sql -f scripts\/sanitize-dev-copy\.sql$/m,
         );
+        expect(restore.match(/DROP SCHEMA public CASCADE/g)).toHaveLength(1);
+        expect(restore).not.toMatch(/^\s*psql "\$DEV_DATABASE_URL" -f schema\.sql$/m);
     });
 
     it('downloads only the energy history subset dev keeps, not the full history', () => {

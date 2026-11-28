@@ -25,14 +25,41 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  build-pwusage-core-wasm:
+    name: Build PWUsageCore Wasm
+    runs-on: ubuntu-latest
+    container: swift:6.4.3-noble
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Install the Swift Wasm SDK
+        run: |
+          swift sdk install https://download.swift.org/swift-6.4.3-release/wasm-sdk/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE_wasm.artifactbundle.tar.gz \
+            --checksum 5f24408dc9737ce4cb23b7e3ed4306cabfa02cc02f22ab260b14579b955d4b12
+      - name: Install Binaryen (wasm-opt)
+        run: |
+          apt-get -o Acquire::Retries=3 update
+          apt-get -o Acquire::Retries=3 install -y --no-install-recommends binaryen
+      - run: bash cmd/next-app/scripts/build-pwusage-core-wasm.sh
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: pwusage-core-wasm
+          path: cmd/next-app/wasm/pwusage-core.wasm
+          if-no-files-found: error
+          retention-days: 7
+
   test:
     name: Run Tests
+    needs: build-pwusage-core-wasm
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: ./cmd/next-app
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: pwusage-core-wasm
+          path: cmd/next-app/wasm
       - name: Use Node.js
         uses: actions/setup-node@v7.0.0
         with:
@@ -79,12 +106,17 @@ jobs:
 
   build:
     name: Build App
+    needs: build-pwusage-core-wasm
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: ./cmd/next-app
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: pwusage-core-wasm
+          path: cmd/next-app/wasm
       - name: Use Node.js
         uses: actions/setup-node@v7.0.0
         with:
@@ -165,7 +197,7 @@ jobs:
       needs.build.result == 'success' &&
       (github.event_name == 'workflow_dispatch' || needs.check-db-changes.outputs.web == 'true') &&
       (needs.migrate.result == 'success' || needs.migrate.result == 'skipped')
-    needs: [test, build, migrate, check-db-changes]
+    needs: [test, build, migrate, check-db-changes, build-pwusage-core-wasm]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -199,6 +231,13 @@ jobs:
               ? 'Production deployment already succeeded in an earlier attempt; skipping duplicate.'
               : 'No successful production deployment in an earlier attempt.').write();
       - uses: actions/checkout@v7.0.1
+        if: steps.previous.outputs.deployed != 'true'
+      - uses: actions/download-artifact@v8.0.2
+        if: steps.previous.outputs.deployed != 'true'
+        with:
+          name: pwusage-core-wasm
+          path: cmd/next-app/wasm
+      - run: test -s cmd/next-app/wasm/pwusage-core.wasm
         if: steps.previous.outputs.deployed != 'true'
       - name: Deploy to Vercel
         id: deploy
@@ -307,16 +346,15 @@ jobs:
           # Must stay the first command: everything below drops or rewrites data.
           psql -X -v ON_ERROR_STOP=1 "$DEV_DATABASE_URL" -f scripts/assert-dev-database.sql
 
-          # Reset Dev DB public schema
-          psql "$DEV_DATABASE_URL" -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO postgres; GRANT ALL ON SCHEMA public TO public;"
-          
-          # Restore Schema
-          psql "$DEV_DATABASE_URL" -f schema.sql
-          
-          # Restore Data and scrub it in one transaction, so beta and the dev
-          # pg_cron jobs never see unscrubbed rows. Any error rolls back both.
+          # Reset the public schema, then restore schema and data and scrub them,
+          # all in one transaction. Beta, iOS dev builds and the dev pg_cron jobs
+          # block on the locks until it commits: they never see an empty schema
+          # (a sign-in there once created a User row the COPY then collided with)
+          # or unscrubbed rows. Any error rolls back to the previous copy.
           # load-dev-energy-data.sql reads the day-record CSVs from this directory.
-          psql -X --single-transaction -v ON_ERROR_STOP=1 "$DEV_DATABASE_URL" -f data.sql -f scripts/load-dev-energy-data.sql -f scripts/sanitize-dev-copy.sql
+          psql -X --single-transaction -v ON_ERROR_STOP=1 "$DEV_DATABASE_URL" \
+            -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO postgres; GRANT ALL ON SCHEMA public TO public;" \
+            -f schema.sql -f data.sql -f scripts/load-dev-energy-data.sql -f scripts/sanitize-dev-copy.sql
           
           # Restore Migration History
           # (We truncate first to remove any stale Dev history, then apply Prod's history)
@@ -370,7 +408,7 @@ jobs:
 
   deploy-preview:
     name: Deploy to Vercel (Preview)
-    needs: [test, build, verify-db, check-db-changes]
+    needs: [test, build, verify-db, check-db-changes, build-pwusage-core-wasm]
     if: |
       github.event_name == 'pull_request' && 
       github.event.pull_request.head.repo.full_name == github.repository &&
@@ -382,10 +420,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: pwusage-core-wasm
+          path: cmd/next-app/wasm
       - name: Use Node.js
         uses: actions/setup-node@v7.0.0
         with:
           node-version: '24'
+      - run: test -s cmd/next-app/wasm/pwusage-core.wasm
       - name: Deploy to Vercel
         id: deploy_preview
         uses: amondnet/vercel-action@v42.3.0

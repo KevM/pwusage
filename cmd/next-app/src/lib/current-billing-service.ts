@@ -1,8 +1,14 @@
 import { readBillingAvailability } from '@/lib/billing-availability';
+import type { BillOutlookHistory } from '@/lib/bill-outlook-history';
+import type { UsageData } from '@/lib/energy-repo';
 import { createEnergyRepo } from '@/lib/energy-repo-factory';
 import { SiteRepo } from '@/lib/site-repo';
 import { getCurrentCycleStart, getNextCycleStart } from '@/lib/billing-cycle';
-import { MOBILE_DASHBOARD_CONTRACT_VERSION, type MobileBillSummary } from '@/lib/mobile-dashboard-contract';
+import {
+    MOBILE_DASHBOARD_CONTRACT_VERSION,
+    type MobileBillOutlook,
+    type MobileBillSummary,
+} from '@/lib/mobile-dashboard-contract';
 import { buildBillLoadTiming, buildMobileLoadTiming, summarizeBillUsage } from '@/lib/mobile-bill-summary';
 import { Schedule } from '@/lib/schedule';
 import { buildLoadTimingTimeline } from '@/lib/load-timing-timeline';
@@ -19,7 +25,36 @@ type CurrentBillingResult =
     | { status: 'unchanged'; revision: string; energyDataThrough: Date | null }
     | { status: 'current'; summary: MobileBillSummary; revision?: string; energyDataThrough: Date | null };
 
-export async function readCurrentBilling(siteId: string, {
+type CurrentBillingInternalResult =
+    | { status: 'not-found' }
+    | { status: 'unchanged'; revision: string; energyDataThrough: Date | null }
+    | { status: 'current'; summary: MobileBillSummary; usage: UsageData[]; revision?: string; energyDataThrough: Date | null };
+
+export function buildMobileBillOutlook(
+    outlook: BillOutlookHistory,
+    schedule: Schedule,
+    cycleEnd: Date,
+    now: Date,
+): MobileBillOutlook {
+    return {
+        ...outlook,
+        tariffTimeline: buildLoadTimingTimeline(
+            schedule,
+            new Date(outlook.observedThrough),
+            cycleEnd,
+            new Date(Math.min(+now, +cycleEnd)),
+        ).map(segment => {
+            const match = schedule.getTariffPeriod(new Date(segment.start));
+            return {
+                ...segment,
+                tariffName: match?.tariff.name || 'Unknown',
+                periodName: match?.schedule.name || 'Unknown',
+            };
+        }),
+    };
+}
+
+async function readCurrentBillingInternal(siteId: string, {
     includeOutlook = false,
     includeLoadTimingTimeline = true,
     acceptRevision,
@@ -29,7 +64,7 @@ export async function readCurrentBilling(siteId: string, {
     includeLoadTimingTimeline?: boolean;
     acceptRevision?: (revision: string, energyDataThrough?: Date | null) => boolean;
     refreshStale?: boolean;
-}): Promise<CurrentBillingResult> {
+}): Promise<CurrentBillingInternalResult> {
     const siteRepo = new SiteRepo();
     const { site, config: currentConfig } = acceptRevision !== undefined
         ? await readCurrentMobileSite(siteRepo, siteId)
@@ -117,19 +152,50 @@ export async function readCurrentBilling(siteId: string, {
         },
         loadTiming,
         ...(tariffReattribution ? { tariffReattribution } : {}),
-        ...(includeOutlook ? { outlook: billing.status === 'complete' && billing.value.outlook ? {
-            ...billing.value.outlook,
-            tariffTimeline: buildLoadTimingTimeline(schedule, new Date(billing.value.outlook.observedThrough),
-                cycleEnd, new Date(Math.min(+now, +cycleEnd))).map(segment => {
-                const match = schedule.getTariffPeriod(new Date(segment.start));
-                return { ...segment, tariffName: match?.tariff.name || 'Unknown',
-                    periodName: match?.schedule.name || 'Unknown' };
-            }),
-        } : null } : {}),
+        ...(includeOutlook ? { outlook: billing.status === 'complete' && billing.value.outlook
+            ? buildMobileBillOutlook(billing.value.outlook, schedule, cycleEnd, now)
+            : null } : {}),
         sources: {
             calculatedAt: now.toISOString(),
             energyDataThrough: latest?.toISOString() ?? null,
         },
     };
-    return { status: 'current', summary, revision, energyDataThrough: latest };
+    return { status: 'current', summary, usage, revision, energyDataThrough: latest };
+}
+
+export async function readCurrentBilling(siteId: string, options: {
+    includeOutlook?: boolean;
+    includeLoadTimingTimeline?: boolean;
+    acceptRevision?: (revision: string, energyDataThrough?: Date | null) => boolean;
+    refreshStale?: boolean;
+}): Promise<CurrentBillingResult> {
+    const result = await readCurrentBillingInternal(siteId, options);
+    if (result.status !== 'current') return result;
+    return {
+        status: 'current',
+        summary: result.summary,
+        revision: result.revision,
+        energyDataThrough: result.energyDataThrough,
+    };
+}
+
+/**
+ * Internal SSR helper so `/site/[id]` can obtain `{ summary, usage }` from
+ * `EnergyRepo.getBillOutlook` in one bounded DB read.
+ */
+export async function readCurrentBillingWithUsage(siteId: string): Promise<
+    | { status: 'not-found' }
+    | { status: 'current'; summary: MobileBillSummary; usage: UsageData[]; energyDataThrough: Date | null }
+> {
+    const result = await readCurrentBillingInternal(siteId, {
+        includeOutlook: true,
+        includeLoadTimingTimeline: false,
+    });
+    if (result.status !== 'current') return { status: 'not-found' };
+    return {
+        status: 'current',
+        summary: result.summary,
+        usage: result.usage,
+        energyDataThrough: result.energyDataThrough,
+    };
 }

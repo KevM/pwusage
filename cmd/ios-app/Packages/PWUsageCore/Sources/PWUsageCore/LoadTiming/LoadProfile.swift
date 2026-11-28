@@ -1,4 +1,8 @@
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 public enum LoadProfileKind: String, Codable, Equatable, Sendable {
     case car
@@ -151,6 +155,50 @@ public struct ProfileEdit {
         self.symbol = symbol
         self.updatesSize = updatesSize
     }
+}
+
+public enum LoadProfileDefaults {
+    public static let carCapacityKwh = 60.0
+    public static let carInitialSOC = 20.0
+    public static let carTargetSOC = 80.0
+    public static let carLevel: CarChargingLevel = .level2
+    public static let carEnergyKwh = 36.0
+    public static let carDurationHours = 4.0
+    public static let dishwasherKwh = 5.0
+    public static let dishwasherHours = 2.0
+    public static let washerKwh = 2.0
+    public static let washerHours = 1.5
+    public static let dryerKwh = 3.0
+    public static let dryerHours = 1.0
+    public static let comboKwh = 8.0
+    public static let comboHours = 3.0
+    public static let customExampleKwh = 20.0
+    public static let customExampleHours = 4.0
+    public static let customExampleID = "custom-example"
+
+    public static let defaultProfiles: [LoadProfile] = [
+        LoadProfile(
+            id: "car", name: "Charge the car", kind: .car, energyKwh: carEnergyKwh,
+            durationHours: carDurationHours,
+            carSettings: CarLoadSettings(
+                capacityKwh: carCapacityKwh, initialStateOfCharge: carInitialSOC,
+                targetStateOfCharge: carTargetSOC, chargingLevel: carLevel)),
+        LoadProfile(
+            id: "dishwasher", name: "Wash the dishes", kind: .appliance, energyKwh: dishwasherKwh,
+            durationHours: dishwasherHours, carSettings: nil),
+        LoadProfile(
+            id: "washer", name: "Wash the laundry", kind: .appliance, energyKwh: washerKwh,
+            durationHours: washerHours, carSettings: nil),
+        LoadProfile(
+            id: "dryer", name: "Dry the laundry", kind: .appliance, energyKwh: dryerKwh,
+            durationHours: dryerHours, carSettings: nil),
+        LoadProfile(
+            id: "washer-dryer-combo", name: "Wash and dry the laundry", kind: .appliance,
+            energyKwh: comboKwh, durationHours: comboHours, carSettings: nil),
+        LoadProfile(
+            id: customExampleID, name: "Bake bread", kind: .custom,
+            energyKwh: customExampleKwh, durationHours: customExampleHours, carSettings: nil)
+    ]
 }
 
 public enum LoadProfileError: Error, Equatable, LocalizedError {

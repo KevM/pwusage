@@ -9,16 +9,28 @@ import { SiteRepo } from '@/lib/site-repo';
 import { SiteService } from '@/lib/site-service';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
+import { after } from 'next/server';
 import type { ReactNode } from 'react';
 
 import { BillSummary } from '@/components/BillSummary';
+import { loadBillOutlookViewModel, type BillOutlookViewModel } from '@/lib/bill-outlook-service';
+import { pricePreviewBill, warmPreviewBillPricing } from '@/lib/bill-pricing-wasm';
+import { summarizeBillUsage } from '@/lib/mobile-bill-summary';
+import { MOBILE_DASHBOARD_CONTRACT_VERSION, type MobileBillSummary } from '@/lib/mobile-dashboard-contract';
+import { warmPWUsageCoreWasm } from '@/lib/pwusage-core-wasm';
+import { getSolarForecastForSite } from '@/lib/solar-forecast-service';
+import type { EnergySiteInfo } from '@/lib/tesla-client';
 import { DataSyncer } from '@/components/DataSyncer';
 import { SiteSetup } from '@/components/SiteSetup';
 import { BillDateNav } from '@/components/BillDateNav';
 
 import { SiteTabs } from '@/components/site/SiteTabs';
+import { SolarOnboardingBanner } from '@/components/site/SolarOnboardingBanner';
 import { EstimatedBillView } from '@/components/site/EstimatedBillView';
-import { LazyHistoryTab, LazySettingsView } from '@/components/site/SiteTabPanels';
+import { LazyHistoryTab, LazySettingsView, LazySmartShiftView } from '@/components/site/SiteTabPanels';
+import { parseSiteSettingsSection } from '@/lib/site-settings';
+import { buildSmartShiftPresentation } from '@/lib/smart-shift-presentation';
+import { evaluateSmartShiftForSite } from '@/lib/smart-shift-service';
 import { parseSiteTab, type SiteTabId } from '@/lib/site-tabs';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
@@ -30,25 +42,29 @@ export const metadata: Metadata = { title: 'Site Overview | Powerwall Usage' };
 
 export const dynamic = 'force-dynamic';
 
-/** Settings-only reads: member emails and the rate plan timeline (several sequential queries). */
-async function loadSettingsTabData(siteId: string) {
-    const [memberEmails, currentUser] = await Promise.all([
-        new UserRepo().getSiteMemberEmails(siteId),
-        getCurrentUser(),
-    ]);
-    const tariffTimeline = await new TariffTimelineRepo().getTimeline(siteId, currentUser?.id ?? null);
-    return { memberEmails, tariffTimeline };
+async function loadSettingsTariffTimeline(siteId: string) {
+    const currentUser = await getCurrentUser();
+    return new TariffTimelineRepo().getTimeline(siteId, currentUser?.id ?? null);
 }
 
 export default observePage('/site/[id]', async function SitePage({ params, searchParams }: {
     params: Promise<{ id: string }>;
-    searchParams: Promise<{ date?: string; view?: string }>;
+    searchParams: Promise<{ date?: string; view?: string; section?: string; billPricing?: string }>;
 }) {
     const { id } = await params;
     setLogContext({ siteId: id });
-    const { date: queryDate, view } = await searchParams;
+    const { date: queryDate, view, section, billPricing } = await searchParams;
     // The selected tab decides which reads run and which client code loads.
     const activeTab: SiteTabId = parseSiteTab(view);
+    const settingsSection = activeTab === 'settings' ? parseSiteSettingsSection(section) : null;
+    if (activeTab === 'bill') {
+        warmPreviewBillPricing(billPricing);
+        if (!queryDate) {
+            warmPWUsageCoreWasm();
+        }
+    } else if (activeTab === 'smart-shift') {
+        warmPWUsageCoreWasm();
+    }
 
     const cookieStore = await cookies();
     const siteAuthToken = cookieStore.get('site_auth')?.value;
@@ -58,7 +74,9 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         siteAuthToken
     });
 
-    const result = await siteService.loadSitePageData(id, queryDate, { view: activeTab });
+    const result = await siteService.loadSitePageData(id, queryDate, activeTab === 'settings'
+        ? { view: activeTab, settingsSection }
+        : { view: activeTab });
 
     if (result.status === 'unauthorized') {
         return (
@@ -123,6 +141,8 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         currentMonthVal,
         fullBillDateStr,
         usage,
+        outlook,
+        billingStatus,
         historyRevision,
         activeTariffId,
         activeTouName,
@@ -133,9 +153,10 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         refDate
     } = result;
 
-    const [connection, settingsData] = await Promise.all([
+    const [connection, memberEmails, tariffTimeline] = await Promise.all([
         getSiteConnectionTokens(id),
-        activeTab === 'settings' ? loadSettingsTabData(id) : Promise.resolve(null),
+        settingsSection === 'people' ? new UserRepo().getSiteMemberEmails(id) : [],
+        settingsSection === 'billing' ? loadSettingsTariffTimeline(id) : null,
     ]);
     const reconnectRequired = !connection || requiresTeslaReconnect(connection);
 
@@ -154,14 +175,81 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         tabContent = (
             <LazySettingsView
                 site={site}
+                section={settingsSection}
+                date={queryDate}
                 installations={installations ?? []}
-                memberEmails={settingsData?.memberEmails ?? []}
-                tariffTimeline={settingsData?.tariffTimeline ?? null}
+                memberEmails={memberEmails}
+                tariffTimeline={tariffTimeline}
+            />
+        );
+    } else if (activeTab === 'smart-shift') {
+        const smartShiftModel = await evaluateSmartShiftForSite(id, {
+            site,
+            scheduleBackground: (fn) => {
+                try {
+                    after(fn);
+                } catch {
+                    // Outside Next.js request lifecycle (e.g. unit tests).
+                }
+            },
+        });
+        const smartShiftPresentation = smartShiftModel ? buildSmartShiftPresentation(smartShiftModel) : null;
+        tabContent = (
+            <LazySmartShiftView
+                siteId={id}
+                initialModel={smartShiftModel}
+                initialPresentation={smartShiftPresentation}
             />
         );
     } else {
+        const pricedUsage = await pricePreviewBill(usage ?? [], billPricing);
+        let outlookModel: BillOutlookViewModel | null = null;
+        if (isCurrentPeriod && (outlook || billingStatus === 'incomplete-attribution')) {
+            const siteJson = site.json as EnergySiteInfo | null;
+            const currencyCode = siteJson?.tariff_content_v2?.currency || 'USD';
+            const { estimatedCost, periods } = summarizeBillUsage(pricedUsage);
+            const now = new Date();
+            const summary: MobileBillSummary = {
+                version: MOBILE_DASHBOARD_CONTRACT_VERSION,
+                site: { id: site.id, name: site.name, timezone: site.timezone },
+                currentBill: {
+                    status: billingStatus ?? 'complete',
+                    estimatedCost,
+                    currency: currencyCode,
+                    cycleStart: start.toISOString(),
+                    cycleEnd: end.toISOString(),
+                    periods,
+                },
+                outlook: outlook ?? null,
+                sources: {
+                    calculatedAt: now.toISOString(),
+                    energyDataThrough: outlook?.observedThrough ?? null,
+                },
+            };
+            const solarForecastResult = await getSolarForecastForSite(site, {
+                now,
+                allowBlockingRefresh: false,
+                scheduleBackground: (fn) => {
+                    try {
+                        after(fn);
+                    } catch {
+                        // Outside Next.js request lifecycle (e.g. unit tests).
+                    }
+                },
+            });
+            const solarForecast = solarForecastResult.status === 'ready'
+                ? { intervals: solarForecastResult.intervals, attribution: solarForecastResult.attribution }
+                : null;
+            outlookModel = await loadBillOutlookViewModel({
+                site: { id: site.id, name: site.name, timezone: site.timezone },
+                summary,
+                solarForecast,
+                now,
+            });
+        }
         tabContent = (
             <EstimatedBillView
+                outlookModel={outlookModel}
                 billNavSlot={
                     <BillDateNav
                         siteId={id}
@@ -175,7 +263,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                     />
                 }
                 billSummarySlot={
-                    <BillSummary usage={usage ?? []} activeTariffId={activeTariffId} activeTouName={activeTouName} currencySymbol={currencySymbol} />
+                    <BillSummary usage={pricedUsage} activeTariffId={activeTariffId} activeTouName={activeTouName} currencySymbol={currencySymbol} />
                 }
             />
         );
@@ -192,7 +280,11 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 <AlertTitle>Reconnect Tesla to update your data.</AlertTitle>
                 <AlertDescription>Stored history is still available. Check each reading’s timestamp.</AlertDescription>
                 <Link tabIndex={0} href={`/login?callback=${encodeURIComponent(`/site/${id}`)}`} prefetch={false}>Reconnect Tesla</Link>
-            </Alert> : <DataSyncer siteId={id} start={start} end={end} viewDate={refDate} historyRevision={historyRevision} />}
+            </Alert> : activeTab !== 'settings' && (
+                <DataSyncer siteId={id} start={start} end={end} viewDate={refDate} historyRevision={historyRevision} />
+            )}
+
+            <SolarOnboardingBanner siteId={id} />
 
             <SiteTabs activeTab={activeTab}>
                 {tabContent}

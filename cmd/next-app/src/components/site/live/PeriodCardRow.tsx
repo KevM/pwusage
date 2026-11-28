@@ -95,6 +95,14 @@ export function PeriodCardRow({ siteId, hasTariff, loadTiming }: PeriodCardRowPr
                 })}
             </div>
             <RunLoadNowWidget periods={loadTiming.pricingPeriods} />
+            <div className="flex justify-end">
+                <Link tabIndex={0}
+                    href={`/site/${siteId}?view=smart-shift`}
+                    className="text-sm font-medium text-blue-600 hover:underline dark:text-blue-400"
+                >
+                    Plan in Smart Shift →
+                </Link>
+            </div>
         </>
     );
 }

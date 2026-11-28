@@ -19,4 +19,6 @@ export BATTERY_HOLD_TEST_SOCKET="$hold_socket"
 npm test -- --run src/lib/battery-hold-postgres.test.ts src/lib/battery-hold-activity-postgres.test.ts \
   src/lib/battery-hold-activity-delivery-postgres.test.ts src/lib/battery-hold-cron-postgres.test.ts src/lib/battery-hold-activity-test-db.test.ts src/lib/account-deletion-postgres.test.ts \
   src/lib/tariff-timeline-repo-postgres.test.ts src/lib/tariff-selection-audit-postgres.test.ts \
-  src/lib/tesla-tariff-sync-repo-postgres.test.ts src/lib/tesla-tariff-sync-postgres.test.ts "$@"
+  src/lib/tesla-tariff-sync-repo-postgres.test.ts src/lib/tesla-tariff-sync-postgres.test.ts \
+  src/lib/history-onboarding-postgres.test.ts src/lib/solar-forecast-postgres.test.ts \
+  src/lib/smart-shift-jobs-postgres.test.ts "$@"

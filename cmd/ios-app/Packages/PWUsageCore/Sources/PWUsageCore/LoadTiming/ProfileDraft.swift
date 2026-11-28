@@ -1,4 +1,8 @@
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 public struct ProfileDraft: Identifiable, Equatable, Sendable {
     public var id: String?
@@ -14,7 +18,7 @@ public struct ProfileDraft: Identifiable, Equatable, Sendable {
     public var sheetID: String { id ?? (kind == .car ? "new-car" : "new-custom") }
     public var isValid: Bool {
         energyKwh.isFinite && energyKwh > 0 && durationHours.isFinite && durationHours > 0 &&
-            !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+            !JobGlyphs.trimmedWhitespace(name).isEmpty &&
             (kind != .car || carSettings.map {
                 $0.capacityKwh.isFinite && $0.capacityKwh > 0 && $0.capacityKwh <= LoadProfile.maximumCarCapacityKwh &&
                     (0 ... 100).contains($0.initialStateOfCharge) &&
@@ -55,7 +59,7 @@ public struct ProfileDraft: Identifiable, Equatable, Sendable {
     }
 
     public static func newCar() -> ProfileDraft {
-        let defaults = LoadProfileStore.Defaults.self
+        let defaults = LoadProfileDefaults.self
         return ProfileDraft(
             name: "Car", kind: .car, energyKwh: defaults.carEnergyKwh, durationHours: defaults.carDurationHours,
             carSettings: CarLoadSettings(

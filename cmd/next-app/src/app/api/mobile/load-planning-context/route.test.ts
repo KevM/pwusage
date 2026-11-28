@@ -146,6 +146,8 @@ describe('mobile load planning context route', () => {
     });
 
     it('memoizesPerSiteAndLocalDay', async () => {
+        // Only an available pattern is memoised; an unavailable one is re-read so new history shows up.
+        rawMock.mockImplementation(async (_siteId: string, start: Date, end: Date) => steadyRows(start, end, 0.5, 2));
         const request = () => GET(new Request('https://example.test/api/mobile/load-planning-context?siteId=site-a'));
 
         await request();

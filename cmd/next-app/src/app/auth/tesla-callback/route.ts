@@ -2,6 +2,7 @@ import { logEvent, observeRoute, setLogContext } from '@/lib/observability';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { NextRequest, NextResponse } from 'next/server';
+import { HistoryOnboardingRepo } from '@/lib/history-onboarding-repo';
 import { TeslaAuthService } from '@/lib/tesla-auth-service';
 import { getAppBaseUrl } from '@/lib/url-utils';
 import { createMobileLoginHandoff } from '@/lib/mobile-login-handoff';
@@ -175,6 +176,7 @@ async function handleGET(request: NextRequest) {
 
     // Success flow - generate cookie & sign JWT
     if (result.status === 'success') {
+        await new HistoryOnboardingRepo().resumePausedForUser(result.userId).catch(() => 0);
         if (mobileAttemptId && mobileChallenge && mobileState) {
             if (result.siteIds.length === 0 && !result.roles.includes('admin')) {
                 clearAttempt();

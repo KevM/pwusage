@@ -106,4 +106,94 @@ struct BillOutlookTests {
         #expect(end.date == now.addingTimeInterval(7200))
         #expect(abs(end.estimatedCost - 3.9) < 0.000001)
     }
+
+    private func evaluateDST(start: Date, end: Date, zone: SiteTimeZone) -> BillOutlook.ProjectionResult {
+        let observedAt = start.addingTimeInterval(600)
+        let dstHistory = BillOutlookHistory(
+            points: [.init(
+                date: observedAt,
+                buckets: [bucket(10)],
+                complete: true,
+                estimatedCost: 3,
+                periods: [.init(tariffName: "Utility", periodName: "Peak", netGridKwh: 10)]
+            )],
+            observedThrough: observedAt,
+            complete: true,
+            tariffTimeline: [.init(
+                start: observedAt, end: end, periodKey: "peak", name: "Peak",
+                buyRate: 0.3, sellRate: 0.04, tariffName: "Utility", periodName: "Peak"
+            )]
+        )
+        let dstContext = LoadTimingForecastEstimator.PlanningContext(
+            timeZone: zone.identifier,
+            slots: stride(from: 0, to: 1440, by: 30).map {
+                .init(localMinute: $0, homeKw: 1, batteryNetChargeKw: 0, gridNetExportKw: -1)
+            },
+            asOf: observedAt
+        )
+        return BillOutlook.evaluate(.init(
+            history: dstHistory,
+            context: dstContext,
+            forecast: [],
+            now: observedAt,
+            cycleEnd: end,
+            siteTimeZone: zone
+        ))
+    }
+
+    @Test func evaluatesAcrossSpringDSTWithSiteTimeZone() {
+        // America/Los_Angeles spring-forward: 2026-03-08 02:00 PST -> 03:00 PDT (10:00Z).
+        let springStart = Date(timeIntervalSince1970: 1_772_956_800) // 2026-03-08 00:00 PST (08:00Z)
+        let springEnd = Date(timeIntervalSince1970: 1_773_126_000) // 2026-03-10 00:00 PDT (07:00Z)
+        let springZone = SiteTimeZone(
+            identifier: "America/Los_Angeles",
+            initialOffsetSeconds: -8 * 3600,
+            transitions: [.init(atEpochSeconds: 1_772_964_000, offsetSeconds: -7 * 3600)]
+        )
+        let springResult = evaluateDST(start: springStart, end: springEnd, zone: springZone)
+        // Midnight 2026-03-09 PDT is 2026-03-09T07:00:00Z (23h after 2026-03-08T08:00:00Z).
+        #expect(springResult.points.map(\.date) == [
+            springStart.addingTimeInterval(600),
+            Date(timeIntervalSince1970: 1_773_039_600), // 2026-03-09 00:00 PDT
+            springEnd
+        ])
+        #expect(springResult.usesHistory)
+        #expect(!springResult.usesSolar)
+    }
+
+    @Test func evaluatesAcrossFallDSTWithSiteTimeZone() {
+        // America/Los_Angeles fall-back: 2026-11-01 02:00 PDT -> 01:00 PST (09:00Z).
+        let fallStart = Date(timeIntervalSince1970: 1_793_516_400) // 2026-11-01 00:00 PDT (07:00Z)
+        let fallEnd = Date(timeIntervalSince1970: 1_793_692_800) // 2026-11-03 00:00 PST (08:00Z)
+        let fallZone = SiteTimeZone(
+            identifier: "America/Los_Angeles",
+            initialOffsetSeconds: -7 * 3600,
+            transitions: [.init(atEpochSeconds: 1_793_523_600, offsetSeconds: -8 * 3600)]
+        )
+        let fallResult = evaluateDST(start: fallStart, end: fallEnd, zone: fallZone)
+        #expect(fallResult.points.map(\.date) == [
+            fallStart.addingTimeInterval(600),
+            Date(timeIntervalSince1970: 1_793_606_400), // 2026-11-02 00:00 PST
+            fallEnd
+        ])
+    }
+
+    @Test func billOutlookShiftCodableRoundTrip() throws {
+        let cushion = BillOutlookTariff(
+            start: now, end: now.addingTimeInterval(3600), periodKey: "off-peak",
+            name: "Off-Peak", buyRate: 0.15, sellRate: 0.05, tariffName: "Utility", periodName: "Off-Peak"
+        )
+        let gap = BillOutlookTariff(
+            start: now.addingTimeInterval(3600), end: now.addingTimeInterval(7200), periodKey: "peak",
+            name: "Peak", buyRate: 0.55, sellRate: 0.08, tariffName: "Utility", periodName: "Peak"
+        )
+        let shift = BillOutlookShift(cushion: cushion, gap: gap, energyKwh: 12.5, savings: 6.25)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .secondsSince1970
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        let encoded = try encoder.encode(shift)
+        let decoded = try decoder.decode(BillOutlookShift.self, from: encoded)
+        #expect(decoded == shift)
+    }
 }

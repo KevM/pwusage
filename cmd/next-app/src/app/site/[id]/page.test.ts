@@ -1,15 +1,30 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement, ReactNode } from 'react';
 
-const { loadMock, memberEmailsMock, timelineMock, currentUserMock, connectionMock } = vi.hoisted(() => ({
+const {
+    loadMock,
+    memberEmailsMock,
+    timelineMock,
+    currentUserMock,
+    connectionMock,
+    warmWasmMock,
+    loadBillOutlookMock,
+    getSolarForecastMock,
+    evaluateSmartShiftMock,
+} = vi.hoisted(() => ({
     loadMock: vi.fn(),
     memberEmailsMock: vi.fn(),
     timelineMock: vi.fn(),
     currentUserMock: vi.fn(),
     connectionMock: vi.fn(),
+    warmWasmMock: vi.fn(),
+    loadBillOutlookMock: vi.fn(),
+    getSolarForecastMock: vi.fn(),
+    evaluateSmartShiftMock: vi.fn(),
 }));
 
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => ({ value: 'token' }) }) }));
+vi.mock('next/server', () => ({ after: vi.fn() }));
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class {} }));
 vi.mock('@/lib/site-service', () => ({ SiteService: class { loadSitePageData = loadMock; } }));
 vi.mock('@/lib/user-repo', () => ({ UserRepo: class { getSiteMemberEmails = memberEmailsMock; } }));
@@ -17,12 +32,18 @@ vi.mock('@/lib/tariff-timeline-repo', () => ({ TariffTimelineRepo: class { getTi
 vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: currentUserMock }));
 vi.mock('@/lib/tesla-client-factory', () => ({ getSiteConnectionTokens: connectionMock }));
 vi.mock('@/lib/tesla-refresh-outcome', () => ({ requiresTeslaReconnect: () => false }));
+vi.mock('@/lib/pwusage-core-wasm', () => ({ warmPWUsageCoreWasm: warmWasmMock }));
+vi.mock('@/lib/bill-outlook-service', () => ({ loadBillOutlookViewModel: loadBillOutlookMock }));
+vi.mock('@/lib/solar-forecast-service', () => ({ getSolarForecastForSite: getSolarForecastMock }));
+vi.mock('@/lib/smart-shift-service', () => ({ evaluateSmartShiftForSite: evaluateSmartShiftMock }));
 // Client components are opaque here: the test inspects which one the page chose.
 vi.mock('@/components/site/SiteTabPanels', () => ({
     LazyHistoryTab: function LazyHistoryTab() { return null; },
     LazySettingsView: function LazySettingsView() { return null; },
+    LazySmartShiftView: function LazySmartShiftView() { return null; },
 }));
 vi.mock('@/components/site/SiteTabs', () => ({ SiteTabs: function SiteTabs() { return null; } }));
+vi.mock('@/components/site/SolarOnboardingBanner', () => ({ SolarOnboardingBanner: function SolarOnboardingBanner() { return null; } }));
 vi.mock('@/components/site/EstimatedBillView', () => ({ EstimatedBillView: function EstimatedBillView() { return null; } }));
 vi.mock('@/components/BillSummary', () => ({ BillSummary: () => null }));
 vi.mock('@/components/BillDateNav', () => ({ BillDateNav: () => null }));
@@ -60,15 +81,21 @@ function findTabs(node: ReactNode): Element | null {
     return null;
 }
 
-async function render(view?: string) {
-    loadMock.mockResolvedValue(readyResult(view === 'history' || view === 'settings' ? view : 'bill'));
+async function render(view?: string, section?: string, date?: string) {
+    loadMock.mockResolvedValue(
+        readyResult(view === 'history' || view === 'settings' || view === 'smart-shift' ? view : 'bill'),
+    );
     const tree = await SitePage({
         params: Promise.resolve({ id: 's1' }),
-        searchParams: Promise.resolve(view ? { view } : {}),
+        searchParams: Promise.resolve({
+            ...(view ? { view } : {}),
+            ...(section ? { section } : {}),
+            ...(date ? { date } : {}),
+        }),
     });
     const tabs = findTabs(tree as ReactNode);
     const panel = tabs?.props.children as ReactElement | undefined;
-    return { tabs, panelName: (panel?.type as { name?: string } | undefined)?.name };
+    return { tabs, panel, panelProps: panel?.props, panelName: (panel?.type as { name?: string } | undefined)?.name };
 }
 
 describe('site page tabs', () => {
@@ -78,16 +105,93 @@ describe('site page tabs', () => {
         memberEmailsMock.mockResolvedValue(['a@example.com']);
         currentUserMock.mockResolvedValue({ id: 'u1' });
         timelineMock.mockResolvedValue(null);
+        loadBillOutlookMock.mockResolvedValue({ siteId: 's1' });
+        getSolarForecastMock.mockResolvedValue({ status: 'none' });
+        evaluateSmartShiftMock.mockResolvedValue({
+            state: 'no-jobs',
+            site: { id: 's1', name: 'Home', timezone: 'UTC' },
+            currencyCode: 'USD',
+            nowSec: 1000,
+            billingCycleEndSec: 2000,
+            balanceSourceTimeSec: null,
+            minorUnit: 0.01,
+            jobs: [],
+            selectedJobId: null,
+            timing: null,
+            evaluations: [],
+            unavailableReason: null,
+            usesSolar: false,
+            solarAttribution: null,
+            forecastStatus: 'none',
+            forecastFetchedAtSec: null,
+            energyDataThrough: null,
+            calculatedAt: '2026-11-19T00:00:00Z',
+        });
     });
 
-    it('a default visit renders the bill with no Settings reads', async () => {
+    it('a default visit warms Wasm and renders the bill with no Settings or Smart Shift reads', async () => {
         const { tabs, panelName } = await render();
+        expect(warmWasmMock).toHaveBeenCalledTimes(1);
         expect(loadMock).toHaveBeenCalledWith('s1', undefined, { view: 'bill' });
         expect(tabs?.props.activeTab).toBe('bill');
         expect(panelName).toBe('EstimatedBillView');
         expect(memberEmailsMock).not.toHaveBeenCalled();
         expect(timelineMock).not.toHaveBeenCalled();
         expect(currentUserMock).not.toHaveBeenCalled();
+        expect(evaluateSmartShiftMock).not.toHaveBeenCalled();
+    });
+
+    it('current cycle with outlook loads BillOutlookViewModel without double-reading usage', async () => {
+        const forecastIntervals = [{ periodStart: 1000, periodEnd: 4600, powerKw: 2.5 }];
+        const forecastAttribution = { label: 'Forecast by Open-Meteo.', url: 'https://open-meteo.com/' };
+        getSolarForecastMock.mockResolvedValue({
+            status: 'ready',
+            intervals: forecastIntervals,
+            fetchedAtSec: 1000,
+            attribution: forecastAttribution,
+        });
+        loadMock.mockResolvedValue({
+            ...readyResult('bill'),
+            outlook: {
+                points: [],
+                observedThrough: '2026-11-19T00:00:00Z',
+                complete: true,
+                tariffTimeline: [],
+            },
+            billingStatus: 'complete',
+        });
+        const tree = await SitePage({
+            params: Promise.resolve({ id: 's1' }),
+            searchParams: Promise.resolve({}),
+        });
+        const tabs = findTabs(tree as ReactNode);
+        const panel = tabs?.props.children as ReactElement<{ outlookModel?: unknown }>;
+        expect(warmWasmMock).toHaveBeenCalledTimes(1);
+        expect(getSolarForecastMock).toHaveBeenCalledTimes(1);
+        expect(loadBillOutlookMock).toHaveBeenCalledWith(
+            expect.objectContaining({
+                solarForecast: { intervals: forecastIntervals, attribution: forecastAttribution },
+            }),
+        );
+        expect(panel.props.outlookModel).toEqual({ siteId: 's1' });
+    });
+
+    it('past cycle (?date=...) skips Wasm warmup, solar forecast, and BillOutlookViewModel', async () => {
+        loadMock.mockResolvedValue({
+            ...readyResult('bill'),
+            isCurrentPeriod: false,
+            outlook: null,
+        });
+        const tree = await SitePage({
+            params: Promise.resolve({ id: 's1' }),
+            searchParams: Promise.resolve({ date: '2026-10-01' }),
+        });
+        const tabs = findTabs(tree as ReactNode);
+        const panel = tabs?.props.children as ReactElement<{ outlookModel?: unknown }>;
+        expect(warmWasmMock).not.toHaveBeenCalled();
+        expect(getSolarForecastMock).not.toHaveBeenCalled();
+        expect(loadBillOutlookMock).not.toHaveBeenCalled();
+        expect(panel.props.outlookModel).toBeNull();
     });
 
     it('an unknown view falls back to the bill', async () => {
@@ -104,11 +208,53 @@ describe('site page tabs', () => {
         expect(timelineMock).not.toHaveBeenCalled();
     });
 
-    it('settings reads member emails and the rate plan timeline', async () => {
-        const { panelName } = await render('settings');
+    it('the Settings overview skips section-specific reads', async () => {
+        const { panelName, panelProps } = await render('settings');
         expect(panelName).toBe('LazySettingsView');
-        expect(loadMock).toHaveBeenCalledWith('s1', undefined, { view: 'settings' });
-        expect(memberEmailsMock).toHaveBeenCalledTimes(1);
+        expect(panelProps).toMatchObject({ section: null });
+        expect(loadMock).toHaveBeenCalledWith('s1', undefined, { view: 'settings', settingsSection: null });
+        expect(memberEmailsMock).not.toHaveBeenCalled();
+        expect(timelineMock).not.toHaveBeenCalled();
+    });
+
+    it('People reads only member emails', async () => {
+        const { panelProps } = await render('settings', 'people');
+        expect(panelProps).toMatchObject({ section: 'people', memberEmails: ['a@example.com'] });
+        expect(memberEmailsMock).toHaveBeenCalledWith('s1');
+        expect(timelineMock).not.toHaveBeenCalled();
+    });
+
+    it('Billing reads its rate plan timeline and skips member emails', async () => {
+        const { panelProps } = await render('settings', 'billing');
+        expect(panelProps).toMatchObject({ section: 'billing' });
         expect(timelineMock).toHaveBeenCalledWith('s1', 'u1');
+        expect(memberEmailsMock).not.toHaveBeenCalled();
+    });
+
+    it('Connections requests TRMNL installations from the site service', async () => {
+        const { panelProps } = await render('settings', 'connections');
+        expect(panelProps).toMatchObject({ section: 'connections' });
+        expect(loadMock).toHaveBeenCalledWith('s1', undefined, { view: 'settings', settingsSection: 'connections' });
+        expect(memberEmailsMock).not.toHaveBeenCalled();
+        expect(timelineMock).not.toHaveBeenCalled();
+    });
+
+    it('an unknown settings section opens the overview', async () => {
+        const { panelProps } = await render('settings', 'nonsense');
+        expect(panelProps).toMatchObject({ section: null });
+        expect(memberEmailsMock).not.toHaveBeenCalled();
+        expect(timelineMock).not.toHaveBeenCalled();
+    });
+
+    it('smart-shift warms Wasm, renders LazySmartShiftView, and skips Bill and Settings queries', async () => {
+        const { tabs, panelName } = await render('smart-shift');
+        expect(tabs?.props.activeTab).toBe('smart-shift');
+        expect(panelName).toBe('LazySmartShiftView');
+        expect(warmWasmMock).toHaveBeenCalledTimes(1);
+        expect(loadMock).toHaveBeenCalledWith('s1', undefined, { view: 'smart-shift' });
+        expect(evaluateSmartShiftMock).toHaveBeenCalledTimes(1);
+        expect(loadBillOutlookMock).not.toHaveBeenCalled();
+        expect(memberEmailsMock).not.toHaveBeenCalled();
+        expect(timelineMock).not.toHaveBeenCalled();
     });
 });

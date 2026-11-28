@@ -12,7 +12,11 @@ import { Importer } from './importer';
 import { logSessionRejection } from './observability';
 import { Schedule } from './schedule';
 import { getCurrentCycleStart, getNextCycleStart } from './billing-cycle';
+import type { SiteSettingsSection } from './site-settings';
 import { DEFAULT_SITE_TAB, type SiteTabId } from './site-tabs';
+import { readBillingAvailability } from './billing-availability';
+import { buildMobileBillOutlook } from './current-billing-service';
+import type { MobileBillOutlook } from './mobile-dashboard-contract';
 import { readMobileHistoryRevision } from './mobile-history-revision';
 import {
     getSiteTodayMidnight,
@@ -29,7 +33,7 @@ export interface SiteServiceDeps {
     // DB auth-state resolution (active status + session_version + roles).
     // Defaults to the real UserRepo.getAuthState; injectable for tests.
     getAuthState?: (userId: string) => Promise<UserAuthState | null>;
-    energyRepo?: Pick<EnergyRepo, 'hasData' | 'getUsageByTOU'>;
+    energyRepo?: Pick<EnergyRepo, 'hasData' | 'getUsageByTOU'> & Partial<Pick<EnergyRepo, 'getBillOutlook'>>;
     teslaTokenRepo?: Pick<TeslaTokenRepo, 'getLockedUserRefreshHandler'>;
     trmnlService?: Pick<TrmnlService, 'getInstallationsBySiteId'>;
     teslaClientCreator?: (config: TeslaClientConfig) => TeslaClient;
@@ -47,7 +51,7 @@ export type SitePageDataResult =
         status: 'ready';
         site: SiteWithTariffs;
         installation: TrmnlInstallation | undefined;
-        /** Read only for the Settings tab; null otherwise. */
+        /** Read only for the Connections settings page; null otherwise. */
         installations: TrmnlInstallation[] | null;
         billingDay: number;
         prevDateStr: string;
@@ -58,6 +62,9 @@ export type SitePageDataResult =
         fullBillDateStr: string;
         /** Read only for the Estimated Bill tab; null otherwise. */
         usage: UsageData[] | null;
+        /** Read only for the current-cycle Estimated Bill tab; null otherwise. */
+        outlook?: MobileBillOutlook | null;
+        billingStatus?: 'complete' | 'incomplete-attribution';
         /**
          * Stored-history revision of the billing period, read before `usage`
          * (bill only). Sync compares it with the current one to know whether
@@ -76,6 +83,7 @@ export type SitePageDataResult =
 export interface SitePageDataOptions {
     /** The selected tab. Each tab reads only what it shows; defaults to the bill. */
     view?: SiteTabId;
+    settingsSection?: SiteSettingsSection | null;
 }
 
 interface AuthorizedSitesOptions {
@@ -234,7 +242,7 @@ export class SiteService {
             return { status: 'not-found' };
         }
 
-        if (!hasData) {
+        if (!hasData && !finalSite.billing_start_day_confirmed_at) {
             return { status: 'needs-setup', siteId };
         }
 
@@ -262,17 +270,38 @@ export class SiteService {
         const billingDay = finalSite.billing_start_day || 1;
         const start = getCurrentCycleStart(billingDay, refDate, finalSite.timezone);
         const end = getNextCycleStart(billingDay, start, finalSite.timezone);
+        const isCurrentPeriod = siteNow >= start && siteNow < end;
+
+        const schedule = finalSite.tariffs && finalSite.tariffs.length > 0
+            ? new Schedule(finalSite.tariffs, finalSite.timezone)
+            : null;
 
         // Revision first: a write between the two reads then only costs one extra refresh.
         const historyRevision = view === 'bill' ? await this.readHistoryRevision(siteId, start, end) : null;
-        const usage = view === 'bill'
-            ? await (this.deps.energyRepo || createEnergyRepo(finalSite.timezone)).getUsageByTOU(siteId, start, end)
-            : null;
+        const billEnergyRepo = this.deps.energyRepo || createEnergyRepo(finalSite.timezone);
+        let usage: UsageData[] | null = null;
+        let outlook: MobileBillOutlook | null = null;
+        let billingStatus: 'complete' | 'incomplete-attribution' = 'complete';
+
+        if (view === 'bill') {
+            if (isCurrentPeriod && typeof billEnergyRepo.getBillOutlook === 'function') {
+                const billing = await readBillingAvailability(
+                    () => billEnergyRepo.getBillOutlook!(siteId, start, end),
+                    { usage: [], outlook: null },
+                );
+                usage = billing.value.usage;
+                billingStatus = billing.status;
+                if (billing.status === 'complete' && billing.value.outlook && schedule) {
+                    outlook = buildMobileBillOutlook(billing.value.outlook, schedule, end, new Date());
+                }
+            } else {
+                usage = await billEnergyRepo.getUsageByTOU(siteId, start, end);
+            }
+        }
 
         let activeTariffId: number | undefined;
         let activeTouName: string | undefined;
-        if (finalSite.tariffs && finalSite.tariffs.length > 0) {
-            const schedule = new Schedule(finalSite.tariffs, finalSite.timezone);
+        if (schedule) {
             const tariffPeriod = schedule.getTariffPeriod(new Date());
             if (tariffPeriod) {
                 activeTariffId = tariffPeriod.tariff.id;
@@ -296,9 +325,7 @@ export class SiteService {
         const currentMonthVal = `${startComponents.year}-${String(startComponents.month).padStart(2, '0')}`;
         const fullBillDateStr = `${startComponents.year}-${String(startComponents.month).padStart(2, '0')}-${String(billingDay).padStart(2, '0')}`;
 
-        const isCurrentPeriod = siteNow >= start && siteNow < end;
-
-        const installations = view === 'settings'
+        const installations = view === 'settings' && options.settingsSection === 'connections'
             ? await trmnlService.getInstallationsBySiteId(finalSite.id, { includeTokens: false })
             : null;
         const installation = installations?.[0];
@@ -316,6 +343,8 @@ export class SiteService {
             currentMonthVal,
             fullBillDateStr,
             usage,
+            outlook,
+            billingStatus,
             historyRevision,
             activeTariffId,
             activeTouName,

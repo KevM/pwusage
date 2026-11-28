@@ -1,4 +1,8 @@
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// A starting point for adding a job: a ready-made draft the person can still edit before saving.
 public struct JobTemplate: Identifiable, Equatable, Sendable {
@@ -11,7 +15,7 @@ public struct JobTemplate: Identifiable, Equatable, Sendable {
 
 /// The starter list is data: adding a template is adding an entry here.
 public enum JobTemplates {
-    private typealias Defaults = LoadProfileStore.Defaults
+    private typealias Defaults = LoadProfileDefaults
 
     public static let all: [JobTemplate] = [
         JobTemplate(id: "ev", title: "Electric car", subtitle: "Battery size, charge now and target",
@@ -33,9 +37,19 @@ public enum JobTemplates {
     ]
 
     private static func appliance(id: String, symbol: String, draft: ProfileDraft) -> JobTemplate {
-        let energy = draft.energyKwh.formatted(.number.precision(.fractionLength(0 ... 1)))
-        let duration = draft.durationHours.formatted(.number.precision(.fractionLength(0 ... 1)))
+        let energy = formatTenths(draft.energyKwh)
+        let duration = formatTenths(draft.durationHours)
         return JobTemplate(id: id, title: draft.name, subtitle: "\(energy) kWh · \(duration) hr",
                            symbol: symbol, draft: draft)
+    }
+
+    private static func formatTenths(_ value: Double) -> String {
+        #if canImport(FoundationEssentials)
+            let rounded = (value * 10).rounded() / 10
+            let whole = Int(rounded)
+            return Double(whole) == rounded ? String(whole) : String(rounded)
+        #else
+            return value.formatted(.number.precision(.fractionLength(0 ... 1)))
+        #endif
     }
 }
