@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { getAppBaseUrl } from '../url-utils';
+import { mcpServerUrl } from '../mcp/server-url';
 import { OAUTH_SCOPES, type OAuthScope } from './types';
 
 const PKCE_VERIFIER_RE = /^[A-Za-z0-9._~-]{43,128}$/;
@@ -90,7 +91,7 @@ export function parseRequestedScopes(
 }
 
 export function expectedMcpResource(origin: string): string {
-    return new URL('/api/mcp', origin).href;
+    return mcpServerUrl(origin);
 }
 
 /**

@@ -743,6 +743,7 @@ AI assistants (Claude, ChatGPT, Cursor, VS Code, Antigravity) connect to the sta
   - `POST /api/oauth/token` exchanges auth codes (verifying PKCE `S256`, `client_id`, `redirect_uri`, and `resource`) for a 1-hour `pwu_oat_` access token and a 30-day sliding / 90-day max `pwu_ort_` refresh token (SHA-256 hashed at rest).
   - Refresh tokens rotate on every use; presenting an already-used refresh token or replaying a consumed auth code revokes the entire `OAuthGrant` and all its tokens.
   - `POST /api/oauth/revoke` (RFC 7009) revokes the token's grant. Users can also disconnect apps under **Site Settings → Connections** (`GET /api/oauth/grants`, `DELETE /api/oauth/grants/[id]`).
+- **User-facing setup:** the public `/mcp` page (footer link, sitemap) and the Connections card show the absolute server address from `mcpServerUrl()` (`src/lib/mcp/server-url.ts`), the same helper `expectedMcpResource` uses, so the address users paste is the canonical `resource`.
 - **Per-request authorization:** `POST /api/mcp` validates the `pwu_oat_` token, parent `OAuthGrant`, `resource`, active `User`, and live `SiteMember` intersection on every request. It sends CORS headers (`Access-Control-Allow-Origin: *`, no credentials: access is a bearer token) so browser MCP clients can call it and read the `WWW-Authenticate` challenge.
 
 ## Authorization Decision Summary

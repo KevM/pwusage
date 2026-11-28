@@ -26,6 +26,9 @@ export function Footer() {
                         <Link tabIndex={0} href="/support" className="hover:text-white transition-colors">
                             Support
                         </Link>
+                        <Link tabIndex={0} href="/mcp" className="hover:text-white transition-colors">
+                            Use with AI assistants
+                        </Link>
                         <Link tabIndex={0} href="/privacy" className="hover:text-white transition-colors">
                             Privacy Policy
                         </Link>

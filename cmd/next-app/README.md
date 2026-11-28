@@ -74,7 +74,8 @@ and setup alongside AI apps and integration tokens.
 ## Integration Tokens
 
 Create an integration token under **Site Settings → Connections** to read the
-current bill from a script or another app. See [integration tokens](../../Authentication.md#integration-tokens)
+current bill from a script or another app. Open **Connection FAQ** on that page
+for request instructions. See [integration tokens](../../Authentication.md#integration-tokens)
 for the endpoint, ETags, and data freshness.
 
 ## Remote MCP Server (OAuth 2.1)
@@ -86,6 +87,8 @@ CIMD, consent (`/oauth/authorize`), token exchange/rotation (`POST /api/oauth/to
 revocation (`POST /api/oauth/revoke`), and Site Settings management under
 **Connections** (`/api/oauth/grants`), which also lists integration tokens. See
 [Remote MCP Server & OAuth 2.1](../../Authentication.md#remote-mcp-server--oauth-21).
+Users find the server address and per-app setup steps on the public `/mcp` page
+(linked from the footer and the Connections card).
 
 ## Cron Jobs
 
