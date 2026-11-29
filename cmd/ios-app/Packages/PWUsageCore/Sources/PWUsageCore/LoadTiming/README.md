@@ -12,7 +12,8 @@ Jobs live on the server. `LoadProfileStore` is a per-site optimistic cache over 
 saved list (`SiteJobsCache`, one entry per site) at once, fetches at most every 60 s, queues edits one at
 a time through a `SmartShiftJobsTransport` (the app supplies the HTTP half) and rolls an edit back when
 the server refuses it. Creates and duplicates are awaited rather than optimistic. The pre-server
-`UserDefaults` copy (`LoadProfileStore.legacyStorageKey`) is never read.
+`UserDefaults` copy (`LoadProfileStore.legacyStorageKey`) is deleted, never read or uploaded.
+`LoadProfileStore.message(for:)` is public and turns a write error into the readable text the app shows.
 
 **App side**
 

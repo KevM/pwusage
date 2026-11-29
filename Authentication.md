@@ -624,8 +624,8 @@ cookies being shared between `ASWebAuthenticationSession` and the app's
    handling (`httpShouldHandleCookies = false`) and returns the cookie to
    `MobileAuthService`, which stores it only while that sign-in attempt still owns
    the sign-in (see below). Later requests send it to existing APIs such as
-   `/api/site-live-data` and `/api/mobile/bill-summary`; those routes continue to
-   call `verifySiteAccess`.
+   `/api/site-live-data`, `/api/mobile/bill-summary` and `/api/site/[id]/jobs`; those
+   routes continue to call `verifySiteAccess`.
 
 Native sign-in ownership of the cookie (`MobileAuthService`): the ownership check
 and the store run together on the main actor with no suspension between them. A
