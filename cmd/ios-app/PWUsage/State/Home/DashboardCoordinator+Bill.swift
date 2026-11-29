@@ -15,6 +15,10 @@ extension DashboardCoordinator {
             }
             guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled else { return }
             publishBillResponse(response)
+            if accountScopeID != nil, api is any MobileTariffDataAPI {
+                _ = try? await revalidateTariffTimeline()
+            }
+            guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled else { return }
             await syncSavingsFlows(for: response, generation: generation)
         } catch {
             guard !isAbandonedRequest() else { return }
