@@ -200,8 +200,6 @@ extension PWUsageAppModel {
         let solarHistory: SolarHistoryStore
         let solarRecords: SolarLayoutRecordStore
         let runner: SolarLayoutDetectionRunner?
-        let billPricingMode: BillPricingMode
-        let shadowDedup: BillShadowDedupTracker
     }
 
     static func makeDefaultCoordinatorFactory(
@@ -218,9 +216,7 @@ extension PWUsageAppModel {
                 forecastService: deps.forecastService,
                 history: deps.solarHistory,
                 records: deps.solarRecords,
-                runner: deps.runner,
-                billPricingMode: deps.billPricingMode,
-                shadowDedup: deps.shadowDedup
+                runner: deps.runner
             )
         }
     }

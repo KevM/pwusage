@@ -6,6 +6,26 @@ Cross-session work that didn't fit the current focus. Pull from this list when p
 
 When starting fresh work in this repo, check this file. If a session begins something here, leave a short note (date + branch/PR) under the item so the next session knows it's in flight. Once landed, delete the item.
 
+## Server bill cutover (2026-11-29)
+
+Harrison's **Bill so far** matched the web on the pre-cutover iOS build. **Energy through
+10:35 a.m.** survived a force-quit and offline relaunch. The 30-day Axiom window had no
+preview-pricing comparisons or mobile shadow mismatch reports. The cutover uses the existing
+TypeScript bill endpoint. The Harrison Dev route and web pricing path both returned
+$39.47 with identical rate-period totals. A warm bill revalidation returned 304 with
+1,454 bytes of PostgreSQL protocol traffic. A cold full response used 23,847 bytes.
+The old conditional timeline and unchanged flow reads used 21,925 and 2,558 bytes.
+
+- [ ] Reduce egress on unchanged Bill refreshes with Savings timeline revalidation. The Harrison
+  Dev trace measured 23,379 PostgreSQL protocol bytes for the conditional bill and timeline
+  reads together, compared with 22,745 bytes for the old conditional timeline and unchanged
+  flow reads. This sample assumes the phone already has current flows.
+- [ ] Repeat Harrison's Bill, Home, widget and offline relaunch checks on the server-only build.
+- [ ] Compare the inputs to the cycle-end forecasts. Harrison showed 502.4 kWh off-peak and
+  52.6 kWh on-peak on iOS, compared with 497.2 and 49.8 kWh on the web.
+- [ ] Confirm the beta build with the shadow reporter removed is in use before merging the
+  server route removal.
+
 ## Fixed comparison plans follow-ups (2026-11-22, branch `claude/fixed-comparison-rate-plans-59321e`)
 
 Spec: [docs/superpowers/specs/2026-11-22-fixed-comparison-in-rate-plans-design.md](docs/superpowers/specs/2026-11-22-fixed-comparison-in-rate-plans-design.md).

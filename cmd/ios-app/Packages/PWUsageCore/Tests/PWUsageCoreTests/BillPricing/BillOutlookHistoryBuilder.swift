@@ -1,10 +1,7 @@
-#if canImport(FoundationEssentials)
-    import FoundationEssentials
-#else
-    import Foundation
-#endif
+import Foundation
+@testable import PWUsageCore
 
-public enum BillOutlookHistoryBuilder {
+enum BillOutlookHistoryBuilder {
     private static let slotSeconds: TimeInterval = 300
 
     private struct BucketKey: Hashable {
@@ -19,15 +16,15 @@ public enum BillOutlookHistoryBuilder {
         let periodName: String
     }
 
-    public struct Input {
-        public let days: [EnergyFlowDay]
-        public let cycleStart: Date
-        public let cycleEnd: Date
-        public let now: Date
-        public let resolver: RatePeriodResolver
-        public let timeZone: TimeZone
+    struct Input {
+        let days: [EnergyFlowDay]
+        let cycleStart: Date
+        let cycleEnd: Date
+        let now: Date
+        let resolver: RatePeriodResolver
+        let timeZone: TimeZone
 
-        public init(
+        init(
             days: [EnergyFlowDay],
             cycleStart: Date,
             cycleEnd: Date,
@@ -44,7 +41,7 @@ public enum BillOutlookHistoryBuilder {
         }
     }
 
-    public static func build(_ input: Input) -> BillOutlookHistory? {
+    static func build(_ input: Input) -> BillOutlookHistory? {
         guard let lastTimestamp = lastObservedSlotStart(
             in: input.days,
             cycleStart: input.cycleStart,
@@ -110,11 +107,11 @@ public enum BillOutlookHistoryBuilder {
     }
 
     /// Mirrors priceBillUsage: merge rate buckets first, then proportionally net each plan/period.
-    public static func cost(_ buckets: [BillOutlookBucket]) -> Double {
+    static func cost(_ buckets: [BillOutlookBucket]) -> Double {
         BillOutlook.cost(buckets)
     }
 
-    public static func merged(_ buckets: [BillOutlookBucket]) -> [BillOutlookBucket] {
+    static func merged(_ buckets: [BillOutlookBucket]) -> [BillOutlookBucket] {
         BillOutlook.merged(buckets)
     }
 

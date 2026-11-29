@@ -67,7 +67,7 @@ struct AutomaticForecastLifecycleTests {
         #expect(harness.coordinator.solarLayoutStatus == AutomaticForecastHarness.detectedResponse)
         // A single initial sync reads once from the 366-day UTC bootstrap and trims to the
         // site-local 365-day boundary, with no restart request.
-        #expect(harness.api.historyFetches.count == 1)
+        #expect(harness.api.forecastHistoryFetches.count == 1)
     }
 
     @Test("A role revoked on revalidation clears the automatic forecast")

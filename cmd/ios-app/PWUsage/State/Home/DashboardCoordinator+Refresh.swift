@@ -157,14 +157,15 @@ extension DashboardCoordinator {
         _ = await waitForRequest(billTask)
     }
 
-    /// Recalculates the bill after something it depends on changed (the billing day). A request
+    /// Refreshes the bill after its billing day or tariff inputs changed. A request
     /// already running was computed from the old inputs, so it is dropped and a fresh one runs.
     func refreshBillDiscardingRunning() async {
+        let generation = siteGeneration
         if let running = billTask {
             running.cancel()
             await running.value
-            billTask = nil
         }
+        guard generation == siteGeneration, !Task.isCancelled else { return }
         await refreshBill(trigger: .userGesture)
     }
 

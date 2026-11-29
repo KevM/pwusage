@@ -36,12 +36,9 @@ struct AppConfiguration: Equatable {
             ?? AppConfiguration(fallbackOrigin: debugFallbackAPIOrigin, reason: "Debug fallback configuration")
     }()
 
-    static let billPricingModeKey = "PWUSAGE_BILL_PRICING_MODE"
-
     private static let logger = Logger(subsystem: "fm.rodeo.pwusage", category: "configuration")
 
     let apiOrigin: URL
-    let billPricingModeRaw: String?
 
     /// Non-nil when the configured origin was unusable and `apiOrigin` is a
     /// fallback rather than what the build asked for.
@@ -57,20 +54,17 @@ struct AppConfiguration: Equatable {
     init(
         apiOrigin: URL = Self.defaultAPIOrigin,
         isRelease: Bool = true,
-        allowUnlistedHost: Bool = false,
-        billPricingModeRaw: String? = nil
+        allowUnlistedHost: Bool = false
     ) throws {
         try Self.validate(apiOrigin, isRelease: isRelease, allowUnlistedHost: allowUnlistedHost)
         self.apiOrigin = apiOrigin
-        self.billPricingModeRaw = billPricingModeRaw
         self.initializationError = nil
     }
 
     init(
         apiOriginString: String,
         isRelease: Bool = true,
-        allowUnlistedHost: Bool = false,
-        billPricingModeRaw: String? = nil
+        allowUnlistedHost: Bool = false
     ) throws {
         guard let url = URL(string: apiOriginString) else {
             throw ValidationError.invalidOrigin
@@ -78,14 +72,12 @@ struct AppConfiguration: Equatable {
         try self.init(
             apiOrigin: url,
             isRelease: isRelease,
-            allowUnlistedHost: allowUnlistedHost,
-            billPricingModeRaw: billPricingModeRaw
+            allowUnlistedHost: allowUnlistedHost
         )
     }
 
-    private init(fallbackOrigin: URL, reason: String, billPricingModeRaw: String? = nil) {
+    private init(fallbackOrigin: URL, reason: String) {
         self.apiOrigin = fallbackOrigin
-        self.billPricingModeRaw = billPricingModeRaw
         self.initializationError = reason
     }
 
@@ -99,21 +91,16 @@ struct AppConfiguration: Equatable {
     static func fromBundle(
         _ bundle: Bundle = .main,
         environment: [String: String] = ProcessInfo.processInfo.environment,
-        defaults: UserDefaults = .standard,
         isDebug: Bool = Self.buildIsDebug
     ) throws -> AppConfiguration {
         let configuredOrigin = environment["PWUSAGE_API_ORIGIN"]
             ?? bundle.object(forInfoDictionaryKey: "PWUSAGE_API_ORIGIN") as? String
             ?? defaultAPIOrigin.absoluteString
-        let billPricingModeRaw = environment[Self.billPricingModeKey]
-            ?? defaults.string(forKey: Self.billPricingModeKey)
-            ?? bundle.object(forInfoDictionaryKey: Self.billPricingModeKey) as? String
         do {
             // No opt-out: this is the path a shipped origin travels.
             return try AppConfiguration(
                 apiOriginString: configuredOrigin,
-                isRelease: !isDebug,
-                billPricingModeRaw: billPricingModeRaw
+                isRelease: !isDebug
             )
         } catch {
             let reason = "PWUSAGE_API_ORIGIN \"\(configuredOrigin)\" is not a valid API origin."
@@ -121,8 +108,7 @@ struct AppConfiguration: Equatable {
             guard isDebug else { throw error }
             return AppConfiguration(
                 fallbackOrigin: debugFallbackAPIOrigin,
-                reason: reason,
-                billPricingModeRaw: billPricingModeRaw
+                reason: reason
             )
         }
     }

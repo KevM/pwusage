@@ -30,6 +30,74 @@ extension DashboardCoordinator {
         savings = updated
     }
 
+    func syncSavingsFlows(for response: MobileBillResponse, generation: Int) async {
+        guard let accountScopeID, let timeZone = TimeZone(identifier: response.site.timezone) else { return }
+        let bill = response.currentBill
+        guard bill.cycleStart < bill.cycleEnd else { return }
+        await syncSavingsFlowsIfNeeded(
+            scope: SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: response.site.id),
+            timeZone: timeZone,
+            cycle: DateInterval(start: bill.cycleStart, end: bill.cycleEnd),
+            expectedThrough: response.sources.energyDataThrough,
+            generation: generation
+        )
+    }
+
+    private func syncSavingsFlowsIfNeeded(
+        scope: SolarForecastSiteScope,
+        timeZone: TimeZone,
+        cycle: DateInterval,
+        expectedThrough: Date?,
+        generation: Int
+    ) async {
+        guard flowSyncTask == nil,
+              let solarAPI = api as? any MobileSolarHistoryDataAPI else { return }
+        let flowDays = try? await history.flowDays(scope: scope, from: cycle.start, to: cycle.end)
+        let oldestMissing = try? await history.oldestDayMissingFlows(scope: scope)
+        let localThrough = flowDays.flatMap {
+            Self.latestFlowReading(in: $0, cycle: cycle)
+        }
+        let isBehindServer = if let expectedThrough {
+            localThrough.map { $0 < expectedThrough } ?? true
+        } else {
+            false
+        }
+        guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled,
+              flowSyncTask == nil else { return }
+        let needsSync = flowDays == nil || flowDays?.isEmpty == true || oldestMissing != nil || isBehindServer
+        guard needsSync else { return }
+        let cycleStartDay = SolarHistoryStore.dayString(cycle.start, timeZone: timeZone)
+        let currentNow = now()
+        flowSyncTask = Task { [weak self] in
+            defer {
+                if let self, generation == siteGeneration {
+                    flowSyncTask = nil
+                }
+            }
+            _ = try? await self?.history.syncFlows(
+                scope: scope,
+                api: solarAPI,
+                cycleStartDay: cycleStartDay,
+                now: currentNow
+            )
+            if let self, generation == siteGeneration, !Task.isCancelled {
+                await refreshSavings()
+            }
+        }
+    }
+
+    private static func latestFlowReading(in days: [EnergyFlowDay], cycle: DateInterval) -> Date? {
+        var latest: Date?
+        for day in days {
+            for (index, reading) in day.gridWh.enumerated() where reading != nil {
+                let instant = day.dayStart.addingTimeInterval(TimeInterval(index) * 300)
+                guard instant >= cycle.start, instant < cycle.end else { continue }
+                latest = max(latest ?? instant, instant)
+            }
+        }
+        return latest
+    }
+
     /// Saves the system costs and recomputes savings from the returned timeline; returns an error message on failure.
     func saveSystemCosts(_ request: SystemCostsWriteRequest) async -> String? {
         do {
