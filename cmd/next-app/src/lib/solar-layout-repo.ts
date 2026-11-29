@@ -7,6 +7,7 @@ import type {
   DetectedSolarPlane,
   SolarLayoutDetectOutput,
 } from './solar-layout-wasm';
+import { isUsableDetectedResult } from './solar-system-presentation';
 
 export type LocationSource = 'estimated' | 'device' | 'searched' | 'map';
 export type SolarLayoutRowStatus = 'pending' | 'detected' | 'not-enough-history' | 'low-confidence' | 'failed';
@@ -195,6 +196,11 @@ function validateDetectedPlane(input: unknown): DetectedSolarPlane {
   };
 }
 
+const MAX_DETECTED_REASONS = 32;
+const MAX_DETECTED_REASON_LENGTH = 200;
+const DETECTED_CONFIDENCES: readonly string[] = ['high', 'medium', 'low'];
+const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
 /**
  * Validates a Wasm detect result from an untrusted upload. Plane bounds match
  * Swift `SolarLayoutPlane.isValid`. Plane count is 0-3, and 1-3 when detected.
@@ -215,6 +221,23 @@ export function validateDetectedResult(input: unknown): DetectedSolarLayoutDTO {
   if (!Array.isArray(result.reasons) || !result.reasons.every(reason => typeof reason === 'string')) {
     throw new SolarLayoutValidationError('Reasons must be an array of strings.');
   }
+  if (result.reasons.length > MAX_DETECTED_REASONS || result.reasons.some(reason => reason.length > MAX_DETECTED_REASON_LENGTH)) {
+    throw new SolarLayoutValidationError(
+      `Include at most ${MAX_DETECTED_REASONS} reasons of ${MAX_DETECTED_REASON_LENGTH} characters.`,
+    );
+  }
+
+  const confidence = optionalNullableString(result.confidence, 'Confidence must be a string.');
+  if (confidence !== undefined && confidence !== null && !DETECTED_CONFIDENCES.includes(confidence)) {
+    throw new SolarLayoutValidationError('Confidence must be high, medium or low.');
+  }
+  const firstDay = optionalNullableString(result.firstDay, 'First day must be a string.');
+  const lastDay = optionalNullableString(result.lastDay, 'Last day must be a string.');
+  for (const day of [firstDay, lastDay]) {
+    if (day !== undefined && day !== null && !DAY_PATTERN.test(day)) {
+      throw new SolarLayoutValidationError('Days must use the YYYY-MM-DD format.');
+    }
+  }
 
   const shortfall = result.shortfall;
   if (shortfall !== undefined && shortfall !== null && !DETECTED_SHORTFALLS.includes(shortfall as DetectedSolarLayoutShortfall)) {
@@ -228,14 +251,14 @@ export function validateDetectedResult(input: unknown): DetectedSolarLayoutDTO {
 
   return {
     status,
-    confidence: optionalNullableString(result.confidence, 'Confidence must be a string.'),
+    confidence,
     acClipKw: acClipKw as number | null | undefined,
     reasons: result.reasons,
     planes,
     historyDays: nonNegativeInteger(result.historyDays, 'History days must be a non-negative whole number.'),
     clearDays: nonNegativeInteger(result.clearDays, 'Clear days must be a non-negative whole number.'),
-    firstDay: optionalNullableString(result.firstDay, 'First day must be a string.'),
-    lastDay: optionalNullableString(result.lastDay, 'Last day must be a string.'),
+    firstDay,
+    lastDay,
     shortfall: shortfall as DetectedSolarLayoutShortfall | null | undefined,
   };
 }
@@ -253,48 +276,70 @@ export interface SolarSetupUpload {
   };
 }
 
+export interface SolarSetupRejected {
+  location?: string;
+  manualLayout?: string;
+  result?: string;
+}
+
+function validateUploadedResult(input: unknown): NonNullable<SolarSetupUpload['result']> {
+  const result = asRecord(input, 'Detection upload must be an object.');
+  if (typeof result.detectedAt !== 'string' || !ISO_8601_DATE_TIME_PATTERN.test(result.detectedAt)) {
+    throw new SolarLayoutValidationError('detectedAt must be an ISO 8601 date-time.');
+  }
+  const detectedAt = new Date(result.detectedAt);
+  if (Number.isNaN(detectedAt.getTime())) throw new SolarLayoutValidationError('detectedAt must be a valid date.');
+  if (typeof result.detectorVersion !== 'number' || !Number.isInteger(result.detectorVersion)) {
+    throw new SolarLayoutValidationError('Detector version must be a whole number.');
+  }
+  const coords = validateCoordinates(result.resultLatitude, result.resultLongitude);
+  return {
+    result: validateDetectedResult(result.result),
+    detectedAt,
+    detectorVersion: result.detectorVersion,
+    resultLatitude: coords.latitude,
+    resultLongitude: coords.longitude,
+    resultLocationSource: validateLocationSource(result.resultLocationSource),
+  };
+}
+
+function validateUploadedLocation(input: unknown): NonNullable<SolarSetupUpload['location']> {
+  const location = asRecord(input, 'Location must be an object.');
+  const coords = validateCoordinates(location.latitude, location.longitude);
+  const source = validateLocationSource(location.source);
+  if (source === 'estimated') throw new SolarLayoutValidationError('An uploaded location cannot be estimated.');
+  return { ...coords, source };
+}
+
 /**
- * Validates the one-time solar setup upload from iOS. Unknown top-level keys are
- * ignored so newer clients can send extra fields.
+ * Validates the one-time solar setup upload from iOS. Each group (location,
+ * manual layout, result) is validated on its own: an invalid group is dropped
+ * and reported in `rejected`, the valid groups still apply. Only a body that is
+ * not an object throws. Unknown top-level keys are ignored so newer clients can
+ * send extra fields.
  */
-export function validateSolarSetupUpload(input: unknown): SolarSetupUpload {
+export function validateSolarSetupUpload(input: unknown): { upload: SolarSetupUpload; rejected: SolarSetupRejected } {
   const body = asRecord(input, 'Solar setup upload must be an object.');
   const upload: SolarSetupUpload = {};
+  const rejected: SolarSetupRejected = {};
 
-  if (body.location !== undefined && body.location !== null) {
-    const location = asRecord(body.location, 'Location must be an object.');
-    const coords = validateCoordinates(location.latitude, location.longitude);
-    const source = validateLocationSource(location.source);
-    if (source === 'estimated') throw new SolarLayoutValidationError('An uploaded location cannot be estimated.');
-    upload.location = { ...coords, source };
-  }
-
-  if (body.manualLayout !== undefined && body.manualLayout !== null) {
-    upload.manualLayout = validateManualSolarLayout(body.manualLayout);
-  }
-
-  if (body.result !== undefined && body.result !== null) {
-    const result = asRecord(body.result, 'Detection upload must be an object.');
-    if (typeof result.detectedAt !== 'string' || !ISO_8601_DATE_TIME_PATTERN.test(result.detectedAt)) {
-      throw new SolarLayoutValidationError('detectedAt must be an ISO 8601 date-time.');
+  const groups: Array<{ key: keyof SolarSetupRejected; validate: (value: unknown) => void }> = [
+    { key: 'location', validate: value => { upload.location = validateUploadedLocation(value); } },
+    { key: 'manualLayout', validate: value => { upload.manualLayout = validateManualSolarLayout(value); } },
+    { key: 'result', validate: value => { upload.result = validateUploadedResult(value); } },
+  ];
+  for (const { key, validate } of groups) {
+    const value = body[key];
+    if (value === undefined || value === null) continue;
+    try {
+      validate(value);
+    } catch (error) {
+      if (!(error instanceof SolarLayoutValidationError)) throw error;
+      rejected[key] = error.message;
     }
-    const detectedAt = new Date(result.detectedAt);
-    if (Number.isNaN(detectedAt.getTime())) throw new SolarLayoutValidationError('detectedAt must be a valid date.');
-    if (typeof result.detectorVersion !== 'number' || !Number.isInteger(result.detectorVersion)) {
-      throw new SolarLayoutValidationError('Detector version must be a whole number.');
-    }
-    const coords = validateCoordinates(result.resultLatitude, result.resultLongitude);
-    upload.result = {
-      result: validateDetectedResult(result.result),
-      detectedAt,
-      detectorVersion: result.detectorVersion,
-      resultLatitude: coords.latitude,
-      resultLongitude: coords.longitude,
-      resultLocationSource: validateLocationSource(result.resultLocationSource),
-    };
   }
 
-  return upload;
+  return { upload, rejected };
 }
 
 export function validateManualSolarLayout(input: unknown): ManualSolarLayout {
@@ -430,6 +475,19 @@ function mapRow(row: RawSolarLayoutRow): SiteSolarLayoutRow {
   };
 }
 
+/**
+ * SQL form of `isUsableDetectedResult` over the stored row (old values inside an
+ * UPDATE): detected, high or medium confidence, at least one plane.
+ */
+const STORED_RESULT_USABLE_SQL = `(
+  status = 'detected'
+  AND result IS NOT NULL
+  AND result->>'status' = 'detected'
+  AND result->>'confidence' IN ('high', 'medium')
+  AND jsonb_typeof(result->'planes') = 'array'
+  AND jsonb_array_length(result->'planes') > 0
+)`;
+
 export class SolarLayoutRepo {
   constructor(private readonly db: Pool = pool) {}
 
@@ -555,6 +613,12 @@ export class SolarLayoutRepo {
     return res.rows[0] ? mapRow(res.rows[0]) : null;
   }
 
+  /**
+   * Saves a detection output. A non-usable output never replaces a usable stored
+   * result: only `attempted_at`, `detector_version` and `updated_at` move.
+   * `reveal_owed` becomes true only on the transition from no usable result to a
+   * usable one.
+   */
   async saveDetectionResult(
     siteId: string,
     expectedCoords: { latitude: number; longitude: number; locationSource: LocationSource | null },
@@ -564,20 +628,21 @@ export class SolarLayoutRepo {
     const lat = roundCoord(expectedCoords.latitude);
     const lon = roundCoord(expectedCoords.longitude);
     const status: SolarLayoutRowStatus = output.result.status;
-    const hasUsable = Boolean(output.forecastLayout);
+    const hasUsable = isUsableDetectedResult(output.result);
+    const keep = `(NOT $6 AND ${STORED_RESULT_USABLE_SQL})`;
 
     const res = await this.writeAndInvalidateForecast(siteId, client => client.query<RawSolarLayoutRow>(
       `UPDATE "SiteSolarLayout"
-       SET result = $4::jsonb,
-           status = $5,
+       SET result = CASE WHEN ${keep} THEN result ELSE $4::jsonb END,
+           status = CASE WHEN ${keep} THEN status ELSE $5 END,
            detected_at = CASE WHEN $6 THEN $7 ELSE detected_at END,
            attempted_at = $7,
            detector_version = $8,
-           result_latitude = $2,
-           result_longitude = $3,
-           result_location_source = $9,
+           result_latitude = CASE WHEN ${keep} THEN result_latitude ELSE $2 END,
+           result_longitude = CASE WHEN ${keep} THEN result_longitude ELSE $3 END,
+           result_location_source = CASE WHEN ${keep} THEN result_location_source ELSE $9 END,
            reveal_owed = CASE
-             WHEN $6 AND (status <> 'detected' OR result IS NULL) THEN true
+             WHEN $6 AND NOT ${STORED_RESULT_USABLE_SQL} THEN true
              ELSE reveal_owed
            END,
            updated_at = $7
@@ -600,6 +665,7 @@ export class SolarLayoutRepo {
     return res.rows[0] ? mapRow(res.rows[0]) : null;
   }
 
+  /** Saves a failed or non-detected attempt, never replacing a usable stored result. */
   async saveDetectionFailure(
     siteId: string,
     expectedCoords: { latitude: number; longitude: number; locationSource: LocationSource | null },
@@ -609,16 +675,17 @@ export class SolarLayoutRepo {
   ): Promise<SiteSolarLayoutRow | null> {
     const lat = roundCoord(expectedCoords.latitude);
     const lon = roundCoord(expectedCoords.longitude);
+    const keep = STORED_RESULT_USABLE_SQL;
 
     const res = await this.writeAndInvalidateForecast(siteId, client => client.query<RawSolarLayoutRow>(
       `UPDATE "SiteSolarLayout"
-       SET result = $4::jsonb,
-           status = $5,
+       SET result = CASE WHEN ${keep} THEN result ELSE $4::jsonb END,
+           status = CASE WHEN ${keep} THEN status ELSE $5 END,
            attempted_at = $6,
            detector_version = $7,
-           result_latitude = $2,
-           result_longitude = $3,
-           result_location_source = $8,
+           result_latitude = CASE WHEN ${keep} THEN result_latitude ELSE $2 END,
+           result_longitude = CASE WHEN ${keep} THEN result_longitude ELSE $3 END,
+           result_location_source = CASE WHEN ${keep} THEN result_location_source ELSE $8 END,
            updated_at = $6
        WHERE site_id = $1
          AND latitude = $2
@@ -694,9 +761,13 @@ export class SolarLayoutRepo {
       const lon = location ? roundCoord(location.longitude) : current.longitude;
 
       const incoming = upload.result;
+      // A usable upload fills in for any non-usable server result; a non-usable
+      // upload (a stale failure) only applies when the server has no result at all.
       const resultToApply =
         incoming !== undefined &&
-        (current.result === null || current.status !== 'detected') &&
+        (isUsableDetectedResult(incoming.result)
+          ? !isUsableDetectedResult(current.status === 'detected' ? current.result : null)
+          : current.result === null) &&
         lat !== null &&
         lon !== null &&
         roundCoord(lat) === roundCoord(incoming.resultLatitude) &&

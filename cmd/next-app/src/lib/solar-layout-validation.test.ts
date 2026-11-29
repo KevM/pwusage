@@ -127,8 +127,24 @@ describe('validateDetectedResult', () => {
 });
 
 describe('validateSolarSetupUpload', () => {
+  const resultUpload = (over: Record<string, unknown> = {}) => ({
+    result: detectedFixture(),
+    detectedAt: '2026-11-29T10:00:00.000Z',
+    detectorVersion: 2,
+    resultLatitude: 51.5,
+    resultLongitude: -0.12,
+    resultLocationSource: 'device',
+    ...over,
+  });
+
   it('accepts an empty upload', () => {
-    expect(validateSolarSetupUpload({})).toEqual({});
+    expect(validateSolarSetupUpload({})).toEqual({ upload: {}, rejected: {} });
+  });
+
+  it('throws for a body that is not an object', () => {
+    expect(() => validateSolarSetupUpload([])).toThrow(SolarLayoutValidationError);
+    expect(() => validateSolarSetupUpload('x')).toThrow(SolarLayoutValidationError);
+    expect(() => validateSolarSetupUpload(null)).toThrow(SolarLayoutValidationError);
   });
 
   it('ignores unknown top-level keys', () => {
@@ -136,55 +152,52 @@ describe('validateSolarSetupUpload', () => {
   });
 
   it('rejects a location with source estimated', () => {
-    expect(() =>
-      validateSolarSetupUpload({ location: { latitude: 51.5, longitude: -0.12, source: 'estimated' } }),
-    ).toThrow(SolarLayoutValidationError);
+    const { upload, rejected } = validateSolarSetupUpload({
+      location: { latitude: 51.5, longitude: -0.12, source: 'estimated' },
+    });
+    expect(upload.location).toBeUndefined();
+    expect(rejected.location).toMatch(/estimated/);
   });
 
   it('rejects a detectorVersion that is not an integer', () => {
-    const result = {
-      result: detectedFixture(),
-      detectedAt: '2026-11-29T10:00:00.000Z',
-      detectorVersion: 2.5,
-      resultLatitude: 51.5,
-      resultLongitude: -0.12,
-      resultLocationSource: 'device',
-    };
-    expect(() => validateSolarSetupUpload({ result })).toThrow(SolarLayoutValidationError);
+    const { upload, rejected } = validateSolarSetupUpload({ result: resultUpload({ detectorVersion: 2.5 }) });
+    expect(upload.result).toBeUndefined();
+    expect(rejected.result).toBeTruthy();
   });
 
   it('rejects an unparseable detectedAt', () => {
-    const result = {
-      result: detectedFixture(),
-      detectedAt: 'not a date',
-      detectorVersion: 2,
-      resultLatitude: 51.5,
-      resultLongitude: -0.12,
-      resultLocationSource: 'device',
-    };
-    expect(() => validateSolarSetupUpload({ result })).toThrow(SolarLayoutValidationError);
+    const { rejected } = validateSolarSetupUpload({ result: resultUpload({ detectedAt: 'not a date' }) });
+    expect(rejected.result).toBeTruthy();
   });
 
   it('rejects a manual layout with 11 systems', () => {
     const systems = Array.from({ length: 11 }, () => ({ faces: [{ panelCount: 1, panelWatts: 400 }] }));
-    expect(() => validateSolarSetupUpload({ manualLayout: { systems } })).toThrow(SolarLayoutValidationError);
+    const { upload, rejected } = validateSolarSetupUpload({ manualLayout: { systems } });
+    expect(upload.manualLayout).toBeUndefined();
+    expect(rejected.manualLayout).toBeTruthy();
+  });
+
+  it('keeps the valid groups when another group is invalid', () => {
+    const { upload, rejected } = validateSolarSetupUpload({
+      location: { latitude: 45.523, longitude: -122.676, source: 'device' },
+      manualLayout: { systems: [] },
+      result: resultUpload({ detectedAt: '2026' }),
+    });
+    expect(upload.location).toEqual({ latitude: 45.52, longitude: -122.68, source: 'device' });
+    expect(upload.manualLayout).toBeUndefined();
+    expect(upload.result).toBeUndefined();
+    expect(Object.keys(rejected).sort()).toEqual(['manualLayout', 'result']);
   });
 
   it('accepts a full upload and keeps its values', () => {
     const detectedAtIso = '2026-11-29T10:00:00.000Z';
-    const upload = validateSolarSetupUpload({
+    const { upload, rejected } = validateSolarSetupUpload({
       location: { latitude: 45.523, longitude: -122.676, source: 'device' },
       manualLayout: { systems: [{ id: UUID_A, faces: [{ panelCount: 10, panelWatts: 400 }] }] },
-      result: {
-        result: detectedFixture(),
-        detectedAt: detectedAtIso,
-        detectorVersion: 2,
-        resultLatitude: 45.517,
-        resultLongitude: -122.676,
-        resultLocationSource: 'map',
-      },
+      result: resultUpload({ resultLatitude: 45.517, resultLongitude: -122.676, resultLocationSource: 'map' }),
     });
 
+    expect(rejected).toEqual({});
     expect(upload.location).toEqual({ latitude: 45.52, longitude: -122.68, source: 'device' });
     expect(upload.manualLayout?.systems[0].id).toBe(UUID_A);
     expect(upload.result?.detectedAt).toBeInstanceOf(Date);
@@ -214,15 +227,42 @@ describe('validateSolarSetupUpload', () => {
     );
   });
 
+  it('rejects more than 32 reasons or a reason longer than 200 characters', () => {
+    expect(() =>
+      validateDetectedResult(detectedFixture({ reasons: Array.from({ length: 33 }, () => 'ok') })),
+    ).toThrow(SolarLayoutValidationError);
+    expect(() => validateDetectedResult(detectedFixture({ reasons: ['x'.repeat(201)] }))).toThrow(
+      SolarLayoutValidationError,
+    );
+    expect(() =>
+      validateDetectedResult(detectedFixture({ reasons: Array.from({ length: 32 }, () => 'x'.repeat(200)) })),
+    ).not.toThrow();
+  });
+
+  it('rejects a firstDay or lastDay that is not YYYY-MM-DD', () => {
+    expect(() => validateDetectedResult(detectedFixture({ firstDay: 'yesterday' }))).toThrow(
+      SolarLayoutValidationError,
+    );
+    expect(() => validateDetectedResult(detectedFixture({ lastDay: '2026-11-29T00:00:00Z' }))).toThrow(
+      SolarLayoutValidationError,
+    );
+    expect(() =>
+      validateDetectedResult(detectedFixture({ firstDay: '2026-01-01', lastDay: '2026-11-29' })),
+    ).not.toThrow();
+    expect(() => validateDetectedResult(detectedFixture({ firstDay: null, lastDay: null }))).not.toThrow();
+  });
+
+  it('rejects a confidence other than high, medium, low or null', () => {
+    expect(() => validateDetectedResult(detectedFixture({ confidence: 'certain' }))).toThrow(
+      SolarLayoutValidationError,
+    );
+    for (const confidence of ['high', 'medium', 'low', null]) {
+      expect(() => validateDetectedResult(detectedFixture({ confidence }))).not.toThrow();
+    }
+  });
+
   it('rejects a detectedAt that is not a full ISO 8601 date-time', () => {
-    const result = {
-      result: detectedFixture(),
-      detectedAt: '2026',
-      detectorVersion: 2,
-      resultLatitude: 51.5,
-      resultLongitude: -0.12,
-      resultLocationSource: 'device',
-    };
-    expect(() => validateSolarSetupUpload({ result })).toThrow(SolarLayoutValidationError);
+    const { rejected } = validateSolarSetupUpload({ result: resultUpload({ detectedAt: '2026' }) });
+    expect(rejected.result).toBeTruthy();
   });
 });

@@ -13,7 +13,7 @@ vi.mock('./db', () => ({
 
 import { HistoryOnboardingRepo } from './history-onboarding-repo';
 import { CURRENT_SOLAR_DETECTOR_VERSION, SolarLayoutRepo, type SolarSetupUpload } from './solar-layout-repo';
-import type { DetectedSolarLayoutDTO } from './solar-layout-wasm';
+import type { DetectedSolarLayoutDTO, SolarLayoutDetectOutput } from './solar-layout-wasm';
 
 describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration (isolated PostgreSQL)', () => {
   let pool: Pool;
@@ -221,11 +221,15 @@ describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration 
   });
 
   describe('importSetup', () => {
+    const plane = { azimuth: 180, tilt: 20, dcKwp: 6, effectiveKw: 5, azimuthRange90: [170, 190], tiltRange90: [15, 25] };
+    const USABLE_STORED_RESULT = JSON.stringify({
+      status: 'detected', confidence: 'medium', planes: [plane], reasons: [], historyDays: 1, clearDays: 1,
+    });
     const detected: DetectedSolarLayoutDTO = {
       status: 'detected',
       confidence: 'high',
       reasons: [],
-      planes: [],
+      planes: [{ azimuth: 180, tilt: 20, dcKwp: 6, effectiveKw: 5, azimuthRange90: [170, 190], tiltRange90: [15, 25] }],
       historyDays: 120,
       clearDays: 40,
     };
@@ -318,7 +322,7 @@ describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration 
     it('result not applied over an existing detected result', async () => {
       await seed(
         `latitude, longitude, location_source, location_set_at, result, status, detector_version, result_latitude, result_longitude, result_location_source`,
-        `45.52, -122.68, 'map', now(), '{"status":"detected","planes":[],"reasons":[],"historyDays":1,"clearDays":1}'::jsonb, 'detected', ${CURRENT_SOLAR_DETECTOR_VERSION}, 45.52, -122.68, 'map'`,
+        `45.52, -122.68, 'map', now(), '${USABLE_STORED_RESULT}'::jsonb, 'detected', ${CURRENT_SOLAR_DETECTOR_VERSION}, 45.52, -122.68, 'map'`,
       );
 
       const { applied, row } = await repo().importSetup('s1', { result: resultAt(45.52, -122.68) }, now);
@@ -326,6 +330,38 @@ describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration 
       expect(applied.result).toBe(false);
       expect(row.resultLocationSource).toBe('map');
       expect(row.result).toMatchObject({ historyDays: 1 });
+    });
+
+    it('a usable upload replaces a stored detected result that is not usable', async () => {
+      await seed(
+        `latitude, longitude, location_source, location_set_at, result, status, detector_version, result_latitude, result_longitude, result_location_source`,
+        `45.52, -122.68, 'map', now(), '{"status":"detected","confidence":"low","planes":[],"reasons":[],"historyDays":1,"clearDays":1}'::jsonb, 'detected', ${CURRENT_SOLAR_DETECTOR_VERSION}, 45.52, -122.68, 'map'`,
+      );
+
+      const { applied, row } = await repo().importSetup('s1', { result: resultAt(45.52, -122.68) }, now);
+
+      expect(applied.result).toBe(true);
+      expect(row.result).toMatchObject({ confidence: 'high', historyDays: 120 });
+    });
+
+    it('a non-usable upload applies only when the server has no result', async () => {
+      const failedUpload = (): NonNullable<SolarSetupUpload['result']> => ({
+        ...resultAt(45.52, -122.68),
+        result: { ...detected, status: 'not-enough-history', confidence: null, planes: [] },
+      });
+      await seed(
+        `latitude, longitude, location_source, location_set_at, result, status, detector_version, result_latitude, result_longitude, result_location_source`,
+        `45.52, -122.68, 'map', now(), '{"status":"low-confidence","planes":[],"reasons":[],"historyDays":1,"clearDays":1}'::jsonb, 'low-confidence', ${CURRENT_SOLAR_DETECTOR_VERSION}, 45.52, -122.68, 'map'`,
+      );
+
+      const kept = await repo().importSetup('s1', { result: failedUpload() }, now);
+      expect(kept.applied.result).toBe(false);
+      expect(kept.row.status).toBe('low-confidence');
+
+      await pool.query('TRUNCATE "SiteSolarLayout"');
+      const empty = await repo().importSetup('s1', { location: full.location, result: failedUpload() }, now);
+      expect(empty.applied.result).toBe(true);
+      expect(empty.row.status).toBe('not-enough-history');
     });
 
     it('cleared manual layout is not restored', async () => {
@@ -374,6 +410,80 @@ describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration 
       expect(a.row.latitude).toBe(b.row.latitude);
       expect(a.row.longitude).toBe(b.row.longitude);
       expect([a.applied.location, b.applied.location].filter(Boolean)).toHaveLength(1);
+    });
+  });
+
+  describe('detection never downgrades a usable result', () => {
+    const repo = () => new SolarLayoutRepo();
+    const coords = { latitude: 45.52, longitude: -122.68, locationSource: 'device' as const };
+    const usable = (confidence: 'high' | 'medium'): DetectedSolarLayoutDTO => ({
+      status: 'detected',
+      confidence,
+      reasons: [],
+      planes: [{ azimuth: 180, tilt: 20, dcKwp: 6, effectiveKw: 5, azimuthRange90: [170, 190], tiltRange90: [15, 25] }],
+      historyDays: 200,
+      clearDays: 40,
+    });
+    const output = (result: DetectedSolarLayoutDTO): SolarLayoutDetectOutput => ({ result, forecastLayout: null }) as SolarLayoutDetectOutput;
+    const t0 = new Date('2026-11-29T10:00:00Z');
+    const t1 = new Date('2026-11-29T11:00:00Z');
+
+    const importMedium = () =>
+      repo().importSetup(
+        's1',
+        {
+          location: { latitude: 45.52, longitude: -122.68, source: 'device' },
+          result: {
+            result: usable('medium'),
+            detectedAt: new Date('2026-11-20T12:00:00Z'),
+            detectorVersion: CURRENT_SOLAR_DETECTOR_VERSION,
+            resultLatitude: 45.52,
+            resultLongitude: -122.68,
+            resultLocationSource: 'device',
+          },
+        },
+        t0,
+      );
+
+    it('keeps an imported medium result through a failure and a non-usable result', async () => {
+      const imported = await importMedium();
+      expect(imported.row.revealOwed).toBe(false);
+
+      const afterFailure = await repo().saveDetectionFailure('s1', coords, 'not-enough-history', {
+        ...usable('medium'), status: 'not-enough-history', confidence: null, planes: [],
+      }, t1);
+      expect(afterFailure).toMatchObject({ status: 'detected', revealOwed: false, detectedAt: imported.row.detectedAt });
+      expect(afterFailure?.result).toEqual(usable('medium'));
+      expect(afterFailure?.attemptedAt).toEqual(t1);
+
+      const t2 = new Date('2026-11-29T12:00:00Z');
+      const afterLow = await repo().saveDetectionResult(
+        's1', coords, output({ ...usable('medium'), status: 'low-confidence', confidence: 'low', planes: [] }), t2,
+      );
+      expect(afterLow).toMatchObject({ status: 'detected', revealOwed: false, resultLocationSource: 'device' });
+      expect(afterLow?.result).toEqual(usable('medium'));
+      expect(afterLow?.attemptedAt).toEqual(t2);
+      expect(afterLow?.detectedAt).toEqual(imported.row.detectedAt);
+    });
+
+    it('lets a usable result replace a usable one without a new reveal', async () => {
+      await importMedium();
+
+      const replaced = await repo().saveDetectionResult('s1', coords, output(usable('high')), t1);
+
+      expect(replaced?.result).toEqual(usable('high'));
+      expect(replaced?.revealOwed).toBe(false);
+    });
+
+    it('owes a reveal on the transition from no usable result to a usable one', async () => {
+      await repo().importSetup('s1', { location: { latitude: 45.52, longitude: -122.68, source: 'device' } }, t0);
+      await repo().saveDetectionResult(
+        's1', coords, output({ ...usable('medium'), status: 'low-confidence', confidence: 'low', planes: [] }), t0,
+      );
+
+      const found = await repo().saveDetectionResult('s1', coords, output(usable('medium')), t1);
+
+      expect(found?.revealOwed).toBe(true);
     });
   });
 });
