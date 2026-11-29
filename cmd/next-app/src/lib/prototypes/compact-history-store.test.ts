@@ -1,11 +1,11 @@
 import {EnergyRepo} from '../energy-repo';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Pool } from 'pg';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {addDaysInSiteTimezone,parseSiteLocalDateToMidnight} from '../date-utils';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { CompactHistoryStore } from './compact-history-store';
-import { encodeDaySamples } from './compact-energy';
+import { encodeDaySamples, toSample } from './compact-energy';
 import { buildDayMetadataV3 } from './compact-day-metadata';
 import type { DayAttribution } from './day-attribution';
 import {latestStoredSampleSql} from '../latest-stored-sample-sql';
@@ -793,6 +793,39 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             expect(rows[0]).toEqual(before[0]);
             expect((await pool.query('SELECT fetched_at FROM "EnergyDayArchive" WHERE day_start=$1',[day(0)])).rows[0].fetched_at).toEqual(newer);
             expect(await tombstones()).toEqual([]);
+        });
+        it('a refetch with identical samples but changed attribution keeps the archived pointer',async()=>{
+            await seed();
+            const objects=new MemoryObjectStore('test-bucket');
+            await archive(objects,[day(0)]);
+            const before=await pointerOf(),summariesBefore=await summariesOf();
+            await pool.query(`INSERT INTO "TariffSchedule" VALUES (8,1,'Evening',.5,.05,0,6,12,24,0,0) ON CONFLICT DO NOTHING`);
+            await pool.query('UPDATE "TariffSchedule" SET to_hour=12 WHERE id=2');
+            const result=await storeWith(objects).writeDay('site',day(0),slots(day(0),1),new Date(+t0+60000),jobOptions.now);
+            expect(result).toMatchObject({status:'written'});
+            expect(result.revision).not.toBe(before[0].revision);
+            const after=await pointerOf();
+            expect(after[0].inline_null).toBe(true);
+            expect({...after[0],revision:null}).toEqual({...before[0],revision:null});
+            expect(await summariesOf()).not.toEqual(summariesBefore);
+            expect(await tombstones()).toEqual([]);
+            expect(await new CompactHistoryReader(storeWith(objects),tz).getRawEnergyData('site',day(0),day(1))).toHaveLength(288);
+        });
+        it('re-attribution clears the pointer and keeps the payload inline when the re-encoded bytes differ',async()=>{
+            await seed();
+            const objects=new MemoryObjectStore('test-bucket');
+            // Store the day gzip-encoded: re-attribution re-encodes with brotli, so its bytes differ from the archived ones.
+            const gz=encodeDaySamples(slots(day(0),1).map(toSample),day(0),day(1),'gzip');
+            await pool.query('UPDATE "EnergyDayArchive" SET payload=$2,codec=$3,checksum=$4,payload_checksum=$5 WHERE day_start=$1',
+                [day(0),gz.data,gz.codec,gz.sha256,createHash('sha256').update(gz.data).digest('hex')]);
+            await archive(objects,[day(0)]);
+            const archived=storeWith(objects);
+            expect(await archived.reattributeArchiveChunk({siteId:'site',timezone:tz,now:jobOptions.now,checkpoint:async()=>true,
+                candidates:[{dayStart:day(0),dayEnd:day(1),tariffs:[await splitTariff()]}]})).toEqual({status:'committed',rewrittenDays:1});
+            const row=(await pool.query('SELECT payload IS NOT NULL AS inline,archive_bucket,archive_object,archive_offset,archive_length FROM "EnergyDayArchive" WHERE day_start=$1',[day(0)])).rows[0];
+            expect(row).toEqual({inline:true,archive_bucket:null,archive_object:null,archive_offset:null,archive_length:null});
+            expect(await tombstones()).toEqual([{bucket:'test-bucket',object_key:prefix}]);
+            expect(await new CompactHistoryReader(storeWith(objects),tz).getRawEnergyData('site',day(0),day(1))).toHaveLength(288);
         });
         it('a changed refetch of an archived day stores the payload in Postgres and drops the pointer',async()=>{
             await seed();

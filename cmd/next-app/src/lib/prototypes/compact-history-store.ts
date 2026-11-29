@@ -428,7 +428,9 @@ export class CompactHistoryStore implements HistorySnapshotStore {
                 [siteId,start,end,randomUUID(),Math.ceil((+end-+start)/300000),fetchedAt]);
                 await client.query('COMMIT');return {status:kept?'empty':'checked-empty'};
             }
-            const stored=(await client.query<{revision:string;fetched_at:Date|null;status:DayRecordStatus|null}>('SELECT revision,fetched_at,status FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start=$2 FOR UPDATE',[siteId,start])).rows[0];
+            const stored=(await client.query<{revision:string;fetched_at:Date|null;status:DayRecordStatus|null;payload_checksum:string|null;
+                archive_bucket:string|null;archive_object:string|null;archive_offset:number|null;archive_length:number|null}>(
+                'SELECT revision,fetched_at,status,payload_checksum,archive_bucket,archive_object,archive_offset,archive_length FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start=$2 FOR UPDATE',[siteId,start])).rows[0];
             // Samples always replace an empty record: an empty answer after they were published was a Tesla failure.
             if(stored?.fetched_at&&stored.status!=='empty'&&+fetchedAt<=+stored.fetched_at) {await client.query('COMMIT');return {status:'superseded',revision:stored.revision};}
             const sorted=samples.map(toSample).sort((a,b)=>+a.timestamp-+b.timestamp);
@@ -440,7 +442,11 @@ export class CompactHistoryStore implements HistorySnapshotStore {
                 return {status:'unchanged',revision:stored.revision,attributionComplete:prepared.attributionComplete,
                     dayStatus:prepared.record.status};
             }
-            const revision=await this.replaceDay(client,siteId,start,end,sorted.length,prepared);
+            // Identical bytes (only attribution changed) keep the day in the object store, as in reattributeArchiveChunk.
+            const pointer=stored?.archive_object&&prepared.payloadChecksum===stored.payload_checksum
+                ?{bucket:stored.archive_bucket as string,object:stored.archive_object,offset:stored.archive_offset as number,length:stored.archive_length as number}
+                :undefined;
+            const revision=await this.replaceDay(client,siteId,start,end,sorted.length,prepared,pointer);
             await client.query('COMMIT');
             invalidateSettledSolarArchiveCache(siteId, siteLocalDate.slice(0, 7));
             if (siteLocalDate < siteLocalDateString(now, timezone)) {
