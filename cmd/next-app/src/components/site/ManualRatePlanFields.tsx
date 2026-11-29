@@ -3,6 +3,7 @@
 import type { TariffPeriodName } from '@/lib/tariff-contract';
 import {
   FIXED_COMPARISON_DEFAULT_NAME,
+  MONTH_DAYS,
   PERIOD_LABELS,
   emptyWindow,
   type FixedComparisonDraft,
@@ -103,7 +104,7 @@ function SeasonFields({
   const id = `manual-season-${index}`;
   return (
     <section aria-label={season.name || `Season ${index + 1}`} className="space-y-3 rounded-lg border border-gray-200 p-3 dark:border-slate-700">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-[2fr_1fr_1fr_auto] sm:items-end">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-[2fr_1fr_0.7fr_1fr_0.7fr_auto] sm:items-end">
         <div className="col-span-2 space-y-1 sm:col-span-1">
           <Label htmlFor={`${id}-name`} className="text-xs">Season name</Label>
           <Input id={`${id}-name`} value={season.name} maxLength={64} onChange={e => onChange({ ...season, name: e.target.value })} />
@@ -115,10 +116,18 @@ function SeasonFields({
           </Select>
         </div>
         <div className="space-y-1">
+          <Label htmlFor={`${id}-from-day`} className="text-xs">From day</Label>
+          <Input id={`${id}-from-day`} inputMode="numeric" placeholder="1" value={season.fromDay} onChange={e => onChange({ ...season, fromDay: e.target.value })} />
+        </div>
+        <div className="space-y-1">
           <Label htmlFor={`${id}-to`} className="text-xs">Through</Label>
           <Select id={`${id}-to`} value={season.toMonth} onChange={e => onChange({ ...season, toMonth: Number(e.target.value) })}>
             {MONTHS.map(m => <option key={m} value={m}>{monthAbbreviation(m)}</option>)}
           </Select>
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor={`${id}-to-day`} className="text-xs">Through day</Label>
+          <Input id={`${id}-to-day`} inputMode="numeric" placeholder={String(MONTH_DAYS[season.toMonth - 1])} value={season.toDay} onChange={e => onChange({ ...season, toDay: e.target.value })} />
         </div>
         <Button size="sm" variant="outline" className="col-span-2 sm:col-span-1" disabled={!canRemove} onClick={onRemove} aria-label={`Remove season ${season.name || index + 1}`}>
           Remove Season
@@ -148,7 +157,7 @@ export function ManualRatePlanFields({
   return (
     <div className="space-y-3">
       <p className="text-xs text-gray-700 dark:text-gray-300">
-        Copy the prices and time periods from your utility bill. Seasons must cover all 12 months, and each day’s rate periods must cover all 24 hours. An end of 12:00 AM means midnight.
+        Copy the prices and time periods from your utility bill. Seasons must cover the whole year (leave a day blank for the whole month), and each day’s rate periods must cover all 24 hours. An end of 12:00 AM means midnight.
       </p>
       {copySourceName && (
         <Button size="sm" variant="outline" onClick={onCopyFromCurrent}>
@@ -177,7 +186,7 @@ export function ManualRatePlanFields({
         onClick={() =>
           onChange({
             ...draft,
-            seasons: [...draft.seasons, { name: `Season ${draft.seasons.length + 1}`, fromMonth: 1, toMonth: 12, weekday: [emptyWindow()], weekend: [emptyWindow()] }],
+            seasons: [...draft.seasons, { name: `Season ${draft.seasons.length + 1}`, fromMonth: 1, fromDay: '', toMonth: 12, toDay: '', weekday: [emptyWindow()], weekend: [emptyWindow()] }],
           })
         }
       >

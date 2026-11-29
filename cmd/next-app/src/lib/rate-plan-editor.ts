@@ -94,7 +94,11 @@ export interface WindowDraft {
 export interface SeasonDraft {
   name: string;
   fromMonth: number;
+  /** Day of `fromMonth` the season starts; blank means the 1st. Tesla seasons can start mid-month. */
+  fromDay: string;
   toMonth: number;
+  /** Day of `toMonth` the season ends, inclusive; blank means the month's last day. */
+  toDay: string;
   weekday: WindowDraft[];
   weekend: WindowDraft[];
 }
@@ -118,7 +122,7 @@ export function emptyWindow(touName: TariffPeriodName = 'OFF_PEAK'): WindowDraft
 export function allDayManualDraft(): ManualPlanDraft {
   return {
     name: '',
-    seasons: [{ name: 'All Year', fromMonth: 1, toMonth: 12, weekday: [emptyWindow()], weekend: [emptyWindow()] }],
+    seasons: [{ name: 'All Year', fromMonth: 1, fromDay: '', toMonth: 12, toDay: '', weekday: [emptyWindow()], weekend: [emptyWindow()] }],
   };
 }
 
@@ -145,11 +149,23 @@ export function manualDraftFromSeasons(name: string, seasons: TariffSeasonInput[
     seasons: seasons.map(season => ({
       name: season.name,
       fromMonth: season.fromMonth,
+      fromDay: season.fromDay !== undefined && season.fromDay !== 1 ? String(season.fromDay) : '',
       toMonth: season.toMonth,
+      toDay: season.toDay !== undefined && season.toDay !== MONTH_DAYS[season.toMonth - 1] ? String(season.toDay) : '',
       weekday: season.weekdayPeriods.map(windowToDraft),
       weekend: season.weekendPeriods.map(windowToDraft),
     })),
   };
+}
+
+/** Days in each month, with February's 29 as the server's 366-day season calendar allows. */
+export const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+function parseDay(raw: string, month: number): number | null | 'invalid' {
+  const trimmed = raw.trim();
+  if (trimmed === '') return null;
+  const day = Number(trimmed);
+  return Number.isInteger(day) && day >= 1 && day <= MONTH_DAYS[month - 1] ? day : 'invalid';
 }
 
 export type ParsedPlan = { ok: true; name: string; seasons: TariffSeasonInput[] } | { ok: false; problem: string };
@@ -208,6 +224,14 @@ export function parseManualDraft(draft: ManualPlanDraft): ParsedPlan {
   for (const season of draft.seasons) {
     const seasonName = season.name.trim();
     if (!seasonName) return { ok: false, problem: 'Enter a name for each season.' };
+    const fromDay = parseDay(season.fromDay, season.fromMonth);
+    if (fromDay === 'invalid') {
+      return { ok: false, problem: `Choose a start day from 1 to ${MONTH_DAYS[season.fromMonth - 1]} for ${seasonName}.` };
+    }
+    const toDay = parseDay(season.toDay, season.toMonth);
+    if (toDay === 'invalid') {
+      return { ok: false, problem: `Choose an end day from 1 to ${MONTH_DAYS[season.toMonth - 1]} for ${seasonName}.` };
+    }
     const weekday = parseWindows(season.weekday, `${seasonName} weekdays`);
     if (typeof weekday === 'string') return { ok: false, problem: weekday };
     const weekend = parseWindows(season.weekend, `${seasonName} weekends`);
@@ -215,7 +239,9 @@ export function parseManualDraft(draft: ManualPlanDraft): ParsedPlan {
     seasons.push({
       name: seasonName,
       fromMonth: season.fromMonth,
+      ...(fromDay !== null ? { fromDay } : {}),
       toMonth: season.toMonth,
+      ...(toDay !== null ? { toDay } : {}),
       weekdayPeriods: weekday,
       weekendPeriods: weekend,
     });

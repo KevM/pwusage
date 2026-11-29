@@ -197,7 +197,9 @@ describe('manual rates', () => {
         {
           name: 'Summer',
           fromMonth: 6,
+          fromDay: '',
           toMonth: 9,
+          toDay: '',
           weekday: [
             { touName: 'ON_PEAK', from: '16:00', to: '21:00', buy: '0.4', sell: '0.05' },
             { touName: 'OFF_PEAK', from: '21:00', to: '00:00', buy: '0.2', sell: '0.05' },
@@ -207,6 +209,32 @@ describe('manual rates', () => {
       ],
     });
     expect(Object.keys(draft)).not.toContain('effectiveFrom');
+  });
+
+  it('keeps mid-month season boundaries when copying and sending a plan', () => {
+    const window = { touName: 'OFF_PEAK' as const, fromHour: 0, fromMinute: 0, toHour: 24, toMinute: 0, buyRate: 0.2, sellRate: 0 };
+    const draft = manualDraftFromSeasons('Split', [
+      { name: 'Summer', fromMonth: 6, fromDay: 15, toMonth: 9, toDay: 14, weekdayPeriods: [window], weekendPeriods: [window] },
+      { name: 'Winter', fromMonth: 9, fromDay: 15, toMonth: 6, toDay: 14, weekdayPeriods: [window], weekendPeriods: [window] },
+    ]);
+    expect(draft.seasons.map(s => [s.fromDay, s.toDay])).toEqual([['15', '14'], ['15', '14']]);
+    const parsed = parseManualDraft(draft);
+    expect(parsed.ok && parsed.seasons.map(s => [s.fromMonth, s.fromDay, s.toMonth, s.toDay])).toEqual([
+      [6, 15, 9, 14],
+      [9, 15, 6, 14],
+    ]);
+  });
+
+  it('sends whole months when no day is given and rejects a day the month lacks', () => {
+    const draft = allDayManualDraft();
+    draft.name = 'Plan';
+    draft.seasons[0].weekday[0].buy = '0.2';
+    draft.seasons[0].weekend[0].buy = '0.2';
+    const parsed = parseManualDraft(draft);
+    expect(parsed.ok && 'fromDay' in parsed.seasons[0]).toBe(false);
+    draft.seasons[0].fromMonth = 2;
+    draft.seasons[0].fromDay = '30';
+    expect(parseManualDraft(draft)).toEqual({ ok: false, problem: 'Choose a start day from 1 to 29 for All Year.' });
   });
 
   it('builds a flat fixed comparison plan for every hour of the year', () => {
