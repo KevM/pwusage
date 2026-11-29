@@ -11,6 +11,9 @@ import type { DayAttribution } from './day-attribution';
 import {latestStoredSampleSql} from '../latest-stored-sample-sql';
 import { CompactHistoryReader } from './compact-history-reader';
 import { readMobileHistoryRevision } from '../mobile-history-revision';
+import { MemoryObjectStore } from '../history-archive/memory-object-store';
+import { packArchiveObject } from '../history-archive/archive-object';
+import { ArchiveReadError } from '../history-archive/object-store';
 
 const socket = process.env.COMPACT_HISTORY_TEST_SOCKET;
 const start = new Date('2026-01-01T06:00:00Z');
@@ -24,6 +27,7 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
     let admin: Pool;
     const database = `compact_history_test_${randomUUID().replaceAll('-','')}`;
     let store: CompactHistoryStore;
+    let archiveR2Sql = '';
     beforeAll(async () => {
         if (!socket || !/^\/(?:private\/)?tmp\/compact-energy-pg-[A-Za-z0-9-]+$/.test(socket)
             || (statSync(socket).mode & 0o777) !== 0o700) throw new Error('Unsafe integration socket');
@@ -76,7 +80,8 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
         }
         const archiveR2 = migrations.find(file => file.endsWith('_history_archive_r2.sql'));
         if (!archiveR2) throw new Error('Missing migration _history_archive_r2.sql');
-        for (let run = 0; run < 2; run++) await pool.query(readFileSync(new URL(archiveR2, migrationDir), 'utf8'));
+        archiveR2Sql = readFileSync(new URL(archiveR2, migrationDir), 'utf8');
+        for (let run = 0; run < 2; run++) await pool.query(archiveR2Sql);
         store = new CompactHistoryStore(pool,15000,async client=>{await client.query('SELECT 1');});
     });
     beforeEach(async () => {
@@ -459,6 +464,8 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
         // Simulate the pre-cleanup column on a populated table; only this flag goes.
         await pool.query('ALTER TABLE "EnergyDayArchive" ADD COLUMN raw_pruned boolean NOT NULL DEFAULT true');
         await pool.query(readFileSync(new URL('../../../db-migrations/20261027180001_drop_legacy_day_record_state.sql',import.meta.url),'utf8'));
+        // That older migration restores the pre-archive row check; later migrations replace it again.
+        await pool.query(archiveR2Sql);
         expect((await pool.query('SELECT * FROM "EnergyDayArchive"')).rows).toEqual(before);
         expect(await new CompactHistoryReader(store,'America/Chicago').getRawEnergyData('site',start,end)).toEqual(daySamples());
         expect((await store.readScalarSnapshot('site',start,end,{billing:true,coverage:true})).coverage[0].count).toBe(288);
@@ -664,6 +671,73 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             const second=await read(addDaysInSiteTimezone(first.at(-1)!.dayStart,1,tz),day(5),since,10);
             expect([...first,...second]).toEqual(unpaged);
             expect(starts(unpaged)).toEqual([0,1,2,3,4].map(n=>+day(n)));
+        });
+    });
+    describe('archived day payloads (R2 pointers)',()=>{
+        const tz='America/Chicago',day=(n:number)=>addDaysInSiteTimezone(start,n,tz);
+        const t0=new Date('2026-01-09T12:00:00Z');
+        const slots=(d:Date,solar:number)=>Array.from({length:288},(_,n)=>({site_id:'site',timestamp:new Date(+d+n*300000),tariff_id:1,tariff_schedule_id:2,
+            load_power:20+n%5,solar_power:solar+n%7,grid_power:10,battery_power:-2,battery_soc:n%12===0?50:null}));
+        const prefix='site/2026/01.bin';
+        /** Moves the stored payload of the given days into one packed object and points the rows at it. */
+        async function archive(objects:MemoryObjectStore,days:Date[],key=prefix){
+            const rows=(await pool.query<{day_start:Date;payload:Buffer;payload_checksum:string}>(
+                'SELECT day_start,payload,payload_checksum FROM "EnergyDayArchive" WHERE day_start=ANY($1::timestamptz[]) ORDER BY day_start',[days])).rows;
+            const {body,entries}=packArchiveObject(rows.map(r=>({dayStart:new Date(r.day_start),payload:r.payload,payloadChecksum:r.payload_checksum})));
+            await objects.put(key,body);
+            for(const e of entries)await pool.query(`UPDATE "EnergyDayArchive" SET payload=NULL,archive_bucket=$1,archive_object=$2,archive_offset=$3,archive_length=$4 WHERE day_start=$5`,
+                [objects.bucket,key,e.offset,e.length,e.dayStart]);
+        }
+        const seed=async()=>{for(const n of [0,1,2])await store.writeDay('site',day(n),slots(day(n),n+1),t0,jobOptions.now);};
+        const storeWith=(o:MemoryObjectStore|null)=>new CompactHistoryStore(pool,15000,undefined,o);
+        it('reads an archived day identically to its Postgres original',async()=>{
+            await seed();
+            const reader=new CompactHistoryReader(store,tz);
+            const before={raw:await reader.getRawEnergyData('site',day(0),day(3)),solar:await store.readSolarDays('site',day(0),day(3),null,10),
+                energy:await store.readEnergyDays('site',day(0),day(3),null,10),snap:await store.readSnapshot('site',day(0),day(3))};
+            const objects=new MemoryObjectStore('test-bucket');
+            await archive(objects,[day(0),day(1),day(2)]);
+            expect((await pool.query('SELECT count(*)::int AS n FROM "EnergyDayArchive" WHERE payload IS NULL')).rows[0].n).toBe(3);
+            const archived=storeWith(objects),areader=new CompactHistoryReader(archived,tz);
+            expect(await areader.getRawEnergyData('site',day(0),day(3))).toEqual(before.raw);
+            expect(await archived.readSolarDays('site',day(0),day(3),null,10)).toEqual(before.solar);
+            expect(await archived.readEnergyDays('site',day(0),day(3),null,10)).toEqual(before.energy);
+            expect(await archived.readSnapshot('site',day(0),day(3))).toEqual(before.snap);
+        });
+        it('reads an archived day through the partial-window snapshot paths and the latest fallbacks',async()=>{
+            await seed();
+            const objects=new MemoryObjectStore('test-bucket');
+            const mid=new Date(+day(1)+3600000*5);
+            const before={agg:await store.readAggregateSnapshot('site',mid,day(3)),
+                scalar:await store.readScalarSnapshot('site',mid,day(3),{billing:true,coverage:true}),
+                energy:await store.getLatestEnergyData('site',mid),soc:await store.getLatestBatterySoc('site',day(1),mid),ts:await store.getLatestTimestamp('site',mid)};
+            await archive(objects,[day(0),day(1),day(2)]);
+            const archived=storeWith(objects);
+            expect(await archived.readAggregateSnapshot('site',mid,day(3))).toEqual(before.agg);
+            expect(await archived.readScalarSnapshot('site',mid,day(3),{billing:true,coverage:true})).toEqual(before.scalar);
+            expect(await archived.getLatestEnergyData('site',mid)).toEqual(before.energy);
+            expect(await archived.getLatestBatterySoc('site',day(1),mid)).toEqual(before.soc);
+            expect(await archived.getLatestTimestamp('site',mid)).toEqual(before.ts);
+        });
+        it('never returns an archived day as empty',async()=>{
+            await seed();
+            const objects=new MemoryObjectStore('test-bucket');
+            await archive(objects,[day(1)]);
+            const rows=await storeWith(objects).readEnergyDays('site',day(0),day(3),null,10);
+            expect(rows.map(r=>r.samples.length)).toEqual([288,288,288]);
+            await expect(storeWith(null).readEnergyDays('site',day(0),day(3),null,10)).rejects.toBeInstanceOf(ArchiveReadError);
+            objects.failNext('getRange',new Error('r2 down'));
+            await expect(storeWith(objects).readEnergyDays('site',day(0),day(3),null,10)).rejects.toThrow();
+        });
+        it('does not hold a pooled connection while reading from the object store',async()=>{
+            await seed();
+            const objects=new MemoryObjectStore('test-bucket');
+            await archive(objects,[day(0),day(1),day(2)]);
+            let waiting=-1;
+            const real=objects.getRange.bind(objects);
+            objects.getRange=async(...a)=>{waiting=pool.totalCount-pool.idleCount;return real(...a);};
+            await storeWith(objects).readSnapshot('site',day(0),day(3));
+            expect(waiting).toBe(0);
         });
     });
 });
