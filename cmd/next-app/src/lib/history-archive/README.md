@@ -35,3 +35,29 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   post-commit call from account deletion and `purgeOrphanedSites`, which set
   `pwusage.archive_delete_now = 'on'` (transaction-local) before deleting the archive rows; it skips when
   R2 is unconfigured and logs, never throws, on failure.
+- `payload-resolver.ts` — `resolveArchivedPayloads` turns pointer columns (`POINTER_COLUMNS_SQL`) back
+  into payload bytes: inline rows pass through, archived rows are read by ranged GET (adjacent ranges
+  in one object within 4 KiB coalesce into one request) and checked against `payload_checksum`.
+- `heal-before-archive.ts` — `healMonthBeforeArchive` refetches a month's missing or open days from
+  Tesla before packing (giving up is recorded in `ArchiveHealAttempt`); `findReauthRefetchDays` and
+  `refetchReauthDays` retry given-up days once the site has re-authorized. `defaultHealDeps` wires the
+  real Tesla client and importer.
+- `run-archive-pass.ts` — `runArchivePass`, the one entry point for the cron and the manual script.
+  Order per pass: sweep tombstones, re-auth refetches, archive months (limit 20), then year roll-ups
+  (limit 5) when enabled. Stops at its time budget; a failing candidate is logged and skipped.
+
+Outside this folder:
+
+- `src/app/api/cron/archive-history/route.ts` — bearer-authenticated cron route; returns
+  `stopped: 'disabled'` unless `HISTORY_ARCHIVE_ENABLED` is on and R2 is configured. 40 s budget, 50 s
+  hard I/O deadline (Hobby 60 s cap).
+- `db-migrations/20261129100000_history_archive_r2.sql` — pointer columns on `EnergyDayArchive`,
+  `ArchiveHealAttempt`, `ArchiveTombstone` and the triggers that write tombstones.
+- `db-migrations/20261129100500_archive_history_cron.sql` — the pg_cron schedule for the route.
+- `scripts/archive-history.ts` — manual archive pass (`--site`, `--rollup`), ignores the enabled flag.
+- `scripts/measure-archive-latency.ts` — p50/p95 of a day, a month and a whole-object read for one key.
+- `scripts/copy-dev-archive-objects.ts` — Dev-copy step: copies referenced objects from the prod bucket
+  into the dev bucket, repoints rows and sweeps unreferenced dev keys.
+- `scripts/export-dev-site-months.sql` — hand-run prod export of one site's months for Dev loading.
+
+Why it is built this way: `DesignDecisions.md`, "Day-record archive in R2".

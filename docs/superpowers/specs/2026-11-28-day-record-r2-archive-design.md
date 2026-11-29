@@ -1,6 +1,6 @@
 # Day-record history archive on Cloudflare R2 — design
 
-Status: draft for approval (2026-11-28)
+Status: Approved (2026-11-28)
 
 ## Intent
 
