@@ -11,9 +11,8 @@
 -- were deleted in between.
 --
 -- Kept: the last 45 days (the window scripts/prune-dev-copy.sql keeps) for the
--- 5 sites with the most recent live status refresh, plus full history for
--- Harrison (the site used for live tests). A day record is kept when its day
--- starts inside the window (or belongs to Harrison).
+-- 5 sites with the most recent live status refresh plus Harrison (the site used
+-- for live tests). A day record is kept when its day starts inside the window.
 -- Columns come out in table order (SELECT *), which matches dev because dev's
 -- schema is restored from the same prod dump.
 \set ON_ERROR_STOP on
@@ -25,7 +24,7 @@ COPY (
     SELECT a.*
     FROM public."EnergyDayArchive" a
     WHERE a.site_id IN (:dev_sites)
-      AND (a.site_id = '2252268092126997' OR a.day_start >= now() - interval '45 days')
+      AND a.day_start >= now() - interval '45 days'
     ORDER BY a.site_id, a.day_start
 ) TO STDOUT WITH (FORMAT csv, HEADER true) \g dev-day-archive.csv
 
@@ -34,7 +33,7 @@ COPY (
     FROM public."EnergyDaySummary" s
     JOIN public."EnergyDayArchive" a USING (site_id, day_start, revision)
     WHERE a.site_id IN (:dev_sites)
-      AND (a.site_id = '2252268092126997' OR a.day_start >= now() - interval '45 days')
+      AND a.day_start >= now() - interval '45 days'
     ORDER BY s.site_id, s.day_start
 ) TO STDOUT WITH (FORMAT csv, HEADER true) \g dev-day-summary.csv
 
