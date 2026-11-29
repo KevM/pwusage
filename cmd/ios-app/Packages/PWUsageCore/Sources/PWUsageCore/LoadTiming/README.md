@@ -5,6 +5,8 @@ projections, and `SmartShiftEvaluator`, which picks the projection (solar foreca
 then flat). `SmartShiftDiagnostics` records a pass as JSON and replays it offline.
 `SiteJob`, `SiteJobsSnapshot` and `SiteJobRequest` are the wire model for the server's Jobs API
 (`/api/site/[id]/jobs`), mirroring the web's `SiteLoadProfile`.
+`JobsSyncState` holds the optimistic-sync rules (confirmed list, pending requests, rollback) and
+`SiteJobsSnapshot.applying` the local guess for each request; the app's store drives them.
 
 **App side**
 
