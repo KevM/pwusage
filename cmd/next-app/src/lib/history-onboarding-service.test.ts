@@ -9,6 +9,7 @@ import type { SiteSolarLayoutRow } from './solar-layout-repo';
 import type { SiteWithTariffs } from './db';
 import { TeslaRateLimitError } from './tesla-client';
 import { TeslaRefreshBackoffError } from './tesla-refresh-outcome';
+import { evaluateHistoryCheckpointWasm } from './solar-layout-wasm';
 
 function makeSite(overrides: Partial<SiteWithTariffs> = {}): SiteWithTariffs {
   return {
@@ -340,5 +341,58 @@ describe('history-onboarding-service', () => {
     expect(deps.createTeslaClientForSite).not.toHaveBeenCalled();
     expect(savedCalls[0].oldestChecked).toBe('2026-09-29'); // 60 days before 2026-11-28
     expect(deps.classifySolarDays).toHaveBeenCalledTimes(1);
+  });
+
+  describe('post-detection check judges the kept row', () => {
+    const plane = { azimuth: 180, tilt: 20, dcKwp: 6.4, effectiveKw: 6.0, azimuthRange90: [170, 190] as [number, number], tiltRange90: [15, 25] as [number, number] };
+    const keptRow = (confidence: 'high' | 'medium') =>
+      makeLayout({
+        status: 'detected',
+        result: { status: 'detected', confidence, reasons: [], planes: [plane], historyDays: 60, clearDays: 20 },
+      });
+
+    async function runWithKeptRow(
+      kept: SiteSolarLayoutRow,
+      detection: Awaited<ReturnType<NonNullable<OnboardingServiceDeps['detectSolarLayout']>>>,
+    ) {
+      const { deps, savedCalls } = makeDeps({
+        detectSolarLayout: vi.fn().mockResolvedValue(detection),
+        solarLayoutRepo: {
+          getBySiteId: vi.fn().mockResolvedValue(makeLayout()),
+          saveDetectionResult: vi.fn().mockResolvedValue(kept),
+          saveDetectionFailure: vi.fn().mockResolvedValue(kept),
+        },
+        classifySolarDays: vi.fn().mockResolvedValue({ days: {}, clearDays: 5, producingDays: 10 }),
+        // The pre-detection check says detection is due; the post-detection check is the real one.
+        evaluateCheckpoint: vi
+          .fn()
+          .mockResolvedValueOnce({ sortDue: false, detectionDue: true, reachedTargets: ['clear15'], finishReason: null })
+          .mockImplementation(evaluateHistoryCheckpointWasm),
+      });
+      vi.mocked(deps.onboardingRepo!.claimLease).mockResolvedValueOnce(
+        makeOnboarding({ status: 'running', lockId: 'lock-1', checkedUntil: '2026-11-28', oldestChecked: '2026-10-02' }),
+      );
+      await runOnboardingStepForSite('site-1', { deps });
+      return savedCalls[0];
+    }
+
+    it('keeps improving when a usable medium layout survives a failed detection', async () => {
+      const saved = await runWithKeptRow(keptRow('medium'), {
+        result: { status: 'failed', reasons: [], planes: [], historyDays: 14, clearDays: 5 },
+        forecastLayout: null,
+        historyOutlook: 'moreHistoryMayHelp',
+      } as never);
+      expect(saved.status).toBe('active');
+      expect(saved.finishReason ?? null).toBeNull();
+    });
+
+    it('finishes layout_found when the kept row is high', async () => {
+      const saved = await runWithKeptRow(keptRow('high'), {
+        result: { status: 'detected', confidence: 'medium', reasons: [], planes: [plane], historyDays: 14, clearDays: 5 },
+        forecastLayout: { confidence: 'medium' },
+        historyOutlook: 'moreHistoryMayHelp',
+      } as never);
+      expect(saved.finishReason).toBe('layout_found');
+    });
   });
 });
