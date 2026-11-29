@@ -1,6 +1,6 @@
 import Foundation
 
-/// Open-Meteo for the server-detected layout. Owns transport, conversion and the
+/// Open-Meteo for the site layout. Owns transport, conversion and the
 /// device-wide request ledger; caching is the shared automatic-provider cache.
 public actor OpenMeteoProvider: SolarForecastProviding {
     nonisolated public let descriptor = OpenMeteoProvider.sourceDescriptor
@@ -53,7 +53,7 @@ public actor OpenMeteoProvider: SolarForecastProviding {
 
     public func configuration(for request: SolarForecastRequest) async -> SolarForecastConfiguration {
         guard let location = request.location, location.isValid, let layout = request.layout,
-              (1 ... 3).contains(layout.planes.count), layout.planes.allSatisfy(\.isValid) else {
+              layout.hasValidPlaneCount, layout.planes.allSatisfy(\.isValid) else {
             return SolarForecastConfiguration(readiness: .notConfigured, fingerprint: "", cacheRevision: "")
         }
         // Use the actual geometry, not rounded integer angles.
@@ -66,8 +66,9 @@ public actor OpenMeteoProvider: SolarForecastProviding {
             planes.joined(separator: ";"), layout.acClipKw.map { String($0) } ?? "none",
             request.siteTimeZone.identifier])
         let detected = layout.detectedAt.map { String($0.timeIntervalSince1970) } ?? "none"
+        let revision = layout.isManual ? "manual@\(detected)" : detected
         return SolarForecastConfiguration(
-            readiness: .ready, fingerprint: fingerprint, cacheRevision: "\(fingerprint)@\(detected)"
+            readiness: .ready, fingerprint: fingerprint, cacheRevision: "\(fingerprint)@\(revision)"
         )
     }
 
@@ -221,7 +222,8 @@ public actor OpenMeteoProvider: SolarForecastProviding {
             try Task.checkCancellation()
             let weather = try await client.forecast(location: location)
             let intervals = try weather.intervals(
-                layout: layout, location: location, window: request.window, siteTimeZone: request.siteTimeZone)
+                layout: layout, location: location, window: request.window,
+                siteTimeZone: SiteTimeZone(request.siteTimeZone), retainingAdjacentDays: true)
             try Task.checkCancellation()
             let now = clock.now()
             guard fetchGeneration == generation, revisions[request.scope] == configuration.cacheRevision else {

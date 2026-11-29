@@ -48,11 +48,8 @@ extension PWUsageAppModel {
                 .validating(siteID: siteID, now: now)
             let hours = (try? await solarHistory.hourlyActuals(scope: scope, now: now)) ?? []
             guard isCurrent(), let zone = TimeZone(identifier: context.site.timezone) else { return false }
-            var calendar = Calendar(identifier: .gregorian)
-            calendar.timeZone = zone
-            guard let end = calendar.date(byAdding: .day, value: 2, to: calendar.startOfDay(for: now)), end > now else {
-                return false
-            }
+            let end = SiteTimeZone(zone).startOfDay(addingDays: 2, to: now)
+            guard end > now else { return false }
             let request = SolarForecastRequest(
                 scope: scope, siteTimeZone: zone, window: DateInterval(start: now, end: end),
                 manual: false, layout: layout, location: location, automaticOnly: true

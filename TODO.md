@@ -143,6 +143,7 @@ The server is again the one place for a site's home location, layout and onboard
 
 - [ ] **Server solar setup (b), iOS read/write and upload:** wire types and mapping, the server layout cache, writes through the routes, upload ledger, reveal ack, server-driven progress, iCloud sync stopped except one-time read, copy and demo fixtures.
 - [ ] **Server solar setup, before (b) ships:** in `history-onboarding-service.ts`, the check after a detection reads the raw detection output, not the row it kept. So a site whose uploaded medium layout was kept can finish `detector_needs_other_action` and stop improving toward high. Feed the kept row's result into that check. Also parked: an imported row's `attempted_at`/`detected_at` describe the upload time, and a step already running can race the import's reactivation (only sites that already have rows).
+- [ ] **Verify forecasts after the item 2 upgrade:** once iOS reads and imports shared setup, upgrade a signed-in phone with a saved layout and confirm the first on-device forecast. Change the layout through the web and confirm that the next iOS lookup drops the previous batch. The [forecast parity notes](docs/plans/2026-11-29-ios-web-solar-forecast-parity.md) cover matched inputs and the verified request paths (2026-11-29, `fix/ios-web-solar-forecast-parity`).
 - [ ] **Server solar setup (c), remove on-device detection and onboarding:** the spec's section 6 deletions, Periphery clean.
 - [ ] **Server solar setup (d), remove CloudKit (later release):** code, entitlement and local layout files.
 

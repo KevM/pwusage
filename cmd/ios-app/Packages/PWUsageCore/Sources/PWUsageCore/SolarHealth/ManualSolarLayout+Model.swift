@@ -55,22 +55,41 @@ extension ManualSolarLayout {
     public func solarLayout(detected: DetectedSolarLayout?, on date: Date, detectedAt: Date?) -> SolarLayout? {
         let installed = installedSystems(on: date)
         let fallback = detected?.planes.max { $0.dcKwp < $1.dcKwp }
-        var planes: [SolarLayoutPlane] = []
-        for face in installed.flatMap(\.faces) {
-            guard let azimuth = face.azimuthDegrees ?? fallback?.azimuth,
-                  let tilt = face.tiltDegrees ?? fallback?.tilt else { return nil }
-            planes.append(SolarLayoutPlane(azimuth: azimuth, tilt: tilt, dcKwp: face.nameplateKw))
+        guard let planes = Self.planes(for: installed, azimuth: fallback?.azimuth, tilt: fallback?.tilt) else {
+            return nil
         }
-        guard !planes.isEmpty, planes.allSatisfy(\.isValid) else { return nil }
         return SolarLayout(
             planes: planes, acClipKw: acClipKw(of: installed, fallback: detected?.acClipKw),
             confidence: .high, detectedAt: detectedAt, isManual: true)
     }
 
-    /// Ratings add up only when every installed system has one; a partial sum would clip too early.
-    private func acClipKw(of installed: [ManualSolarSystem], fallback: Double?) -> Double? {
-        let ratings = installed.compactMap(\.inverterAcKw).filter { $0 > 0 }
-        guard !installed.isEmpty, ratings.count == installed.count else { return fallback }
+    /// Uses every configured system for the operational forecast. Install dates affect Solar Health's
+    /// historical reference. The default geometry and inverter treatment match the web forecast.
+    func forecastLayout(detected: DetectedSolarLayout?, manualSetAt: Date?) -> SolarLayout? {
+        let fallback = detected?.planes.max { $0.dcKwp < $1.dcKwp }
+        guard let planes = Self.planes(for: systems, azimuth: fallback?.azimuth ?? 180, tilt: fallback?.tilt ?? 20)
+        else { return nil }
+        return SolarLayout(
+            planes: planes, acClipKw: acClipKw(of: systems, fallback: nil),
+            confidence: .high, detectedAt: manualSetAt, isManual: true)
+    }
+
+    private static func planes(
+        for systems: [ManualSolarSystem], azimuth defaultAzimuth: Double?, tilt defaultTilt: Double?
+    ) -> [SolarLayoutPlane]? {
+        var planes: [SolarLayoutPlane] = []
+        for face in systems.flatMap(\.faces) {
+            guard let azimuth = face.azimuthDegrees ?? defaultAzimuth,
+                  let tilt = face.tiltDegrees ?? defaultTilt else { return nil }
+            planes.append(SolarLayoutPlane(azimuth: azimuth, tilt: tilt, dcKwp: face.nameplateKw))
+        }
+        return !planes.isEmpty && planes.allSatisfy(\.isValid) ? planes : nil
+    }
+
+    /// Ratings add up only when every included system has one; a partial sum would clip too early.
+    private func acClipKw(of systems: [ManualSolarSystem], fallback: Double?) -> Double? {
+        let ratings = systems.compactMap(\.inverterAcKw).filter { $0.isFinite && $0 > 0 }
+        guard !systems.isEmpty, ratings.count == systems.count else { return fallback }
         return ratings.reduce(0, +)
     }
 }

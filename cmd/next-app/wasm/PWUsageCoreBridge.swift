@@ -436,6 +436,7 @@ private struct OpenMeteoForecastRequest: Decodable {
     let windowStart: Date
     let windowEnd: Date
     let siteTimeZone: SiteTimeZonePayload
+    let retainingAdjacentDays: Bool?
 }
 
 private struct OpenMeteoForecastResponse: Encodable {
@@ -458,7 +459,8 @@ func solarForecastOpenMeteo(
             layout: req.layout,
             location: req.location,
             window: window,
-            siteTimeZone: req.siteTimeZone.siteTimeZone
+            siteTimeZone: req.siteTimeZone.siteTimeZone,
+            retainingAdjacentDays: req.retainingAdjacentDays ?? false
         )
         return OpenMeteoForecastResponse(intervals: intervals)
     }

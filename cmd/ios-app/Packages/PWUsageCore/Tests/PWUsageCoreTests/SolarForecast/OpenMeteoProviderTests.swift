@@ -5,9 +5,9 @@ import Testing
 @Suite("Open-Meteo automatic provider")
 struct OpenMeteoProviderTests {
     @Test func oneWeatherRequestForAllPlanesAndFreshCache() async throws {
-        let now = SolarProviderFixture.date("2026-10-28 09:00:00")
+        let now = SolarProviderFixture.date("2026-10-28 23:45:00")
         let start = SolarProviderFixture.date("2026-10-28 00:00:00", in: .gmt)
-        let transport = OpenMeteoTestTransport(body: try OpenMeteoFixture.body(start: start))
+        let transport = OpenMeteoTestTransport(body: try OpenMeteoFixture.body(start: start, hours: 144))
         let clock = MutableSolarClock(now)
         let provider = OpenMeteoProvider(
             client: OpenMeteoClient(transport: transport),
@@ -21,21 +21,63 @@ struct OpenMeteoProviderTests {
         #expect(first.outcome == .refreshed)
         #expect(first.batch?.providerID == .openMeteo)
         #expect(await provider.refresh(request).outcome == .fresh)
+        clock.advance(by: 1800)
+        let afterMidnight = SolarProviderFixture.request(now: clock.now(), layout: layout)
+        #expect(await provider.refresh(afterMidnight).outcome == .fresh)
         #expect(await transport.requests.count == 1)
+    }
+
+    @Test("A changed manual layout bypasses a fresh cache and reuses the new batch on the next automatic refresh")
+    func manualLayoutRevision() async throws {
+        let now = SolarProviderFixture.date("2026-10-28 09:00:00")
+        let start = SolarProviderFixture.date("2026-10-27 00:00:00", in: .gmt)
+        let body = try OpenMeteoFixture.body(start: start, hours: 144)
+        let harness = OpenMeteoHarness(clock: MutableSolarClock(now), body: body)
+        let record = SolarLayoutRecord(
+            location: SolarProviderFixture.location, manualLayout: ManualSolarLayoutFixtures.layout()
+        )
+        guard case .enabled(let location?, let layout?, nil) = record.response(historyEnabled: true) else {
+            Issue.record("Expected the saved manual layout to be forecastable without a detection")
+            return
+        }
+        #expect(layout.isManual)
+        #expect(layout.planes.count == 8)
+        #expect(layout.planes[2].azimuth == 180)
+        #expect(layout.planes[2].tilt == 20)
+        #expect(layout.acClipKw == nil)
+        let request = SolarProviderFixture.request(now: now, layout: layout, location: location)
+        let first = await harness.provider.refresh(request)
+        #expect(first.outcome == .refreshed)
+
+        var saved = record
+        saved.manualSetAt = now
+        guard case .enabled(_, let updated?, nil) = saved.response(historyEnabled: true) else {
+            Issue.record("Expected the edited manual layout to remain forecastable")
+            return
+        }
+        let changed = SolarProviderFixture.request(now: now, layout: updated, location: location)
+        #expect(await harness.provider.cachedForecast(for: changed) == nil)
+        let second = await harness.provider.refresh(changed)
+        #expect(second.outcome == .refreshed)
+        #expect(first.batch?.fingerprint == second.batch?.fingerprint)
+        #expect(first.batch?.cacheRevision != second.batch?.cacheRevision)
+        #expect(await harness.provider.refresh(changed).outcome == .fresh)
+        #expect(await harness.transport.requests.count == 2)
     }
 
     @Test func rateLimitDefersNextAttempt() async throws {
         let now = SolarProviderFixture.date("2026-10-28 09:00:00")
         let clock = MutableSolarClock(now)
-        let transport = OpenMeteoTestTransport(body: Data(), status: 429)
+        let transport = OpenMeteoTestTransport(body: Data(), status: 429, headers: ["Retry-After": "120"])
         let provider = OpenMeteoProvider(
             client: OpenMeteoClient(transport: transport, clock: clock),
             ledger: SolarForecastRequestLedger(file: InMemorySolarFile(), clock: clock),
             cache: SolarForecastAutomaticCache(file: InMemorySolarFile()), clock: clock)
         let request = SolarProviderFixture.request(now: now)
-        let expected = SolarForecastRefreshOutcome.deferred(until: now.addingTimeInterval(3600))
+        let expected = SolarForecastRefreshOutcome.deferred(until: now.addingTimeInterval(120))
         #expect(await provider.refresh(request).outcome == expected)
-        #expect(await provider.refresh(request).outcome == expected)
+        let manualRetry = SolarProviderFixture.request(now: now, manual: true)
+        #expect(await provider.refresh(manualRetry).outcome == expected)
         #expect(await transport.requests.count == 1)
     }
 
@@ -165,8 +207,8 @@ struct OpenMeteoProviderTests {
     @Test("Elapsed intervals support projection but cannot become same-day forecast training")
     func retainedElapsedHoursDoNotTrainCorrection() async throws {
         let now = SolarProviderFixture.date("2026-10-28 09:04:00")
-        let start = SolarProviderFixture.date("2026-10-28 00:00:00", in: .gmt)
-        let transport = OpenMeteoTestTransport(body: try OpenMeteoFixture.body(start: start))
+        let start = SolarProviderFixture.date("2026-10-27 00:00:00", in: .gmt)
+        let transport = OpenMeteoTestTransport(body: try OpenMeteoFixture.body(start: start, hours: 144))
         let clock = MutableSolarClock(now)
         let provider = OpenMeteoProvider(
             client: OpenMeteoClient(transport: transport),
@@ -176,7 +218,7 @@ struct OpenMeteoProviderTests {
         let result = await provider.refresh(request)
         let batch = try #require(result.batch)
         let dayStart = SolarProviderFixture.date("2026-10-28 00:00:00")
-        #expect(batch.coverage.start == dayStart.addingTimeInterval(-3600))
+        #expect(batch.coverage.start == SolarProviderFixture.date("2026-10-27 00:00:00").addingTimeInterval(-3600))
         let history = SolarForecastHistory(file: InMemorySolarFile(), clock: clock)
         let identity = SolarForecastHistoryIdentity(
             accountScopeID: request.scope.accountScopeID, siteID: request.scope.siteID,

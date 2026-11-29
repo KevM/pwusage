@@ -7,15 +7,19 @@ actor OpenMeteoTestTransport: OpenMeteoTransport {
     let body: Data
     let status: Int
     let host: String
-    init(body: Data, status: Int = 200, host: String = "api.open-meteo.com") {
+    let headers: [String: String]?
+    init(body: Data, status: Int = 200, host: String = "api.open-meteo.com", headers: [String: String]? = nil) {
         self.body = body
         self.status = status
         self.host = host
+        self.headers = headers
     }
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
         requests.append(request)
         let url = try #require(URL(string: "https://\(host)/v1/forecast"))
-        let response = try #require(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil))
+        let response = try #require(HTTPURLResponse(
+            url: url, statusCode: status, httpVersion: nil, headerFields: headers
+        ))
         return (body, response)
     }
 }
@@ -71,6 +75,14 @@ struct OpenMeteoClientTests {
         let components = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
         #expect(components.queryItems?.contains(URLQueryItem(name: "timeformat", value: "unixtime")) == true)
         #expect(components.queryItems?.contains(where: { $0.name == "tilt" || $0.name == "azimuth" }) == false)
+    }
+
+    @Test("Weather request covers yesterday through the third site-local midnight at either UTC date boundary")
+    func requestsEnoughUTCDays() throws {
+        let url = try #require(OpenMeteoClient.url(location: SolarProviderFixture.location))
+        let parts = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        #expect(parts.queryItems?.first { $0.name == "past_days" }?.value == "2")
+        #expect(parts.queryItems?.first { $0.name == "forecast_days" }?.value == "4")
     }
 
     @Test func radiationBelongsToPrecedingHour() async throws {
