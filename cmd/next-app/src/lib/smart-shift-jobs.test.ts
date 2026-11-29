@@ -3,6 +3,7 @@ import {
     applyCarChargeQuickEdit,
     DEFAULT_CAR_DURATION_HOURS,
     DEFAULT_CAR_ENERGY_KWH,
+    JOB_TEMPLATES,
     snapCarCharge,
     stepDownCarCharge,
     stepUpCarCharge,
@@ -96,5 +97,16 @@ describe('smart-shift-jobs validation & car charge steps', () => {
         });
         expect(full.energyKwh).toBe(DEFAULT_CAR_ENERGY_KWH);
         expect(full.durationHours).toBe(DEFAULT_CAR_DURATION_HOURS);
+    });
+
+    it('uses the same SF Symbol glyph names as the iOS templates', () => {
+        expect(JOB_TEMPLATES.map(t => [t.id, t.symbol, t.draft.symbol])).toEqual([
+            ['ev', 'car.fill', 'car.fill'],
+            ['dishwasher', 'dishwasher.fill', 'dishwasher.fill'],
+            ['washer', 'washer.fill', 'washer.fill'],
+            ['dryer', 'dryer.fill', 'dryer.fill'],
+            ['washer-dryer-combo', 'washer.fill', 'washer.fill'],
+            ['custom', 'slider.horizontal.3', 'slider.horizontal.3'],
+        ]);
     });
 });
