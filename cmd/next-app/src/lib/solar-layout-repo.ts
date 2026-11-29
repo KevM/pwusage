@@ -657,6 +657,104 @@ export class SolarLayoutRepo {
     return mapRow(res.rows[0]);
   }
 
+  /**
+   * Merges a phone's one-time solar setup into the server row without ever
+   * overwriting what the server already has. Each group (location, manual
+   * layout, result) is applied independently; `updated_at` and the forecast
+   * cache only change when at least one group is applied. The empty-row insert
+   * followed by `FOR UPDATE` serializes concurrent uploads for a site.
+   */
+  async importSetup(
+    siteId: string,
+    upload: SolarSetupUpload,
+    now: Date = new Date(),
+  ): Promise<{
+    row: SiteSolarLayoutRow;
+    applied: { location: boolean; manualLayout: boolean; result: boolean };
+  }> {
+    const client = await this.db.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO "SiteSolarLayout" (site_id, status) VALUES ($1, 'pending') ON CONFLICT (site_id) DO NOTHING`,
+        [siteId],
+      );
+      const locked = await client.query<RawSolarLayoutRow>(
+        'SELECT * FROM "SiteSolarLayout" WHERE site_id = $1 FOR UPDATE',
+        [siteId],
+      );
+      const current = mapRow(locked.rows[0]);
+
+      const applyLocation = current.latitude === null && upload.location !== undefined;
+      const applyManual =
+        current.manualLayout === null && current.manualSetAt === null && upload.manualLayout !== undefined;
+
+      const lat = applyLocation ? roundCoord(upload.location!.latitude) : current.latitude;
+      const lon = applyLocation ? roundCoord(upload.location!.longitude) : current.longitude;
+
+      const incoming = upload.result;
+      const applyResult =
+        incoming !== undefined &&
+        (current.result === null || current.status !== 'detected') &&
+        lat !== null &&
+        lon !== null &&
+        roundCoord(lat) === roundCoord(incoming.resultLatitude) &&
+        roundCoord(lon) === roundCoord(incoming.resultLongitude) &&
+        incoming.detectorVersion === CURRENT_SOLAR_DETECTOR_VERSION;
+
+      let row = current;
+      if (applyLocation || applyManual || applyResult) {
+        const updated = await client.query<RawSolarLayoutRow>(
+          `UPDATE "SiteSolarLayout"
+           SET latitude = CASE WHEN $2 THEN $3::numeric ELSE latitude END,
+               longitude = CASE WHEN $2 THEN $4::numeric ELSE longitude END,
+               location_source = CASE WHEN $2 THEN $5 ELSE location_source END,
+               location_set_at = CASE WHEN $2 THEN $1::timestamptz ELSE location_set_at END,
+               manual_layout = CASE WHEN $6 THEN $7::jsonb ELSE manual_layout END,
+               manual_set_at = CASE WHEN $6 THEN $1::timestamptz ELSE manual_set_at END,
+               result = CASE WHEN $8 THEN $9::jsonb ELSE result END,
+               status = CASE WHEN $8 THEN $10 ELSE status END,
+               detected_at = CASE WHEN $8 THEN $11::timestamptz ELSE detected_at END,
+               attempted_at = CASE WHEN $8 THEN $1::timestamptz ELSE attempted_at END,
+               detector_version = CASE WHEN $8 THEN $12::smallint ELSE detector_version END,
+               result_latitude = CASE WHEN $8 THEN $13::numeric ELSE result_latitude END,
+               result_longitude = CASE WHEN $8 THEN $14::numeric ELSE result_longitude END,
+               result_location_source = CASE WHEN $8 THEN $15 ELSE result_location_source END,
+               updated_at = $1::timestamptz
+           WHERE site_id = $16
+           RETURNING *`,
+          [
+            now,
+            applyLocation,
+            applyLocation ? lat : null,
+            applyLocation ? lon : null,
+            applyLocation ? upload.location!.source : null,
+            applyManual,
+            applyManual ? JSON.stringify(upload.manualLayout) : null,
+            applyResult,
+            applyResult ? JSON.stringify(incoming!.result) : null,
+            applyResult ? incoming!.result.status : null,
+            applyResult ? incoming!.detectedAt : null,
+            applyResult ? incoming!.detectorVersion : null,
+            applyResult ? roundCoord(incoming!.resultLatitude) : null,
+            applyResult ? roundCoord(incoming!.resultLongitude) : null,
+            applyResult ? incoming!.resultLocationSource : null,
+            siteId,
+          ],
+        );
+        row = mapRow(updated.rows[0]);
+        await client.query('DELETE FROM "SolarForecastCache" WHERE site_id = $1', [siteId]);
+      }
+      await client.query('COMMIT');
+      return { row, applied: { location: applyLocation, manualLayout: applyManual, result: applyResult } };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async acknowledgeReveal(siteId: string): Promise<void> {
     await this.db.query(
       `UPDATE "SiteSolarLayout"

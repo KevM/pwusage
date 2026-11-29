@@ -5,10 +5,15 @@ import { createActivityTestDatabase, safeActivityTestSocket as safeSocket } from
 
 const local = vi.hoisted(() => ({ pool: undefined as unknown as Pool }));
 vi.mock('./db', () => ({
-  pool: { query: (...args: unknown[]) => Reflect.apply(local.pool.query, local.pool, args) },
+  pool: {
+    query: (...args: unknown[]) => Reflect.apply(local.pool.query, local.pool, args),
+    connect: () => local.pool.connect(),
+  },
 }));
 
 import { HistoryOnboardingRepo } from './history-onboarding-repo';
+import { SolarLayoutRepo, type SolarSetupUpload } from './solar-layout-repo';
+import type { DetectedSolarLayoutDTO } from './solar-layout-wasm';
 
 describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration (isolated PostgreSQL)', () => {
   let pool: Pool;
@@ -48,6 +53,8 @@ describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration 
     const sql = await readFile(`db-migrations/${migration}`, 'utf8');
     await pool.query(sql);
     await pool.query(sql); // idempotent
+    // importSetup invalidates the forecast cache; only its key column matters here.
+    await pool.query('CREATE TABLE IF NOT EXISTS "SolarForecastCache" (site_id text PRIMARY KEY)');
   });
 
   afterAll(async () => {
@@ -55,7 +62,7 @@ describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration 
   });
 
   beforeEach(async () => {
-    await pool.query('TRUNCATE "SiteHistoryOnboarding", "SiteSolarLayout", net.calls');
+    await pool.query('TRUNCATE "SiteHistoryOnboarding", "SiteSolarLayout", "SolarForecastCache", net.calls');
     await pool.query(`UPDATE "User" SET tesla_history_retry_after = NULL, is_active = true, auth_status = 'active', tesla_refresh_state = 'ready' WHERE id = 'u1'`);
   });
 
@@ -210,6 +217,149 @@ describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration 
       expect(await new HistoryOnboardingRepo().reactivateForLocationChange('s1', { layoutCleared: false })).toBe(true);
 
       expect(await read()).toMatchObject({ status: 'active', finish_reason: null });
+    });
+  });
+
+  describe('importSetup', () => {
+    const detected: DetectedSolarLayoutDTO = {
+      status: 'detected',
+      confidence: 'high',
+      reasons: [],
+      planes: [],
+      historyDays: 120,
+      clearDays: 40,
+    };
+    const manualLayout = {
+      systems: [{ id: 'sys-1', faces: [{ id: 'face-1', panelCount: 10, panelWatts: 400 }] }],
+    };
+    const resultAt = (latitude: number, longitude: number, detectorVersion = 2): NonNullable<SolarSetupUpload['result']> => ({
+      result: detected,
+      detectedAt: new Date('2026-11-20T12:00:00Z'),
+      detectorVersion,
+      resultLatitude: latitude,
+      resultLongitude: longitude,
+      resultLocationSource: 'device',
+    });
+    const full: SolarSetupUpload = {
+      location: { latitude: 45.52, longitude: -122.68, source: 'device' },
+      manualLayout,
+      result: resultAt(45.52, -122.68),
+    };
+    const now = new Date('2026-11-29T10:00:00Z');
+    const repo = () => new SolarLayoutRepo();
+    const seed = (columns: string, values: string) =>
+      pool.query(`INSERT INTO "SiteSolarLayout" (site_id, ${columns}) VALUES ('s1', ${values})`);
+
+    it('applies everything to an empty site', async () => {
+      const { row, applied } = await repo().importSetup('s1', full, now);
+
+      expect(applied).toEqual({ location: true, manualLayout: true, result: true });
+      expect(row).toMatchObject({
+        latitude: 45.52,
+        longitude: -122.68,
+        locationSource: 'device',
+        manualLayout,
+        status: 'detected',
+        detectorVersion: 2,
+        resultLatitude: 45.52,
+        resultLongitude: -122.68,
+        resultLocationSource: 'device',
+        revealOwed: false,
+      });
+      expect(row.locationSetAt).toEqual(now);
+      expect(row.manualSetAt).toEqual(now);
+      expect(row.detectedAt).toEqual(new Date('2026-11-20T12:00:00Z'));
+      expect(row.result).toEqual(detected);
+    });
+
+    it('server location wins', async () => {
+      await seed('latitude, longitude, location_source, location_set_at', `45.52, -122.68, 'map', now()`);
+
+      const { row, applied } = await repo().importSetup(
+        's1',
+        { location: { latitude: 40, longitude: -100, source: 'device' } },
+        now,
+      );
+
+      expect(applied.location).toBe(false);
+      expect(row).toMatchObject({ latitude: 45.52, longitude: -122.68, locationSource: 'map' });
+    });
+
+    it("result accepted when its location rounds to the server's", async () => {
+      await seed('latitude, longitude, location_source, location_set_at', `45.52, -122.68, 'map', now()`);
+
+      const { applied, row } = await repo().importSetup('s1', { result: resultAt(45.523, -122.684) }, now);
+
+      expect(applied.result).toBe(true);
+      expect(row.status).toBe('detected');
+      expect(row.resultLatitude).toBe(45.52);
+    });
+
+    it('result rejected for a different location', async () => {
+      await seed('latitude, longitude, location_source, location_set_at', `45.52, -122.68, 'map', now()`);
+
+      const { applied, row } = await repo().importSetup('s1', { result: resultAt(40, -100) }, now);
+
+      expect(applied.result).toBe(false);
+      expect(row).toMatchObject({ result: null, status: 'pending', detectorVersion: null, resultLatitude: null });
+    });
+
+    it('result rejected for detector version 1', async () => {
+      const { applied, row } = await repo().importSetup(
+        's1',
+        { location: full.location, result: resultAt(45.52, -122.68, 1) },
+        now,
+      );
+
+      expect(applied).toEqual({ location: true, manualLayout: false, result: false });
+      expect(row).toMatchObject({ result: null, status: 'pending', detectorVersion: null });
+    });
+
+    it('result not applied over an existing detected result', async () => {
+      await seed(
+        `latitude, longitude, location_source, location_set_at, result, status, detector_version, result_latitude, result_longitude, result_location_source`,
+        `45.52, -122.68, 'map', now(), '{"status":"detected","planes":[],"reasons":[],"historyDays":1,"clearDays":1}'::jsonb, 'detected', 2, 45.52, -122.68, 'map'`,
+      );
+
+      const { applied, row } = await repo().importSetup('s1', { result: resultAt(45.52, -122.68) }, now);
+
+      expect(applied.result).toBe(false);
+      expect(row.resultLocationSource).toBe('map');
+      expect(row.result).toMatchObject({ historyDays: 1 });
+    });
+
+    it('cleared manual layout is not restored', async () => {
+      await seed('manual_layout, manual_set_at', `NULL, now()`);
+
+      const { applied, row } = await repo().importSetup('s1', { manualLayout }, now);
+
+      expect(applied.manualLayout).toBe(false);
+      expect(row.manualLayout).toBeNull();
+    });
+
+    it('uploaded result never owes a reveal', async () => {
+      const { row } = await repo().importSetup('s1', full, now);
+
+      expect(row.revealOwed).toBe(false);
+    });
+
+    it('retry is a no-op', async () => {
+      const first = await repo().importSetup('s1', full, now);
+      const second = await repo().importSetup('s1', full, new Date('2026-11-29T11:00:00Z'));
+
+      expect(second.applied).toEqual({ location: false, manualLayout: false, result: false });
+      expect(second.row.updatedAt).toEqual(first.row.updatedAt);
+    });
+
+    it('concurrent uploads pick one location', async () => {
+      const [a, b] = await Promise.all([
+        repo().importSetup('s1', { location: { latitude: 45.52, longitude: -122.68, source: 'device' } }, now),
+        repo().importSetup('s1', { location: { latitude: 40, longitude: -100, source: 'map' } }, now),
+      ]);
+
+      expect(a.row.latitude).toBe(b.row.latitude);
+      expect(a.row.longitude).toBe(b.row.longitude);
+      expect([a.applied.location, b.applied.location].filter(Boolean)).toHaveLength(1);
     });
   });
 });
