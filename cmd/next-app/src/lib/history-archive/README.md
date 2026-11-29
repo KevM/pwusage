@@ -12,3 +12,8 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
 - `config.ts` — env switches: `HISTORY_ARCHIVE_ENABLED`, `HISTORY_ARCHIVE_KEY_PREFIX` (`dev/` in
   Dev/beta), `HISTORY_ARCHIVE_SITE_IDS`, `HISTORY_ARCHIVE_YEAR_ROLLUP`, and the `R2_*` credentials
   read by `objectStoreFromEnv()` (null when any is missing).
+- `archive-object.ts` — pure pack format (no I/O). An object is `[payload_0 … payload_n][index JSON]
+  [footer]`; the index is `[{"d": ISO dayStart, "o": offset, "l": length, "c": sha256 hex}]` and the
+  16-byte footer is `PWHA` + u32 BE version (1) + u32 BE index offset + u32 BE index length. Readers
+  fetch the footer, then the index, then one day by ranged GET. Days must be strictly ascending.
+  Also builds keys (`monthKey`, `yearKey`, optional `.{rev}` suffix from `newRevisionSuffix()`).
