@@ -24,7 +24,6 @@ struct LoadTimingView: View {
     /// True while Retry's fetch runs, so the button can't start a second one.
     @State var isRetrying = false
     @State var detailsSnapshot: SmartShiftDetailsSnapshot?
-    @State var exploredProfileID: String?
     /// Bumped when the comparison goes stale on its own (see `nextRefresh`), to run a body pass.
     @State var staleRefreshes = 0
     /// False once the verdict headline scrolls away, which moves it into the bar under the title.
@@ -38,13 +37,12 @@ struct LoadTimingView: View {
     /// body pass only has it built once, like the `StateObject` it feeds.
     init(
         coordinator: DashboardCoordinator, site: MobileSite, isSelected: Bool = true,
-        profileStore: @autoclosure @escaping () -> LoadProfileStore, initialExploredProfileID: String? = nil
+        profileStore: @autoclosure @escaping () -> LoadProfileStore
     ) {
         self.coordinator = coordinator
         self.site = site
         self.isSelected = isSelected
         _profileStore = StateObject(wrappedValue: profileStore())
-        _exploredProfileID = State(initialValue: initialExploredProfileID)
     }
 
     var response: MobileBillResponse? { coordinator.bill.response }
@@ -52,14 +50,14 @@ struct LoadTimingView: View {
     var currencyCode: String { response?.currentBill.currency ?? "USD" }
     var timeZone: String { response?.site.timezone ?? "UTC" }
 
-    /// The Job on screen: one picked here, else the last one viewed.
-    static func initialJobID(store: LoadProfileStore) -> String? {
+    /// The Job on screen: the home's selected Job, else the first. It reads the store alone, so a pick
+    /// that rolls back, or one made by someone else on the home, reaches the card.
+    static func shownJobID(store: LoadProfileStore) -> String? {
         store.selectedProfileID.flatMap { store.profile(id: $0) }?.id ?? store.profiles.first?.id
     }
 
     var selectedProfile: LoadProfile? {
-        exploredProfileID.flatMap { profileStore.profile(id: $0) }
-            ?? Self.initialJobID(store: profileStore).flatMap { profileStore.profile(id: $0) }
+        Self.shownJobID(store: profileStore).flatMap { profileStore.profile(id: $0) }
     }
 
     /// The comparison is a multi-candidate search over the horizon, so it is
@@ -127,11 +125,6 @@ struct LoadTimingView: View {
         }
         .sheet(item: $detailsSnapshot) { snapshot in
             SmartShiftDetailsView(snapshot: snapshot, solarForecast: { await coordinator.solarForecastDiagnostics() })
-        }
-        .onChange(of: profileStore.profiles) { _, profiles in
-            if let exploredProfileID, !profiles.contains(where: { $0.id == exploredProfileID }) {
-                self.exploredProfileID = nil
-            }
         }
         .task { await coordinator.loadTimingDetailAppeared() }
         .task(id: isSelected) {
@@ -272,7 +265,6 @@ struct LoadTimingView: View {
     }
 
     func selectJob(_ id: String) {
-        exploredProfileID = id
         try? profileStore.selectProfile(id: id)
     }
 

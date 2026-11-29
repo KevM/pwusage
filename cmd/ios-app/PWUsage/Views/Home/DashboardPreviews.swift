@@ -151,10 +151,9 @@ import PWUsageCore
     private struct LoadTimingPreview: View {
         @StateObject private var coordinator: DashboardCoordinator
         private let profileStore: LoadProfileStore
-        private let exploredProfileID: String?
         private let site = MobileSite(id: "preview-home", name: "Cedar House", utility: "Demo utility")
 
-        init(mode: DashboardPreviewMode, exploredProfileID: String? = nil) {
+        init(mode: DashboardPreviewMode, selectedJobID: String? = nil) {
             let api = DashboardPreviewAPI(mode: mode)
             _coordinator = StateObject(
                 wrappedValue: DashboardCoordinator(siteID: "preview-home", api: api, timerInterval: nil))
@@ -167,14 +166,13 @@ import PWUsageCore
                     carSettings: CarLoadSettings(capacityKwh: 60, initialStateOfCharge: 20,
                                                  targetStateOfCharge: 80, chargingLevel: .level1)))
             }
+            if let selectedJobID { try? store.selectProfile(id: selectedJobID) }
             profileStore = store
-            self.exploredProfileID = exploredProfileID
         }
 
         var body: some View {
             NavigationStack {
-                LoadTimingView(coordinator: coordinator, site: site, profileStore: profileStore,
-                               initialExploredProfileID: exploredProfileID)
+                LoadTimingView(coordinator: coordinator, site: site, profileStore: profileStore)
             }
             .task {
                 coordinator.scenePhaseChanged(isActive: true)
@@ -235,7 +233,7 @@ import PWUsageCore
     }
 
     #Preview("Load timing · Alternative estimate") {
-        LoadTimingPreview(mode: .abundantSurplus, exploredProfileID: "washer")
+        LoadTimingPreview(mode: .abundantSurplus, selectedJobID: "washer")
     }
 
     #Preview("Load timing · No fit") {
