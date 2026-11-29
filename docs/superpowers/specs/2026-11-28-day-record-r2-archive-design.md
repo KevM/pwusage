@@ -17,6 +17,11 @@ Measured in Prod on 2026-11-28: the database is 97 MB, and `EnergyDayArchive` is
 `EnergyDaySummary` is 6 MB. Harrison (2252268092126997) has 1,098 days and is the test site.
 At today's site count, growth is about 45–60 MB a year before onboarding back to install.
 
+Most of the other 68 MB isn't history. It's `cron.job_run_details` (31 MB, 7.7 MB live) and
+`net._http_response` (13 MB, 4 KB live): space left over from deletes, which only `VACUUM FULL`
+returns. So archiving takes 14–29 MB out of the database. The size win is real but secondary. The
+main win is egress, which grows with every history-heavy read.
+
 ## Goals
 
 - Finished months, and later finished years, of day data live in R2, not Postgres.
@@ -55,7 +60,8 @@ At today's site count, growth is about 45–60 MB a year before onboarding back 
 - Cron egress budget: per-site crons must use a bulk pre-check and skip idle sites (see memory
   note on cron egress).
 - The Dev database is a copy of Prod. The data dump slices `EnergyDayArchive`/`EnergyDaySummary` to
-  45 days for most sites, and Harrison keeps full history (`docs/dev-database-copy.md`).
+  the last 45 days for every site, Harrison included (`docs/dev-database-copy.md`, since
+  `cb0f3436`). The oldest 2–4 weeks of that slice fall in a month Prod may already have archived.
 - `DesignDecisions.md` (relative-flow provenance, append-only tariff versioning) still applies: the
   archive stores the same records, not new derived data.
 - No S3/R2 client is in the app today. `@vercel/blob` is used only for database backups.
@@ -155,12 +161,15 @@ A new `pg_cron` → `/api/cron/archive-history` route, run daily in a quiet hour
 3. Year roll-up runs in the same job for years that qualify: build the year object from the month
    objects (or from Postgres for any day not yet archived), verify, switch the pointers in one
    transaction, then queue the month objects for deletion.
-4. Deletion is deferred: an object no row points at is deleted 90 days after it became
+4. Deletion is deferred. An object becomes *unreferenced* when no `EnergyDayArchive` row points at
+   it anymore. That happens when a year roll-up replaces twelve month objects, when a repair
+   writes a new version of a month object, or when a site's rows are deleted. An object no row points at is deleted 90 days after it became
    unreferenced. That's longer than the ~10-week rotation of daily plus weekly backups
    (`docs/database-backups.md`), so restoring any rotated backup still finds its bytes.
    Pre-migration and hand-kept backups aren't protected: restoring one older than 90 days may hit
    missing archived days, which is a loud read failure, not silent loss. *(Builder-check call.)*
-   An `ArchiveObjectTombstone` table (key, bucket, unreferenced_at) drives this. Tombstones are
+   An `ArchiveObjectTombstone` table (key, bucket, unreferenced_at) is the to-delete list. Rather
+   than every code path that deletes or re-points rows remembering to add to it, entries are
    written by a database trigger whenever the last row pointing at an object is deleted or
    re-pointed, so account deletion, site merge, the Site cascade and Dev pruning are all covered
    without hooks in each path. The trigger records the row's `archive_bucket`, and each
@@ -238,7 +247,7 @@ in backups removed within the backup window.
 - Two buckets: `pwusage-history-prod` and `pwusage-history-dev`. Beta uses the Dev bucket.
 - Prod has read/write credentials for the prod bucket only.
 - Dev and beta have read/write credentials for the dev bucket and a **read-only** token for the
-  prod bucket, so rows copied from Prod (Harrison's full history) still resolve. The archive job
+  prod bucket, so copied rows whose month Prod has already archived still resolve. The archive job
   writes only to its own environment's bucket, refuses to delete in any bucket other than its own,
   and checks the row's `archive_bucket` before it touches an object.
 - `scripts/prune-dev-copy.sql` keeps deleting old rows. It never deletes objects, because Dev rows
@@ -264,7 +273,9 @@ archiving more sites.
 ### Rollout
 
 1. Schema, resolver, fake store and tests. Everything is behind a flag, and nothing is archived.
-2. Archive Harrison's months in Dev, then measure. In Dev the archive job runs only when started
+2. Archive Harrison's months in Dev, then measure. The Dev copy holds only 45 days, which is not
+   one complete month. So first a hand-run script copies about three complete months of Harrison's
+   rows from Prod into Dev (roughly 200 KB of egress). In Dev the archive job runs only when started
    by hand, never on a schedule, because each Prod→Dev copy wipes Dev's archive state. Orphaned
    Dev-bucket objects are left alone (they cost nothing in the free tier), and the bucket can be
    emptied by hand at any time. No sweep script.
