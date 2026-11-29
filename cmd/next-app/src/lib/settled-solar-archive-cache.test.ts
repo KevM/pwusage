@@ -111,6 +111,19 @@ describe('readEnergyDaysWithSettledCache', () => {
     }
   });
 
+  it('serves a changedSince read with exactly one store call and never touches cached months', async () => {
+    const changedSince = new Date('2026-05-01T00:00:00Z');
+    const from = midnight('2026-03-01');
+    const end = midnight('2026-11-29');
+    await read({ from, end: midnight('2026-04-01') }); // warm one month
+    storeReads.mockClear();
+    const sizeBefore = cacheStore.size;
+    await read({ from, end, changedSince, limit: 50 });
+    expect(storeReads).toHaveBeenCalledTimes(1);
+    expect(storeReads).toHaveBeenCalledWith('site-a', from, end, changedSince, 50);
+    expect(cacheStore.size).toBe(sizeBefore);
+  });
+
   it('reads a settled month once across two calls', async () => {
     const window = { from: midnight('2026-03-01'), end: midnight('2026-04-01') };
     await read(window);

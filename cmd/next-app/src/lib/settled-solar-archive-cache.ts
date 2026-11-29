@@ -193,10 +193,9 @@ async function readMonths<Day, Cached>(
     limit: number;
     now?: Date;
     store?: CompactHistoryStore;
-    keep?: (day: Day) => boolean;
   },
 ): Promise<Day[]> {
-  const { siteId, timeZone, rangeStart, rangeEnd, changedSince, limit, keep } = params;
+  const { siteId, timeZone, rangeStart, rangeEnd, changedSince, limit } = params;
   if (rangeStart >= rangeEnd) return [];
 
   const now = params.now ?? new Date();
@@ -233,7 +232,7 @@ async function readMonths<Day, Cached>(
       } else {
         month = await readDirect();
       }
-      results.push(...(keep ? month.filter(keep) : month));
+      results.push(...month);
     }
 
     cursorMonth = nextMonth;
@@ -271,8 +270,8 @@ export async function readSolarDaysWithSettledCache(params: {
 
 /**
  * Same as `CompactHistoryStore.readEnergyDays` (oldest first, `fetchedAt > changedSince`, at most `limit`),
- * with settled past months served from the tagged cache. Cached months hold the whole month; the
- * watermark and limit apply after merging, so the result equals the direct read.
+ * with settled past months served from the tagged cache. A `changedSince` read bypasses the cache and
+ * delegates to one direct read, so the result equals the direct read.
  */
 export async function readEnergyDaysWithSettledCache(params: {
   siteId: string;
@@ -286,16 +285,21 @@ export async function readEnergyDaysWithSettledCache(params: {
 }): Promise<EnergyHistoryDay[]> {
   const { changedSince, limit } = params;
   if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('Invalid solar history request');
+  if (changedSince !== null) {
+    // Incremental sync: the watermark scan touches only changed rows in SQL. An archived day that was
+    // refetched has its payload inline (or its month tag invalidated), so the cached months add nothing.
+    const store = params.store ?? new CompactHistoryStore(pool);
+    return store.readEnergyDays(params.siteId, params.from, params.end, changedSince, limit);
+  }
   const days = await readMonths(energyKind, {
     siteId: params.siteId,
     timeZone: params.timeZone,
     rangeStart: params.from,
     rangeEnd: params.end,
-    changedSince,
+    changedSince: null,
     limit,
     now: params.now,
     store: params.store,
-    keep: changedSince ? day => day.fetchedAt !== null && day.fetchedAt > changedSince : undefined,
   });
   return days.slice(0, limit);
 }
