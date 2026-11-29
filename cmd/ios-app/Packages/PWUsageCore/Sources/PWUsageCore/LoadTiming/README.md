@@ -14,6 +14,8 @@ a time through a `SmartShiftJobsTransport` (the app supplies the HTTP half) and 
 the server refuses it. Creates and duplicates are awaited rather than optimistic. The pre-server
 `UserDefaults` copy (`LoadProfileStore.legacyStorageKey`) is deleted, never read or uploaded.
 `LoadProfileStore.message(for:)` is public and turns a write error into the readable text the app shows.
+The cache is per site and `SiteJobsCache.removeAll()` forgets every site at sign-out. A refused reorder (400) or a
+missing Job (404) refetches the list once. Edits that collapse keep a target the earlier edit lifted.
 
 **App side**
 

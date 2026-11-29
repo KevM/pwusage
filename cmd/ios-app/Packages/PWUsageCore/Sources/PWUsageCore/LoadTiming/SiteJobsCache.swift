@@ -23,6 +23,14 @@ public struct SiteJobsCache: @unchecked Sendable {
         userDefaults.set(data, forKey: Self.key(siteID: siteID))
     }
 
+    /// Forgets every site's saved list, such as at sign-out.
+    public func removeAll() {
+        let prefix = Self.key(siteID: "")
+        for key in userDefaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
+            userDefaults.removeObject(forKey: key)
+        }
+    }
+
     private struct Entry: Codable {
         let jobs: [SiteJob]
         let savedAt: Date

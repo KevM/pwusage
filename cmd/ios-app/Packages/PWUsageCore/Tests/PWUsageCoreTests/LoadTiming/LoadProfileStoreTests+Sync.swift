@@ -45,7 +45,7 @@ extension LoadProfileStoreTests {
         await fixture.transport.failNextSends(with: PWUsageAPIError.signInRequired)
         try fixture.store.selectProfile(id: "washer")
         await fixture.store.waitUntilIdle()
-        #expect(fixture.store.lastError == LoadProfileStore.saveFailureMessage)
+        #expect(fixture.store.lastError == PWUsageAPIError.signInRequired.errorDescription)
         #expect(fixture.store.selectedProfileID == "car")
     }
 
@@ -71,6 +71,36 @@ extension LoadProfileStoreTests {
         #expect(await fixture.transport.fetchCount == 2)
     }
 
+    @Test("A reorder the server rejects as stale refetches the list once")
+    @MainActor
+    func rejectedReorderTriggersRefetch() async throws {
+        let fixture = await JobsStoreFixture()
+        #expect(await fixture.transport.fetchCount == 1)
+        await fixture.transport.failNextSends(
+            with: PWUsageAPIError.requestRejected(
+                statusCode: 400, message: "Ordered job ids must match existing jobs."))
+        fixture.store.moveProfiles(fromOffsets: IndexSet(integer: 0), toOffset: 3)
+        await fixture.store.waitUntilIdle()
+        #expect(await fixture.transport.fetchCount == 2)
+    }
+
+    @Test("A refused first create leaves the screen loading no longer")
+    @MainActor
+    func discardedFirstLoadRefetches() async throws {
+        let fixture = await JobsStoreFixture(loaded: false)
+        let store = fixture.store
+        #expect(store.loadState == .loading)
+        await fixture.transport.holdNextFetch()
+        let fetch = Task { await store.refresh() }
+        await fixture.transport.waitForFetches(1)
+        await fixture.transport.failNextSends(with: PWUsageAPIError.requestRejected(statusCode: 400, message: "No."))
+        _ = try? await store.addProfile(NewProfile(name: "Oven", kind: .custom, energyKwh: 3, durationHours: 1))
+        await fixture.transport.releaseHeldFetch()
+        await fetch.value
+        #expect(store.loadState == .loaded)
+        #expect(store.profiles.count == 6)
+    }
+
     @Test("Rapid quick edits send the first and the latest only")
     @MainActor
     func rapidQuickEditsSendLatestOnly() async throws {
@@ -88,6 +118,21 @@ extension LoadProfileStoreTests {
             .quickEditCharge(id: "car", current: 35, target: nil)
         ])
         #expect(fixture.store.profile(id: "car")?.carSettings?.initialStateOfCharge == 35)
+    }
+
+    @Test("Removing every site's cache clears the Jobs of all sites and nothing else")
+    func removeAllClearsEverySite() throws {
+        let suiteName = "LoadProfileStoreTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defaults.removePersistentDomain(forName: suiteName)
+        let cache = SiteJobsCache(userDefaults: defaults)
+        cache.save(SiteJob.starters(), siteID: "a", at: Date())
+        cache.save(SiteJob.starters(), siteID: "b", at: Date())
+        defaults.set("keep", forKey: "other.key")
+        cache.removeAll()
+        #expect(cache.load(siteID: "a") == nil)
+        #expect(cache.load(siteID: "b") == nil)
+        #expect(defaults.string(forKey: "other.key") == "keep")
     }
 
     @Test("A late reply does not undo a newer tap")

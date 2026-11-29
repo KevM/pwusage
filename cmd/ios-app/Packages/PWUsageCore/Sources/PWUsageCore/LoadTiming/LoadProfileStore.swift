@@ -80,7 +80,13 @@ public final class LoadProfileStore: ObservableObject {
         do {
             let jobs = try await transport.fetchJobs(siteID: siteID)
             // A write that began or finished while this was in flight makes the answer possibly stale.
-            guard generation == writeGeneration, state.fetched(jobs) else { return }
+            guard generation == writeGeneration, state.fetched(jobs) else {
+                // Discarded as possibly stale. If nothing has loaded yet (a first write failed), the
+                // screen would wait forever, so ask again once the writes are answered.
+                await drainTask?.value
+                if loadState == .loading { await refresh() }
+                return
+            }
             cache.save(jobs, siteID: siteID, at: now())
             lastSyncedAt = now()
             loadState = .loaded
@@ -227,16 +233,27 @@ public final class LoadProfileStore: ObservableObject {
                 } else if !(error is CancellationError) {
                     lastError = Self.message(for: error)
                 }
-                if case .requestRejected(statusCode: 404, _) = error as? PWUsageAPIError { needsRefetch = true }
+                if Self.listChangedElsewhere(error, for: operation.request) { needsRefetch = true }
             }
         }
         drainTask = nil
         if needsRefetch { await refresh() }
     }
 
+    /// A 404 means the Job is gone; a refused reorder (400) means the list no longer matches ours.
+    private static func listChangedElsewhere(_ error: any Error, for request: SiteJobRequest) -> Bool {
+        guard case let .requestRejected(statusCode, _) = error as? PWUsageAPIError else { return false }
+        if statusCode == 404 { return true }
+        if statusCode == 400, case .reorder = request { return true }
+        return false
+    }
+
     /// Readable text for a failed write: the server's own reason when it gave one, else the generic line.
     public static func message(for error: any Error) -> String {
         if case let .requestRejected(_, message?) = error as? PWUsageAPIError { return message }
+        if let apiError = error as? PWUsageAPIError, case .signInRequired = apiError {
+            return apiError.errorDescription ?? saveFailureMessage
+        }
         return saveFailureMessage
     }
 
