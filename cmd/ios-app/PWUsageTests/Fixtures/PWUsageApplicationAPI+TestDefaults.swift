@@ -32,3 +32,12 @@ extension PWUsageApplicationAPI {
         throw PWUsageAPIError.invalidResponse
     }
 }
+
+extension PWUsageApplicationAPI {
+    /// Fakes that predate server-side Jobs have no list to fetch or change.
+    func fetchJobs(siteID: String) async throws -> [SiteJob] { [] }
+
+    func send(_ request: SiteJobRequest, siteID: String) async throws -> SiteJobsResult {
+        throw PWUsageAPIError.invalidResponse
+    }
+}

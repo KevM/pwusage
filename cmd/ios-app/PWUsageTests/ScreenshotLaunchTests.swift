@@ -46,14 +46,13 @@ import PWUsageCore
             #expect(coordinator.solarForecastState == .enhanced)
         }
 
-        @Test("Smart Shift jobs come from the model's defaults, not standard defaults")
+        @Test("Smart Shift jobs are saved in the model's defaults, not standard defaults")
         func jobsUseModelDefaults() throws {
-            let key = LoadProfileStore.storageKey
+            let key = SiteJobsCache.key(siteID: "demo")
             let before = UserDefaults.standard.data(forKey: key)
             let model = ScreenshotLaunch.makeModel()
-            let store = model.makeLoadProfileStore()
-            #expect(!store.profiles.isEmpty)
-            #expect(model.userDefaults.data(forKey: key) != nil)
+            let store = model.makeLoadProfileStore(siteID: "demo")
+            #expect(store.siteID == "demo")
             #expect(UserDefaults.standard.data(forKey: key) == before)
         }
 

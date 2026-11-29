@@ -1,4 +1,5 @@
 import Foundation
+import PWUsageCore
 import Security
 
 /// Installation markers live in the sandbox so deleting the app resets them.
@@ -19,6 +20,8 @@ enum AppLaunchMaintenance {
         // The demo is never persisted, but one killed mid-session never reached
         // Exit Demo and left its defaults suite and temporary files behind.
         clearDemo()
+        // Jobs live on the server now; the old on-device list is never read again.
+        defaults.removeObject(forKey: LoadProfileStore.legacyStorageKey)
         if !defaults.bool(forKey: credentialSweepKey) {
             clearSessionCookie()
             try await sweepLegacySolcast()

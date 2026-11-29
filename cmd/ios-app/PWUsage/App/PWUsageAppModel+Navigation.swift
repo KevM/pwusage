@@ -19,10 +19,10 @@ extension PWUsageAppModel {
         updateHistoryOnboarding()
     }
 
-    /// Smart Shift's jobs live beside the model's other settings, so a model on
-    /// its own defaults (the screenshot run) keeps them there too.
-    func makeLoadProfileStore() -> LoadProfileStore {
-        LoadProfileStore(userDefaults: userDefaults)
+    /// A site's Jobs come from the server through the model's API. Their saved copy lives beside the
+    /// model's other settings, so a model on its own defaults (the screenshot run) keeps it there too.
+    func makeLoadProfileStore(siteID: String) -> LoadProfileStore {
+        LoadProfileStore(siteID: siteID, transport: api, cache: SiteJobsCache(userDefaults: userDefaults))
     }
 
     /// Rebuilds every tab's stack for an external route, Settings' path included.

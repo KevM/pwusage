@@ -36,12 +36,12 @@ struct LoadTimingView: View {
     /// body pass only has it built once, like the `StateObject` it feeds.
     init(
         coordinator: DashboardCoordinator, site: MobileSite, isSelected: Bool = true,
-        profileStore: @autoclosure @escaping () -> LoadProfileStore? = nil, initialExploredProfileID: String? = nil
+        profileStore: @autoclosure @escaping () -> LoadProfileStore, initialExploredProfileID: String? = nil
     ) {
         self.coordinator = coordinator
         self.site = site
         self.isSelected = isSelected
-        _profileStore = StateObject(wrappedValue: profileStore() ?? LoadProfileStore())
+        _profileStore = StateObject(wrappedValue: profileStore())
         _exploredProfileID = State(initialValue: initialExploredProfileID)
     }
 

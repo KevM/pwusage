@@ -58,6 +58,10 @@ import PWUsageCore
         ) async throws -> MobileSolarHistoryResponse {
             .enabled(timeZone: .gmt, days: [], nextFrom: nil)
         }
+        func fetchJobs(siteID: String) async throws -> [SiteJob] { DemoAPI.starterJobs() }
+        func send(_ request: SiteJobRequest, siteID: String) async throws -> SiteJobsResult {
+            throw URLError(.notConnectedToInternet)
+        }
         func fetchTrmnlDevices(siteID: String) async throws -> [TrmnlDevice] { [] }
         func fetchTrmnlPreview(siteID: String, screen: TrmnlComponentConfig?) async throws -> String {
             throw URLError(.notConnectedToInternet)
@@ -156,12 +160,12 @@ import PWUsageCore
                 wrappedValue: DashboardCoordinator(siteID: "preview-home", api: api, timerInterval: nil))
             let suiteName = "pwusage.preview.load-timing.\(mode.rawValue)"
             let defaults = PreviewDefaults.suite(suiteName)
-            let store = LoadProfileStore(userDefaults: defaults)
+            let store = PreviewJobs.store(siteID: "preview-home", defaults: defaults)
             if mode == .longLevel1 {
-                _ = try? store.editProfile(
-                    id: "car", energyKwh: 36, durationHours: 24,
+                _ = try? store.editProfile(id: "car", edit: ProfileEdit(
+                    energyKwh: 36, durationHours: 24,
                     carSettings: CarLoadSettings(capacityKwh: 60, initialStateOfCharge: 20,
-                                                 targetStateOfCharge: 80, chargingLevel: .level1))
+                                                 targetStateOfCharge: 80, chargingLevel: .level1)))
             }
             profileStore = store
             self.exploredProfileID = exploredProfileID

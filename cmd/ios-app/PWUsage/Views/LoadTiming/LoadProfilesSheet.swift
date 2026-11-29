@@ -141,30 +141,36 @@ struct LoadProfilesSheet: View {
                 : "Energy and duration must be greater than zero. Check the car charge settings too."
             return
         }
-        do {
-            let saved: LoadProfile
-            if let id = draft.id {
-                saved = try store.editProfile(id: id, edit: ProfileEdit(
-                    name: draft.name, energyKwh: draft.energyKwh, durationHours: draft.durationHours,
-                    carSettings: draft.carSettings, size: draft.size, actionVerb: draft.actionVerb,
-                    symbol: draft.symbol, updatesSize: draft.kind == .custom))
-            } else if draft.kind == .car, let settings = draft.carSettings {
-                saved = try store.createCarProfile(name: draft.name, settings: settings, symbol: draft.symbol)
-            } else {
-                saved = try store.addProfile(draft.newProfile)
+        Task {
+            do {
+                let savedID: String
+                if let id = draft.id {
+                    try store.editProfile(id: id, edit: ProfileEdit(
+                        name: draft.name, energyKwh: draft.energyKwh, durationHours: draft.durationHours,
+                        carSettings: draft.carSettings, size: draft.size, actionVerb: draft.actionVerb,
+                        symbol: draft.symbol, updatesSize: draft.kind == .custom))
+                    savedID = id
+                } else if draft.kind == .car, let settings = draft.carSettings {
+                    savedID = try await store.createCarProfile(
+                        name: draft.name, settings: settings, symbol: draft.symbol).id
+                } else {
+                    savedID = try await store.addProfile(draft.newProfile).id
+                }
+                try store.selectProfile(id: savedID)
+                self.draft = nil
+            } catch {
+                validationMessage = message(for: error)
             }
-            try store.selectProfile(id: saved.id)
-            self.draft = nil
-        } catch {
-            validationMessage = message(for: error)
         }
     }
 
     func duplicate(_ profile: LoadProfile) {
-        do {
-            try store.duplicateProfile(id: profile.id)
-        } catch {
-            validationMessage = message(for: error)
+        Task {
+            do {
+                try await store.duplicateProfile(id: profile.id)
+            } catch {
+                validationMessage = message(for: error)
+            }
         }
     }
 

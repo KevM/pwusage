@@ -205,10 +205,20 @@ struct LoadTimingViewTests {
         let suiteName = "LoadTimingViewTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defaults.removePersistentDomain(forName: suiteName)
-        let store = LoadProfileStore(userDefaults: defaults)
-        #expect(LoadTimingView.initialJobID(store: store) == "car")
-        try store.selectProfile(id: "dryer")
-        #expect(LoadTimingView.initialJobID(store: LoadProfileStore(userDefaults: defaults)) == "dryer")
+        func store() -> LoadProfileStore {
+            LoadProfileStore(siteID: "s1", transport: DemoAPI(), cache: SiteJobsCache(userDefaults: defaults))
+        }
+        let cache = SiteJobsCache(userDefaults: defaults)
+        var jobs = DemoAPI.starterJobs()
+        cache.save(jobs, siteID: "s1", at: Date())
+        #expect(LoadTimingView.initialJobID(store: store()) == "car")
+        jobs = jobs.map { job in
+            var job = job
+            job.isSelected = job.id == "dryer"
+            return job
+        }
+        cache.save(jobs, siteID: "s1", at: Date())
+        #expect(LoadTimingView.initialJobID(store: store()) == "dryer")
     }
 
     @Test("A forecast comparison that can't run falls back to the forecast-free one and says why")

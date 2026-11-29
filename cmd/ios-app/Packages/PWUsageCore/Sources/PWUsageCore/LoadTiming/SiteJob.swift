@@ -20,6 +20,25 @@ public struct SiteJob: Codable, Equatable, Sendable {
     public var isSelected: Bool
     public var isLastEv: Bool
 
+    public init(
+        id: String, name: String, kind: LoadProfileKind, energyKwh: Double, durationHours: Double,
+        carSettings: CarLoadSettings? = nil, size: JobSize? = nil, actionVerb: String? = nil,
+        symbol: String? = nil, sortOrder: Int, isSelected: Bool, isLastEv: Bool
+    ) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+        self.energyKwh = energyKwh
+        self.durationHours = durationHours
+        self.carSettings = carSettings
+        self.size = size
+        self.actionVerb = actionVerb
+        self.symbol = symbol
+        self.sortOrder = sortOrder
+        self.isSelected = isSelected
+        self.isLastEv = isLastEv
+    }
+
     public var profile: LoadProfile {
         LoadProfile(
             id: id, name: name, kind: kind, energyKwh: energyKwh, durationHours: durationHours,
@@ -45,4 +64,9 @@ public struct SiteJobsSnapshot: Codable, Equatable, Sendable {
 public struct SiteJobsResult: Decodable, Equatable, Sendable {
     public var jobs: [SiteJob]
     public var job: SiteJob?
+
+    public init(jobs: [SiteJob], job: SiteJob? = nil) {
+        self.jobs = jobs
+        self.job = job
+    }
 }
