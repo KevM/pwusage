@@ -49,6 +49,29 @@ describe('runArchivePass', () => {
     expect(summary.stopped).toBe('budget');
   });
 
+  it('skips a month whose healing must retry and carries on with the rest', async () => {
+    const { fns, deps } = setup({
+      findArchiveCandidates: vi.fn().mockResolvedValue([cand('a'), cand('b')]),
+      healMonthBeforeArchive: vi.fn().mockResolvedValueOnce('retry').mockResolvedValue('ready'),
+      findRollupCandidates: vi.fn().mockResolvedValue([{ siteId: 'c', timezone: 'UTC', year: 2024 }]),
+    });
+    const summary = await runArchivePass(deps, { ...opts, rollup: true });
+    expect(fns.archiveMonth).toHaveBeenCalledTimes(1);
+    expect(fns.archiveMonth).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ siteId: 'b' }));
+    expect(summary).toMatchObject({ monthsArchived: 1, skipped: 1, yearsRolledUp: 1, stopped: 'done' });
+  });
+
+  it('skips a re-auth site whose refetch must retry and carries on', async () => {
+    const { deps } = setup({
+      findReauthRefetchDays: vi.fn().mockResolvedValue([
+        { siteId: 'a', days: [{ start: new Date(0), end: new Date(1) }] },
+        { siteId: 'b', days: [{ start: new Date(0), end: new Date(1) }] },
+      ]),
+      refetchReauthDays: vi.fn().mockResolvedValueOnce('retry').mockResolvedValue('ready'),
+    });
+    expect(await runArchivePass(deps, opts)).toMatchObject({ reauthRefetched: 1, skipped: 1, stopped: 'done' });
+  });
+
   it('skips roll-ups unless enabled', async () => {
     const { fns, deps } = setup({ findRollupCandidates: vi.fn().mockResolvedValue([{ siteId: 'a', timezone: 'UTC', year: 2024 }]) });
     expect((await runArchivePass(deps, opts)).yearsRolledUp).toBe(0);

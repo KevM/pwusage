@@ -86,8 +86,9 @@ export async function runArchivePass(
     if (outOfBudget()) return summary;
     try {
       const result = await fns.refetchReauthDays(heal, siteId, days, { now: now(), maxTimeMs: remainingMs() });
-      summary.reauthRefetched += days.length;
       if (result === 'budget') { summary.stopped = 'budget'; return summary; }
+      if (result === 'retry') { summary.skipped++; continue; }
+      summary.reauthRefetched += days.length;
     } catch (error) {
       summary.failed++;
       logEvent('error', 'cron.archive-history.candidate-failed', { siteId, period: 'reauth-refetch', error });
@@ -101,6 +102,8 @@ export async function runArchivePass(
     try {
       const healed = await fns.healMonthBeforeArchive(heal, candidate, { now: now(), maxTimeMs: remainingMs() });
       if (healed === 'budget') { summary.stopped = 'budget'; return summary; }
+      // Busy lock or failed requests: this month waits for a later pass; the others carry on.
+      if (healed === 'retry') { summary.skipped++; continue; }
       await fns.archiveMonth({ store, objects, prefix }, candidate);
       summary.monthsArchived++;
     } catch (error) {

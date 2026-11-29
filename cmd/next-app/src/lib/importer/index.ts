@@ -112,6 +112,8 @@ export interface EnsureDataResult {
      * days from `processedWindows`. Set by `importWindows`.
      */
     answeredWindows?: DateWindow[];
+    /** True when `maxTimeMs` ran out before every window was tried. Set by `importWindows`. */
+    timeBudgetExceeded?: boolean;
 }
 
 export class Importer {
@@ -333,7 +335,8 @@ export class Importer {
             processedWindows: successCount,
             totalWindows,
             changedDays,
-            answeredWindows
+            answeredWindows,
+            timeBudgetExceeded
         };
     }
 

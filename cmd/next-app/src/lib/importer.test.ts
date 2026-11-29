@@ -465,7 +465,7 @@ describe('Importer.refetchDays', () => {
 
         expect(importSpy.mock.calls.map(c => [c[1], c[2]])).toEqual(days.map(d => [d.start, d.end]));
         expect(mockRepo.acquireImportLock).toHaveBeenCalledWith(expect.objectContaining({ siteId: 'site-123', force: false }));
-        expect(result).toEqual({ complete: true, rows: [], processedWindows: 3, totalWindows: 3, changedDays: [], answeredWindows: days });
+        expect(result).toEqual({ complete: true, rows: [], processedWindows: 3, totalWindows: 3, changedDays: [], answeredWindows: days, timeBudgetExceeded: false });
     });
 
     it('returns 0/0 without importing when the import lock is busy', async () => {

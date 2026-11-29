@@ -88,9 +88,16 @@ async function recordStillMissing(pool: Pool, siteId: string, days: DateWindow[]
   await recordAttempts(pool, siteId, days.filter(d => missing.has(+d.start)), 'tesla_missing', now);
 }
 
+/**
+ * `ready`: every gap was refetched or recorded. `budget`: the time ran out, so the pass should stop.
+ * `retry`: the import lock was busy or some requests failed; skip this candidate, its unanswered
+ * days stay eligible, and the pass carries on.
+ */
+export type HealOutcome = 'ready' | 'budget' | 'retry';
+
 async function healDays(
   deps: HealDeps, siteId: string, days: DateWindow[], opts: { now: Date; maxTimeMs: number },
-): Promise<'ready' | 'budget'> {
+): Promise<HealOutcome> {
   if (!days.length) return 'ready';
   const client = await deps.createClient(siteId);
   if (!client) {
@@ -111,20 +118,20 @@ async function healDays(
     // Only days Tesla actually answered can be recorded as missing; a failed request or a day
     // the budget never reached stays eligible for the next run.
     await recordStillMissing(deps.pool, siteId, res.answeredWindows ?? [], opts.now);
-    return 'budget';
+    return res.timeBudgetExceeded ? 'budget' : 'retry';
   }
   await recordStillMissing(deps.pool, siteId, days, opts.now);
   return 'ready';
 }
 
 /**
- * Fills what Tesla can still supply before a month is packed. Returns `budget` when the time ran
- * out (archiving waits for the next run), otherwise `ready`: every remaining gap was either
- * refetched or recorded in ArchiveHealAttempt so it is not retried.
+ * Fills what Tesla can still supply before a month is packed. Only `ready` lets the month archive:
+ * every remaining gap was either refetched or recorded in ArchiveHealAttempt so it is not retried.
+ * See `HealOutcome` for `budget` and `retry`.
  */
 export async function healMonthBeforeArchive(
   deps: HealDeps, c: ArchiveCandidate, opts: { now: Date; maxTimeMs: number },
-): Promise<'ready' | 'budget'> {
+): Promise<HealOutcome> {
   return healDays(deps, c.siteId, await selectHealTargets(deps.pool, c), opts);
 }
 
@@ -165,6 +172,6 @@ export async function findReauthRefetchDays(
 /** Refetches days from `findReauthRefetchDays`; whatever Tesla still lacks is recorded `tesla_missing`. */
 export async function refetchReauthDays(
   deps: HealDeps, siteId: string, days: DateWindow[], opts: { now: Date; maxTimeMs: number },
-): Promise<'ready' | 'budget'> {
+): Promise<HealOutcome> {
   return healDays(deps, siteId, days, opts);
 }

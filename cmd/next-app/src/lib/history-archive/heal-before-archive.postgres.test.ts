@@ -97,7 +97,7 @@ describe.skipIf(!socket)('heal before archiving on private local PostgreSQL', { 
     const result = (over: Partial<EnsureDataResult> = {}): EnsureDataResult =>
         ({ complete: true, rows: [], processedWindows: 0, totalWindows: 0, changedDays: [], ...over });
     /** Fake importer: `fill` lists day offsets it writes as full days. */
-    const makeDeps = (opts: { token?: boolean; fill?: number[]; complete?: boolean; processed?: number; answered?: (days: DateWindow[]) => DateWindow[] } = {}) => {
+    const makeDeps = (opts: { token?: boolean; fill?: number[]; complete?: boolean; processed?: number; answered?: (days: DateWindow[]) => DateWindow[]; budgetHit?: boolean } = {}) => {
         const calls: DateWindow[][] = [];
         const deps: HealDeps = {
             pool,
@@ -109,7 +109,8 @@ describe.skipIf(!socket)('heal before archiving on private local PostgreSQL', { 
                     if (days.some(w => +w.start === +d)) await store().writeDay('site', d, samplesFor(d, 1), fetched, writeNow);
                 }
                 const answeredWindows = opts.answered ? opts.answered(days) : days.slice(0, opts.processed ?? days.length);
-                return result({ complete: opts.complete ?? true, processedWindows: answeredWindows.length, totalWindows: days.length, answeredWindows });
+                return result({ complete: opts.complete ?? true, processedWindows: answeredWindows.length, totalWindows: days.length, answeredWindows,
+                    timeBudgetExceeded: opts.budgetHit ?? false });
             },
         };
         return { deps, calls };
@@ -175,9 +176,17 @@ describe.skipIf(!socket)('heal before archiving on private local PostgreSQL', { 
 
     it('returns budget and records nothing for unreached days', async () => {
         await seed([10, 11, 12]);
-        const { deps } = makeDeps({ complete: false, processed: 1 });
+        const { deps } = makeDeps({ complete: false, processed: 1, budgetHit: true });
         expect(await heal(deps)).toBe('budget');
         expect(await attempts()).toEqual([{ day: '2026-01-11', reason: 'tesla_missing' }]);
+    });
+
+    it('returns retry, not budget, when the import lock is busy', async () => {
+        await seed([10, 11]);
+        // Importer.withSiteSync reports a held lock as an incomplete 0/0 result.
+        const deps: HealDeps = { ...makeDeps().deps, refetch: async () => result({ complete: false, answeredWindows: [] }) };
+        expect(await heal(deps)).toBe('retry');
+        expect(await attempts()).toEqual([]);
     });
 
     it('records no_token when the stored connection needs reconnecting', async () => {
@@ -201,7 +210,7 @@ describe.skipIf(!socket)('heal before archiving on private local PostgreSQL', { 
         await seed([10, 11, 12]);
         // The first target's request fails, the second is answered with nothing, the third is never reached.
         const { deps } = makeDeps({ complete: false, answered: days => [days[1]] });
-        expect(await heal(deps)).toBe('budget');
+        expect(await heal(deps)).toBe('retry');
         expect(await attempts()).toEqual([{ day: '2026-01-12', reason: 'tesla_missing' }]);
     });
 
