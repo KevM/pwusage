@@ -18,6 +18,8 @@ The cache is per site and `SiteJobsCache.removeAll()` forgets every site at sign
 missing Job (404) refetches the list once. Edits that collapse keep a target the earlier edit lifted.
 When fetches overlap, only the newest may publish its answer. At sign-out the app calls `invalidate()` on
 every store before clearing the cache, so a reply still on its way can't save the Jobs again.
+The app keeps one store per site for the session (`PWUsageAppModel.loadProfileStore(siteID:)`), so
+leaving a home and coming back finds the same queue and any write still in flight.
 
 **App side**
 

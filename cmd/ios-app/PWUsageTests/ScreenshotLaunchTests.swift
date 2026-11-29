@@ -51,7 +51,7 @@ import PWUsageCore
             let key = SiteJobsCache.key(siteID: "demo")
             let before = UserDefaults.standard.data(forKey: key)
             let model = ScreenshotLaunch.makeModel()
-            let store = model.makeLoadProfileStore(siteID: "demo")
+            let store = model.loadProfileStore(siteID: "demo")
             await store.refresh()
             #expect(store.loadState == .loaded)
             #expect(!store.profiles.isEmpty)

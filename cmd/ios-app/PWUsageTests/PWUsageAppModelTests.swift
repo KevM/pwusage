@@ -125,11 +125,22 @@ struct PWUsageAppModelTests {
         let defaults = makeDefaults()
         let model = try makeModel(api: ApplicationAPISpy(sites: [Self.site("site-1")]), userDefaults: defaults)
         await model.bootstrap()
-        let store = model.makeLoadProfileStore(siteID: "site-1")
+        let store = model.loadProfileStore(siteID: "site-1")
         await model.signOut()
         await #expect(throws: CancellationError.self) {
             try await store.addProfile(NewProfile(name: "Pool", kind: .custom, energyKwh: 4, durationHours: 2))
         }
+    }
+
+    @Test("Returning to a home reuses its Jobs store, so a write still in flight shows when it lands")
+    func returningToSiteReusesJobsStore() async throws {
+        let model = try makeModel(api: ApplicationAPISpy(sites: [Self.site("site-1"), Self.site("site-2")]))
+        await model.bootstrap()
+        let first = model.loadProfileStore(siteID: "site-1")
+        #expect(model.loadProfileStore(siteID: "site-2") !== first)
+        #expect(model.loadProfileStore(siteID: "site-1") === first)
+        await model.signOut()
+        #expect(model.loadProfileStore(siteID: "site-1") !== first, "A new session starts with fresh stores.")
     }
 
     @Test("Dismissing the launcher alert discards the pending request")
