@@ -567,8 +567,9 @@ database), so a misconfigured environment cannot sweep or write the wrong bucket
 Why one bucket per environment, and a Dev copy that carries objects: Prod and Dev have separate
 buckets and credentials (the Dev copy's CI token can only read Prod's bucket), so a Dev bug or sweep can
 never delete a Prod object. The Dev database is a copy of Prod, so its rows still point at Prod
-objects; `copy-dev-archive-objects.ts` copies the referenced objects into the dev bucket under the
-`dev/` prefix, repoints the rows and sweeps dev keys nothing references. Without it Dev reads would
+objects; `copy-dev-archive-objects.ts` copies the referenced objects into the dev bucket under their
+original Prod keys (no `dev/` prefix), rewrites only `archive_bucket` on the rows and sweeps dev keys
+nothing references. The `dev/` prefix is only for the archive writes Dev/beta makes itself. Without it Dev reads would
 reach into Prod, or fail.
 
 Why there is no second copy: Tesla re-import is the recovery path. Day records come from Tesla's
