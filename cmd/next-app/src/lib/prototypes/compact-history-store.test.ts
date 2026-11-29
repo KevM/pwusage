@@ -13,6 +13,7 @@ import { CompactHistoryReader } from './compact-history-reader';
 import { readMobileHistoryRevision } from '../mobile-history-revision';
 import { MemoryObjectStore } from '../history-archive/memory-object-store';
 import { packArchiveObject } from '../history-archive/archive-object';
+import type { Tariff } from '../db-types';
 import { ArchiveReadError } from '../history-archive/object-store';
 
 const socket = process.env.COMPACT_HISTORY_TEST_SOCKET;
@@ -745,6 +746,66 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             expect(await archived.getLatestEnergyData('site',mid)).toEqual(expected.energy);
             expect(await archived.getLatestTimestamp('site',mid)).toEqual(expected.ts);
             expect(calls).toHaveLength(2);
+        });
+        const pointerOf=async()=>(await pool.query('SELECT day_start,revision,payload IS NULL AS inline_null,payload_checksum,archive_bucket,archive_object,archive_offset,archive_length FROM "EnergyDayArchive" ORDER BY day_start')).rows;
+        const tombstones=async()=>(await pool.query('SELECT bucket,object_key FROM "ArchiveObjectTombstone"')).rows;
+        /** The seeded tariff with its day split in two schedules, so a re-attribution produces different summary rows. */
+        const splitTariff=async():Promise<Tariff>=>{
+            await pool.query(`INSERT INTO "TariffSchedule" VALUES (8,1,'Evening',.5,.05,0,6,12,24,0,0) ON CONFLICT DO NOTHING`);
+            const sched=(id:number,name:string,from:number,to:number)=>({id,season_id:1,name,buy_rate:.3,sell_rate:.04,from_day_of_week:0,to_day_of_week:6,from_hour:from,to_hour:to,from_minute:0,to_minute:0});
+            const season={id:1,tariff_id:1,name:'All',from_month:1,from_day:1,to_month:12,to_day:31,buy_rate:.3,sell_rate:.04,
+                schedules:[sched(2,'Standard',0,12),sched(8,'Evening',12,24)]};
+            return {id:1,site_id:'site',updated:new Date(),name:'Utility',seasons:[season]};
+        };
+        const reattribute=async(s:CompactHistoryStore,tariffs:Tariff[])=>s.reattributeArchiveChunk({siteId:'site',timezone:tz,now:jobOptions.now,checkpoint:async()=>true,
+            candidates:[0,1,2].map(n=>({dayStart:day(n),dayEnd:day(n+1),tariffs}))});
+        const summariesOf=async()=>(await pool.query('SELECT day_start,tariff_id,tariff_schedule_id,sample_count FROM "EnergyDaySummary" ORDER BY day_start,tariff_id,tariff_schedule_id')).rows;
+        it('re-attributes an archived day without moving its bytes back',async()=>{
+            await seed();
+            const objects=new MemoryObjectStore('test-bucket');
+            await archive(objects,[day(0),day(1),day(2)]);
+            const before=await pointerOf(),summariesBefore=await summariesOf();
+            const archived=storeWith(objects);
+            expect(await reattribute(archived,[await splitTariff()])).toEqual({status:'committed',rewrittenDays:3});
+            const after=await pointerOf();
+            expect(after).toHaveLength(3);
+            after.forEach((row,i)=>{
+                expect(row.inline_null).toBe(true);
+                expect({...row,revision:null}).toEqual({...before[i],revision:null});
+                expect(row.revision).not.toBe(before[i].revision);
+            });
+            const summariesAfter=await summariesOf();
+            expect(summariesAfter).not.toEqual(summariesBefore);
+            expect(new Set(summariesAfter.map(r=>r.tariff_schedule_id))).toEqual(new Set([2,8]));
+            expect(await tombstones()).toEqual([]);
+            // The day still reads from its pointer.
+            expect((await new CompactHistoryReader(archived,tz).getRawEnergyData('site',day(0),day(1)))).toHaveLength(288);
+        });
+        it('an identical refetch of an archived day keeps its revision',async()=>{
+            await seed();
+            const objects=new MemoryObjectStore('test-bucket');
+            await archive(objects,[day(0)]);
+            const before=await pointerOf();
+            const newer=new Date(+t0+60000);
+            expect(await storeWith(objects).writeDay('site',day(0),slots(day(0),1),newer,jobOptions.now))
+                .toMatchObject({status:'unchanged',revision:before[0].revision});
+            const rows=await pointerOf();
+            expect(rows[0]).toEqual(before[0]);
+            expect((await pool.query('SELECT fetched_at FROM "EnergyDayArchive" WHERE day_start=$1',[day(0)])).rows[0].fetched_at).toEqual(newer);
+            expect(await tombstones()).toEqual([]);
+        });
+        it('a changed refetch of an archived day stores the payload in Postgres and drops the pointer',async()=>{
+            await seed();
+            const objects=new MemoryObjectStore('test-bucket');
+            await archive(objects,[day(0)]);
+            const before=await pointerOf();
+            const result=await storeWith(objects).writeDay('site',day(0),slots(day(0),50),new Date(+t0+60000),jobOptions.now);
+            expect(result).toMatchObject({status:'written'});
+            expect(result.revision).not.toBe(before[0].revision);
+            const row=(await pool.query('SELECT payload IS NOT NULL AS inline,archive_bucket,archive_object,archive_offset,archive_length FROM "EnergyDayArchive" WHERE day_start=$1',[day(0)])).rows[0];
+            expect(row).toEqual({inline:true,archive_bucket:null,archive_object:null,archive_offset:null,archive_length:null});
+            // It was the last reference to the object.
+            expect(await tombstones()).toEqual([{bucket:'test-bucket',object_key:prefix}]);
         });
         it('does not hold a pooled connection while reading from the object store',async()=>{
             await seed();

@@ -85,6 +85,8 @@ function detailDay(a:ResolvedDetail,summaries:SummaryRecord[]):FinalizedHistoryD
  * `empty`: Tesla answered with no samples for a day that has a record, which were kept.
  */
 export interface DayWriteResult { status:'busy'|'empty'|'checked-empty'|'written'|'unchanged'|'superseded'; revision?:string; attributionComplete?:boolean; dayStatus?:DayStatus }
+/** Where an archived day's payload lives in the object store. */
+export interface ArchivePointer { bucket: string; object: string; offset: number; length: number }
 export interface ReattributeArchiveChunkParams {
     siteId: string;
     timezone: string;
@@ -462,11 +464,16 @@ export class CompactHistoryStore implements HistorySnapshotStore {
                     [siteId]
                 )).rows[0];
                 const dayStarts = candidates.map(c => c.dayStart);
-                const rows = (await client.query<DetailArchiveRecord & { fetched_at: Date | null; status: DayRecordStatus | null }>(
+                const locked = (await client.query<DetailArchiveRecord & { fetched_at: Date | null; status: DayRecordStatus | null }>(
                     `SELECT ${detailColumns}, fetched_at, status FROM "EnergyDayArchive"
                      WHERE site_id=$1 AND day_start = ANY($2::timestamptz[]) FOR UPDATE`,
                     [siteId, dayStarts]
                 )).rows;
+                // Archived days are fetched from the object store while the rows stay locked; the lock timeout bounds waiters.
+                const rows = [
+                    ...await this.withPayloads(locked.filter(r => r.status !== 'empty')),
+                    ...locked.filter(r => r.status === 'empty'),
+                ];
                 const rowByStart = new Map<number, (typeof rows)[number]>(
                     rows.map(r => [new Date(r.day_start).getTime(), r])
                 );
@@ -486,7 +493,11 @@ export class CompactHistoryStore implements HistorySnapshotStore {
                         now,
                         site?.auth_restored_at ?? null
                     );
-                    await this.replaceDay(client, siteId, candidate.dayStart, candidate.dayEnd, samples.length, prepared);
+                    // Identical bytes keep the day in the object store; changed bytes land in Postgres.
+                    const pointer = row.archive_object !== null && prepared.payloadChecksum === row.payload_checksum
+                        ? { bucket: row.archive_bucket as string, object: row.archive_object, offset: row.archive_offset as number, length: row.archive_length as number }
+                        : undefined;
+                    await this.replaceDay(client, siteId, candidate.dayStart, candidate.dayEnd, samples.length, prepared, pointer);
                     rewrittenDays++;
                 }
             }
@@ -600,7 +611,8 @@ export class CompactHistoryStore implements HistorySnapshotStore {
                 UPDATE "EnergyDayArchive" SET fetched_at=$3,status=$4
                 WHERE site_id=$1 AND day_start=$2 AND format_version=2 AND metadata_version=3
                     AND checksum=$5 AND metadata_checksum=$6 AND latest_checksum=$7
-                    AND payload_checksum=$8 AND encode(sha256(payload),'hex')=$8
+                    AND payload_checksum=$8
+                    AND (payload IS NULL AND archive_object IS NOT NULL OR encode(sha256(payload),'hex')=$8)
                     AND attribution=$9::jsonb
                     AND public.verify_compact_day_metadata(site_id,day_start,false)
                     AND public.verify_compact_latest_metadata(site_id,day_start)
@@ -616,13 +628,14 @@ export class CompactHistoryStore implements HistorySnapshotStore {
     }
 
     /** Replace the sample payload and summaries with a new format-2 day revision. */
-    private async replaceDay(client:PoolClient,siteId:string,start:Date,end:Date,sampleCount:number,day:PreparedDay):Promise<string> {
+    private async replaceDay(client:PoolClient,siteId:string,start:Date,end:Date,sampleCount:number,day:PreparedDay,pointer?:ArchivePointer):Promise<string> {
         const {archive,summaries,attributionComplete,metadata,payloadChecksum,latest,record}=day;
         const revision = randomUUID();
         await client.query('DELETE FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start=$2',[siteId,start]);
-        await client.query(`INSERT INTO "EnergyDayArchive" (site_id,day_start,day_end,revision,format_version,codec,axis,checksum,payload,sample_count,expected_slots,attribution_complete,first_timestamp,last_timestamp,max_interior_gap_ms,metadata_checksum,metadata_version,latest_metadata,latest_checksum,payload_checksum,attribution,status,fetched_at)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,[siteId,start,end,revision,2,archive.codec,archive.axis,archive.sha256,archive.data,sampleCount,archive.expectedSlots,attributionComplete,metadata.first,metadata.last,metadata.maxInteriorGapMs,metadata.checksum,3,JSON.stringify(latest.data),latest.checksum,payloadChecksum,
-            JSON.stringify(record.attribution),record.status,record.fetchedAt]);
+        await client.query(`INSERT INTO "EnergyDayArchive" (site_id,day_start,day_end,revision,format_version,codec,axis,checksum,payload,sample_count,expected_slots,attribution_complete,first_timestamp,last_timestamp,max_interior_gap_ms,metadata_checksum,metadata_version,latest_metadata,latest_checksum,payload_checksum,attribution,status,fetched_at,archive_bucket,archive_object,archive_offset,archive_length)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)`,[siteId,start,end,revision,2,archive.codec,archive.axis,archive.sha256,pointer?null:archive.data,sampleCount,archive.expectedSlots,attributionComplete,metadata.first,metadata.last,metadata.maxInteriorGapMs,metadata.checksum,3,JSON.stringify(latest.data),latest.checksum,payloadChecksum,
+            JSON.stringify(record.attribution),record.status,record.fetchedAt,
+            pointer?.bucket??null,pointer?.object??null,pointer?.offset??null,pointer?.length??null]);
         // One statement for all of the day's summary rows.
         if(summaries.length) await client.query(`INSERT INTO "EnergyDaySummary" (site_id,day_start,revision,tariff_id,tariff_schedule_id,
             load_power,solar_power,grid_power,battery_power,sample_import_wh,sample_export_wh,sample_charge_wh,sample_discharge_wh,sample_count)
