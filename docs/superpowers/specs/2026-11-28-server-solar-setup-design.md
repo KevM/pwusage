@@ -151,7 +151,7 @@ replays without touching the server flag.
 - **Nudge:** only while Solar System or the banner is on screen, the phase is loading or waiting, and the
   server's `next_attempt_at` has passed: `POST onboarding/step` at most once a minute. A 529 sets the
   next nudge after `Retry-After`. The server's lease and lock remain the real throttle.
-- **Progress:** while watching an active onboarding, refresh `solar-system` every 15 s with
+- **Progress:** while watching an active onboarding, refresh `solar-system` every 30 s with
   `If-None-Match`. Otherwise read it on screen appearance and foreground, at most once per 5 minutes.
   No background tasks.
 - **Delete** (PR c): `SiteHistoryOnboarding*`, `BackgroundSiteHistoryOnboarding` and its
@@ -176,8 +176,12 @@ replays without touching the server flag.
   egress, 90 sites x 30 days, each site assumed to be in the named state every day: watching (40 reads a day
   for a 10-minute session at 15 s) 365 MB; foreground (12 reads a day) 110 MB; both summed 475 MB as an upper
   bound. Watching only happens during an active onboarding (days to weeks per site), so the real figure
-  is a small fraction of that; but one site watching all month is about 4 MB. Treat 50 MB a month across
-  the fleet as the line to revisit the 15 s cadence.
+  is a small fraction of that; but one site watching all month is about 4 MB.
+- **Cadence ruling (2026-11-29):** the watch refresh moves from 15 s to 30 s. That still shows each
+  nudge's result, since the nudge runs once a minute, and it halves the watching estimate (about 183 MB
+  if every site watched every day). The binding limit is Supabase's 5 GB of monthly egress (the 500 MB
+  quota is database size). A realistic mix, with about 10% of sites onboarding on a given day plus
+  foreground reads, is about 130 MB a month, roughly 3% of that limit.
 - **iOS cache** (`ServerSolarSystemCache`, app-group file per account and site): the last body and its
   ETag. Forecast, Solar Health, Savings and deep history read it synchronously through the adapter.
 
