@@ -146,3 +146,15 @@ struct ProfileDraftTests {
         #expect(exact.hasUnsavedChanges(from: draft))
     }
 }
+
+@Suite("Job name cap")
+struct ProfileDraftNameCapTests {
+    @Test("A name longer than 120 characters is invalid, and 120 is the limit")
+    func nameLongerThan120IsInvalid() {
+        var draft = ProfileDraft.newCustom()
+        draft.name = String(repeating: "a", count: LoadProfile.maximumNameLength + 1)
+        #expect(!draft.isValid)
+        draft.name = String(repeating: "a", count: LoadProfile.maximumNameLength)
+        #expect(draft.isValid)
+    }
+}
