@@ -161,6 +161,32 @@ function isCacheUsable(
   );
 }
 
+function isCacheFresh(cached: SolarForecastCacheRow, now: Date, endOfTomorrow: Date): boolean {
+  const ageMs = now.getTime() - cached.fetchedAt.getTime();
+  return (
+    ageMs >= 0 &&
+    ageMs < REFRESH_THRESHOLD_MS &&
+    cached.coverageStart.getTime() <= now.getTime() &&
+    cached.coverageEnd.getTime() >= endOfTomorrow.getTime()
+  );
+}
+
+async function touchDemandIfDue(
+  deps: ReturnType<typeof resolveDeps>,
+  siteId: string,
+  lastDemand: Date | null,
+  now: Date,
+): Promise<void> {
+  const needsDemandTouch = !lastDemand || now.getTime() - lastDemand.getTime() >= 3_600_000;
+  if (!needsDemandTouch || typeof deps.forecastRepo.touchForecastDemand !== 'function') return;
+  await deps.forecastRepo.touchForecastDemand(siteId, now).catch((error) => {
+    logEvent('warn', 'solar-forecast.demand-touch-failed', {
+      siteId,
+      error: errorFields(error),
+    });
+  });
+}
+
 function toReadyResult(cached: SolarForecastCacheRow): SolarForecastResult {
   return {
     status: 'ready',
@@ -191,40 +217,26 @@ export async function getSolarForecastForSite(
 ): Promise<SolarForecastResult> {
   const now = options.now ?? new Date();
   const deps = resolveDeps(options.deps);
+  const todayMidnight = getSiteMidnight(now, site.timezone);
+  const endOfTomorrow = addDaysInSiteTimezone(todayMidnight, 2, site.timezone);
+
+  // Fast path: one joined read. Layout writes delete the cache row
+  // (SolarLayoutRepo), so a fresh row is valid for the current layout and the
+  // layout itself need not be read or fingerprinted.
+  const read = await deps.forecastRepo.getCacheWithDemand(site.id);
+  const cached = read?.cache ?? null;
+  if (read && isCacheFresh(read.cache, now, endOfTomorrow)) {
+    await touchDemandIfDue(deps, site.id, read.lastForecastRequestedAt, now);
+    return toReadyResult(read.cache);
+  }
+
+  // Slow path: missing, stale or partially covering cache.
   const layoutRow = await deps.layoutRepo.getBySiteId(site.id);
   const config = computeForecastConfiguration(site, layoutRow);
   if (!config) {
     return { status: 'none' };
   }
-
-  const todayMidnight = getSiteMidnight(now, site.timezone);
-  const endOfTomorrow = addDaysInSiteTimezone(todayMidnight, 2, site.timezone);
-  const lastDemand = layoutRow?.lastForecastRequestedAt ?? null;
-  const needsDemandTouch =
-    !lastDemand || now.getTime() - lastDemand.getTime() >= 3_600_000;
-  const [cached] = await Promise.all([
-    deps.forecastRepo.getCache(site.id),
-    needsDemandTouch && typeof deps.forecastRepo.touchForecastDemand === 'function'
-      ? deps.forecastRepo.touchForecastDemand(site.id, now).catch((error) => {
-          logEvent('warn', 'solar-forecast.demand-touch-failed', {
-            siteId: site.id,
-            error: errorFields(error),
-          });
-        })
-      : Promise.resolve(),
-  ]);
-
-  const isFresh =
-    cached !== null &&
-    cached.cacheRevision === config.cacheRevision &&
-    now.getTime() - cached.fetchedAt.getTime() >= 0 &&
-    now.getTime() - cached.fetchedAt.getTime() < REFRESH_THRESHOLD_MS &&
-    cached.coverageStart.getTime() <= now.getTime() &&
-    cached.coverageEnd.getTime() >= endOfTomorrow.getTime();
-
-  if (isFresh && cached) {
-    return toReadyResult(cached);
-  }
+  await touchDemandIfDue(deps, site.id, layoutRow?.lastForecastRequestedAt ?? null, now);
 
   const isUsableStale = isCacheUsable(cached, config.cacheRevision, now, endOfTomorrow, MAXIMUM_USABLE_AGE_MS);
   if (isUsableStale) {
@@ -271,7 +283,7 @@ export async function refreshSolarForecastForSite(
   const deps = resolveDeps(rawDeps);
   const layoutRow = await deps.layoutRepo.getBySiteId(site.id);
   const config = computeForecastConfiguration(site, layoutRow);
-  if (!config) {
+  if (!layoutRow || !config) {
     return { status: 'none' };
   }
 
@@ -382,8 +394,12 @@ export async function refreshSolarForecastForSite(
         null,
       );
 
+      // Conditional on the layout row still being the one this refresh read, so
+      // a layout write (which deletes the cache) is never overwritten by a
+      // forecast computed from the previous layout.
       const saved = await deps.forecastRepo.upsertCache({
         siteId: site.id,
+        layoutUpdatedAt: layoutRow.updatedAt,
         providerId: 'open-meteo',
         fingerprint: config.fingerprint,
         cacheRevision: config.cacheRevision,
@@ -401,6 +417,10 @@ export async function refreshSolarForecastForSite(
         actualsThrough: maxActualHourSec !== null ? new Date((maxActualHourSec + 3600) * 1000) : null,
       });
 
+      if (!saved) {
+        logEvent('info', 'solar-forecast.stale-refresh-discarded', { siteId: site.id });
+        return { status: 'none' };
+      }
       return toReadyResult(saved);
     } finally {
       await deps.forecastRepo.releaseRefreshLease(site.id, owner).catch(() => undefined);

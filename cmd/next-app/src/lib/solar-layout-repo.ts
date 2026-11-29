@@ -1,3 +1,4 @@
+import type { Pool, PoolClient, QueryResult } from 'pg';
 import { pool } from './db';
 import type { DetectedSolarLayoutDTO, SolarLayoutDetectOutput } from './solar-layout-wasm';
 
@@ -240,8 +241,40 @@ function mapRow(row: RawSolarLayoutRow): SiteSolarLayoutRow {
 }
 
 export class SolarLayoutRepo {
+  constructor(private readonly db: Pool = pool) {}
+
+  /**
+   * Runs a layout write and, when it changed a row, deletes that site's
+   * `SolarForecastCache` row in the same transaction. The forecast read path
+   * trusts a fresh cache row without re-reading the layout, so every write that
+   * can change `computeForecastConfiguration` output must go through here.
+   * The layout row stays locked until commit, so a concurrent guarded
+   * `upsertCache` either committed first (and is deleted here) or sees the new
+   * `updated_at` and writes nothing.
+   */
+  private async writeAndInvalidateForecast(
+    siteId: string,
+    write: (client: PoolClient) => Promise<QueryResult<RawSolarLayoutRow>>,
+  ): Promise<QueryResult<RawSolarLayoutRow>> {
+    const client = await this.db.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await write(client);
+      if (result.rows[0]) {
+        await client.query('DELETE FROM "SolarForecastCache" WHERE site_id = $1', [siteId]);
+      }
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async getBySiteId(siteId: string): Promise<SiteSolarLayoutRow | null> {
-    const res = await pool.query<RawSolarLayoutRow>(
+    const res = await this.db.query<RawSolarLayoutRow>(
       'SELECT * FROM "SiteSolarLayout" WHERE site_id = $1',
       [siteId],
     );
@@ -260,18 +293,18 @@ export class SolarLayoutRepo {
       !existing || existing.latitude !== latitude || existing.longitude !== longitude;
 
     if (!existing) {
-      const res = await pool.query<RawSolarLayoutRow>(
+      const res = await this.writeAndInvalidateForecast(siteId, client => client.query<RawSolarLayoutRow>(
         `INSERT INTO "SiteSolarLayout" (
            site_id, latitude, longitude, location_source, location_set_at, status, updated_at
          ) VALUES ($1, $2, $3, $4, $5, 'pending', $5)
          RETURNING *`,
         [siteId, latitude, longitude, source, now],
-      );
+      ));
       return mapRow(res.rows[0]);
     }
 
     if (coordsChanged) {
-      const res = await pool.query<RawSolarLayoutRow>(
+      const res = await this.writeAndInvalidateForecast(siteId, client => client.query<RawSolarLayoutRow>(
         `UPDATE "SiteSolarLayout"
          SET latitude = $2,
              longitude = $3,
@@ -290,11 +323,11 @@ export class SolarLayoutRepo {
          WHERE site_id = $1
          RETURNING *`,
         [siteId, latitude, longitude, source, now],
-      );
+      ));
       return mapRow(res.rows[0]);
     }
 
-    const res = await pool.query<RawSolarLayoutRow>(
+    const res = await this.db.query<RawSolarLayoutRow>(
       `UPDATE "SiteSolarLayout"
        SET location_source = $2,
            location_set_at = $3,
@@ -303,11 +336,13 @@ export class SolarLayoutRepo {
        RETURNING *`,
       [siteId, source, now],
     );
+    // Same coordinates: only source/timestamp change, nothing the forecast
+    // configuration reads, so the cached forecast stays valid.
     return mapRow(res.rows[0]);
   }
 
   async clearLocation(siteId: string, now: Date = new Date()): Promise<SiteSolarLayoutRow | null> {
-    const res = await pool.query<RawSolarLayoutRow>(
+    const res = await this.writeAndInvalidateForecast(siteId, client => client.query<RawSolarLayoutRow>(
       `UPDATE "SiteSolarLayout"
        SET latitude = NULL,
            longitude = NULL,
@@ -326,7 +361,7 @@ export class SolarLayoutRepo {
        WHERE site_id = $1
        RETURNING *`,
       [siteId, now],
-    );
+    ));
     return res.rows[0] ? mapRow(res.rows[0]) : null;
   }
 
@@ -341,7 +376,7 @@ export class SolarLayoutRepo {
     const status: SolarLayoutRowStatus = output.result.status;
     const hasUsable = Boolean(output.forecastLayout);
 
-    const res = await pool.query<RawSolarLayoutRow>(
+    const res = await this.writeAndInvalidateForecast(siteId, client => client.query<RawSolarLayoutRow>(
       `UPDATE "SiteSolarLayout"
        SET result = $4::jsonb,
            status = $5,
@@ -371,7 +406,7 @@ export class SolarLayoutRepo {
         CURRENT_SOLAR_DETECTOR_VERSION,
         expectedCoords.locationSource,
       ],
-    );
+    ));
     return res.rows[0] ? mapRow(res.rows[0]) : null;
   }
 
@@ -385,7 +420,7 @@ export class SolarLayoutRepo {
     const lat = roundCoord(expectedCoords.latitude);
     const lon = roundCoord(expectedCoords.longitude);
 
-    const res = await pool.query<RawSolarLayoutRow>(
+    const res = await this.writeAndInvalidateForecast(siteId, client => client.query<RawSolarLayoutRow>(
       `UPDATE "SiteSolarLayout"
        SET result = $4::jsonb,
            status = $5,
@@ -409,7 +444,7 @@ export class SolarLayoutRepo {
         CURRENT_SOLAR_DETECTOR_VERSION,
         expectedCoords.locationSource,
       ],
-    );
+    ));
     return res.rows[0] ? mapRow(res.rows[0]) : null;
   }
 
@@ -419,7 +454,7 @@ export class SolarLayoutRepo {
     now: Date = new Date(),
   ): Promise<SiteSolarLayoutRow> {
     const validated = layout === null ? null : validateManualSolarLayout(layout);
-    const res = await pool.query<RawSolarLayoutRow>(
+    const res = await this.writeAndInvalidateForecast(siteId, client => client.query<RawSolarLayoutRow>(
       `INSERT INTO "SiteSolarLayout" (site_id, manual_layout, manual_set_at, updated_at)
        VALUES ($1, $2::jsonb, $3, $3)
        ON CONFLICT (site_id) DO UPDATE SET
@@ -428,12 +463,12 @@ export class SolarLayoutRepo {
          updated_at = EXCLUDED.updated_at
        RETURNING *`,
       [siteId, validated ? JSON.stringify(validated) : null, now],
-    );
+    ));
     return mapRow(res.rows[0]);
   }
 
   async acknowledgeReveal(siteId: string): Promise<void> {
-    await pool.query(
+    await this.db.query(
       `UPDATE "SiteSolarLayout"
        SET reveal_owed = false,
            updated_at = now()

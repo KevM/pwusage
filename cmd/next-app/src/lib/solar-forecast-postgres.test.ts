@@ -2,11 +2,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { readdir, readFile } from 'node:fs/promises';
 import { createActivityTestDatabase, safeActivityTestSocket as safeSocket } from './battery-hold-activity-test-db';
-import { SolarForecastRepo } from './solar-forecast-repo';
+import { SolarForecastRepo, type UpsertSolarForecastCacheInput } from './solar-forecast-repo';
+import { SolarLayoutRepo } from './solar-layout-repo';
+import type { SolarLayoutDetectOutput } from './solar-layout-wasm';
 
 describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMeteoRequestLedger (isolated PostgreSQL)', () => {
   let pool: Pool;
   let repo: SolarForecastRepo;
+  let layoutRepo: SolarLayoutRepo;
 
   beforeAll(async () => {
     pool = await createActivityTestDatabase('solar_forecast');
@@ -67,6 +70,7 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
     await pool.query(leaseSql); // idempotent
 
     repo = new SolarForecastRepo(pool);
+    layoutRepo = new SolarLayoutRepo(pool);
   });
 
   afterAll(async () => {
@@ -202,6 +206,150 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
     expect(otherFp.dayAheadPastForecast).toEqual([]);
   });
 
+  describe('forecast cache invalidation on layout writes', () => {
+    const coords = { latitude: 30.27, longitude: -97.74 };
+    const detectOutput = (status: 'detected' | 'low-confidence' = 'detected'): SolarLayoutDetectOutput =>
+      ({
+        result: {
+          status,
+          confidence: status === 'detected' ? 'high' : 'low',
+          reasons: [],
+          planes: [{ azimuth: 180, tilt: 20, dcKwp: 6.4, effectiveKw: 5.5, azimuthRange90: [170, 190], tiltRange90: [15, 25] }],
+          acClipKw: 5,
+          historyDays: 30,
+          clearDays: 20,
+        },
+        forecastLayout: status === 'detected' ? { planes: [], acClipKw: 5, confidence: 'high', detectedAt: 1, isManual: false } : null,
+      }) as unknown as SolarLayoutDetectOutput;
+    const manualLayout = { systems: [{ faces: [{ panelCount: 10, panelWatts: 400 }] }] };
+
+    async function layoutUpdatedAt(): Promise<Date> {
+      return (await pool.query<{ updated_at: Date }>(`SELECT updated_at FROM "SiteSolarLayout" WHERE site_id = 's1'`))
+        .rows[0].updated_at;
+    }
+    function cacheInput(layoutUpdatedAtValue: Date): UpsertSolarForecastCacheInput {
+      return {
+        siteId: 's1',
+        layoutUpdatedAt: layoutUpdatedAtValue,
+        fingerprint: 'fp-a',
+        cacheRevision: 'fp-a@1',
+        fetchedAt: new Date('2026-11-28T11:00:00Z'),
+        coverageStart: new Date('2026-11-28T00:00:00Z'),
+        coverageEnd: new Date('2026-11-30T00:00:00Z'),
+        acClipKw: 5,
+        rawIntervals: [{ periodStart: 1000, periodEnd: 4600, powerKw: 2 }],
+        correctedIntervals: [{ periodStart: 1000, periodEnd: 4600, powerKw: 1.8 }],
+        correctionSummary: {},
+        correctedAt: new Date('2026-11-28T11:00:00Z'),
+        actualsThrough: null,
+      };
+    }
+    async function seedCache(): Promise<void> {
+      expect(await repo.upsertCache(cacheInput(await layoutUpdatedAt()))).not.toBeNull();
+      expect(await repo.getCache('s1')).not.toBeNull();
+    }
+    async function seedDetectedLayout(): Promise<void> {
+      await layoutRepo.setLocation('s1', { ...coords, source: 'map' }, new Date('2026-11-28T09:00:00.000Z'));
+      await layoutRepo.saveDetectionResult(
+        's1',
+        { ...coords, locationSource: 'map' },
+        detectOutput(),
+        new Date('2026-11-28T09:30:00.000Z'),
+      );
+    }
+
+    it('deletes the cache row when the coordinates change, but not when only the source changes', async () => {
+      await seedDetectedLayout();
+      await seedCache();
+      await layoutRepo.setLocation('s1', { ...coords, source: 'device' }, new Date('2026-11-28T10:00:00.000Z'));
+      expect(await repo.getCache('s1')).not.toBeNull();
+      await layoutRepo.setLocation('s1', { latitude: 40.71, longitude: -74.0, source: 'map' }, new Date('2026-11-28T10:01:00.000Z'));
+      expect(await repo.getCache('s1')).toBeNull();
+    });
+
+    it('deletes the cache row on clearLocation', async () => {
+      await seedDetectedLayout();
+      await seedCache();
+      await layoutRepo.clearLocation('s1', new Date('2026-11-28T10:00:00.000Z'));
+      expect(await repo.getCache('s1')).toBeNull();
+    });
+
+    it('deletes the cache row on saveDetectionResult and saveDetectionFailure, but not when the write matches no row', async () => {
+      await seedDetectedLayout();
+      await seedCache();
+      expect(
+        await layoutRepo.saveDetectionResult(
+          's1',
+          { latitude: 1, longitude: 1, locationSource: 'map' },
+          detectOutput(),
+          new Date('2026-11-28T10:00:00.000Z'),
+        ),
+      ).toBeNull();
+      expect(await repo.getCache('s1')).not.toBeNull();
+
+      await layoutRepo.saveDetectionResult('s1', { ...coords, locationSource: 'map' }, detectOutput(), new Date('2026-11-28T10:05:00.000Z'));
+      expect(await repo.getCache('s1')).toBeNull();
+
+      await seedCache();
+      await layoutRepo.saveDetectionFailure('s1', { ...coords, locationSource: 'map' }, 'failed', null, new Date('2026-11-28T10:10:00.000Z'));
+      expect(await repo.getCache('s1')).toBeNull();
+    });
+
+    it('deletes the cache row on setManualLayout (set and clear)', async () => {
+      await seedDetectedLayout();
+      await seedCache();
+      await layoutRepo.setManualLayout('s1', manualLayout, new Date('2026-11-28T10:00:00.000Z'));
+      expect(await repo.getCache('s1')).toBeNull();
+      await seedCache();
+      await layoutRepo.setManualLayout('s1', null, new Date('2026-11-28T10:05:00.000Z'));
+      expect(await repo.getCache('s1')).toBeNull();
+    });
+
+    it('keeps the cache row on acknowledgeReveal and touchForecastDemand', async () => {
+      await seedDetectedLayout();
+      await seedCache();
+      await layoutRepo.acknowledgeReveal('s1');
+      await repo.touchForecastDemand('s1', new Date('2026-11-28T12:00:00Z'));
+      expect(await repo.getCache('s1')).not.toBeNull();
+    });
+
+    it('does not let a refresh that started before a layout change write its stale forecast back', async () => {
+      await seedDetectedLayout();
+      const captured = await layoutUpdatedAt();
+      await layoutRepo.setManualLayout('s1', manualLayout, new Date('2026-11-28T10:00:00.000Z'));
+      expect(await repo.upsertCache(cacheInput(captured))).toBeNull();
+      expect(await repo.getCache('s1')).toBeNull();
+      // The refresh that read the new layout can write.
+      expect(await repo.upsertCache(cacheInput(await layoutUpdatedAt()))).not.toBeNull();
+    });
+
+    it('rejects an upsert when the site has no layout row', async () => {
+      expect(await repo.upsertCache(cacheInput(new Date()))).toBeNull();
+    });
+
+    it('serializes a guarded upsert against a concurrent layout write (no stale row survives)', async () => {
+      await seedDetectedLayout();
+      const captured = await layoutUpdatedAt();
+      await Promise.all([
+        repo.upsertCache(cacheInput(captured)),
+        layoutRepo.setManualLayout('s1', manualLayout, new Date('2026-11-28T10:00:00.000Z')),
+      ]);
+      expect(await repo.getCache('s1')).toBeNull();
+    });
+
+    it('returns the cache row with last_forecast_requested_at in one read', async () => {
+      await seedDetectedLayout();
+      await seedCache();
+      expect((await repo.getCacheWithDemand('s1'))?.lastForecastRequestedAt).toBeNull();
+      await repo.touchForecastDemand('s1', new Date('2026-11-28T12:00:00.000Z'));
+      const read = await repo.getCacheWithDemand('s1');
+      expect(read?.lastForecastRequestedAt).toEqual(new Date('2026-11-28T12:00:00.000Z'));
+      expect(read?.cache.cacheRevision).toBe('fp-a@1');
+      await layoutRepo.clearLocation('s1');
+      expect(await repo.getCacheWithDemand('s1')).toBeNull();
+    });
+  });
+
   it('gates pg_cron trigger on valid layout + missing/stale cache + no deferral, and prunes 15d history without touching cache', async () => {
     const triggerJob = (
       await pool.query<{ schedule: string; command: string }>(
@@ -248,8 +396,12 @@ describe.skipIf(!safeSocket)('SolarForecastCache, SolarForecastHistory & OpenMet
 
     // Clear deferral, insert cache fetched 4h ago (<6h background threshold) covering >24h -> 0 HTTP calls
     await pool.query(`UPDATE "OpenMeteoRequestLedger" SET deferred_until = NULL WHERE id = 1`);
+    const layoutUpdatedAt = (
+      await pool.query<{ updated_at: Date }>(`SELECT updated_at FROM "SiteSolarLayout" WHERE site_id = 's1'`)
+    ).rows[0].updated_at;
     await repo.upsertCache({
       siteId: 's1',
+      layoutUpdatedAt,
       fingerprint: 'fp-a',
       cacheRevision: 'fp-a@1',
       fetchedAt: new Date(Date.now() - 4 * 3_600_000),
