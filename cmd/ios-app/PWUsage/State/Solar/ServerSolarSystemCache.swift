@@ -1,0 +1,71 @@
+import CryptoKit
+import Foundation
+import PWUsageCore
+
+/// The server's solar-system body, kept per account and site so the app can read it offline and
+/// send its `ETag` back. One file per scope: `ServerSolarSystem/<sha256(account|site)>.json`.
+actor ServerSolarSystemCache {
+    struct Entry: Codable, Equatable, Sendable {
+        /// The response bytes exactly as the server sent them.
+        let body: Data
+        let etag: String?
+        let fetchedAt: Date
+    }
+
+    private let directory: URL
+    private let fileManager: FileManager
+    private var memory: [SolarForecastSiteScope: Entry] = [:]
+
+    init(fileManager: FileManager = .default, directory: URL? = nil) {
+        self.fileManager = fileManager
+        self.directory = directory ?? (fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? fileManager.temporaryDirectory).appendingPathComponent("ServerSolarSystem", isDirectory: true)
+    }
+
+    /// An unreadable file counts as no entry: the next refresh rewrites it.
+    func entry(scope: SolarForecastSiteScope) -> Entry? {
+        if let entry = memory[scope] { return entry }
+        guard let data = try? Data(contentsOf: fileURL(scope)),
+              let entry = try? JSONDecoder().decode(Entry.self, from: data) else { return nil }
+        memory[scope] = entry
+        return entry
+    }
+
+    func store(_ entry: Entry, scope: SolarForecastSiteScope) throws {
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        var directoryValues = URLResourceValues()
+        directoryValues.isExcludedFromBackup = true
+        var protectedDirectory = directory
+        try protectedDirectory.setResourceValues(directoryValues)
+        try fileManager.setAttributes(
+            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+            ofItemAtPath: directory.path
+        )
+        let url = fileURL(scope)
+        try JSONEncoder().encode(entry).write(
+            to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+        )
+        // Atomic replacement has committed. Keep memory aligned with disk even if the metadata below fails.
+        memory[scope] = entry
+        try fileManager.setAttributes(
+            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+            ofItemAtPath: url.path
+        )
+        var fileValues = URLResourceValues()
+        fileValues.isExcludedFromBackup = true
+        var protectedFile = url
+        try protectedFile.setResourceValues(fileValues)
+    }
+
+    func removeAll() throws {
+        memory.removeAll()
+        guard fileManager.fileExists(atPath: directory.path) else { return }
+        try fileManager.removeItem(at: directory)
+    }
+
+    private func fileURL(_ scope: SolarForecastSiteScope) -> URL {
+        let key = "\(scope.accountScopeID)|\(scope.siteID)"
+        let hash = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+        return directory.appendingPathComponent("\(hash).json")
+    }
+}

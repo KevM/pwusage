@@ -112,6 +112,10 @@ npx tsx scripts/check-mobile-routes-on-base.ts [baseRef]   # from the repository
 
 This exits non-zero when a route the app calls is absent from the base ref. A 404 from `/api/mobile/load-planning-context` means the deployment predates that route, and the app reports it as an out-of-date server rather than as missing household data.
 
+### Solar setup cache
+
+`ServerSolarLayoutRecords` (`PWUsage/State/Solar`) is the layout record source for the server's per-site solar setup. Reads never touch the network: they decode the last `/api/site/<id>/solar-system` body that `ServerSolarSystemCache` keeps on the device (one backup-excluded file per account and site, with its `ETag`). Writes and refreshes go through `SolarSetupAPI`, store the answer and notify `onChange`; a response for an account that is no longer active is dropped. Until the server confirms the one-time import, a site with no cached layout still reads the old on-device `SolarLayoutRecordStore`.
+
 ## First-release behavior
 
 - The native dashboard shows live solar, home, battery, and grid power; today’s energy totals; the active tariff; and the current bill estimate.
