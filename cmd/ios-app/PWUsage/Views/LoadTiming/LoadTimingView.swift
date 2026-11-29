@@ -137,7 +137,7 @@ struct LoadTimingView: View {
         .task(id: isSelected) {
             if isSelected { await profileStore.refreshIfStale() }
         }
-        .jobsErrorAlert(profileStore, isSuppressed: isProfileSheetPresented || isCarSheetPresented)
+        .jobsErrorAlert(profileStore, isSuppressed: isPresentingSheet)
         .onDisappear { coordinator.solarSurfaceDisappeared() }
         .task(id: "\(coordinator.selectedSiteID):\(coordinator.isForeground)") {
             await refreshBatteryHoldWhileVisible()
@@ -146,7 +146,15 @@ struct LoadTimingView: View {
             guard isForeground else { return }
             // TabView retains this observer after switching to another tab.
             Task { await coordinator.loadTimingDetailForegrounded(isSelected: isSelected) }
+            if isSelected { Task { await profileStore.refreshIfStale() } }
         }
+    }
+
+    /// True while any sheet this screen presents is up. An alert can't show over one, so a failed write
+    /// waits (the store keeps its message) and appears when the last sheet closes.
+    var isPresentingSheet: Bool {
+        isProfileSheetPresented || isCarSheetPresented || isJobPickerPresented
+            || isSolarForecastSheetPresented || detailsSnapshot != nil
     }
 
     func refreshBatteryHoldWhileVisible() async {

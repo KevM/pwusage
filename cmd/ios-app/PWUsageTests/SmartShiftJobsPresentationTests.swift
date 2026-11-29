@@ -11,7 +11,7 @@ struct SmartShiftJobsPresentationTests {
     }
 
     @Test func noticeCopyIsTheVoiceApprovedText() {
-        #expect(SmartShiftJobsNotice.offlineMessage == "Showing saved Jobs. Changes need a connection.")
-        #expect(SmartShiftJobsNotice.unavailableTitle == "Can't load your Jobs")
+        #expect(SmartShiftJobsNotice.offlineMessage == "Showing saved jobs. Changes need a connection.")
+        #expect(SmartShiftJobsNotice.unavailableTitle == "Can't load your jobs")
     }
 }

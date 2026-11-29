@@ -9,8 +9,8 @@ enum SmartShiftJobsNotice: Equatable {
     /// The fetch failed and there is no saved list.
     case unavailable
 
-    static let offlineMessage = "Showing saved Jobs. Changes need a connection."
-    static let unavailableTitle = "Can't load your Jobs"
+    static let offlineMessage = "Showing saved jobs. Changes need a connection."
+    static let unavailableTitle = "Can't load your jobs"
     static let unavailableDetail = "Check your connection and try again."
 
     static func from(_ state: JobsLoadState) -> SmartShiftJobsNotice {

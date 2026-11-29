@@ -86,7 +86,7 @@ struct LoadProfilesSheet: View {
                 }
                 Button("Cancel", role: .cancel) { pendingDeletion = nil }
             } message: {
-                Text("This removes the job from this device.")
+                Text("This removes the job for everyone on this home.")
             }
             .jobsErrorAlert(store)
             .alert("Couldn’t update jobs", isPresented: Binding(

@@ -75,9 +75,9 @@ See Non-goals. The app removes the legacy key once; there is no tombstone or upl
   and on pull-to-refresh. Every write response already carries the full `jobs` list, which replaces
   the cache. No timers.
 - **Offline or failed fetch with a cache:** show the cached Jobs and a quiet note under the
-  selector ("Showing saved Jobs. Changes need a connection."). Add, edit, reorder, delete and
+  selector ("Showing saved jobs. Changes need a connection."). Add, edit, reorder, delete and
   quick-edit stay enabled. A write that fails rolls back and shows the error.
-- **Failed fetch without a cache:** an empty state ("Can't load your Jobs") with a Retry button.
+- **Failed fetch without a cache:** an empty state ("Can't load your jobs") with a Retry button.
   Smart Shift doesn't evaluate.
 - **Failed write:** the change rolls back to the server-confirmed state, and an alert shows the
   server's message (400s carry readable `error` text), or "Couldn't save. Check your connection and
