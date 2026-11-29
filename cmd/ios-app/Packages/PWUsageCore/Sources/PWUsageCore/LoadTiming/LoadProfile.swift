@@ -76,7 +76,7 @@ public struct LoadProfile: Codable, Equatable, Identifiable, Sendable {
     /// typos are rejected. It is not a forecast-horizon bound: the estimator
     /// searches to the end of tomorrow and can chart a run that finishes later.
     public static let maximumCarCapacityKwh = 200.0
-    /// Longest job name, counted after trimming. Matches `MAXIMUM_JOB_NAME_LENGTH` on the web.
+    /// Longest job name, counted in UTF-16 units after trimming. Matches `MAXIMUM_JOB_NAME_LENGTH` on the web.
     public static let maximumNameLength = 120
 
     public let id: String

@@ -46,8 +46,10 @@ public struct JobsSyncState: Equatable, Sendable {
         return pending[0]
     }
 
-    /// The server accepted the request: its answer becomes the confirmed list.
+    /// The server accepted the request: its answer becomes the confirmed list. A reply for a request
+    /// that is no longer pending is ignored.
     public mutating func succeeded(_ id: Int, jobs: [SiteJob]) {
+        guard pending.contains(where: { $0.id == id }) else { return }
         pending.removeAll { $0.id == id }
         confirmed = SiteJobsSnapshot(jobs: jobs)
     }

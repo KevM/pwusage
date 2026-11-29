@@ -74,6 +74,16 @@ struct ProfileDraftTests {
         }
     }
 
+    @Test("The name cap counts UTF-16 units of the trimmed name, like the server")
+    func nameCapCountsUTF16Units() {
+        var draft = ProfileDraft.newCustom()
+        draft.name = String(repeating: "\u{1F600}", count: 61)
+        #expect(draft.name.count == 61)
+        #expect(!draft.isValid)
+        draft.name = "  " + String(repeating: "\u{1F600}", count: 60) + "  "
+        #expect(draft.isValid)
+    }
+
     @Test("Renaming a car is an unsaved change")
     func changingCarNameIsAnUnsavedChange() {
         let original = ProfileDraft(profile: car)

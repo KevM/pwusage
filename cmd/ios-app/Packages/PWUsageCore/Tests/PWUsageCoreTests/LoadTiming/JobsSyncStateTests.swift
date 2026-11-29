@@ -87,6 +87,18 @@ struct JobsSyncStateTests {
         #expect(displayedCar == state.confirmed?.profiles.first { $0.id == "car" })
     }
 
+    @Test("A reply for a request that is no longer pending is ignored")
+    func replyForUnknownRequestIsIgnored() {
+        var state = makeState()
+        let first = state.enqueue(.select(id: "washer"))
+        _ = state.nextToSend()
+        state.failed(first)
+        let before = state
+        state.succeeded(first, jobs: Array(SiteJob.starters().prefix(2)))
+        #expect(state == before)
+        #expect(state.confirmed?.profiles.count == 6)
+    }
+
     @Test("Only one request is in flight at a time")
     func oneInFlightAtATime() {
         var state = makeState()

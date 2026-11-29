@@ -19,7 +19,7 @@ public struct ProfileDraft: Identifiable, Equatable, Sendable {
     public var isValid: Bool {
         energyKwh.isFinite && energyKwh > 0 && durationHours.isFinite && durationHours > 0 &&
             !JobGlyphs.trimmedWhitespace(name).isEmpty &&
-            JobGlyphs.trimmedWhitespace(name).count <= LoadProfile.maximumNameLength &&
+            JobGlyphs.trimmedWhitespace(name).utf16.count <= LoadProfile.maximumNameLength &&
             (kind != .car || carSettings.map {
                 $0.capacityKwh.isFinite && $0.capacityKwh > 0 && $0.capacityKwh <= LoadProfile.maximumCarCapacityKwh &&
                     (0 ... 100).contains($0.initialStateOfCharge) &&

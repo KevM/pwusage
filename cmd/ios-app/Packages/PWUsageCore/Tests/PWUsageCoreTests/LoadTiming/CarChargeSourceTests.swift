@@ -32,53 +32,60 @@ struct CarChargeSourceTests {
 
     @Test("A store uses the manual source unless given another")
     @MainActor
-    func storeDefaultsToTheManualSource() {
-        let store = LoadProfileStore(userDefaults: Self.emptyDefaults())
+    func storeDefaultsToTheManualSource() async {
+        let store = await JobsStoreFixture().store
         #expect(store.chargeSource.isManual)
         #expect(store.canEditCharge)
     }
 
     @Test("A store keeps an injected source and stops hand edits")
     @MainActor
-    func storeKeepsAnInjectedSource() {
-        let store = LoadProfileStore(userDefaults: Self.emptyDefaults(), chargeSource: SyncedChargeSource(charge: 61))
+    func storeKeepsAnInjectedSource() async {
+        let store = await JobsStoreFixture(chargeSource: SyncedChargeSource(charge: 61)).store
         #expect(!store.chargeSource.isManual)
         #expect(!store.canEditCharge)
     }
 
-    @Test("Syncing writes the source's charge into the saved car and keeps the target above it")
+    @Test("Syncing saves the source's charge and keeps the target above it")
     @MainActor
-    func syncWritesTheStoredCharge() throws {
-        let defaults = Self.emptyDefaults()
-        let store = LoadProfileStore(userDefaults: defaults, chargeSource: SyncedChargeSource(charge: 85))
-        store.syncChargesFromSource()
-        let car = try #require(store.profile(id: "car"))
+    func syncWritesTheStoredCharge() async throws {
+        let fixture = await JobsStoreFixture(chargeSource: SyncedChargeSource(charge: 85))
+        fixture.store.syncChargesFromSource()
+        let car = try #require(fixture.store.profile(id: "car"))
         #expect(car.carSettings?.initialStateOfCharge == 85)
         #expect(car.carSettings?.targetStateOfCharge == 85)
-        #expect(LoadProfileStore(userDefaults: defaults).profile(id: "car")?.carSettings?.initialStateOfCharge == 85)
+        await fixture.store.waitUntilIdle()
+        #expect(await fixture.transport.sentRequests == [.quickEditCharge(id: "car", current: 85, target: nil)])
+        #expect(await fixture.transport.jobs.first { $0.id == "car" }?.carSettings?.initialStateOfCharge == 85)
+    }
+
+    @Test("Syncing again once the charge matches sends nothing")
+    @MainActor
+    func syncSendsNothingWhenInStep() async {
+        let fixture = await JobsStoreFixture(chargeSource: SyncedChargeSource(charge: 85))
+        fixture.store.syncChargesFromSource()
+        await fixture.store.waitUntilIdle()
+        fixture.store.syncChargesFromSource()
+        await fixture.store.waitUntilIdle()
+        #expect(await fixture.transport.sentRequests.count == 1)
     }
 
     @Test("Syncing does nothing for the manual source")
     @MainActor
-    func syncIsANoOpForManualSource() {
-        let store = LoadProfileStore(userDefaults: Self.emptyDefaults())
-        let before = store.profiles
-        store.syncChargesFromSource()
-        #expect(store.profiles == before)
+    func syncIsANoOpForManualSource() async {
+        let fixture = await JobsStoreFixture()
+        let before = fixture.store.profiles
+        fixture.store.syncChargesFromSource()
+        await fixture.store.waitUntilIdle()
+        #expect(fixture.store.profiles == before)
+        #expect(await fixture.transport.sentRequests.isEmpty)
     }
 
     @Test("Syncing clamps a wild value into 0 to 100")
     @MainActor
-    func syncClampsTheSourceValue() throws {
-        let store = LoadProfileStore(userDefaults: Self.emptyDefaults(), chargeSource: SyncedChargeSource(charge: 140))
+    func syncClampsTheSourceValue() async {
+        let store = await JobsStoreFixture(chargeSource: SyncedChargeSource(charge: 140)).store
         store.syncChargesFromSource()
         #expect(store.profile(id: "car")?.carSettings?.initialStateOfCharge == 100)
-    }
-
-    private static func emptyDefaults() -> UserDefaults {
-        let suiteName = "CarChargeSourceTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName) ?? .standard
-        defaults.removePersistentDomain(forName: suiteName)
-        return defaults
     }
 }

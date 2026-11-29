@@ -1,12 +1,18 @@
 # LoadTiming
 
-Smart Shift's engine: saved Jobs and their store, car charge steps, the forecast estimator and its
+Smart Shift's engine: the Jobs and their store, car charge steps, the forecast estimator and its
 projections, and `SmartShiftEvaluator`, which picks the projection (solar forecast, then grid history,
 then flat). `SmartShiftDiagnostics` records a pass as JSON and replays it offline.
 `SiteJob`, `SiteJobsSnapshot` and `SiteJobRequest` are the wire model for the server's Jobs API
 (`/api/site/[id]/jobs`), mirroring the web's `SiteLoadProfile`.
 `JobsSyncState` holds the optimistic-sync rules (confirmed list, pending requests, rollback) and
-`SiteJobsSnapshot.applying` the local guess for each request; the app's store drives them.
+`SiteJobsSnapshot.applying` the local guess for each request.
+
+Jobs live on the server. `LoadProfileStore` is a per-site optimistic cache over it: it shows the last
+saved list (`SiteJobsCache`, one entry per site) at once, fetches at most every 60 s, queues edits one at
+a time through a `SmartShiftJobsTransport` (the app supplies the HTTP half) and rolls an edit back when
+the server refuses it. Creates and duplicates are awaited rather than optimistic. The pre-server
+`UserDefaults` copy (`LoadProfileStore.legacyStorageKey`) is never read.
 
 **App side**
 
