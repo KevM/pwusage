@@ -57,6 +57,15 @@ actor ServerSolarSystemCache {
         try protectedFile.setResourceValues(fileValues)
     }
 
+    /// Marks the entry fresh without touching its body, but only while it still carries `etag`: a
+    /// newer body that landed meanwhile must not be overwritten by an older answer.
+    @discardableResult
+    func touch(scope: SolarForecastSiteScope, ifEtag etag: String?, at date: Date) throws -> Bool {
+        guard let current = entry(scope: scope), current.etag == etag else { return false }
+        try store(Entry(body: current.body, etag: current.etag, fetchedAt: date), scope: scope)
+        return true
+    }
+
     func removeAll() throws {
         memory.removeAll()
         guard fileManager.fileExists(atPath: directory.path) else { return }

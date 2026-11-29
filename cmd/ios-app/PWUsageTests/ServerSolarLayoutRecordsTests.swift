@@ -3,70 +3,14 @@ import Foundation
 import PWUsageCore
 import Testing
 
-actor FakeSolarSetupAPI: SolarSetupAPI {
-    var next: SolarSystemFetch
-    private(set) var calls: [String] = []
-    private(set) var lastEtag: String?
-    private(set) var lastLocation: SolarHomeLocation?
-
-    init(next: SolarSystemFetch) { self.next = next }
-
-    func fetchSolarSystem(siteID: String, etag: String?, acknowledgingReveal: Bool) async throws -> SolarSystemFetch {
-        calls.append("fetch")
-        lastEtag = etag
-        return next
-    }
-
-    func saveLocation(_ location: SolarHomeLocation, siteID: String) async throws -> SolarSystemFetch {
-        calls.append("saveLocation")
-        lastLocation = location
-        return next
-    }
-
-    func clearLocation(siteID: String) async throws -> SolarSystemFetch { calls.append("clearLocation"); return next }
-    func saveManualLayout(_ layout: ServerManualLayout, siteID: String) async throws -> SolarSystemFetch {
-        calls.append("saveManualLayout"); return next
-    }
-
-    func clearManualLayout(siteID: String) async throws -> SolarSystemFetch {
-        calls.append("clearManualLayout"); return next
-    }
-
-    func importSolarSetup(_ upload: SolarSetupUpload, siteID: String) async throws -> SolarSetupImport {
-        throw PWUsageAPIError.invalidResponse
-    }
-
-    func nudgeOnboarding(siteID: String) async throws -> SolarSetupNudge { .accepted }
-    func restartOnboarding(siteID: String) async throws -> SolarSystemFetch {
-        calls.append("restart"); return next
-    }
-
-    func setNext(_ fetch: SolarSystemFetch) { next = fetch }
-}
-
-final class SolarTestClock: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value: Date
-    init(_ value: Date) { self.value = value }
-    var now: Date { lock.withLock { value } }
-    func advance(_ seconds: TimeInterval) { lock.withLock { value = value.addingTimeInterval(seconds) } }
-}
-
-final class SolarChangeLog: @unchecked Sendable {
-    private let lock = NSLock()
-    private var scopes: [SolarForecastSiteScope] = []
-    func add(_ scope: SolarForecastSiteScope) { lock.withLock { scopes.append(scope) } }
-    var all: [SolarForecastSiteScope] { lock.withLock { scopes } }
-}
-
-final class SolarFixtureAnchor {}
-
 @Suite("ServerSolarLayoutRecords")
 struct ServerSolarLayoutRecordsTests {
     let scope = SolarForecastSiteScope(accountScopeID: "acct", siteID: "s1")
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("server-solar-\(UUID().uuidString)", isDirectory: true)
     let clock = SolarTestClock(Date(timeIntervalSince1970: 1_800_000_000))
+
+    func cleanUp() { try? FileManager.default.removeItem(at: directory) }
 
     func bodyData() throws -> Data {
         let bundle = Bundle(for: SolarFixtureAnchor.self)
@@ -100,8 +44,34 @@ struct ServerSolarLayoutRecordsTests {
         )
     }
 
+    @Test("A 304 never overwrites a body a write stored meanwhile")
+    func notModifiedKeepsBodyStoredByConcurrentWrite() async throws {
+        defer { cleanUp() }
+        let api = FakeSolarSetupAPI(next: try fetch())
+        let cache = ServerSolarSystemCache(directory: directory)
+        let records = ServerSolarLayoutRecords(api: api, cache: cache, legacy: nil, environment: makeEnvironment())
+        try await records.refresh(scope: scope)
+        let newer = try #require(String(bytes: bodyData(), encoding: .utf8))
+            .replacingOccurrences(of: "\"latitude\": 37.77", with: "\"latitude\": 37.78")
+        let newerData = Data(newer.utf8)
+        let newerSystem = try MobileContractDecoder.make().decode(ServerSolarSystem.self, from: newerData)
+        await api.setNext(.notModified)
+        await api.setWriteNext(.body(newerSystem, data: newerData, etag: "\"v2\""))
+        await api.holdFetch()
+        let refreshing = Task { try await records.refresh(scope: scope) }
+        while await !api.fetchIsParked { await Task.yield() }
+        let moved = SolarHomeLocation(latitude: 37.78, longitude: -122.42, source: .device)
+        try await records.setLocation(moved, scope: scope)
+        await api.releaseFetch()
+        _ = try await refreshing.value
+        let entry = try #require(await cache.entry(scope: scope))
+        #expect(entry.etag == "\"v2\"")
+        #expect(entry.body == newerData)
+    }
+
     @Test("A record comes from the cached body")
     func recordComesFromCachedBody() async throws {
+        defer { cleanUp() }
         let records = makeRecords(api: nil)
         try await records.adopt(try bodyData(), etag: "\"v1\"", scope: scope)
         let record = try #require(try await records.record(scope: scope))
@@ -111,6 +81,7 @@ struct ServerSolarLayoutRecordsTests {
 
     @Test("The local record answers until the upload is confirmed")
     func fallsBackToLocalRecordUntilUploadConfirmed() async throws {
+        defer { cleanUp() }
         let legacy = SolarLayoutRecordStore(directory: directory.appendingPathComponent("legacy"))
         let home = SolarHomeLocation(latitude: 40.71, longitude: -74.01, source: .device)
         try await legacy.setLocation(home, scope: scope)
@@ -124,6 +95,7 @@ struct ServerSolarLayoutRecordsTests {
 
     @Test("Refresh stores the body and ETag")
     func refreshStoresBodyAndEtag() async throws {
+        defer { cleanUp() }
         let api = FakeSolarSetupAPI(next: try fetch())
         let cache = ServerSolarSystemCache(directory: directory)
         let records = ServerSolarLayoutRecords(api: api, cache: cache, legacy: nil, environment: makeEnvironment())
@@ -137,6 +109,7 @@ struct ServerSolarLayoutRecordsTests {
 
     @Test("Refresh sends the cached ETag and a 304 keeps the body")
     func refreshSendsCachedEtagAnd304KeepsBody() async throws {
+        defer { cleanUp() }
         let api = FakeSolarSetupAPI(next: try fetch())
         let cache = ServerSolarSystemCache(directory: directory)
         let records = ServerSolarLayoutRecords(api: api, cache: cache, legacy: nil, environment: makeEnvironment())
@@ -154,6 +127,7 @@ struct ServerSolarLayoutRecordsTests {
 
     @Test("Refresh skips the request while the cache is younger than maxAge")
     func refreshHonorsMaxAge() async throws {
+        defer { cleanUp() }
         let api = FakeSolarSetupAPI(next: try fetch())
         let records = makeRecords(api: api)
         try await records.refresh(scope: scope, maxAge: 300)
@@ -168,6 +142,7 @@ struct ServerSolarLayoutRecordsTests {
 
     @Test("Saving the location adopts the server's rounded coordinates")
     func setLocationAdoptsServerCoordinates() async throws {
+        defer { cleanUp() }
         let api = FakeSolarSetupAPI(next: try fetch())
         let records = makeRecords(api: api)
         let phone = SolarHomeLocation(latitude: 37.7749, longitude: -122.4194, source: .device)
@@ -180,6 +155,7 @@ struct ServerSolarLayoutRecordsTests {
 
     @Test("Clearing the manual layout sends a DELETE")
     func clearManualLayoutSendsDelete() async throws {
+        defer { cleanUp() }
         let api = FakeSolarSetupAPI(next: try fetch())
         let records = makeRecords(api: api)
         try await records.setManualLayout(nil, scope: scope)
@@ -188,6 +164,7 @@ struct ServerSolarLayoutRecordsTests {
 
     @Test("A response for an account that is no longer active is dropped")
     func dropsResponseForStaleScope() async throws {
+        defer { cleanUp() }
         let api = FakeSolarSetupAPI(next: try fetch())
         let cache = ServerSolarSystemCache(directory: directory)
         let changes = SolarChangeLog()
@@ -207,8 +184,18 @@ struct ServerSolarLayoutRecordsTests {
         #expect(changes.all.isEmpty)
     }
 
+    @Test("A cached answer is not served to an account that is no longer active")
+    func staleScopeGetsNoCachedAnswer() async throws {
+        defer { cleanUp() }
+        try await makeRecords(api: nil).adopt(try bodyData(), etag: nil, scope: scope)
+        let stale = makeRecords(api: nil, environment: makeEnvironment(active: nil))
+        #expect(try await stale.refresh(scope: scope, maxAge: 300) == nil)
+        #expect(try await stale.refresh(scope: scope) == nil)
+    }
+
     @Test("onChange fires after a write")
     func onChangeFiresAfterWrite() async throws {
+        defer { cleanUp() }
         let api = FakeSolarSetupAPI(next: try fetch())
         let records = makeRecords(api: api)
         let changes = SolarChangeLog()
@@ -221,6 +208,7 @@ struct ServerSolarLayoutRecordsTests {
 
     @Test("The cache survives a new instance")
     func cacheSurvivesNewInstance() async throws {
+        defer { cleanUp() }
         try await makeRecords(api: nil).adopt(try bodyData(), etag: "\"v1\"", scope: scope)
         let reopened = makeRecords(api: nil)
         #expect(await reopened.system(scope: scope) != nil)

@@ -89,6 +89,7 @@ actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
         scope: SolarForecastSiteScope, acknowledgingReveal: Bool = false, maxAge: TimeInterval = 0
     ) async throws -> ServerSolarSystem? {
         let entry = await cache.entry(scope: scope)
+        guard isActive(scope) else { return nil }
         if let entry, maxAge > 0, environment.now().timeIntervalSince(entry.fetchedAt) < maxAge {
             return await system(scope: scope)
         }
@@ -98,11 +99,8 @@ actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
         )
         guard isActive(scope) else { return nil }
         guard case .body(let system, let data, let etag) = fetch else {
-            if let entry {
-                try await cache.store(
-                    Entry(body: entry.body, etag: entry.etag, fetchedAt: environment.now()), scope: scope
-                )
-            }
+            // Never write the pre-request snapshot: a write may have stored a newer body meanwhile.
+            if let entry { try await cache.touch(scope: scope, ifEtag: entry.etag, at: environment.now()) }
             return await self.system(scope: scope)
         }
         try await store(data, etag: etag, scope: scope)
@@ -153,7 +151,8 @@ actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
 
     private func store(_ data: Data, etag: String?, scope: SolarForecastSiteScope) async throws {
         try await cache.store(Entry(body: data, etag: etag, fetchedAt: environment.now()), scope: scope)
-        onChange?(scope)
+        // The store suspended: the account may have switched since the response arrived.
+        if isActive(scope) { onChange?(scope) }
     }
 
     /// A response for an account that has since signed out must not land in the next account's cache.
