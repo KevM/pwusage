@@ -1,13 +1,22 @@
 import type { Pool, PoolClient, QueryResult } from 'pg';
 import { pool } from './db';
-import type { DetectedSolarLayoutDTO, SolarLayoutDetectOutput } from './solar-layout-wasm';
+import type {
+  DetectedSolarLayoutDTO,
+  DetectedSolarLayoutShortfall,
+  DetectedSolarLayoutStatus,
+  DetectedSolarPlane,
+  SolarLayoutDetectOutput,
+} from './solar-layout-wasm';
 
 export type LocationSource = 'estimated' | 'device' | 'searched' | 'map';
 export type SolarLayoutRowStatus = 'pending' | 'detected' | 'not-enough-history' | 'low-confidence' | 'failed';
 
 export const CURRENT_SOLAR_DETECTOR_VERSION = 2;
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 export interface ManualSolarFace {
+  id?: string;
   label?: string;
   panelCount: number;
   panelWatts: number;
@@ -16,6 +25,7 @@ export interface ManualSolarFace {
 }
 
 export interface ManualSolarSystem {
+  id?: string;
   label?: string;
   installMonth?: number;
   installYear?: number;
@@ -111,6 +121,179 @@ function cleanLabel(value: unknown): string | undefined {
   return trimmed;
 }
 
+function cleanId(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') throw new SolarLayoutValidationError('Id must be a string.');
+  const lowered = value.toLowerCase();
+  if (!UUID_PATTERN.test(lowered)) throw new SolarLayoutValidationError('Id must be a UUID.');
+  return lowered;
+}
+
+function asRecord(value: unknown, message: string): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new SolarLayoutValidationError(message);
+  }
+  return value as Record<string, unknown>;
+}
+
+function finiteNumber(value: unknown, message: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new SolarLayoutValidationError(message);
+  return value;
+}
+
+function nonNegativeInteger(value: unknown, message: string): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    throw new SolarLayoutValidationError(message);
+  }
+  return value;
+}
+
+function optionalNullableString(value: unknown, message: string): string | null | undefined {
+  if (value === undefined || value === null) return value;
+  if (typeof value !== 'string') throw new SolarLayoutValidationError(message);
+  return value;
+}
+
+function finiteRange(value: unknown, message: string): [number, number] {
+  if (!Array.isArray(value) || value.length !== 2) throw new SolarLayoutValidationError(message);
+  return [finiteNumber(value[0], message), finiteNumber(value[1], message)];
+}
+
+const DETECTED_STATUSES: readonly DetectedSolarLayoutStatus[] = [
+  'detected',
+  'low-confidence',
+  'not-enough-history',
+  'failed',
+];
+
+const DETECTED_SHORTFALLS: readonly DetectedSolarLayoutShortfall[] = [
+  'few-producing-days',
+  'no-daylight-production',
+  'few-clear-samples',
+  'few-usable-clear-days',
+  'no-plane-fit',
+];
+
+function validateDetectedPlane(input: unknown): DetectedSolarPlane {
+  const plane = asRecord(input, 'Each detected plane must be an object.');
+  const azimuth = finiteNumber(plane.azimuth, 'Azimuth must be between 0 and 360 degrees.');
+  if (azimuth < 0 || azimuth > 360) throw new SolarLayoutValidationError('Azimuth must be between 0 and 360 degrees.');
+  const tilt = finiteNumber(plane.tilt, 'Tilt must be between 0 and 90 degrees.');
+  if (tilt < 0 || tilt > 90) throw new SolarLayoutValidationError('Tilt must be between 0 and 90 degrees.');
+  const dcKwp = finiteNumber(plane.dcKwp, 'Plane capacity must be a positive number.');
+  if (dcKwp <= 0) throw new SolarLayoutValidationError('Plane capacity must be a positive number.');
+  const effectiveKw = finiteNumber(plane.effectiveKw, 'Plane effective kW must be zero or more.');
+  if (effectiveKw < 0) throw new SolarLayoutValidationError('Plane effective kW must be zero or more.');
+  return {
+    azimuth,
+    tilt,
+    dcKwp,
+    effectiveKw,
+    azimuthRange90: finiteRange(plane.azimuthRange90, 'Azimuth range must be two numbers.'),
+    tiltRange90: finiteRange(plane.tiltRange90, 'Tilt range must be two numbers.'),
+  };
+}
+
+/**
+ * Validates a Wasm detect result from an untrusted upload. Plane bounds match
+ * Swift `SolarLayoutPlane.isValid`. Plane count is 0-3, and 1-3 when detected.
+ */
+export function validateDetectedResult(input: unknown): DetectedSolarLayoutDTO {
+  const result = asRecord(input, 'Detection result must be an object.');
+  const status = DETECTED_STATUSES.find(candidate => candidate === result.status);
+  if (!status) throw new SolarLayoutValidationError('Invalid detection status.');
+
+  if (!Array.isArray(result.planes) || result.planes.length > 3) {
+    throw new SolarLayoutValidationError('Include between 0 and 3 planes.');
+  }
+  if (status === 'detected' && result.planes.length === 0) {
+    throw new SolarLayoutValidationError('A detected result needs 1 to 3 planes.');
+  }
+  const planes = result.planes.map(validateDetectedPlane);
+
+  if (!Array.isArray(result.reasons) || !result.reasons.every(reason => typeof reason === 'string')) {
+    throw new SolarLayoutValidationError('Reasons must be an array of strings.');
+  }
+
+  const shortfall = result.shortfall;
+  if (shortfall !== undefined && shortfall !== null && !DETECTED_SHORTFALLS.includes(shortfall as DetectedSolarLayoutShortfall)) {
+    throw new SolarLayoutValidationError('Invalid shortfall.');
+  }
+
+  const acClipKw = result.acClipKw;
+  if (acClipKw !== undefined && acClipKw !== null && (typeof acClipKw !== 'number' || !Number.isFinite(acClipKw) || acClipKw <= 0)) {
+    throw new SolarLayoutValidationError('AC clip kW must be a positive number.');
+  }
+
+  return {
+    status,
+    confidence: optionalNullableString(result.confidence, 'Confidence must be a string.'),
+    acClipKw: acClipKw as number | null | undefined,
+    reasons: result.reasons,
+    planes,
+    historyDays: nonNegativeInteger(result.historyDays, 'History days must be a non-negative whole number.'),
+    clearDays: nonNegativeInteger(result.clearDays, 'Clear days must be a non-negative whole number.'),
+    firstDay: optionalNullableString(result.firstDay, 'First day must be a string.'),
+    lastDay: optionalNullableString(result.lastDay, 'Last day must be a string.'),
+    shortfall: shortfall as DetectedSolarLayoutShortfall | null | undefined,
+  };
+}
+
+export interface SolarSetupUpload {
+  location?: { latitude: number; longitude: number; source: Exclude<LocationSource, 'estimated'> };
+  manualLayout?: ManualSolarLayout;
+  result?: {
+    result: DetectedSolarLayoutDTO;
+    detectedAt: Date;
+    detectorVersion: number;
+    resultLatitude: number;
+    resultLongitude: number;
+    resultLocationSource: LocationSource;
+  };
+}
+
+/**
+ * Validates the one-time solar setup upload from iOS. Unknown top-level keys are
+ * ignored so newer clients can send extra fields.
+ */
+export function validateSolarSetupUpload(input: unknown): SolarSetupUpload {
+  const body = asRecord(input, 'Solar setup upload must be an object.');
+  const upload: SolarSetupUpload = {};
+
+  if (body.location !== undefined && body.location !== null) {
+    const location = asRecord(body.location, 'Location must be an object.');
+    const coords = validateCoordinates(location.latitude, location.longitude);
+    const source = validateLocationSource(location.source);
+    if (source === 'estimated') throw new SolarLayoutValidationError('An uploaded location cannot be estimated.');
+    upload.location = { ...coords, source };
+  }
+
+  if (body.manualLayout !== undefined && body.manualLayout !== null) {
+    upload.manualLayout = validateManualSolarLayout(body.manualLayout);
+  }
+
+  if (body.result !== undefined && body.result !== null) {
+    const result = asRecord(body.result, 'Detection upload must be an object.');
+    if (typeof result.detectedAt !== 'string') throw new SolarLayoutValidationError('detectedAt must be a string.');
+    const detectedAt = new Date(result.detectedAt);
+    if (Number.isNaN(detectedAt.getTime())) throw new SolarLayoutValidationError('detectedAt must be a valid date.');
+    if (typeof result.detectorVersion !== 'number' || !Number.isInteger(result.detectorVersion)) {
+      throw new SolarLayoutValidationError('Detector version must be a whole number.');
+    }
+    const coords = validateCoordinates(result.resultLatitude, result.resultLongitude);
+    upload.result = {
+      result: validateDetectedResult(result.result),
+      detectedAt,
+      detectorVersion: result.detectorVersion,
+      resultLatitude: coords.latitude,
+      resultLongitude: coords.longitude,
+      resultLocationSource: validateLocationSource(result.resultLocationSource),
+    };
+  }
+
+  return upload;
+}
+
 export function validateManualSolarLayout(input: unknown): ManualSolarLayout {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new SolarLayoutValidationError('Manual solar layout must be an object.');
@@ -125,6 +308,7 @@ export function validateManualSolarLayout(input: unknown): ManualSolarLayout {
       throw new SolarLayoutValidationError('Each solar system must be an object.');
     }
     const sys = sysRaw as Record<string, unknown>;
+    const id = cleanId(sys.id);
     const label = cleanLabel(sys.label);
 
     let installMonth: number | undefined;
@@ -160,6 +344,7 @@ export function validateManualSolarLayout(input: unknown): ManualSolarLayout {
         throw new SolarLayoutValidationError('Each roof face must be an object.');
       }
       const face = faceRaw as Record<string, unknown>;
+      const faceId = cleanId(face.id);
       const faceLabel = cleanLabel(face.label);
 
       if (typeof face.panelCount !== 'number' || !Number.isInteger(face.panelCount) || face.panelCount <= 0 || face.panelCount > 10_000) {
@@ -186,6 +371,7 @@ export function validateManualSolarLayout(input: unknown): ManualSolarLayout {
       }
 
       return {
+        ...(faceId ? { id: faceId } : {}),
         ...(faceLabel ? { label: faceLabel } : {}),
         panelCount: face.panelCount,
         panelWatts: face.panelWatts,
@@ -195,6 +381,7 @@ export function validateManualSolarLayout(input: unknown): ManualSolarLayout {
     });
 
     return {
+      ...(id ? { id } : {}),
       ...(label ? { label } : {}),
       ...(installMonth !== undefined ? { installMonth } : {}),
       ...(installYear !== undefined ? { installYear } : {}),
