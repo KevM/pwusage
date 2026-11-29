@@ -14,7 +14,7 @@ const ITERATIONS = 20;
 const DETECT_RUNS = 5;
 const SITES = 90;
 const WATCH_SESSION_MINUTES = 10;
-const WATCH_INTERVAL_SECONDS = 15;
+const WATCH_INTERVAL_SECONDS = 30;
 const FOREGROUND_READS_PER_DAY = 12;
 const FALLBACK_COORDS = { latitude: 35, longitude: -90 };
 

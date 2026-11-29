@@ -88,18 +88,30 @@ group, in one transaction (`SELECT … FOR UPDATE`):
 - **Manual layout.** Applied only when the server has none and `manual_set_at` is null. A layout the
   server cleared on purpose is not brought back.
 - **Detected result.** Applied only when all of these hold:
-  - the server has no usable result;
+  - the server has no usable result when the upload is usable (status `detected`, confidence `high` or
+    `medium`, at least one plane); a non-usable upload (a stale `failed` or `not-enough-history`)
+    applies only over a null `result`, so it never replaces a newer server attempt;
   - the uploaded `resultLocation` equals the server's location after server rounding (the one just
     applied counts);
   - the uploaded `detectorVersion` equals the server's current version;
-  - the result passes validation (plane bounds, 1–3 planes, status enum).
+  - the result passes validation (plane bounds, 1–3 planes, status enum, bounded `reasons`, `YYYY-MM-DD`
+    days, confidence `high`, `medium` or `low`).
 
   An uploaded usable result never sets `reveal_owed`, since it was not found just now.
+
+Each group is validated on its own. An invalid group is dropped and the valid groups still apply; the
+response lists the dropped ones in `rejected: { location?, manualLayout?, result? }` with the validation
+message. Only a body that is not a JSON object is a 400. Server detection never downgrades a usable
+result: a failed or non-usable detection at the same coordinates only moves `attempted_at` and
+`detector_version`, and `reveal_owed` turns true only on the transition from no usable result to a usable
+one. This is what keeps an uploaded medium-confidence result from being replaced by an early checkpoint.
 
 When two members upload, the first to reach the server wins each group. The second gets the server's
 values back and adopts them. Uploads are infrequent and phones can't tell which setup a person
 considers right, so newest-wins among phones is not worth a timestamp contest. The response is the
-same body as `GET solar-system`, plus `applied: { location, manualLayout, result }` for logging.
+same body as `GET solar-system`, plus `applied: { location, manualLayout, result }` and `rejected` for
+logging. Write and import responses carry the same `ETag` as the GET for the same rows (computed over the
+body without `applied` and `rejected`).
 
 The route is safe to retry. Repeating the same upload is a no-op once the first succeeds, because every
 branch only writes into empty fields.
@@ -108,7 +120,7 @@ The route also calls `HistoryOnboardingRepo.ensureActive` for the site, even whe
 Today server onboarding starts only on a location save or a `step` call, so without this a site that
 was set up only on a phone would never onboard while the app is closed. When a location is applied, it
 reactivates onboarding the same way the location PUT does (`reactivateForLocationChange`). An empty
-body is valid and only activates onboarding.
+body is valid and only activates onboarding without writing a row.
 
 ### 4. Moving existing data (one-time upload)
 
@@ -118,8 +130,9 @@ body is valid and only activates onboarding.
 - **What:** the local store's record. If the local store has none, iOS does a one-time read of iCloud
   through the existing `SolarLayoutCloudSync` fetch path. This covers a reinstalled phone.
 - **Marker:** `SolarSetupUploadLedger` (per account and site, excluded from backup) records
-  `uploadedAt` only after a 200 response. A 4xx validation failure is logged and marked done, so a bad
-  record never loops; transport errors and 5xx retry on the next activation.
+  `uploadedAt` only after a 200 response. A 4xx (a body that is not a JSON object) is logged and marked
+  done, so a bad record never loops; a group listed in `rejected` is logged and not retried; transport
+  errors and 5xx retry on the next activation.
 - **After confirmation**, iOS stops reading the local record store and iCloud for that site and reads
   only the server cache. The local files stay on disk until PR (d) deletes them, so a failed release
   can be rolled back.
