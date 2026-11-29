@@ -34,8 +34,9 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   tombstone row so a crash retries. `post-delete-sweep.ts` (`sweepAfterDeletion`) is the best-effort
   post-commit call from account deletion and `purgeOrphanedSites`, which set
   `pwusage.archive_delete_now = 'on'` (transaction-local) before deleting the archive rows; it also lists
-  and deletes every object under each deleted site's `v1/{siteId}/` prefix (`purgeSiteObjects`), tombstoned
-  or not. It skips when R2 is unconfigured and logs, never throws, on failure.
+  and deletes every object under each deleted site's `{HISTORY_ARCHIVE_KEY_PREFIX}v1/{siteId}/` prefix in the
+  environment's own bucket (`purgeSiteObjects`), tombstoned or not. On Dev that is only `dev/v1/{siteId}/`;
+  copied prod-named objects there are removed through their `delete_now` tombstones. It skips when R2 is unconfigured and logs, never throws, on failure.
 - `bucket-guard.ts` — `assertBucketMatchesDatabase`, called before any work by the cron route and
   `scripts/archive-history.ts`: a dev-marked database (`pwusage_env.environment`) needs the dev bucket
   (`R2_DEV_BUCKET`, default `pwusage-history-dev`) and the `dev/` prefix; an unmarked database must not use

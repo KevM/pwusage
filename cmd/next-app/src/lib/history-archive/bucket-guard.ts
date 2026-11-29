@@ -6,9 +6,11 @@ export const DEV_KEY_PREFIX = 'dev/';
 
 /** Same marker scripts/assert-dev-database.sql requires: pwusage_env.environment has a 'dev' row. */
 async function isDevDatabase(pool: Pick<Pool, 'query'>): Promise<boolean> {
+  // Separate statements: relations resolve at parse time, so the table must not be named unless it exists.
+  const marker = await pool.query<{ present: boolean }>(`SELECT to_regclass('pwusage_env.environment') IS NOT NULL AS present`);
+  if (marker.rows[0]?.present !== true) return false;
   const { rows } = await pool.query<{ dev: boolean }>(
-    `SELECT to_regclass('pwusage_env.environment') IS NOT NULL
-        AND EXISTS (SELECT 1 FROM pwusage_env.environment WHERE name = 'dev') AS dev`,
+    `SELECT EXISTS (SELECT 1 FROM pwusage_env.environment WHERE name = 'dev') AS dev`,
   );
   return rows[0]?.dev === true;
 }

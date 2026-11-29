@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { assertBucketMatchesDatabase } from './bucket-guard';
 
-const pool = (dev: boolean) => ({ query: async () => ({ rows: [{ dev }] }) }) as never;
+const pool = (dev: boolean) => ({ query: async () => ({ rows: [{ present: dev, dev }] }) }) as never;
 const bucket = (name: string) => ({ bucket: name });
 
 describe('assertBucketMatchesDatabase', () => {
