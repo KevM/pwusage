@@ -5,7 +5,7 @@ import type { DetectedSolarLayoutDTO, SolarLayoutDetectOutput } from './solar-la
 export type LocationSource = 'estimated' | 'device' | 'searched' | 'map';
 export type SolarLayoutRowStatus = 'pending' | 'detected' | 'not-enough-history' | 'low-confidence' | 'failed';
 
-export const CURRENT_SOLAR_DETECTOR_VERSION = 1;
+export const CURRENT_SOLAR_DETECTOR_VERSION = 2;
 
 export interface ManualSolarFace {
   label?: string;

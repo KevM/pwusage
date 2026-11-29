@@ -88,6 +88,26 @@ describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration 
     expect((await pool.query('SELECT url FROM net.calls')).rows).toEqual([]);
   });
 
+  it('restamps solar layouts saved with detector version 1 to version 2, idempotently', async () => {
+    await pool.query(`
+      INSERT INTO "SiteSolarLayout" (site_id, status, detector_version)
+      VALUES ('s1', 'detected', 1)
+    `);
+    const migration = (await readdir('db-migrations')).find(file =>
+      file.endsWith('_solar_layout_detector_version_2.sql'),
+    );
+    if (!migration) throw new Error('solar_layout_detector_version_2 migration missing');
+    const sql = await readFile(`db-migrations/${migration}`, 'utf8');
+
+    await pool.query(sql);
+    await pool.query(sql); // idempotent
+
+    const res = await pool.query<{ detector_version: number }>(
+      `SELECT detector_version FROM "SiteSolarLayout" WHERE site_id = 's1'`,
+    );
+    expect(res.rows[0].detector_version).toBe(2);
+  });
+
   it('enforces RLS and service_role grants on SiteHistoryOnboarding and SiteSolarLayout', async () => {
     const res = await pool.query<{ tablename: string; rowsecurity: boolean }>(
       `SELECT tablename, rowsecurity FROM pg_tables WHERE schemaname = 'public' AND tablename IN ('SiteHistoryOnboarding', 'SiteSolarLayout')`,
