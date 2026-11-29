@@ -90,7 +90,7 @@ export async function deleteAccount(userId: string, deleteSiteIds: string[] = []
     for (const siteId of deletedSiteIds) {
         siteRepo.invalidateCache(siteId);
     }
-    if (deletedSiteIds.length > 0) await sweepAfterDeletion();
+    if (deletedSiteIds.length > 0) await sweepAfterDeletion(deletedSiteIds);
 
     logEvent('info', 'user.account-deletion.completed', {
         accountId,

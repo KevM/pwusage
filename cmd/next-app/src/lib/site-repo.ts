@@ -653,7 +653,7 @@ export class SiteRepo {
         }
         for (const id of purgedIds) this.invalidateCache(id);
         if (purgedIds.length > 0) {
-            await sweepAfterDeletion();
+            await sweepAfterDeletion(purgedIds);
             logEvent('info', 'site.orphaned.purged', { purgedCount: purgedIds.length, siteIds: purgedIds });
         }
         return purgedIds;
