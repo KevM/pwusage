@@ -37,6 +37,17 @@ describe('copyDevArchiveObjects', () => {
         expect(await dev.getRange('v1/s1/2026-02.bin', 0, 8)).toEqual(Buffer.from('february'));
     });
 
+    it('fails without overwriting when a dev object has another size than prod', async () => {
+        const prod = new MemoryObjectStore('pwusage-history-prod');
+        const dev = new MemoryObjectStore('pwusage-history-dev');
+        await prod.put('v1/s1/2026-01.bin', Buffer.from('january'));
+        await dev.put('v1/s1/2026-01.bin', Buffer.from('jan'));
+        const db = fakeDb([{ bucket: prod.bucket, object: 'v1/s1/2026-01.bin' }]);
+        await expect(copyDevArchiveObjects({ query: db.query, prod, dev })).rejects.toThrow(/already exists with size 3, but prod has 7/);
+        expect(await dev.getRange('v1/s1/2026-01.bin', 0, 3)).toEqual(Buffer.from('jan'));
+        expect(db.rows.every((r) => r.bucket === prod.bucket)).toBe(true);
+    });
+
     it('rewrites copied rows to the dev bucket', async () => {
         const prod = new MemoryObjectStore('pwusage-history-prod');
         const dev = new MemoryObjectStore('pwusage-history-dev');

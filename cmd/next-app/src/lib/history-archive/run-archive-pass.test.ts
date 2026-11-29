@@ -56,6 +56,29 @@ describe('runArchivePass', () => {
     expect((await runArchivePass(deps, { ...opts, rollup: true })).yearsRolledUp).toBe(1);
   });
 
+  it('does not start a year roll-up with less than 25 s of budget left', async () => {
+    const clock = { t: 0 };
+    const { fns, deps } = setup({
+      findArchiveCandidates: vi.fn().mockResolvedValue([cand('a')]),
+      archiveMonth: vi.fn().mockImplementation(async () => { clock.t += 16_000; return { key: 'k', attached: 1, skipped: 0 }; }),
+      findRollupCandidates: vi.fn().mockResolvedValue([{ siteId: 'a', timezone: 'UTC', year: 2024 }]),
+    }, clock);
+    const summary = await runArchivePass(deps, { ...opts, rollup: true });
+    expect(fns.rollUpYear).not.toHaveBeenCalled();
+    expect(summary).toMatchObject({ monthsArchived: 1, yearsRolledUp: 0, stopped: 'budget' });
+  });
+
+  it('starts a year roll-up with exactly 25 s left', async () => {
+    const clock = { t: 0 };
+    const { fns, deps } = setup({
+      findArchiveCandidates: vi.fn().mockResolvedValue([cand('a')]),
+      archiveMonth: vi.fn().mockImplementation(async () => { clock.t += 15_000; return { key: 'k', attached: 1, skipped: 0 }; }),
+      findRollupCandidates: vi.fn().mockResolvedValue([{ siteId: 'a', timezone: 'UTC', year: 2024 }]),
+    }, clock);
+    expect((await runArchivePass(deps, { ...opts, rollup: true })).yearsRolledUp).toBe(1);
+    expect(fns.rollUpYear).toHaveBeenCalledTimes(1);
+  });
+
   it('honours the site allowlist', async () => {
     const { fns, deps } = setup();
     await runArchivePass(deps, { siteIds: ['a'], rollup: true, budgetMs: 40_000 });

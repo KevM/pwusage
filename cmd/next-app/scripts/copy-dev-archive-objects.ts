@@ -36,12 +36,17 @@ export async function copyDevArchiveObjects(deps: {
   let copied = 0;
   let alreadyPresent = 0;
   for (const { archive_object: key } of objects as { archive_object: string }[]) {
-    if (await dev.head(key)) {
+    const head = await prod.head(key);
+    if (!head) throw new Error(`Prod object ${key} is referenced by a copied row but missing from ${prod.bucket}`);
+    const existing = await dev.head(key);
+    if (existing) {
+      // Never overwrite: a same-named object of another size is not the object the rows point at.
+      if (existing.size !== head.size) {
+        throw new Error(`Dev object ${key} already exists with size ${existing.size}, but prod has ${head.size}; refusing to overwrite`);
+      }
       alreadyPresent++;
       continue;
     }
-    const head = await prod.head(key);
-    if (!head) throw new Error(`Prod object ${key} is referenced by a copied row but missing from ${prod.bucket}`);
     await dev.put(key, await prod.getRange(key, 0, head.size));
     copied++;
   }

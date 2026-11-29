@@ -23,6 +23,8 @@ export const MONTH_LIMIT = 20;
 export const YEAR_LIMIT = 5;
 export const REAUTH_DAY_LIMIT = 50;
 export const SWEEP_LIMIT = 200;
+/** A year roll-up reads and rewrites up to a year of days, so it only starts with this much budget left. */
+export const ROLLUP_MIN_REMAINING_MS = 25_000;
 
 /** The units of work, replaceable in unit tests. */
 export interface ArchivePassFns {
@@ -114,6 +116,7 @@ export async function runArchivePass(
   const years = await fns.findRollupCandidates(pool, now(), { limit: YEAR_LIMIT, siteIds: opts.siteIds });
   for (const candidate of years) {
     if (outOfBudget()) return summary;
+    if (remainingMs() < ROLLUP_MIN_REMAINING_MS) { summary.stopped = 'budget'; return summary; }
     try {
       await fns.rollUpYear({ store, objects, prefix }, candidate);
       summary.yearsRolledUp++;
