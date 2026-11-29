@@ -40,10 +40,6 @@ protocol MobileBatteryHoldDataAPI: Sendable {
     func sendBatteryHoldCommand(siteID: String, command: BatteryHoldCommand) async throws -> BatteryHoldCommandResult
 }
 
-protocol MobileBillShadowAPI: Sendable {
-    func reportBillShadow(_ report: BillShadowReport) async throws
-}
-
 /// Home is waiting for a fresh reading from one endpoint: the one it holds, if any,
 /// was too old to show on arrival. Cleared by a success.
 struct FreshReadingWait: Equatable {

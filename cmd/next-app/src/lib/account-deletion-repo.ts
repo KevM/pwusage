@@ -187,6 +187,8 @@ export class AccountDeletionRepo {
                 // EnergyDaySummary has NO ACTION keys to Tariff and TariffSchedule. Removing
                 // archives first removes the summaries, so the Site cascade cannot fail on
                 // them whichever order its triggers fire in.
+                // Flags the freed R2 objects for immediate deletion (see track_archive_object_refs).
+                await client.query("SELECT set_config('pwusage.archive_delete_now', 'on', true)");
                 await client.query('DELETE FROM "EnergyDayArchive" WHERE site_id = ANY($1::text[])', [deletedSiteIds]);
                 await client.query('DELETE FROM "Site" WHERE id = ANY($1::text[])', [deletedSiteIds]);
             }

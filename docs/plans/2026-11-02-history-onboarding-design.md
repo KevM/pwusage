@@ -1,5 +1,7 @@
 # Site history onboarding design
 
+> Superseded: the on-device job below is replaced by server onboarding (`history-onboarding-service.ts`, `cron/onboard-history`); see the [server solar setup spec](../superpowers/specs/2026-11-28-server-solar-setup-design.md).
+
 ## Goal
 
 Give a newly connected site useful recent history without blocking the user, then seek enough evidence for an automatic solar layout. The device owns and resumes the work; the server proxies Tesla requests and stores shared history. The earlier 2026-10-27 discussion is historical context, not an authorization for a server-side full-history worker or tariff-history reconstruction.

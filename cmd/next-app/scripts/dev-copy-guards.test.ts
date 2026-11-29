@@ -6,7 +6,9 @@ import { describe, expect, it } from 'vitest';
 
 const run = promisify(execFile);
 const WORKFLOWS = '../../.github/workflows';
-const DEV_ONLY_SCRIPTS = ['assert-dev-database.sql', 'load-dev-energy-data.sql', 'sanitize-dev-copy.sql', 'prune-dev-copy.sql', 'check-dev-database-url.sh'];
+const DEV_ONLY_SCRIPTS = ['assert-dev-database.sql', 'load-dev-energy-data.sql', 'sanitize-dev-copy.sql', 'prune-dev-copy.sql', 'check-dev-database-url.sh', 'copy-dev-archive-objects.ts'];
+// Hand-run against Dev only; no workflow runs them, and each must start with the dev guard.
+const HAND_RUN_DEV_SCRIPTS = ['load-dev-site-months.sql'];
 
 // Splits a workflow into top-level jobs, and a job into its steps. Indentation
 // follows the repo's workflows: jobs at two spaces, steps at six.
@@ -45,8 +47,18 @@ describe('dev-only database scripts stay away from prod', () => {
         for (const file of workflowFiles) {
             for (const [name, job] of Object.entries(jobs(readFileSync(join(WORKFLOWS, file), 'utf8')))) {
                 if (file === 'ci.yml' && name === 'verify-db') continue;
-                for (const script of DEV_ONLY_SCRIPTS) expect(job, `${file} job ${name}`).not.toContain(script);
+                for (const script of [...DEV_ONLY_SCRIPTS, ...HAND_RUN_DEV_SCRIPTS]) expect(job, `${file} job ${name}`).not.toContain(script);
             }
+        }
+    });
+
+    it('guards every hand-run dev loader before it touches anything', () => {
+        for (const script of HAND_RUN_DEV_SCRIPTS) {
+            const sql = readFileSync(join('scripts', script), 'utf8');
+            const code = sql.split('\n').filter((line) => !line.startsWith('--')).join('\n');
+            expect(code.indexOf('\\ir assert-dev-database.sql'), script).toBeGreaterThanOrEqual(0);
+            expect(code.indexOf('\\ir assert-dev-database.sql'), script).toBeLessThan(code.search(/\b(BEGIN|DELETE|INSERT|\\copy)\b/));
+            expect(script).toMatch(/^[^/]*-dev-[^/]*$/);
         }
     });
 
@@ -146,6 +158,27 @@ describe('dev-only database scripts stay away from prod', () => {
         const prune = stepIndex(verifyDb, 'Prune Dev Copy');
         expect(stepNamed(verifyDb, 'Prune Dev Copy')).toContain('-f scripts/prune-dev-copy.sql');
         expect(prune).toBeGreaterThan(stepIndex(verifyDb, 'Run Migrations on Dev'));
+    });
+
+    it('copies archive objects only after the prune, behind the dev guard and without prod DB access', () => {
+        const copy = stepNamed(verifyDb, 'Copy Archive Objects to Dev Bucket');
+        expect(stepIndex(verifyDb, 'Copy Archive Objects to Dev Bucket')).toBeGreaterThan(stepIndex(verifyDb, 'Prune Dev Copy'));
+        expect(copy).toContain('psql -X -v ON_ERROR_STOP=1 "$DEV_DATABASE_URL" -f scripts/assert-dev-database.sql');
+        expect(copy.indexOf('assert-dev-database.sql')).toBeLessThan(copy.indexOf('copy-dev-archive-objects.ts'));
+        expect(copy).toContain('DATABASE_URL="$DEV_DATABASE_URL" npx tsx scripts/copy-dev-archive-objects.ts');
+        expect(copy).not.toContain('secrets.DATABASE_URL');
+        expect(copy).toContain('R2_DEV_BUCKET: pwusage-history-dev');
+        expect(copy).toContain('R2_PROD_BUCKET: pwusage-history-prod');
+        // No R2 secrets: a notice and a clean exit.
+        expect(copy).toMatch(/::notice::[^\n]*\n\s+exit 0/);
+    });
+
+    it('keeps the hand-run month export read-only and unguarded, since it runs against prod', () => {
+        const exportSql = readFileSync('scripts/export-dev-site-months.sql', 'utf8').replace(/--.*$/gm, '');
+        expect(exportSql).not.toContain('assert-dev-database');
+        expect(exportSql).not.toMatch(/\b(INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|TRUNCATE)\b/i);
+        expect(exportSql).toContain('READ ONLY');
+        expect(verifyDb).not.toContain('export-dev-site-months.sql');
     });
 
     it('runs the isolated PostgreSQL tests for these scripts in CI', () => {

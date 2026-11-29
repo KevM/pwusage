@@ -104,8 +104,6 @@ final class DashboardCoordinator: ObservableObject {
     let records: SolarLayoutRecordStore
     let ratePlanTimelines: RatePlanTimelineStore
     let savingsModel: SavingsModel
-    let billPricingMode: BillPricingMode
-    let shadowDedup: BillShadowDedupTracker
     let runner: SolarLayoutDetectionRunner?
     var billingDay: Int = 1
     var historyEnabled = true
@@ -146,8 +144,6 @@ final class DashboardCoordinator: ObservableObject {
     var usesLivePowerEndpoint: Bool { livePowerEndpointAvailable && api is any MobileLivePowerDataAPI }
     var billTask: Task<Void, Never>?
     var flowSyncTask: Task<Void, Never>?
-    var lastLocalTimelineFingerprint: [String: String] = [:]
-    var isPerformingLocalBill = false
     var siteGeneration = 0
     var forecastGeneration = 0
     var billSuccessGeneration = 0
@@ -191,9 +187,7 @@ final class DashboardCoordinator: ObservableObject {
         history: SolarHistoryStore = .shared,
         records: SolarLayoutRecordStore = .shared,
         ratePlanTimelines: RatePlanTimelineStore = .shared,
-        runner: SolarLayoutDetectionRunner? = nil,
-        billPricingMode: BillPricingMode = .defaultMode,
-        shadowDedup: BillShadowDedupTracker = BillShadowDedupTracker()
+        runner: SolarLayoutDetectionRunner? = nil
     ) {
         selectedSiteID = siteID
         self.api = api
@@ -209,8 +203,6 @@ final class DashboardCoordinator: ObservableObject {
         self.ratePlanTimelines = ratePlanTimelines
         self.savingsModel = SavingsModel(store: history)
         self.runner = runner
-        self.billPricingMode = billPricingMode
-        self.shadowDedup = shadowDedup
         configureRunner()
         if sessionVerified { cache?.selectWidgetSite(selectedSiteID) }
         restoreCachedReadings()
@@ -347,7 +339,6 @@ final class DashboardCoordinator: ObservableObject {
         power.reset()
         bill.response = nil
         bill.isRestored = false
-        lastLocalTimelineFingerprint.removeAll()
         requiresSignIn = true
         resetForecastEnhancement(state: .basic, connection: .notConnected)
         householdPattern = nil

@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   setManualLayout: vi.fn(),
   getBySiteId: vi.fn(),
   getUserHistoryRetryAfter: vi.fn(),
+  getStoredHistorySummary: vi.fn(),
 }));
 
 vi.mock('@/lib/auth-checks', () => ({ verifySiteAccess: mocks.verifySiteAccess }));
@@ -30,10 +31,14 @@ vi.mock('@/lib/history-onboarding-repo', () => ({
   HistoryOnboardingRepo: class {
     getBySiteId = mocks.getBySiteId;
     getUserHistoryRetryAfter = mocks.getUserHistoryRetryAfter;
+    getStoredHistorySummary = mocks.getStoredHistorySummary;
   },
 }));
 
 import { DELETE, PUT } from './route';
+
+const ctx = { params: Promise.resolve({ id: 's1' }) };
+const validBody = { systems: [{ faces: [{ panelCount: 10, panelWatts: 400 }] }] };
 
 describe('/api/site/[id]/solar-layout/manual', () => {
   beforeEach(() => {
@@ -62,6 +67,7 @@ describe('/api/site/[id]/solar-layout/manual', () => {
     });
     mocks.getBySiteId.mockResolvedValue(null);
     mocks.getUserHistoryRetryAfter.mockResolvedValue(null);
+    mocks.getStoredHistorySummary.mockResolvedValue(null);
   });
 
   it('rejects invalid manual layout with 400', async () => {
@@ -93,5 +99,45 @@ describe('/api/site/[id]/solar-layout/manual', () => {
     const delRes = await DELETE(delReq, { params: Promise.resolve({ id: 's1' }) });
     expect(delRes.status).toBe(200);
     expect(mocks.setManualLayout).toHaveBeenCalledWith('s1', null);
+  });
+
+  it('sends an ETag on PUT and DELETE responses', async () => {
+    const put = await PUT(
+      new NextRequest('http://localhost/api/site/s1/solar-layout/manual', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(validBody),
+      }),
+      ctx,
+    );
+    expect(put.headers.get('ETag')).toMatch(/^W\/"[0-9a-f]{32}"$/);
+
+    const del = await DELETE(new NextRequest('http://localhost/api/site/s1/solar-layout/manual', { method: 'DELETE' }), ctx);
+    expect(del.headers.get('ETag')).toMatch(/^W\/"[0-9a-f]{32}"$/);
+  });
+
+  describe('iOS request shape (real cross-origin check)', () => {
+    beforeEach(async () => {
+      const actual = await vi.importActual<typeof import('@/lib/request-security')>('@/lib/request-security');
+      mocks.isCrossOriginRequest.mockImplementation(actual.isCrossOriginRequest);
+    });
+
+    it('accepts PUT with a JSON body and no Origin header', async () => {
+      const res = await PUT(
+        new NextRequest('http://localhost/api/site/s1/solar-layout/manual', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(validBody),
+        }),
+        ctx,
+      );
+      expect(res.status).not.toBe(403);
+      expect(res.status).toBe(200);
+    });
+
+    it('accepts DELETE with no Origin header', async () => {
+      const res = await DELETE(new NextRequest('http://localhost/api/site/s1/solar-layout/manual', { method: 'DELETE' }), ctx);
+      expect(res.status).toBe(200);
+    });
   });
 });

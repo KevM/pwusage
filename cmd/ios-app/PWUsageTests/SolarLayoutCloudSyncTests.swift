@@ -148,12 +148,12 @@ struct SolarLayoutCloudSyncTests {
         _ = try await harness.historyStore.sync(scope: scope, api: harness.api, now: harness.api.now)
         let model = try cloudSyncModel(harness: harness)
         let session = model.adoptSolarCloudSession(accountScopeID: "account-a")
-        let previousFetchCount = harness.api.historyFetches.count
+        let previousFetchCount = harness.api.forecastHistoryFetches.count
         harness.api.holdHistory = true
         defer { harness.api.resumeHistory() }
         let selectedScope = SolarForecastSiteScope(accountScopeID: "account-a", siteID: "site-a")
         let runTask = Task { await harness.runner.runIfDue(scope: selectedScope) }
-        try await eventually { harness.api.historyFetches.count > previousFetchCount }
+        try await eventually { harness.api.forecastHistoryFetches.count > previousFetchCount }
 
         await model.solarLayoutRecordChanged(scope, from: session)
         harness.api.resumeHistory()
@@ -189,13 +189,13 @@ struct SolarLayoutCloudSyncTests {
         model.coordinator = harness.coordinator
         let scope = SolarForecastSiteScope(accountScopeID: "account-a", siteID: "site-a")
         let session = model.adoptSolarCloudSession(accountScopeID: "account-a")
-        let fetches = harness.api.historyFetches.count
+        let fetches = harness.api.forecastHistoryFetches.count
 
         model.teardownCoordinator()
         try await model.solarSessionCleanup.signOut()
         await model.solarLayoutRecordChanged(scope, from: session)
 
-        #expect(harness.api.historyFetches.count == fetches)
+        #expect(harness.api.forecastHistoryFetches.count == fetches)
         #expect(try await harness.records.record(scope: scope)?.result?.status != .detected)
     }
 

@@ -13,6 +13,26 @@ Spec: [docs/superpowers/specs/2026-11-28-ios-jobs-server-sync-design.md](docs/su
 - [ ] **Per-user selection:** the selected Job stays per home, shared by everyone on it. Add a per-user selection only if households complain.
 - [ ] **Offline write queue:** edits made with no connection roll back with an alert rather than queueing. Add an offline write queue only if people ask for it.
 
+## Server bill cutover (2026-11-29)
+
+Harrison's **Bill so far** matched the web on the pre-cutover iOS build. **Energy through
+10:35 a.m.** survived a force-quit and offline relaunch. The 30-day Axiom window had no
+preview-pricing comparisons or mobile shadow mismatch reports. The cutover uses the existing
+TypeScript bill endpoint. The Harrison Dev route and web pricing path both returned
+$39.47 with identical rate-period totals. A warm bill revalidation returned 304 with
+1,454 bytes of PostgreSQL protocol traffic. A cold full response used 23,847 bytes.
+The old conditional timeline and unchanged flow reads used 21,925 and 2,558 bytes.
+
+- [ ] Reduce egress on unchanged Bill refreshes with Savings timeline revalidation. The Harrison
+  Dev trace measured 23,379 PostgreSQL protocol bytes for the conditional bill and timeline
+  reads together, compared with 22,745 bytes for the old conditional timeline and unchanged
+  flow reads. This sample assumes the phone already has current flows.
+- [ ] Repeat Harrison's Bill, Home, widget and offline relaunch checks on the server-only build.
+- [ ] Compare the inputs to the cycle-end forecasts. Harrison showed 502.4 kWh off-peak and
+  52.6 kWh on-peak on iOS, compared with 497.2 and 49.8 kWh on the web.
+- [ ] Confirm the beta build with the shadow reporter removed is in use before merging the
+  server route removal.
+
 ## Fixed comparison plans follow-ups (2026-11-22, branch `claude/fixed-comparison-rate-plans-59321e`)
 
 Spec: [docs/superpowers/specs/2026-11-22-fixed-comparison-in-rate-plans-design.md](docs/superpowers/specs/2026-11-22-fixed-comparison-in-rate-plans-design.md).
@@ -113,13 +133,18 @@ Audit and evidence: [multiplatform readiness audit](docs/superpowers/specs/2026-
 
 Smart Shift now projects rate-period banks to the bill date from 7 days of Solcast and the site's last 28 days of grid history. See the [design](docs/superpowers/specs/2026-10-18-smart-shift-cycle-projection-design.md).
 
-- [ ] **Backfill and per-slot rollups:** the projection reads whatever raw 5-minute history a site has (28 days, about 835 KB per read for Harrison, memoised per site per day). A new or patchy site gets flat banks or a noisy dull day until history fills in. Do this as part of the rollup-storage migration, and read the household pattern from rollups once they exist.
+- [ ] **Backfill and per-slot rollups:** the projection reads whatever raw 5-minute history a site has (28 days, about 835 KB per read for Harrison, memoised per site per day). A new or patchy site gets flat banks or a noisy dull day until history fills in. Do this as part of the rollup-storage migration (the R2 archive above moves payload bytes only; per-slot rollups are still open), and read the household pattern from rollups once they exist.
 - [ ] **A measured 1-in-4 cloudy *week* for the cautious history:** the phone approximates one by moving each typical slot 1/√7 of the way toward the server's 1-in-4 dull day, which assumes days are independent (real cloudy spells cluster). Replace it with weeks ranked from months of history once backfill lands.
 - [ ] **14-day projected-bill views using `pv_estimate10`:** a separate PR. The per-slot solar history (`solarKw`) added here is meant to feed it and to compare Solcast against what the roof actually did.
 
 ## Automatic solar forecast (2026-10-27)
 
-Layout detection runs on the phone (Swift port of the detector), from a year of day records served by `/api/mobile/solar-history`; the home location and layout stay on the user's devices and sync through their private iCloud. The server's `SiteSolarLayout`, `detect-solar-layouts` cron and layout/actuals endpoints were removed on 2026-11-01. Solar history is available to every user with access to their site. See the [spec](docs/superpowers/specs/2026-10-27-auto-solar-forecast-design.md) and the [on-device plan](docs/superpowers/plans/2026-10-30-on-device-solar-layout.md).
+The server is again the one place for a site's home location, layout and onboarding; see the [server solar setup spec](docs/superpowers/specs/2026-11-28-server-solar-setup-design.md). Solar history is available to every user with access to their site. See the [spec](docs/superpowers/specs/2026-10-27-auto-solar-forecast-design.md) and the [on-device plan](docs/superpowers/plans/2026-10-30-on-device-solar-layout.md).
+
+- [ ] **Server solar setup (b), iOS read/write and upload:** wire types and mapping, the server layout cache, writes through the routes, upload ledger, reveal ack, server-driven progress, iCloud sync stopped except one-time read, copy and demo fixtures.
+- [ ] **Server solar setup, before (b) ships:** in `history-onboarding-service.ts`, the check after a detection reads the raw detection output, not the row it kept. So a site whose uploaded medium layout was kept can finish `detector_needs_other_action` and stop improving toward high. Feed the kept row's result into that check. Also parked: an imported row's `attempted_at`/`detected_at` describe the upload time, and a step already running can race the import's reactivation (only sites that already have rows).
+- [ ] **Server solar setup (c), remove on-device detection and onboarding:** the spec's section 6 deletions, Periphery clean.
+- [ ] **Server solar setup (d), remove CloudKit (later release):** code, entitlement and local layout files.
 
 - [ ] **Provider decision rule:** the forward capture (`.forecast-compare/capture.py`, `score.py`, local only) keeps running until it has 20+ scored days; Open-Meteo is now the preferred automatic beta provider. Before wider release, its matched day-ahead forecasts must beat the 14-day history median on both daily and hourly error; the retrospective fixed-lead Harrison backtest supports the trial but does not replace this gate.
 - [ ] **Location check threshold:** the solar-noon check flags a location more than 3° of longitude off (not the spec's 1.5°): terrain shifts one research site's sunrise/sunset edges by ~2.4°. Revisit with more sites.
@@ -131,6 +156,17 @@ Day records are the only energy history: raw `EnergyData`, the archive job, trim
 - [ ] **Re-status stale `open` days:** 62 records on 15 revoked sites (days 2026-10-10 to 10-18) stay `open` because nothing refetches them. Mark open days older than the gap-heal window `gapped`, or let a re-auth refetch them.
 - [ ] **Automatic history onboarding:** include both new and existing sites with missing older history. Prioritize the latest N days for usability and forecasting, then work backward toward installation under shared request budgets and per-site progress. Use the currently configured tariff's rules at each sample date; historical effective-date tariff uploads and re-attribution come later. Honor `Site.history_backfill_from` (pre-provisioning gap) and settled empty days. About 40 tokened sites had no history at the cutover. See the [onboarding discussion](docs/plans/2026-10-27-history-onboarding-discussion.md).
 - **Existing settled gaps:** the cutover recorded 511 gapped days on revoked sites. `gapped` records stay settled on re-auth; the recovery cron repairs missing and open days, not every historical gap. Revisiting settled gaps requires an explicit repair policy.
+
+## Day-record R2 archive rollout (2026-11-29)
+
+Settled day-record payloads move from Postgres to Cloudflare R2; rows and summaries stay. This addresses the 500 MB Prod+Dev storage ceiling for day records. Design: [spec](docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md); rationale in [`DesignDecisions.md`](DesignDecisions.md). Operational steps after merge, in order:
+
+- [ ] **1. Buckets, tokens and env:** create buckets and tokens in Cloudflare (prod read/write, dev read/write, prod read-only for CI). Set Vercel env (Prod: R2 vars and `HISTORY_ARCHIVE_SITE_IDS=2252268092126997`; Dev/beta: dev-bucket R2 vars and `HISTORY_ARCHIVE_KEY_PREFIX=dev/`) and the CI secrets.
+- [ ] **2. Dev trial:** load three complete Harrison months with `export-dev-site-months.sql`, run `scripts/archive-history.ts --site 2252268092126997`, run `scripts/measure-archive-latency.ts`, and time `/api/mobile/solar-history` and the analysis route cold and warm. Bar: warm unchanged; cold year no more than about 300 ms slower.
+- [ ] **3. Prod, Harrison only:** set `HISTORY_ARCHIVE_ENABLED=true`, measure again, then run `VACUUM FULL "EnergyDayArchive"` by hand.
+- [ ] **4. Year roll-up:** set `HISTORY_ARCHIVE_YEAR_ROLLUP=true` in Prod.
+- [ ] **5. All sites:** clear `HISTORY_ARCHIVE_SITE_IDS` in Prod, then `VACUUM FULL` again.
+- [ ] **6. Follow-up:** revisit the Dev copy's 45-day slice from measured dump sizes.
 
 ## DB egress: remaining reduction candidates
 

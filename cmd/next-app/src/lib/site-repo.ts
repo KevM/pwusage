@@ -6,6 +6,7 @@ import { UPSERT_SITE_SQL } from './site-upsert-sql';
 import { decryptToken } from './token-crypto';
 import { siteMembershipEnabled } from './site-membership-flag';
 import { logEvent } from './observability';
+import { sweepAfterDeletion } from './history-archive/post-delete-sweep';
 import { HistoryOnboardingRepo } from './history-onboarding-repo';
 import { createHash } from 'node:crypto';
 import { siteAuthLostSql, siteAuthRestoredSql, siteConnectionUserSql } from './site-outage-sql';
@@ -639,6 +640,7 @@ export class SiteRepo {
             `, [limit]);
             purgedIds = eligible.rows.map(row => row.id);
             if (purgedIds.length > 0) {
+                await client.query("SELECT set_config('pwusage.archive_delete_now', 'on', true)");
                 await client.query('DELETE FROM "EnergyDayArchive" WHERE site_id = ANY($1::text[])', [purgedIds]);
                 await client.query('DELETE FROM "Site" WHERE id = ANY($1::text[])', [purgedIds]);
             }
@@ -651,6 +653,7 @@ export class SiteRepo {
         }
         for (const id of purgedIds) this.invalidateCache(id);
         if (purgedIds.length > 0) {
+            await sweepAfterDeletion(purgedIds);
             logEvent('info', 'site.orphaned.purged', { purgedCount: purgedIds.length, siteIds: purgedIds });
         }
         return purgedIds;

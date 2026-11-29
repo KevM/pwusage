@@ -26,11 +26,11 @@ struct AutomaticForecastCoordinatorTests {
             ? .enabled(timeZone: .gmt, days: [], nextFrom: nil) : .disabled
         _ = try await harness.historyStore.sync(scope: scope, api: harness.api, now: harness.api.now)
         harness.coordinator.historyEnabled = !persistedEnabled
-        let fetches = harness.api.historyFetches.count
+        let fetches = harness.api.forecastHistoryFetches.count
 
         await harness.coordinator.loadTimingDetailAppeared()
 
-        #expect(harness.api.historyFetches.count == fetches + (persistedEnabled ? 0 : 1))
+        #expect(harness.api.forecastHistoryFetches.count == fetches + (persistedEnabled ? 0 : 1))
         #expect(harness.coordinator.historyEnabled == persistedEnabled)
         #expect((harness.coordinator.solarLayoutStatus == .disabled) == !persistedEnabled)
         #expect((harness.coordinator.solarForecastSource == .openMeteo) == persistedEnabled)
@@ -128,10 +128,10 @@ struct AutomaticForecastCoordinatorTests {
 
         // The server no longer uses an eligibility role, so a stale cached denial must not wait
         // for its 24-hour TTL or a user-initiated refresh.
-        let initialFetches = harness.api.historyFetches.count
+        let initialFetches = harness.api.forecastHistoryFetches.count
         harness.api.historyResponse = .enabled(timeZone: .gmt, days: [], nextFrom: nil)
         await harness.coordinator.loadTimingDetailAppeared()
-        #expect(harness.api.historyFetches.count > initialFetches)
+        #expect(harness.api.forecastHistoryFetches.count > initialFetches)
         #expect(harness.coordinator.historyEnabled)
         guard case .enabled(_, _, let reason) = harness.coordinator.solarLayoutStatus else {
             Issue.record("Expected enabled status after the stale denial recheck")
@@ -145,7 +145,7 @@ struct AutomaticForecastCoordinatorTests {
         let harness = await AutomaticForecastHarness(seedDetected: false)
         harness.api.holdHistory = true
         let pending = Task { await harness.coordinator.loadTimingDetailAppeared() }
-        try await eventually { harness.api.historyFetches.count == 1 }
+        try await eventually { harness.api.forecastHistoryFetches.count == 1 }
         harness.coordinator.selectSite("site-b")
         harness.api.historyError = PWUsageAPIError.invalidResponse
         harness.api.resumeHistory()

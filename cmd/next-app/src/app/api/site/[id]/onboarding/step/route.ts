@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySiteAccess } from '@/lib/auth-checks';
-import { HistoryOnboardingRepo } from '@/lib/history-onboarding-repo';
 import { runOnboardingStepForSite } from '@/lib/history-onboarding-service';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { SiteRepo } from '@/lib/site-repo';
-import { buildSolarSystemPresentation } from '@/lib/solar-system-presentation';
+import { loadSolarSystemBody } from '@/lib/solar-system-body';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -37,19 +36,10 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
       return json({ error: 'Site not found' }, 404);
     }
 
-    const onboardingRepo = new HistoryOnboardingRepo();
-    const [userRetryAfter, storedHistory] = await Promise.all([
-      onboardingRepo.getUserHistoryRetryAfter(site.token_owner_id ?? site.user_id),
-      typeof onboardingRepo.getStoredHistorySummary === 'function'
-        ? onboardingRepo.getStoredHistorySummary(siteId, site.timezone)
-        : Promise.resolve(null),
-    ]);
-    const presentation = buildSolarSystemPresentation({
+    const { presentation } = await loadSolarSystemBody(site, {
       onboarding: step.onboarding,
       solarLayout: step.layout,
-      storedHistory,
-      userRetryAfter: step.outcome === 'rate_limited' ? step.retryAt : userRetryAfter,
-      timeZone: site.timezone,
+      ...(step.outcome === 'rate_limited' ? { userRetryAfter: step.retryAt } : {}),
     });
 
     if (step.outcome === 'rate_limited') {

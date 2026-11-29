@@ -56,7 +56,7 @@ const ARCHIVE_HEADER = 'site_id,day_start,day_end,sample_count,revision\n';
 const SUMMARY_HEADER = 'site_id,day_start,revision,tariff_id,tariff_schedule_id\n';
 
 const MARK_DEV = `CREATE SCHEMA pwusage_env; CREATE TABLE pwusage_env.environment (name text PRIMARY KEY); INSERT INTO pwusage_env.environment VALUES ('dev');`;
-const DEV_SCRIPTS = ['scripts/assert-dev-database.sql', 'scripts/load-dev-energy-data.sql', 'scripts/sanitize-dev-copy.sql', 'scripts/prune-dev-copy.sql'];
+const DEV_SCRIPTS = ['scripts/assert-dev-database.sql', 'scripts/load-dev-energy-data.sql', 'scripts/load-dev-site-months.sql', 'scripts/sanitize-dev-copy.sql', 'scripts/prune-dev-copy.sql'];
 // Harrison, always part of the dev day-record subset (scripts/export-dev-energy-data.sql), within the same 45-day window.
 const PINNED_SITE = '2252268092126997';
 
@@ -237,6 +237,25 @@ describe.skipIf(!safeSocket)('dev-only SQL scripts against isolated PostgreSQL',
         expect((await readFile(join(work, 'dev-day-archive.csv'), 'utf8')).split('\n')[0] + '\n').toBe(ARCHIVE_HEADER);
     });
 
+    it('exports one site\'s day records for a half-open range with the hand-run month export', async () => {
+        await target!.query(`DELETE FROM public."EnergyDayArchive"; INSERT INTO public."Site" (id) VALUES ('s2');
+            INSERT INTO public."EnergyDayArchive" (site_id, day_start, day_end, sample_count) VALUES
+                ('s1', '2026-08-31 00:00:00+00', '2026-09-01 00:00:00+00', 288),
+                ('s1', '2026-09-01 00:00:00+00', '2026-09-02 00:00:00+00', 288),
+                ('s1', '2026-10-01 00:00:00+00', '2026-10-02 00:00:00+00', 288),
+                ('s2', '2026-09-01 00:00:00+00', '2026-09-02 00:00:00+00', 288);
+            INSERT INTO public."EnergyDaySummary" SELECT site_id, day_start, revision, 1, 1 FROM public."EnergyDayArchive";`);
+        const result = await run('psql', [targetUrl(), '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-v', 'site=s1', '-v', 'from=2026-09-01T00:00:00Z', '-v', 'to=2026-10-01T00:00:00Z',
+            '-f', script('scripts/export-dev-site-months.sql')], { cwd: work });
+        expect(result.stdout).toBe('');
+        const lines = async (file: string) => (await readFile(join(work, file), 'utf8')).trim().split('\n');
+        const archive = await lines('dev-day-archive.csv');
+        expect(archive[0] + '\n').toBe(ARCHIVE_HEADER);
+        // day_start prints in the session time zone, so match on the site and the instant.
+        expect(archive.slice(1).map((line) => `${line.split(',')[0]},${new Date(line.split(',')[1]).toISOString()}`)).toEqual(['s1,2026-09-01T00:00:00.000Z']);
+        expect((await lines('dev-day-summary.csv')).slice(1)).toHaveLength(1);
+    });
+
     it('loads day records and summaries, dropping whole days whose site or tariff was deleted before the dump', async () => {
         await target!.query(`${MARK_DEV} DELETE FROM public."EnergyDayArchive"; INSERT INTO public."Site" (id, last_live_refresh_at) VALUES ('s2', 600);`);
         await dayRecordFiles(
@@ -259,6 +278,43 @@ describe.skipIf(!safeSocket)('dev-only SQL scripts against isolated PostgreSQL',
         // Sites left without day records look idle, so beta's crons skip them.
         expect(await rows(`SELECT id, last_live_refresh_at::int AS t FROM public."Site" ORDER BY id`))
             .toEqual([{ id: 's1', t: 0 }, { id: 's2', t: 0 }]);
+    });
+
+    it('loads exported months over an overlapping slice, replacing rows, and is safe to run twice', async () => {
+        await target!.query(`${MARK_DEV} DELETE FROM public."EnergyDayArchive";
+            INSERT INTO public."EnergyDayArchive" (site_id, day_start, day_end, sample_count, revision) VALUES
+                ('s1', '2026-10-01 00:00:00+00', '2026-10-02 00:00:00+00', 10, 'old'),
+                ('s1', '2026-09-01 00:00:00+00', '2026-09-02 00:00:00+00', 288, 'keep');
+            INSERT INTO public."EnergyDaySummary" SELECT site_id, day_start, revision, 1, 1 FROM public."EnergyDayArchive";`);
+        await dayRecordFiles(
+            's1,2026-10-01 00:00:00+00,2026-10-02 00:00:00+00,288,r1\n'
+            + 's1,2026-10-02 00:00:00+00,2026-10-03 00:00:00+00,288,r1\n'
+            + 'gone,2026-10-01 00:00:00+00,2026-10-02 00:00:00+00,288,r1\n',
+            's1,2026-10-01 00:00:00+00,r1,1,1\n'
+            + 's1,2026-10-02 00:00:00+00,r1,1,1\n'
+            + 'gone,2026-10-01 00:00:00+00,r1,1,1\n');
+        const state = () => rows(`SELECT to_char(a.day_start AT TIME ZONE 'UTC', 'MM-DD') AS day, a.revision, a.sample_count,
+            (SELECT count(*)::int FROM public."EnergyDaySummary" s WHERE s.site_id = a.site_id AND s.day_start = a.day_start) AS summaries
+            FROM public."EnergyDayArchive" a ORDER BY a.day_start`);
+        const expected = [
+            { day: '09-01', revision: 'keep', sample_count: 288, summaries: 1 },
+            { day: '10-01', revision: 'r1', sample_count: 288, summaries: 1 },
+            { day: '10-02', revision: 'r1', sample_count: 288, summaries: 1 },
+        ];
+        for (let run = 0; run < 2; run++) {
+            const result = await psqlInWork('-v', 'ON_ERROR_STOP=1', '-f', 'scripts/load-dev-site-months.sql');
+            expect(result.code, result.out).toBe(0);
+            expect(await state()).toEqual(expected);
+        }
+    });
+
+    it('refuses to load months on a database without the dev marker, and leaves it untouched', async () => {
+        await target!.query(`DELETE FROM public."EnergyDayArchive";`);
+        await dayRecordFiles('s1,2026-10-01 00:00:00+00,2026-10-02 00:00:00+00,288,r1\n', 's1,2026-10-01 00:00:00+00,r1,1,1\n');
+        const result = await psqlInWork('-v', 'ON_ERROR_STOP=1', '-f', 'scripts/load-dev-site-months.sql');
+        expect(result.code).not.toBe(0);
+        expect(result.out).toContain('not marked as a dev database');
+        expect(await rows(`SELECT count(*)::int AS n FROM public."EnergyDayArchive"`)).toEqual([{ n: 0 }]);
     });
 
     it('refuses day-record files whose columns do not match the dev tables', async () => {

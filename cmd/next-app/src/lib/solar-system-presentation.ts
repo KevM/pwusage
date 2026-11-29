@@ -109,7 +109,13 @@ export function formatDaysCount(count: number): string {
   return count === 1 ? '1 day' : `${count.toLocaleString('en-US')} days`;
 }
 
-function isUsableDetectedResult(result: DetectedSolarLayoutDTO | null): result is DetectedSolarLayoutDTO {
+/**
+ * Whether a stored detection can drive the forecast and the reveal. One rule for
+ * the presentation, the forecast and the detection savers: status `detected`,
+ * confidence `high` or `medium`, at least one plane. Lives here, not in the repo,
+ * so client components can import this module without pulling in the database.
+ */
+export function isUsableDetectedResult(result: DetectedSolarLayoutDTO | null): result is DetectedSolarLayoutDTO {
   if (!result || result.planes.length === 0) return false;
   return result.status === 'detected' && (result.confidence === 'high' || result.confidence === 'medium');
 }

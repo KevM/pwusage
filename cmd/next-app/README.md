@@ -26,6 +26,11 @@ Create a `.env` file in the root directory (or use `env_file` in Docker) with th
 - `JWT_REFRESH_THRESHOLD_HOURS`: Refresh token if expiration is within this many hours (default: `24`).
 - `CRON_SECRET`: Secret key used to authorize Vercel Cron Job requests.
 - `DATA_RETENTION_DAYS`: Number of days of raw energy data kept before it becomes eligible for archival (default: `365`). It controls archive/trim eligibility, not automatic deletion.
+- `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_HISTORY_BUCKET`: Cloudflare R2 credentials and bucket (`pwusage-history-prod` in prod, `pwusage-history-dev` in Dev/beta) for the history archive. Without all four the archive cron does nothing.
+- `HISTORY_ARCHIVE_ENABLED`: set to `true` to let the daily archive cron run (unset in Dev and beta, where the copied job is a no-op).
+- `HISTORY_ARCHIVE_KEY_PREFIX`: object key prefix inside the bucket (`dev/` in Dev/beta; empty in prod).
+- `HISTORY_ARCHIVE_SITE_IDS`: optional comma-separated site ids to restrict archiving to (default: all sites).
+- `HISTORY_ARCHIVE_YEAR_ROLLUP`: set to `true` to also roll completed years up into one object per site-year.
 - `SPARKLINE_SCALE_WINDOW_HOURS`: Header sparkline y-axis clamp window in hours (default: `12`, minimum effective value: `4`).
 - `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY`: Apple Push Notification service token-auth key (10-character Key ID, Team ID, and the full `.p8` PEM; `\n` escapes accepted) for battery hold Live Activity updates. `APNS_BUNDLE_ID` is optional (default `fm.rodeo.pwusage`). Without them the delivery cron does nothing. Production APNs is used only when `VERCEL_ENV=production`; Preview deployments send sandbox pushes only. Setup steps: [Live Activity delivery](../../docs/battery-hold-live-activity-delivery.md).
 
@@ -108,6 +113,7 @@ Sub-daily jobs run from Supabase `pg_cron` + `pg_net` (created by migrations, au
 
 - **Battery Saver** (`/api/cron/restore-reserve`): every 5 minutes, called only while a hold is active or a Live Activity needs work. Checks each hold, then sends Live Activity updates (a no-op until the `APNS_*` variables are set). See [Live Activity delivery](../../docs/battery-hold-live-activity-delivery.md).
 - **Gap heal** (`/api/cron/heal-gaps`): every 2 hours at :37. Re-fetches missing history days for sites used in the last 7 days.
+- **History archive** (`/api/cron/archive-history`): daily at 10:23 UTC. Sweeps unreferenced R2 objects, refetches re-authorized days, heals then moves settled months of day records from Postgres into R2 (and rolls years up when enabled); stops starting work at 40 s. A no-op unless `HISTORY_ARCHIVE_ENABLED=true` and the R2 variables are set. To run it by hand with exported env vars: `npx tsx scripts/archive-history.ts --site <id> [--rollup]` (ignores the enabled flag, 10-minute budget, prints the summary JSON).
 - **Tariff re-attribution** (`/api/cron/reattribute-tariffs`): every 5 minutes, called only while a re-attribution is pending or stalled.
 - **Utility rate estimates** (`/api/cron/urdb-estimates`): every 10 minutes, called only while a site needs an estimate; at most five sites a run.
 - **Run-history prune**: nightly at 03:41 UTC, deletes `cron.job_run_details` rows older than 7 days (SQL only, no route).

@@ -12,6 +12,9 @@ import { buildDayMetadataV3, type SummarizedHistoryDay } from './compact-day-met
 import { DAY_GAP_HEAL_DAYS, dayStatus, deriveDayAttribution, type DayAttribution, type DayRecordStatus, type DayStatus, type EmptyDayState } from './day-attribution';
 import { Schedule } from '../schedule';
 import {beginTransaction} from '../pg-transaction';
+import { ArchiveReadError, type ArchiveObjectStore } from '../history-archive/object-store';
+import { objectStoreFromEnv } from '../history-archive/config';
+import { POINTER_COLUMNS_SQL, resolveArchivedPayloads, type PointerColumns } from '../history-archive/payload-resolver';
 import type { ScalarHistoryMode, ScalarHistorySnapshot, AggregateHistorySnapshot, FinalizedHistoryDay, HistorySnapshot, HistorySnapshotStore } from './compact-history-reader';
 import { siteAuthRestoredSql, siteConnectionUserSql } from '../site-outage-sql';
 import { siteLocalDateString } from '../tariff-timeline';
@@ -39,16 +42,21 @@ const MODERN_METADATA_SQL=(alias='')=>`${alias}format_version=2 AND ${alias}meta
  */
 export const HAS_SAMPLES_SQL=(alias='')=>`${alias}status IS DISTINCT FROM 'empty'`;
 
-type DetailArchiveRecord = Pick<ArchiveRecord, 'site_id'|'day_start'|'day_end'|'revision'|'format_version'|'metadata_version'|'codec'|'axis'|'checksum'|'payload'|'expected_slots'|'attribution_complete'|'attribution'>;
+type PointerKeys = keyof PointerColumns;
+type DetailArchiveRecord = Pick<ArchiveRecord, 'site_id'|'day_start'|'day_end'|'revision'|'format_version'|'metadata_version'|'codec'|'axis'|'checksum'|'expected_slots'|'attribution_complete'|'attribution'|PointerKeys>;
+/** A row whose payload is in hand: stored inline, or fetched from the object store. */
+type WithPayload<T extends {payload:Buffer|null}> = T & {payload:Buffer};
+const hasPayload=<T extends {payload:Buffer|null}>(row:T):row is WithPayload<T>=>row.payload!==null;
+type ResolvedDetail = WithPayload<DetailArchiveRecord>;
 /** The status is non-null: the read filters `status IS NOT NULL`. */
-type SolarArchiveRecord = Omit<Pick<ArchiveRecord, 'site_id'|'day_start'|'day_end'|'status'|'fetched_at'|'codec'|'axis'|'checksum'|'payload'|'expected_slots'>,'status'> & { status: DayRecordStatus };
+type SolarArchiveRecord = Omit<Pick<ArchiveRecord, 'site_id'|'day_start'|'day_end'|'status'|'fetched_at'|'codec'|'axis'|'checksum'|'expected_slots'|PointerKeys>,'status'> & { status: DayRecordStatus };
 /** A stored day's solar samples; `samples` is empty for an `empty` day. */
 export interface SolarHistoryDay { dayStart:Date; status:DayRecordStatus; fetchedAt:Date|null; expectedSlots:number; samples:{timestamp:Date;solarWh:number}[] }
 /** A stored day's energy flow samples; `samples` is empty for an `empty` day. */
 export interface EnergyHistorySample { timestamp:Date; solarWh:number; loadWh:number; gridWh:number; batteryWh:number; batterySoc:number|null }
 export interface EnergyHistoryDay { dayStart:Date; status:DayRecordStatus; fetchedAt:Date|null; expectedSlots:number; samples:EnergyHistorySample[] }
-const detailColumns = 'site_id,day_start,day_end,revision,format_version,metadata_version,codec,axis,checksum,payload,expected_slots,attribution_complete,attribution';
-const archiveOf=(a:DetailArchiveRecord):DayArchive=>({codec:a.codec,axis:a.axis,sha256:a.checksum,data:a.payload,expectedSlots:a.expected_slots});
+const detailColumns = 'site_id,day_start,day_end,revision,format_version,metadata_version,codec,axis,checksum,payload,expected_slots,attribution_complete,attribution,'+POINTER_COLUMNS_SQL;
+const archiveOf=(a:ResolvedDetail):DayArchive=>({codec:a.codec,axis:a.axis,sha256:a.checksum,data:a.payload,expectedSlots:a.expected_slots});
 type LatestArchiveRecord=Pick<ArchiveRecord,'site_id'|'day_start'|'day_end'|'format_version'|'metadata_version'|'checksum'|'latest_metadata'|'latest_checksum'>;
 const latestColumns='site_id,day_start,day_end,format_version,metadata_version,checksum,latest_metadata,latest_checksum';
 const projectedEnergy=(s:LatestSample):LatestEnergySnapshot=>({...s,timestamp:new Date(s.timestamp)});
@@ -66,7 +74,7 @@ function summary(s: SummaryRecord): DayRollup {
         sample_charge_wh:Number(s.sample_charge_wh), sample_discharge_wh:Number(s.sample_discharge_wh), sample_count:Number(s.sample_count) };
 }
 /** A day's chart payload and summaries for the reader; format 2 carries its segment timeline. */
-function detailDay(a:DetailArchiveRecord,summaries:SummaryRecord[]):FinalizedHistoryDay {
+function detailDay(a:ResolvedDetail,summaries:SummaryRecord[]):FinalizedHistoryDay {
     if((a.format_version!==2||a.metadata_version!==3)||!a.attribution)throw new Error('Unsupported archive version');
     return {siteId:a.site_id,start:new Date(a.day_start),end:new Date(a.day_end),attributionComplete:a.attribution_complete,archive:archiveOf(a),
         summaries:summaries.filter(s=>s.revision===a.revision).map(summary),attribution:a.attribution};
@@ -77,6 +85,17 @@ function detailDay(a:DetailArchiveRecord,summaries:SummaryRecord[]):FinalizedHis
  * `empty`: Tesla answered with no samples for a day that has a record, which were kept.
  */
 export interface DayWriteResult { status:'busy'|'empty'|'checked-empty'|'written'|'unchanged'|'superseded'; revision?:string; attributionComplete?:boolean; dayStatus?:DayStatus }
+/** Where an archived day's payload lives in the object store. */
+export interface ArchivePointer { bucket: string; object: string; offset: number; length: number }
+/** The site's writer lock is held by a day write, re-attribution or maintenance run; retry later. */
+export class ArchiveBusyError extends Error {
+    constructor(siteId: string) {
+        super(`Archive writer lock busy for site ${siteId}`);
+        this.name = 'ArchiveBusyError';
+    }
+}
+/** A non-empty day with its payload in hand (stored inline or fetched from its object). */
+export interface MonthArchiveDay { dayStart: Date; revision: string; payload: Buffer; payloadChecksum: string; pointer: ArchivePointer | null }
 export interface ReattributeArchiveChunkParams {
     siteId: string;
     timezone: string;
@@ -92,8 +111,16 @@ type PreparedDay={archive:DayArchive;summaries:DayRollup[];attributionComplete:b
     latest:{data:LatestMetadata;checksum:string};record:{attribution:DayAttribution;status:DayStatus;fetchedAt:Date}};
 
 export class CompactHistoryStore implements HistorySnapshotStore {
-    constructor(private readonly pool: Pool,private readonly transactionTimeoutMs?:number,private readonly mutationGuard?:(client:PoolClient)=>Promise<void>) {
+    constructor(private readonly pool: Pool,private readonly transactionTimeoutMs?:number,private readonly mutationGuard?:(client:PoolClient)=>Promise<void>,private readonly objectStore:ArchiveObjectStore|null=objectStoreFromEnv()) {
         if(transactionTimeoutMs!==undefined&&(!Number.isInteger(transactionTimeoutMs)||transactionTimeoutMs<1||transactionTimeoutMs>15000))throw new Error('Invalid archive transaction budget');
+    }
+    /** Fetches archived payloads from the object store; call after the read transaction commits. */
+    private async withPayloads<T extends PointerColumns>(rows:T[]):Promise<WithPayload<T>[]> {
+        const resolved=await resolveArchivedPayloads(rows,this.objectStore);
+        return resolved.map(row=>{
+            if(!hasPayload(row))throw new ArchiveReadError('Day record has neither a payload nor an archive pointer');
+            return row;
+        });
     }
     private async boundTransaction(client:PoolClient):Promise<void> {
         if(this.transactionTimeoutMs!==undefined) {
@@ -105,8 +132,15 @@ export class CompactHistoryStore implements HistorySnapshotStore {
     }
 
     async readSnapshot(siteId: string, start: Date, end: Date): Promise<HistorySnapshot> {
+        const read = await this.readSnapshotRows(siteId, start, end);
+        if (!read) return { days: [] };
+        // Object-store I/O runs after the transaction's connection is back in the pool.
+        const rows = await this.withPayloads(read.rows);
+        return { days: rows.map(a => detailDay(a, read.summaries)) };
+    }
+    private async readSnapshotRows(siteId: string, start: Date, end: Date): Promise<{rows:DetailArchiveRecord[];summaries:SummaryRecord[]}|null> {
         if (!siteId || !Number.isSafeInteger(+start) || !Number.isSafeInteger(+end) || +end - +start > 366 * 86400000) throw new Error('History window invalid or exceeds 366 days');
-        if (start >= end) return { days: [] };
+        if (start >= end) return null;
         const client = await this.pool.connect();
         try {
             await beginTransaction(client,'ISOLATION LEVEL REPEATABLE READ READ ONLY');
@@ -117,40 +151,54 @@ export class CompactHistoryStore implements HistorySnapshotStore {
                 JOIN "EnergyDayArchive" a USING (site_id,day_start,revision)
                 WHERE a.site_id=$1 AND a.day_start < $3 AND a.day_end > $2
                 ORDER BY s.day_start,s.tariff_id,s.tariff_schedule_id NULLS FIRST`, [siteId,start,end]);
-            const days = archives.rows.map(a => detailDay(a,summaries.rows));
             await client.query('COMMIT');
-            return { days };
+            return { rows: archives.rows, summaries: summaries.rows };
         } catch (error) { await client.query('ROLLBACK'); throw error; }
         finally { client.release(); }
     }
 
     async getLatestEnergyData(siteId:string,asOf=new Date()):Promise<LatestEnergySnapshot|null> {
+        // Newest day first; the older day is only looked at (and verified) when the newer one yields nothing.
+        for(let index=0;index<2;index++) {
+            const c=await this.latestEnergyCandidate(siteId,asOf,index);
+            if(!c)return null;
+            if('projected' in c)return c.projected;
+            const [detail]=await this.withPayloads([c.detail]);
+            const row=this.decodeSamples(detail).findLast(r=>r.timestamp<=asOf);
+            if(row)return {timestamp:row.timestamp,batterySoc:row.battery_soc??null,batteryPower:row.battery_power,solarPower:row.solar_power,gridPower:row.grid_power,loadPower:row.load_power};
+        }
+        return null;
+    }
+    /** The `index`th newest day: a projected sample answers outright; otherwise its row is decoded after the commit. */
+    private async latestEnergyCandidate(siteId:string,asOf:Date,index:number):Promise<{projected:LatestEnergySnapshot}|{detail:DetailArchiveRecord}|null> {
         if(!siteId||!Number.isSafeInteger(+asOf))throw new Error('Invalid latest energy window');
         const client=await this.pool.connect();
         try {
             await beginTransaction(client,'ISOLATION LEVEL REPEATABLE READ READ ONLY');await client.query("SET LOCAL statement_timeout='15s'");
-            let result:LatestEnergySnapshot|null=null;
-            const archives=(await client.query<LatestArchiveRecord>(`SELECT ${latestColumns} FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start<=$2
-                AND ${HAS_SAMPLES_SQL()} ORDER BY day_start DESC LIMIT 2`,[siteId,asOf])).rows;
-            for(const a of archives) {
-                let sample:LatestEnergySnapshot|null=null;
+            const a=(await client.query<LatestArchiveRecord>(`SELECT ${latestColumns} FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start<=$2
+                AND ${HAS_SAMPLES_SQL()} ORDER BY day_start DESC LIMIT 1 OFFSET $3`,[siteId,asOf,index])).rows[0];
+            let candidate:{projected:LatestEnergySnapshot}|{detail:DetailArchiveRecord}|null=null;
+            if(a) {
                 const latest=verifyLatest(a);
-                if(latest.sample.timestamp<=+asOf)sample=projectedEnergy(latest.sample);
-                else {
-                    const detail=(await client.query<DetailArchiveRecord>(`SELECT ${detailColumns} FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start=$2`,[siteId,a.day_start])).rows[0];
-                    const rows=this.decodeSamples(detail);
-                    const row=rows.findLast(r=>r.timestamp<=asOf);
-                    if(row)sample={timestamp:row.timestamp,batterySoc:row.battery_soc??null,batteryPower:row.battery_power,solarPower:row.solar_power,gridPower:row.grid_power,loadPower:row.load_power};
-                }
-                if(sample){result=sample;break;}
+                if(latest.sample.timestamp<=+asOf)candidate={projected:projectedEnergy(latest.sample)};
+                else candidate={detail:(await client.query<DetailArchiveRecord>(`SELECT ${detailColumns} FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start=$2`,[siteId,a.day_start])).rows[0]};
             }
-            await client.query('COMMIT');return result;
+            await client.query('COMMIT');
+            return candidate;
         } catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
     }
 
     async getLatestBatterySoc(siteId:string,since:Date,now=new Date()):Promise<LatestBatterySoc|null> {
+        const read=await this.latestBatterySocRows(siteId,since,now);
+        if(!read.cutDetail)return read.result;
+        const [detail]=await this.withPayloads([read.cutDetail]);
+        const sample=this.decodeSamples(detail).findLast(s=>s.battery_soc!==null&&s.timestamp>=since&&s.timestamp<=now);
+        if(sample&&(!read.result||+sample.timestamp>+read.result.timestamp))return {timestamp:new Date(+sample.timestamp),value:sample.battery_soc!};
+        return read.result;
+    }
+    private async latestBatterySocRows(siteId:string,since:Date,now:Date):Promise<{result:LatestBatterySoc|null;cutDetail:DetailArchiveRecord|undefined}> {
         if(!siteId||!Number.isSafeInteger(+since)||!Number.isSafeInteger(+now)||+now-+since>366*86400000)throw new Error('Invalid SOC window or exceeds 366 days');
-        if(since>now)return null;
+        if(since>now)return {result:null,cutDetail:undefined};
         const client=await this.pool.connect();
         try {
             await beginTransaction(client,'ISOLATION LEVEL REPEATABLE READ READ ONLY');await client.query("SET LOCAL statement_timeout='15s'");
@@ -171,12 +219,9 @@ export class CompactHistoryStore implements HistorySnapshotStore {
             }
             // Only the day containing the cutoff can project a SOC after it while holding earlier SOC
             // samples (a historical cutoff); its payload is read just then.
-            if(guard.cut) {
-                const detail=(await client.query<DetailArchiveRecord>(`SELECT ${detailColumns} FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start<=$2 AND day_end>$2 AND ${HAS_SAMPLES_SQL()}`,[siteId,now])).rows[0];
-                const sample=this.decodeSamples(detail).findLast(s=>s.battery_soc!==null&&s.timestamp>=since&&s.timestamp<=now);
-                if(sample)consider(+sample.timestamp,sample.battery_soc!);
-            }
-            await client.query('COMMIT');return result;
+            const cutDetail=guard.cut?(await client.query<DetailArchiveRecord>(`SELECT ${detailColumns} FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start<=$2 AND day_end>$2 AND ${HAS_SAMPLES_SQL()}`,[siteId,now])).rows[0]:undefined;
+            await client.query('COMMIT');
+            return {result,cutDetail};
         }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
     }
 
@@ -185,33 +230,41 @@ export class CompactHistoryStore implements HistorySnapshotStore {
      * before the latest sample needs the day's payload.
      */
     async getLatestTimestamp(siteId:string,asOf=new Date()):Promise<Date|null> {
+        // Newest day first; the older day is only looked at (and verified) when the newer one yields nothing.
+        for(let index=0;index<2;index++) {
+            const c=await this.latestTimestampCandidate(siteId,asOf,index);
+            if(!c)return null;
+            if('latest' in c)return c.latest;
+            const [detail]=await this.withPayloads([c.detail]);
+            const found=this.decodeSamples(detail).findLast(sample=>sample.timestamp<=asOf)?.timestamp;
+            if(found)return found;
+        }
+        return null;
+    }
+    private async latestTimestampCandidate(siteId:string,asOf:Date,index:number):Promise<{latest:Date}|{detail:DetailArchiveRecord}|null> {
         if(!siteId||!Number.isSafeInteger(+asOf)) throw new Error('Invalid site');
         const client=await this.pool.connect();
         try {
             await beginTransaction(client,'ISOLATION LEVEL REPEATABLE READ READ ONLY');
             await client.query("SET LOCAL statement_timeout='15s'");
             // The day containing asOf may have no sample at or before it yet; the previous day then has the latest.
-            const archives=(await client.query<{day_start:Date;day_end:Date;last_timestamp:Date|null;verified:boolean}>(`SELECT day_start,day_end,last_timestamp,
+            const archive=(await client.query<{day_start:Date;day_end:Date;last_timestamp:Date|null;verified:boolean}>(`SELECT day_start,day_end,last_timestamp,
                 CASE WHEN ${MODERN_METADATA_SQL()}
                     THEN public.verify_compact_day_metadata(site_id,day_start,false) ELSE false END AS verified
-                FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start<=$2 AND ${HAS_SAMPLES_SQL()} ORDER BY day_start DESC LIMIT 2`,[siteId,asOf])).rows;
-            let archivedLatest:Date|null=null;
-            for(const archive of archives) {
+                FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start<=$2 AND ${HAS_SAMPLES_SQL()} ORDER BY day_start DESC LIMIT 1 OFFSET $3`,[siteId,asOf,index])).rows[0];
+            let candidate:{latest:Date}|{detail:DetailArchiveRecord}|null=null;
+            if(archive) {
                 if(!archive.verified||!archive.last_timestamp) throw new Error('Day metadata mismatch');
-                if(archive.last_timestamp<=asOf) archivedLatest=new Date(archive.last_timestamp);
-                else {
-                    const a=(await client.query<DetailArchiveRecord>(`SELECT ${detailColumns} FROM "EnergyDayArchive"
-                        WHERE site_id=$1 AND day_start=$2`,[siteId,archive.day_start])).rows[0];
-                    archivedLatest=this.decodeSamples(a).findLast(sample=>sample.timestamp<=asOf)?.timestamp??null;
-                }
-                if(archivedLatest)break;
+                if(archive.last_timestamp<=asOf)candidate={latest:new Date(archive.last_timestamp)};
+                else candidate={detail:(await client.query<DetailArchiveRecord>(`SELECT ${detailColumns} FROM "EnergyDayArchive"
+                    WHERE site_id=$1 AND day_start=$2`,[siteId,archive.day_start])).rows[0]};
             }
             await client.query('COMMIT');
-            return archivedLatest;
+            return candidate;
         } catch(error) {await client.query('ROLLBACK');throw error;} finally {client.release();}
     }
 
-    private decodeSamples(a:DetailArchiveRecord):EnergySample[] {
+    private decodeSamples(a:ResolvedDetail):EnergySample[] {
         if(a.format_version!==2||a.metadata_version!==3)throw new Error('Unsupported archive version');
         return decodeDaySamples(archiveOf(a),{siteId:a.site_id,start:new Date(a.day_start),end:new Date(a.day_end)});
     }
@@ -228,8 +281,15 @@ export class CompactHistoryStore implements HistorySnapshotStore {
     }
 
     async readAggregateSnapshot(siteId:string,start:Date,end:Date):Promise<AggregateHistorySnapshot> {
+        const read=await this.readAggregateRows(siteId,start,end);
+        const {partial}=read;
+        if(!partial)return read.snapshot;
+        const parts=(await this.withPayloads(partial.rows)).map(a=>detailDay(a,partial.summaries));
+        return {...read.snapshot,detail:{days:parts}};
+    }
+    private async readAggregateRows(siteId:string,start:Date,end:Date):Promise<{snapshot:AggregateHistorySnapshot;partial:{rows:DetailArchiveRecord[];summaries:SummaryRecord[]}|null}> {
         if (!siteId || !Number.isSafeInteger(+start) || !Number.isSafeInteger(+end) || +end-+start>366*86400000) throw new Error('History window invalid or exceeds 366 days');
-        if (start>=end) return {timezone:null,fullDays:[],detail:{days:[]}};
+        if (start>=end) return {snapshot:{timezone:null,fullDays:[],detail:{days:[]}},partial:null};
         const client=await this.pool.connect();
         try {
             await beginTransaction(client,'ISOLATION LEVEL REPEATABLE READ READ ONLY');
@@ -243,20 +303,26 @@ export class CompactHistoryStore implements HistorySnapshotStore {
                 AND NOT (day_start >= $2 AND day_end <= $3 AND metadata_checksum IS NOT NULL) AND ${HAS_SAMPLES_SQL()} ORDER BY day_start`,[siteId,start,end]);
             const summaries=(await client.query<SummaryRecord>(`SELECT s.* FROM "EnergyDaySummary" s JOIN "EnergyDayArchive" a USING (site_id,day_start,revision)
                 WHERE a.site_id=$1 AND a.day_start<$3 AND a.day_end>$2 ORDER BY s.day_start,s.tariff_id,s.tariff_schedule_id NULLS FIRST`,[siteId,start,end])).rows;
-            const parts=partial.rows.map(a=>detailDay(a,summaries));
             const fullDays=full.rows.map(a=>({siteId:a.site_id,start:new Date(a.day_start),end:new Date(a.day_end),attributionComplete:a.attribution_complete,
                 sampleCount:a.sample_count,first:new Date(a.first_timestamp??NaN),last:new Date(a.last_timestamp??NaN),
                 maxInteriorGapMs:a.max_interior_gap_ms??NaN,checksum:a.metadata_checksum??'',checksumVersion:a.metadata_version,summaries:summaries.filter(s=>s.revision===a.revision).map(summary),
                 attribution:a.attribution!}));
             if (full.rows.some(a=>a.format_version!==2||a.metadata_version!==3)) throw new Error('Unsupported archive version');
             await client.query('COMMIT');
-            return {timezone:site.rows[0]?.timezone??null,fullDays,detail:{days:parts}};
+            return {snapshot:{timezone:site.rows[0]?.timezone??null,fullDays,detail:{days:[]}},partial:{rows:partial.rows,summaries}};
         } catch (error) { await client.query('ROLLBACK');throw error; } finally { client.release(); }
     }
 
     async readScalarSnapshot(siteId:string,start:Date,end:Date,mode:ScalarHistoryMode):Promise<ScalarHistorySnapshot> {
+        const read=await this.readScalarRows(siteId,start,end,mode);
+        const {partial}=read;
+        if(!partial)return read.snapshot;
+        const days=(await this.withPayloads(partial.rows)).map(a=>detailDay(a,partial.summaries));
+        return {...read.snapshot,detail:{days}};
+    }
+    private async readScalarRows(siteId:string,start:Date,end:Date,mode:ScalarHistoryMode):Promise<{snapshot:ScalarHistorySnapshot;partial:{rows:DetailArchiveRecord[];summaries:SummaryRecord[]}|null}> {
         if(!siteId || !Number.isSafeInteger(+start)||!Number.isSafeInteger(+end)||+end-+start>366*86400000) throw new Error('History window invalid or exceeds 366 days');
-        if(start>=end) return {timezone:null,aggregates:[],coverage:[],detail:{days:[]}};
+        if(start>=end) return {snapshot:{timezone:null,aggregates:[],coverage:[],detail:{days:[]}},partial:null};
         const client=await this.pool.connect();
         try {
             await beginTransaction(client,'ISOLATION LEVEL REPEATABLE READ READ ONLY');await client.query("SET LOCAL statement_timeout='15s'");
@@ -273,7 +339,7 @@ export class CompactHistoryStore implements HistorySnapshotStore {
                 ) AS compatible`, [siteId, currentDay.start, end, currentDay.cutoff, JSON.stringify(currentDay.segments)]);
                 if (!guard.rows[0]?.compatible) {
                     await client.query('COMMIT');
-                    return { currentDayCompatible: false, timezone: null, aggregates: [], coverage: [], detail: { days: [] } };
+                    return { snapshot: { currentDayCompatible: false, timezone: null, aggregates: [], coverage: [], detail: { days: [] } }, partial: null };
                 }
             }
             // verify_compact_day_range checks every whole modern day in one query (raising on a
@@ -315,10 +381,10 @@ export class CompactHistoryStore implements HistorySnapshotStore {
             const summaries=partial.rows.length?(await client.query<SummaryRecord>(`SELECT s.* FROM "EnergyDaySummary" s JOIN "EnergyDayArchive" a USING(site_id,day_start,revision)
                 WHERE a.site_id=$1 AND a.day_start<$3 AND a.day_end>$2 AND NOT (a.day_start >= $2 AND a.day_end <= $3 AND ${MODERN_METADATA_SQL('a.')})
                 ORDER BY s.day_start,s.tariff_id,s.tariff_schedule_id NULLS FIRST`,[siteId,start,end])).rows:[];
-            const days=partial.rows.map(a=>detailDay(a,summaries));
             await client.query('COMMIT');
-            return {...(currentDay ? {currentDayCompatible: true} : {}),
-                ...(mode.billing?{attributionComplete:site.rows[0]?.attribution_complete??true}:{}),timezone,aggregates,coverage,detail:{days}};
+            return {snapshot:{...(currentDay ? {currentDayCompatible: true} : {}),
+                ...(mode.billing?{attributionComplete:site.rows[0]?.attribution_complete??true}:{}),timezone,aggregates,coverage,detail:{days:[]}},
+                partial:{rows:partial.rows,summaries}};
         } catch(error) {await client.query('ROLLBACK');throw error;} finally {client.release();}
     }
 
@@ -360,21 +426,34 @@ export class CompactHistoryStore implements HistorySnapshotStore {
                     ON CONFLICT (site_id,day_start) DO UPDATE SET fetched_at=EXCLUDED.fetched_at
                     WHERE "EnergyDayArchive".status='empty' AND "EnergyDayArchive".fetched_at<EXCLUDED.fetched_at`,
                 [siteId,start,end,randomUUID(),Math.ceil((+end-+start)/300000),fetchedAt]);
-                await client.query('COMMIT');return {status:kept?'empty':'checked-empty'};
+                await client.query('COMMIT');
+                if(!kept)this.invalidateSettledDay(siteId,start,timezone,now);
+                return {status:kept?'empty':'checked-empty'};
             }
-            const stored=(await client.query<{revision:string;fetched_at:Date|null;status:DayRecordStatus|null}>('SELECT revision,fetched_at,status FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start=$2 FOR UPDATE',[siteId,start])).rows[0];
+            const stored=(await client.query<{revision:string;fetched_at:Date|null;status:DayRecordStatus|null;payload_checksum:string|null;
+                archive_bucket:string|null;archive_object:string|null;archive_offset:number|null;archive_length:number|null}>(
+                'SELECT revision,fetched_at,status,payload_checksum,archive_bucket,archive_object,archive_offset,archive_length FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start=$2 FOR UPDATE',[siteId,start])).rows[0];
             // Samples always replace an empty record: an empty answer after they were published was a Tesla failure.
             if(stored?.fetched_at&&stored.status!=='empty'&&+fetchedAt<=+stored.fetched_at) {await client.query('COMMIT');return {status:'superseded',revision:stored.revision};}
             const sorted=samples.map(toSample).sort((a,b)=>+a.timestamp-+b.timestamp);
             const siteLocalDate = siteLocalDateString(start, timezone);
             const {tariffs}=await new TariffTimelineRepo().resolveTariffForDate(client,siteId,siteLocalDate);
             const prepared=this.prepareSamples(siteId,timezone,start,end,sorted,tariffs,fetchedAt,now,site.auth_restored_at);
-            if (stored && await this.updateUnchangedDay(client, siteId, start, prepared)) {
+            // An archived day whose stored bytes match is only trusted while its object still reads back:
+            // a lost or corrupt object makes this refetch the repair, writing the fresh bytes inline.
+            const sameArchivedBytes=!!stored?.archive_object&&prepared.payloadChecksum===stored.payload_checksum;
+            const pointerReadable=sameArchivedBytes&&await this.archivedPayloadReadable(stored);
+            if (stored && (!stored.archive_object || pointerReadable) && await this.updateUnchangedDay(client, siteId, start, prepared)) {
                 await client.query('COMMIT');
+                this.invalidateSettledDay(siteId,start,timezone,now);
                 return {status:'unchanged',revision:stored.revision,attributionComplete:prepared.attributionComplete,
                     dayStatus:prepared.record.status};
             }
-            const revision=await this.replaceDay(client,siteId,start,end,sorted.length,prepared);
+            // Identical bytes (only attribution changed) keep the day in the object store, as in reattributeArchiveChunk.
+            const pointer=pointerReadable&&stored?.archive_object
+                ?{bucket:stored.archive_bucket as string,object:stored.archive_object,offset:stored.archive_offset as number,length:stored.archive_length as number}
+                :undefined;
+            const revision=await this.replaceDay(client,siteId,start,end,sorted.length,prepared,pointer);
             await client.query('COMMIT');
             invalidateSettledSolarArchiveCache(siteId, siteLocalDate.slice(0, 7));
             if (siteLocalDate < siteLocalDateString(now, timezone)) {
@@ -383,6 +462,27 @@ export class CompactHistoryStore implements HistorySnapshotStore {
             return {status:'written',revision,attributionComplete:prepared.attributionComplete,dayStatus:prepared.record.status};
         } catch(error) {await client.query('ROLLBACK');throw error;}
         finally {client.release(this.transactionTimeoutMs!==undefined);}
+    }
+
+    /** Whether an archived row's object still returns bytes matching its checksum. */
+    private async archivedPayloadReadable(row:{payload_checksum:string|null;archive_bucket:string|null;archive_object:string|null;archive_offset:number|null;archive_length:number|null}):Promise<boolean> {
+        try {
+            await resolveArchivedPayloads([{...row,payload:null}],this.objectStore);
+            return true;
+        } catch(error) {
+            if(error instanceof ArchiveReadError)return false;
+            throw error;
+        }
+    }
+
+    /**
+     * Writes that keep the revision (an empty check, a finality-only update) still change what a
+     * cached settled month returns. Days inside the gap-heal window are never in a settled month,
+     * so frequent recent writes skip the invalidation.
+     */
+    private invalidateSettledDay(siteId:string,start:Date,timezone:string,now:Date):void {
+        if(+start>=+addDaysInSiteTimezone(getSiteMidnight(now,timezone),-DAY_GAP_HEAL_DAYS,timezone))return;
+        invalidateSettledSolarArchiveCache(siteId,siteLocalDateString(start,timezone).slice(0,7));
     }
 
     /** Re-attribute changed archive days and commit the fenced re-attribution checkpoint atomically. */
@@ -407,17 +507,22 @@ export class CompactHistoryStore implements HistorySnapshotStore {
                     [siteId]
                 )).rows[0];
                 const dayStarts = candidates.map(c => c.dayStart);
-                const rows = (await client.query<DetailArchiveRecord & { fetched_at: Date | null; status: DayRecordStatus | null }>(
+                const locked = (await client.query<DetailArchiveRecord & { fetched_at: Date | null; status: DayRecordStatus | null }>(
                     `SELECT ${detailColumns}, fetched_at, status FROM "EnergyDayArchive"
                      WHERE site_id=$1 AND day_start = ANY($2::timestamptz[]) FOR UPDATE`,
                     [siteId, dayStarts]
                 )).rows;
+                // Archived days are fetched from the object store while the rows stay locked; the lock timeout bounds waiters.
+                const rows = [
+                    ...await this.withPayloads(locked.filter(r => r.status !== 'empty')),
+                    ...locked.filter(r => r.status === 'empty'),
+                ];
                 const rowByStart = new Map<number, (typeof rows)[number]>(
                     rows.map(r => [new Date(r.day_start).getTime(), r])
                 );
                 for (const candidate of candidates) {
                     const row = rowByStart.get(candidate.dayStart.getTime());
-                    if (!row || row.status === 'empty' || !row.payload) continue;
+                    if (!row || row.status === 'empty' || !hasPayload(row)) continue;
                     const samples = this.decodeSamples(row);
                     const fetchedAt = row.fetched_at ? new Date(row.fetched_at) : now;
                     const prepared = this.prepareSamples(
@@ -431,7 +536,11 @@ export class CompactHistoryStore implements HistorySnapshotStore {
                         now,
                         site?.auth_restored_at ?? null
                     );
-                    await this.replaceDay(client, siteId, candidate.dayStart, candidate.dayEnd, samples.length, prepared);
+                    // Identical bytes keep the day in the object store; changed bytes land in Postgres.
+                    const pointer = row.archive_object !== null && prepared.payloadChecksum === row.payload_checksum
+                        ? { bucket: row.archive_bucket as string, object: row.archive_object, offset: row.archive_offset as number, length: row.archive_length as number }
+                        : undefined;
+                    await this.replaceDay(client, siteId, candidate.dayStart, candidate.dayEnd, samples.length, prepared, pointer);
                     rewrittenDays++;
                 }
             }
@@ -450,6 +559,75 @@ export class CompactHistoryStore implements HistorySnapshotStore {
         }
     }
 
+    /** Every non-empty day record starting in `[monthStart, monthEnd)`, payloads resolved; call outside any transaction. */
+    async readMonthForArchive(siteId: string, monthStart: Date, monthEnd: Date): Promise<MonthArchiveDay[]> {
+        if (!siteId || !Number.isSafeInteger(+monthStart) || !Number.isSafeInteger(+monthEnd) || monthStart >= monthEnd) throw new Error('Invalid archive month');
+        const found = (await this.pool.query<PointerColumns & { day_start: Date; revision: string }>(
+            `SELECT day_start,revision,payload,${POINTER_COLUMNS_SQL} FROM "EnergyDayArchive"
+             WHERE site_id=$1 AND day_start>=$2 AND day_start<$3 AND ${HAS_SAMPLES_SQL()} AND payload_checksum IS NOT NULL
+             ORDER BY day_start`, [siteId, monthStart, monthEnd])).rows;
+        const rows = await this.withPayloads(found);
+        return rows.map(r => ({
+            dayStart: new Date(r.day_start),
+            revision: r.revision,
+            payload: r.payload,
+            payloadChecksum: r.payload_checksum as string,
+            pointer: r.archive_object === null ? null
+                : { bucket: r.archive_bucket as string, object: r.archive_object, offset: Number(r.archive_offset), length: Number(r.archive_length) },
+        }));
+    }
+
+    /**
+     * Points days at their packed object and drops the inline payload. A day whose revision changed
+     * since it was packed is skipped and keeps its payload. Throws ArchiveBusyError when the site's writer lock is held.
+     */
+    async attachArchivePointers(siteId: string, entries: Array<{ dayStart: Date; revision: string; pointer: ArchivePointer }>): Promise<{ attached: number; skipped: number }> {
+        if (!entries.length) return { attached: 0, skipped: 0 };
+        const client = await this.pool.connect();
+        try {
+            await beginTransaction(client, 'ISOLATION LEVEL READ COMMITTED');
+            await this.boundTransaction(client);
+            await client.query("SET LOCAL statement_timeout = '15s'");
+            await client.query("SET LOCAL lock_timeout = '3s'");
+            await this.mutationGuard?.(client);
+            if (!await this.claimMutation(client, siteId)) {
+                await client.query('ROLLBACK');
+                throw new ArchiveBusyError(siteId);
+            }
+            let attached = 0;
+            for (const e of entries) {
+                const result = await client.query(
+                    `UPDATE "EnergyDayArchive" SET payload=NULL,archive_bucket=$4,archive_object=$5,archive_offset=$6,archive_length=$7
+                     WHERE site_id=$1 AND day_start=$2 AND revision=$3 AND ${HAS_SAMPLES_SQL()} AND payload_checksum IS NOT NULL`,
+                    [siteId, e.dayStart, e.revision, e.pointer.bucket, e.pointer.object, e.pointer.offset, e.pointer.length]);
+                attached += result.rowCount ?? 0;
+            }
+            await client.query('COMMIT');
+            return { attached, skipped: entries.length - attached };
+        } catch (error) {
+            await client.query('ROLLBACK').catch(() => undefined);
+            throw error;
+        } finally {
+            client.release(this.transactionTimeoutMs !== undefined);
+        }
+    }
+
+    /**
+     * Records an object no row references so the tombstone sweep deletes it. When the site no
+     * longer exists (deleted while the object was uploading) the tombstone is `delete_now` and
+     * this returns true, so the caller can remove the object right away.
+     */
+    async tombstoneObject(bucket: string, objectKey: string, siteId: string): Promise<boolean> {
+        const {rows} = await this.pool.query<{delete_now:boolean}>(
+            `INSERT INTO "ArchiveObjectTombstone" (bucket,object_key,delete_now)
+             VALUES ($1,$2,NOT EXISTS (SELECT 1 FROM "Site" WHERE id=$3))
+             ON CONFLICT (bucket,object_key) DO UPDATE
+                SET delete_now = "ArchiveObjectTombstone".delete_now OR EXCLUDED.delete_now
+             RETURNING delete_now`,
+            [bucket, objectKey, siteId]);
+        return rows[0]?.delete_now === true;
+    }
+
     private async readArchivedDays<T>(
         siteId:string,
         from:Date,
@@ -460,12 +638,18 @@ export class CompactHistoryStore implements HistorySnapshotStore {
     ):Promise<{dayStart:Date;status:DayRecordStatus;fetchedAt:Date|null;expectedSlots:number;samples:T[]}[]> {
         if(!siteId||!Number.isSafeInteger(+from)||!Number.isSafeInteger(+end)||!Number.isSafeInteger(limit)||limit<1)throw new Error('Invalid solar history request');
         const params:unknown[]=changedSince?[siteId,from,end,changedSince,limit]:[siteId,from,end,limit];
-        const rows=(await this.pool.query<SolarArchiveRecord>(`SELECT site_id,day_start,day_end,status,fetched_at,codec,axis,checksum,payload,expected_slots
+        const found=(await this.pool.query<SolarArchiveRecord>(`SELECT site_id,day_start,day_end,status,fetched_at,codec,axis,checksum,payload,expected_slots,${POINTER_COLUMNS_SQL}
             FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start>=$2 AND day_start<$3 AND status IS NOT NULL${changedSince?' AND fetched_at>$4':''}
             ORDER BY day_start LIMIT $${params.length}`,params)).rows;
-        return rows.map(a=>({dayStart:new Date(a.day_start),status:a.status,fetchedAt:a.fetched_at,expectedSlots:a.expected_slots,
-            samples:a.status==='empty'||!a.payload?[]:decodeSamples({codec:a.codec!,axis:a.axis!,sha256:a.checksum!,data:a.payload,expectedSlots:a.expected_slots},
-                {siteId:a.site_id,start:new Date(a.day_start),end:new Date(a.day_end)})}));
+        // An empty day has no payload and no pointer, so it passes through; every other day must resolve to one.
+        const rows=await resolveArchivedPayloads(found,this.objectStore);
+        return rows.map(a=>{
+            const base={dayStart:new Date(a.day_start),status:a.status,fetchedAt:a.fetched_at,expectedSlots:a.expected_slots};
+            if(a.status==='empty')return {...base,samples:[]};
+            if(!hasPayload(a))throw new ArchiveReadError('Day record has neither a payload nor an archive pointer');
+            return {...base,samples:decodeSamples({codec:a.codec!,axis:a.axis!,sha256:a.checksum!,data:a.payload,expectedSlots:a.expected_slots},
+                {siteId:a.site_id,start:new Date(a.day_start),end:new Date(a.day_end)})};
+        });
     }
 
     /**
@@ -539,7 +723,8 @@ export class CompactHistoryStore implements HistorySnapshotStore {
                 UPDATE "EnergyDayArchive" SET fetched_at=$3,status=$4
                 WHERE site_id=$1 AND day_start=$2 AND format_version=2 AND metadata_version=3
                     AND checksum=$5 AND metadata_checksum=$6 AND latest_checksum=$7
-                    AND payload_checksum=$8 AND encode(sha256(payload),'hex')=$8
+                    AND payload_checksum=$8
+                    AND (payload IS NULL AND archive_object IS NOT NULL OR encode(sha256(payload),'hex')=$8)
                     AND attribution=$9::jsonb
                     AND public.verify_compact_day_metadata(site_id,day_start,false)
                     AND public.verify_compact_latest_metadata(site_id,day_start)
@@ -555,13 +740,14 @@ export class CompactHistoryStore implements HistorySnapshotStore {
     }
 
     /** Replace the sample payload and summaries with a new format-2 day revision. */
-    private async replaceDay(client:PoolClient,siteId:string,start:Date,end:Date,sampleCount:number,day:PreparedDay):Promise<string> {
+    private async replaceDay(client:PoolClient,siteId:string,start:Date,end:Date,sampleCount:number,day:PreparedDay,pointer?:ArchivePointer):Promise<string> {
         const {archive,summaries,attributionComplete,metadata,payloadChecksum,latest,record}=day;
         const revision = randomUUID();
         await client.query('DELETE FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start=$2',[siteId,start]);
-        await client.query(`INSERT INTO "EnergyDayArchive" (site_id,day_start,day_end,revision,format_version,codec,axis,checksum,payload,sample_count,expected_slots,attribution_complete,first_timestamp,last_timestamp,max_interior_gap_ms,metadata_checksum,metadata_version,latest_metadata,latest_checksum,payload_checksum,attribution,status,fetched_at)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,[siteId,start,end,revision,2,archive.codec,archive.axis,archive.sha256,archive.data,sampleCount,archive.expectedSlots,attributionComplete,metadata.first,metadata.last,metadata.maxInteriorGapMs,metadata.checksum,3,JSON.stringify(latest.data),latest.checksum,payloadChecksum,
-            JSON.stringify(record.attribution),record.status,record.fetchedAt]);
+        await client.query(`INSERT INTO "EnergyDayArchive" (site_id,day_start,day_end,revision,format_version,codec,axis,checksum,payload,sample_count,expected_slots,attribution_complete,first_timestamp,last_timestamp,max_interior_gap_ms,metadata_checksum,metadata_version,latest_metadata,latest_checksum,payload_checksum,attribution,status,fetched_at,archive_bucket,archive_object,archive_offset,archive_length)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)`,[siteId,start,end,revision,2,archive.codec,archive.axis,archive.sha256,pointer?null:archive.data,sampleCount,archive.expectedSlots,attributionComplete,metadata.first,metadata.last,metadata.maxInteriorGapMs,metadata.checksum,3,JSON.stringify(latest.data),latest.checksum,payloadChecksum,
+            JSON.stringify(record.attribution),record.status,record.fetchedAt,
+            pointer?.bucket??null,pointer?.object??null,pointer?.offset??null,pointer?.length??null]);
         // One statement for all of the day's summary rows.
         if(summaries.length) await client.query(`INSERT INTO "EnergyDaySummary" (site_id,day_start,revision,tariff_id,tariff_schedule_id,
             load_power,solar_power,grid_power,battery_power,sample_import_wh,sample_export_wh,sample_charge_wh,sample_discharge_wh,sample_count)

@@ -534,3 +534,46 @@ so neither kind of token works on the other surface), one revocation path (`DELE
 through the shared `session_version` check. Do not split integration tokens back into their own
 tables, and do not give them a non-URN resource that `resolveMcpResource` could accept. Read any
 `max_expires_at` through `CASE WHEN isfinite(...)`: node-pg does not parse `infinity` as a `Date`.
+
+## Day-record archive in R2: pointer rows, never-overwritten objects, delayed deletes
+
+Why only the payload moves: `EnergyDayArchive` rows and their `EnergyDaySummary` rows stay in
+Postgres, and an archived row just gains pointer columns (bucket, object, offset, length, checksum)
+while `payload` becomes null. Everything that lists, filters or sums days (billing, analysis, the
+cycle aggregates) keeps working on rows and summaries without touching R2; only the few readers that
+need the 5-minute samples go through `resolveArchivedPayloads`. Moving whole rows would have forced
+every query to learn about R2. Do not "finish the job" by moving summaries.
+
+Why puts are conditional and keys carry revisions: `put` is create-only (`If-None-Match: *`), and an
+existing key is never overwritten. A repack after a re-auth refetch writes a new `.{rev}` key and the
+rows are repointed in one transaction, so a reader holding old offsets always finds the bytes it was
+promised, and a crashed run leaves an orphan, not a corrupt object. A plain overwrite looks simpler
+but turns every in-flight read and every retry into a race.
+
+Why tombstones come from triggers, with a 90-day delay: an object becomes garbage when the last row
+pointing at it is repointed or deleted, and many code paths do that (repack, year roll-up, account
+deletion, orphan purge). A trigger on `EnergyDayArchive` records a tombstone whenever a pointer stops
+being referenced, so no caller has to remember. The sweep deletes after 90 days (`TOMBSTONE_DELAY_DAYS`)
+and re-checks references in SQL first, so a bad repoint or a restored database backup can still find its
+bytes inside that window. Account deletion and orphan purge set `pwusage.archive_delete_now = 'on'`
+(transaction-local) so their tombstones are `delete_now`: the person asked for the data to go, and the
+delay would hold it for three more months. Those callers sweep right after commit, best effort.
+They also delete every object under the deleted site's key prefix in the environment's own bucket (on Dev
+only `dev/v1/{siteId}/`; copied prod-named objects go through their `delete_now` tombstones), since an
+orphan from a failed archive run has no tombstone. Every archive pass first checks that the bucket matches the database (a dev-marked
+database only ever gets the dev bucket and `dev/` prefix, and the dev bucket is never used with a prod
+database), so a misconfigured environment cannot sweep or write the wrong bucket.
+
+Why one bucket per environment, and a Dev copy that carries objects: Prod and Dev have separate
+buckets and credentials (the Dev copy's CI token can only read Prod's bucket), so a Dev bug or sweep can
+never delete a Prod object. The Dev database is a copy of Prod, so its rows still point at Prod
+objects; `copy-dev-archive-objects.ts` copies the referenced objects into the dev bucket under their
+original Prod keys (no `dev/` prefix), rewrites only `archive_bucket` on the rows and sweeps dev keys
+nothing references. The `dev/` prefix is only for the archive writes Dev/beta makes itself. Without it Dev reads would
+reach into Prod, or fail.
+
+Why there is no second copy: Tesla re-import is the recovery path. Day records come from Tesla's
+history, so a lost or corrupt object is repaired by refetching those days; the read path checks the
+checksum and reports the failure instead of serving wrong numbers. Sites whose Tesla access was revoked
+cannot be refetched, so their days recover when the owner signs in again (`findReauthRefetchDays`).
+A second bucket would double the cost and the credentials to guard against a case Tesla already covers.
