@@ -1,16 +1,24 @@
-public struct ScenarioCosts: Equatable, Sendable {
+public struct ScenarioCosts: Codable, Equatable, Sendable {
     public let recorded: Double
-    let batteryFixed: Double
-    let solarAlone: Double
-    let noSolar: Double
+    public let batteryFixed: Double
+    public let solarAlone: Double
+    public let noSolar: Double
+
+    public let solarAloneActual: Double
+    public let noSolarActual: Double
 
     public static let zero = ScenarioCosts(recorded: 0, batteryFixed: 0, solarAlone: 0, noSolar: 0)
 
-    public init(recorded: Double, batteryFixed: Double, solarAlone: Double, noSolar: Double) {
+    public init(
+        recorded: Double, batteryFixed: Double, solarAlone: Double, noSolar: Double,
+        solarAloneActual: Double = 0, noSolarActual: Double = 0
+    ) {
         self.recorded = recorded
         self.batteryFixed = batteryFixed
         self.solarAlone = solarAlone
         self.noSolar = noSolar
+        self.solarAloneActual = solarAloneActual
+        self.noSolarActual = noSolarActual
     }
 
     static func + (lhs: ScenarioCosts, rhs: ScenarioCosts) -> ScenarioCosts {
@@ -18,16 +26,18 @@ public struct ScenarioCosts: Equatable, Sendable {
             recorded: lhs.recorded + rhs.recorded,
             batteryFixed: lhs.batteryFixed + rhs.batteryFixed,
             solarAlone: lhs.solarAlone + rhs.solarAlone,
-            noSolar: lhs.noSolar + rhs.noSolar
+            noSolar: lhs.noSolar + rhs.noSolar,
+            solarAloneActual: lhs.solarAloneActual + rhs.solarAloneActual,
+            noSolarActual: lhs.noSolarActual + rhs.noSolarActual
         )
     }
 }
 
-public enum SavingsGapCause: Equatable, Sendable {
+public enum SavingsGapCause: String, Codable, Equatable, Sendable {
     case noFixedRatePlan, noRatePlan, noData
 }
 
-public struct SavingsDayRange: Equatable, Sendable {
+public struct SavingsDayRange: Codable, Equatable, Sendable {
     public let first: String
     public let last: String
 
@@ -37,7 +47,7 @@ public struct SavingsDayRange: Equatable, Sendable {
     }
 }
 
-public struct SavingsCoverageGap: Equatable, Sendable {
+public struct SavingsCoverageGap: Codable, Equatable, Sendable {
     let cause: SavingsGapCause
     public let days: Int
     public let ranges: [SavingsDayRange]
@@ -51,7 +61,7 @@ public struct SavingsCoverageGap: Equatable, Sendable {
     }
 }
 
-public struct SavingsFigures: Equatable, Sendable {
+public struct SavingsFigures: Codable, Equatable, Sendable {
     public let costs: ScenarioCosts
     public var total: Double { costs.noSolar - costs.recorded }
     public var solar: Double { costs.noSolar - costs.solarAlone }

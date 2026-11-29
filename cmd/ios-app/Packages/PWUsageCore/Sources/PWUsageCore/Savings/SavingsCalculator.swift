@@ -27,6 +27,8 @@ public enum SavingsCalculator {
         let batteryFixed = BucketMap()
         let solarAlone = BucketMap()
         let noSolar = BucketMap()
+        let solarAloneActual = BucketMap()
+        let noSolarActual = BucketMap()
     }
 
     private struct DayTally {
@@ -247,6 +249,8 @@ public enum SavingsCalculator {
             buckets.batteryFixed.add(resolved: refPeriod, gridWh: Double(grid2))
             buckets.solarAlone.add(resolved: refPeriod, gridWh: Double(grid3))
             buckets.noSolar.add(resolved: refPeriod, gridWh: Double(grid4))
+            buckets.solarAloneActual.add(resolved: actualPeriod, gridWh: Double(grid3))
+            buckets.noSolarActual.add(resolved: actualPeriod, gridWh: Double(grid4))
         }
         return tally
     }
@@ -254,7 +258,8 @@ public enum SavingsCalculator {
     private static func costs(_ buckets: CycleBuckets) -> ScenarioCosts {
         ScenarioCosts(
             recorded: buckets.recorded.totalCost(), batteryFixed: buckets.batteryFixed.totalCost(),
-            solarAlone: buckets.solarAlone.totalCost(), noSolar: buckets.noSolar.totalCost()
+            solarAlone: buckets.solarAlone.totalCost(), noSolar: buckets.noSolar.totalCost(),
+            solarAloneActual: buckets.solarAloneActual.totalCost(), noSolarActual: buckets.noSolarActual.totalCost()
         )
     }
 

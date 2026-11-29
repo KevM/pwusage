@@ -76,3 +76,55 @@ The shared billing and forecast reactor already provides a JSON bridge pattern. 
 - [ ] Add the Solar Health panel to Solar System and scenario/Payback results to Bill and Solar System. Reuse the System Costs route where cost editing is needed.
 - [ ] Once parity is established, use authenticated snapshots in iOS, retaining the last usable account/site result and its original timestamp across offline launch. Keep demo fixture-only. Trace the remaining history callers before deleting Savings or Health fetches. Keep automatic solar forecast on device.
 - [ ] Verify web lint, typecheck, tests and build. Verify iOS lint, core and app tests, and Periphery. Update the feature READMEs and TODO.md as implementation lands.
+
+
+## Harrison matched-input replay
+
+Both runtimes received the same archive-derived JSON, frozen at
+2026-11-29 22:10:14 UTC. The Dev marker passed. The site uses America/Chicago
+and billing day 11. The archive returned 676 rows, including the open current
+day. The timeline returned five actual periods and nine fixed comparison
+periods. Repricing was idle. Both System Costs entries had install dates.
+
+| Lifetime scenario | Site rate plan | Fixed comparison plan |
+| --- | ---: | ---: |
+| No Solar | $4,985.28 | $5,099.07 |
+| Solar only | $514.63 | $947.29 |
+| Solar + Powerwall | $524.14 | $1,042.73 |
+
+Native and Wasm matched all six lifetime totals, 676 counted days, zero
+estimated days and no reported gaps. Both projected March 2036 for Solar and
+October 2054 for Powerwall with 3% typical rate growth, 0.5% typical yearly
+solar decline and 3% Powerwall fade. With the Solar Health aging result
+included, the calculator capped yearly solar decline at 2%. The full cycle,
+year, lifetime, and Payback responses matched, including break-even months
+of September 2036 for Solar, October 2054 for Powerwall and April 2038
+combined. The shared fixture exercises the insufficient-history Payback
+caveat.
+
+Solar Health used the shared manual layout and detected geometry, 194,586
+archive samples and one ERA5 archive request covering 2025-01-23 through
+2026-11-22. The response supplied 321 rain and 83 snow days. Both runtimes
+returned a 97.69% non-provisional score across five compared months, 14
+classified findings (11 met the display threshold), and the same yearly
+trend within 1e-10 relative or absolute tolerance. The annual factors were
+1.07050 over 48 clear days in 2025 and 1.06931 over 43 clear days in 2026.
+Initial aging was -2.52% per year. The probe made zero forecast requests.
+
+| Local measurement | Savings and Payback | Solar Health |
+| --- | ---: | ---: |
+| Input preparation including database reads | 2.24 s | 1.32 s |
+| Cold Wasm call | 0.90 s | 4.15 s |
+| Repeat Wasm computation in the same process | 0.74 s | 3.50 s |
+| JSON sent to Wasm | 3,207,040 bytes | 2,691,970 bytes |
+| Result JSON | 1,817 bytes | 5,462 bytes |
+
+The compressed row payloads totalled 1,350,361 Postgres bytes per full archive
+read and zero object archive bytes. This excludes row metadata, tariffs and
+protocol overhead. Solar input preparation includes approximately 0.58 seconds
+in the weather assembly step. Repeat computation measures the warm reactor only.
+A cached API read and web request timing require the snapshot service.
+
+These were matched server inputs. A phone's local history coverage, unsynced
+layouts, and accumulated weather cache can differ. Verify production input
+assembly and pending repricing behavior before the iOS cutover.

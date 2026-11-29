@@ -870,3 +870,138 @@ func smartShiftCarEstimate(
         )
     }
 }
+
+// MARK: - Savings
+
+private struct SavingsEvaluateRequest: Decodable {
+    let days: [EnergyFlowDay]
+    let timeline: SiteTariffsTimelineResponse
+    let billingDay: Int
+    let now: Date
+    let measuredAgingPercentPerYear: Double?
+}
+
+private struct SavingsEvaluateResponse: Encodable {
+    let cycle: SavingsFigures
+    let year: SavingsFigures
+    let lifetime: SavingsFigures
+    let firstStoredDay: Date?
+    let batteryStartDay: String?
+    let payback: PaybackResult?
+}
+
+@_cdecl("savings_evaluate")
+func savingsEvaluate(
+    _ input: UnsafeRawPointer,
+    _ byteCount: Int32,
+    _ outPtr: UnsafeMutablePointer<Int32>,
+    _ outBytes: UnsafeMutablePointer<Int32>
+) -> Int32 {
+    runJsonBridge(input, byteCount, outPtr, outBytes) { (req: SavingsEvaluateRequest) in
+        guard !req.timeline.periods.isEmpty, let actual = RatePeriodResolver(timeline: req.timeline) else {
+            throw BridgeError(code: "no_rate_plan", message: "Savings requires a site rate plan")
+        }
+        guard let reference = RatePeriodResolver(referenceOf: req.timeline) else {
+            throw BridgeError(code: "no_fixed_comparison_plan", message: "Savings requires a fixed comparison plan")
+        }
+        guard !req.days.isEmpty else {
+            throw BridgeError(code: "no_history", message: "Savings requires energy flow history")
+        }
+        let costs = req.timeline.systemCosts
+        let scenarios = SavingsScenarioFlows.build(
+            days: req.days, battery: req.timeline.battery, batteryStartOverride: costs?.powerwall?.installDate
+        )
+        let starts = ComponentStarts.make(
+            solarDay: costs.map { $0.solar?.installDate ?? $0.siteInstalled },
+            powerwallDay: costs?.powerwall?.installDate ?? scenarios.batteryStartDay,
+            timeZone: actual.siteTimeZone
+        )
+        let report = SavingsCalculator.compute(
+            scenarios: scenarios, actual: actual, reference: reference, billingDay: req.billingDay,
+            now: req.now, starts: starts
+        )
+        let payback = costs.flatMap {
+            PaybackCalculator.compute(
+                report: report, costs: $0, measuredAgingPercentPerYear: req.measuredAgingPercentPerYear,
+                timeZone: actual.siteTimeZone, now: req.now
+            )
+        }
+        return SavingsEvaluateResponse(
+            cycle: report.cycle, year: report.year, lifetime: report.lifetime,
+            firstStoredDay: report.firstStoredDay, batteryStartDay: report.batteryStartDay, payback: payback
+        )
+    }
+}
+
+// MARK: - Solar Health
+
+private struct SolarHealthEvaluateRequest: Decodable {
+    let timestamps: [Double]
+    let solarWh: [Double]
+    let latitude: Double
+    let longitude: Double
+    let timeZone: String
+    let manual: ManualSolarLayout?
+    let detected: DetectedSolarLayout?
+    let weather: SolarHealthWeather?
+    let now: Date
+}
+
+private struct SolarHealthEvaluateResponse: Encodable {
+    let source: SolarHealthReference.Source
+    struct Score: Encodable {
+        let scoreVsNew: Double
+        let comparedMonths: Int
+        let ratedEfficiency: Double
+        let bandPercent: Double
+        let isProvisional: Bool
+        let perDirection: [SolarHealthCapacity.Direction]
+
+        init(_ score: SolarHealthReport.HealthScore) {
+            scoreVsNew = score.scoreVsNew
+            comparedMonths = score.comparedMonths
+            ratedEfficiency = score.ratedEfficiency
+            bandPercent = score.bandPercent
+            isProvisional = score.isProvisional
+            perDirection = score.perDirection
+        }
+    }
+
+    let score: Score?
+    let findings: [SolarHealthFinding]
+    let trend: SolarHealthReport.ChangeOverTime
+    let potentialVsActual: SolarHealthReport.PotentialVsActual?
+}
+
+@_cdecl("solar_health_evaluate")
+func solarHealthEvaluate(
+    _ input: UnsafeRawPointer,
+    _ byteCount: Int32,
+    _ outPtr: UnsafeMutablePointer<Int32>,
+    _ outBytes: UnsafeMutablePointer<Int32>
+) -> Int32 {
+    runJsonBridge(input, byteCount, outPtr, outBytes) { (req: SolarHealthEvaluateRequest) in
+        let samples = try validateSolarSamples(
+            timestamps: req.timestamps, solarWh: req.solarWh, latitude: req.latitude, longitude: req.longitude
+        )
+        guard !samples.isEmpty else {
+            throw BridgeError(code: "no_history", message: "Solar Health requires solar history")
+        }
+        guard let timeZone = TimeZone(identifier: req.timeZone),
+              let reference = SolarHealthReference(manual: req.manual, detected: req.detected) else {
+            throw BridgeError(code: "no_solar_reference", message: "Solar Health requires site time zone and solar layout")
+        }
+        let weather = req.weather ?? SolarHealthWeather()
+        let result = try SolarHealthPass.compute(
+            samples: samples,
+            place: .init(reference: reference, latitude: req.latitude, longitude: req.longitude, timeZone: timeZone),
+            context: .init(now: req.now, snowDays: weather.snowDays),
+            checkCancellation: {}
+        )
+        let health = SolarHealthClassifier.classify(result, manual: req.manual, now: req.now, rainDays: weather.rainDays)
+        return SolarHealthEvaluateResponse(
+            source: health.source, score: health.healthScore.map(SolarHealthEvaluateResponse.Score.init), findings: health.allFindings,
+            trend: health.changeOverTime, potentialVsActual: health.potentialVsActual
+        )
+    }
+}

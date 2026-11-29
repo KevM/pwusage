@@ -1,7 +1,7 @@
 import Foundation
 
 /// How fast the site's actual rate plans have risen per year, for projecting savings forward.
-public struct RateGrowth: Equatable, Sendable {
+public struct RateGrowth: Codable, Equatable, Sendable {
     /// Compound yearly rise, from 0 to 10%.
     public let annualRate: Double
     public let isMeasured: Bool

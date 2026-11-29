@@ -1,0 +1,170 @@
+{
+  "days": [
+    {
+      "day": "2026-06-10",
+      "dayStart": 1781071200,
+      "solarWh": [
+        1000
+      ],
+      "loadWh": [
+        3000
+      ],
+      "gridWh": [
+        2000
+      ],
+      "batteryWh": [
+        null
+      ],
+      "batterySoc": [
+        null
+      ]
+    }
+  ],
+  "timeline": {
+    "version": 2,
+    "siteId": "site-fixture",
+    "timezone": "America/Denver",
+    "currency": "USD",
+    "periods": [
+      {
+        "periodId": 1,
+        "tariffId": 101,
+        "name": "Xcel TOU",
+        "version": 1,
+        "source": "tesla",
+        "startSource": null,
+        "effectiveFrom": "2026-01-01",
+        "effectiveTo": null,
+        "isCurrentToday": true,
+        "updatedBy": null,
+        "seasons": [
+          {
+            "name": "Summer",
+            "fromMonth": 1,
+            "toMonth": 12,
+            "fromDay": 1,
+            "toDay": 31,
+            "weekdayPeriods": [
+              {
+                "touName": "OFF_PEAK",
+                "buyRate": 0.3,
+                "sellRate": 0.05,
+                "fromHour": 0,
+                "fromMinute": 0,
+                "toHour": 24,
+                "toMinute": 0
+              }
+            ],
+            "weekendPeriods": [
+              {
+                "touName": "OFF_PEAK",
+                "buyRate": 0.3,
+                "sellRate": 0.05,
+                "fromHour": 0,
+                "fromMinute": 0,
+                "toHour": 24,
+                "toMinute": 0
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "referencePeriods": [
+      {
+        "periodId": 2,
+        "tariffId": 102,
+        "name": "Fixed comparison",
+        "version": 1,
+        "source": "tesla",
+        "startSource": null,
+        "effectiveFrom": "2026-01-01",
+        "effectiveTo": null,
+        "isCurrentToday": true,
+        "updatedBy": null,
+        "seasons": [
+          {
+            "name": "Summer",
+            "fromMonth": 1,
+            "toMonth": 12,
+            "fromDay": 1,
+            "toDay": 31,
+            "weekdayPeriods": [
+              {
+                "touName": "OFF_PEAK",
+                "buyRate": 0.15,
+                "sellRate": 0.03,
+                "fromHour": 0,
+                "fromMinute": 0,
+                "toHour": 24,
+                "toMinute": 0
+              }
+            ],
+            "weekendPeriods": [
+              {
+                "touName": "OFF_PEAK",
+                "buyRate": 0.15,
+                "sellRate": 0.03,
+                "fromHour": 0,
+                "fromMinute": 0,
+                "toHour": 24,
+                "toMinute": 0
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "estimates": null,
+    "battery": null,
+    "systemCosts": {
+      "siteInstalled": "2026-06-10",
+      "solar": {
+        "installDate": "2026-06-10",
+        "price": 100,
+        "incentives": 10,
+        "taxCreditPercent": 20
+      }
+    },
+    "reattribution": null,
+    "holidayDates": [
+      "2026-01-01",
+      "2026-05-25",
+      "2026-07-03",
+      "2026-07-04",
+      "2026-09-07",
+      "2026-11-26",
+      "2026-12-25",
+      "2027-01-01",
+      "2027-05-31",
+      "2027-07-04",
+      "2027-07-05",
+      "2027-09-06",
+      "2027-11-25",
+      "2027-12-24",
+      "2027-12-25",
+      "2027-12-31"
+    ],
+    "teslaSync": {
+      "latestTariffId": null,
+      "latestTariffName": null,
+      "latestUpdatedAt": null,
+      "activeManualUpdatedAt": null,
+      "differsFromActiveManual": false,
+      "syncAvailable": false,
+      "syncUnavailableReason": "not_tou_capable",
+      "lastSync": null
+    }
+  },
+  "billingDay": 1,
+  "now": 1781287200,
+  "expected": {
+    "recorded": 0.6,
+    "batteryFixed": 0.3,
+    "solarAlone": 0.3,
+    "noSolar": 0.45,
+    "solarAloneActual": 0.6,
+    "noSolarActual": 0.9
+  },
+  "measuredAgingPercentPerYear": -0.8
+}

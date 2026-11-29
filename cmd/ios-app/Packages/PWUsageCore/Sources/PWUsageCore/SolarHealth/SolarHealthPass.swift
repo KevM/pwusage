@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// The health pass: for each calendar year of a site's whole stored history, capacity against the
@@ -9,17 +8,25 @@ public enum SolarHealthPass {
     public static let version = 3
 
     public struct Context: Sendable {
-        public let scope: SolarForecastSiteScope
-        public let cache: SolarHealthCache
         public let now: Date
         public var snowDays: Set<String>
+        let cache: YearCache?
 
-        public init(scope: SolarForecastSiteScope, cache: SolarHealthCache, now: Date, snowDays: Set<String> = []) {
-            self.scope = scope
-            self.cache = cache
+        public init(now: Date, snowDays: Set<String> = []) {
+            self.init(now: now, snowDays: snowDays, cache: nil)
+        }
+
+        init(now: Date, snowDays: Set<String>, cache: YearCache?) {
             self.now = now
             self.snowDays = snowDays
+            self.cache = cache
         }
+    }
+
+    struct YearCache: Sendable {
+        let key: @Sendable (SolarHealthYearFit.Place, [(timestamp: Date, solarWh: Double)]) -> String
+        let read: @Sendable (Int) -> SolarHealthYear?
+        let store: @Sendable (SolarHealthYear) throws -> Void
     }
 
     /// The pass over `samples` (ascending). A completed year is read from `cache` when its key
@@ -40,9 +47,9 @@ public enum SolarHealthPass {
             try checkCancellation()
             let samples = excludingSnow(
                 from: slice.samples, days: context.snowDays, year: slice.year, calendar: calendar)
-            let key = cacheKey(place: place, slice: samples)
+            let key = context.cache?.key(place, samples) ?? ""
             if slice.year < currentYear,
-               let cached = context.cache.year(slice.year, scope: context.scope),
+               let cached = context.cache?.read(slice.year),
                cached.key == key {
                 if cached.hasClipping {
                     cachedClippedSlices[slice.year] = samples
@@ -59,7 +66,7 @@ public enum SolarHealthPass {
                 ?? SolarHealthYear(
                     year: slice.year, key: key, clearDays: 0, capacity: nil, months: [], shade: [], dailyRatios: [])
             year.key = key
-            if slice.year < currentYear { try context.cache.store(year, scope: context.scope) }
+            if slice.year < currentYear { try context.cache?.store(year) }
             years.append(year)
             recomputed.append(slice.year)
         }
@@ -137,25 +144,6 @@ public enum SolarHealthPass {
         years.compactMap { year in
             year.clearDays >= SolarHealthYearFit.minYearClearDays ? year.capacity?.site : nil
         }.max() ?? 1
-    }
-
-    private static func cacheKey(
-        place: SolarHealthYearFit.Place, slice: [(timestamp: Date, solarWh: Double)]
-    ) -> String {
-        var hasher = SHA256()
-        let header = [
-            place.reference.key, "detector\(SolarLayoutDetector.version)", "pass\(version)",
-            String(format: "%.3f,%.3f", place.latitude, place.longitude), place.timeZone.identifier,
-            String(slice.count)
-        ].joined(separator: "|")
-        hasher.update(data: Data(header.utf8))
-        for sample in slice {
-            var timeBits = sample.timestamp.timeIntervalSince1970.bitPattern.littleEndian
-            var energyBits = sample.solarWh.bitPattern.littleEndian
-            withUnsafeBytes(of: &timeBits) { hasher.update(bufferPointer: $0) }
-            withUnsafeBytes(of: &energyBits) { hasher.update(bufferPointer: $0) }
-        }
-        return hasher.finalize().prefix(10).map { String(format: "%02x", $0) }.joined()
     }
 
     /// The samples of each site-local calendar year, in order.
