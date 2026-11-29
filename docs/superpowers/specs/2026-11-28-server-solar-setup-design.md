@@ -127,6 +127,11 @@ body is valid and only activates onboarding.
   `EnergyDayArchive` payloads per site (about 1.3 MB of egress each) and run the Wasm fit inside the
   60-second Hobby limit, for a layout we already have. PR (a) measures one Wasm detection on Harrison
   and records the time in this spec.
+- **Measured 2026-11-29** (Dev, Harrison, Wasm in Node; `scripts/measure-solar-system-egress.ts`): 44 stored
+  days (12,675 samples) detect in a median 320 ms of 5 runs (first run 699 ms with Wasm start-up). Scaled
+  linearly to 365 days that is about 2.7 s, far under the 30 s line, so upload-not-redetect stands for the
+  egress it saves (about 1.4 MB read per site) rather than for the time. The read of the 44 days took about
+  1.0 s, about 8.4 s scaled to a year, so a year of detection would take about 11 s in total.
 - **CloudKit:** this release stops syncing (no subscriptions, no uploads) and keeps only the one-time
   read. A later release (PR d) removes the code, the entitlement and the local files.
 
@@ -165,6 +170,14 @@ replays without touching the server flag.
 - **Measure** in PR (a) on the Dev database (positive dev marker), using the socket byte count from the
   cron egress method: bytes per 200 and per 304 for a year-long Harrison history. Estimate monthly
   egress for 90 sites at the cadence above and record it here.
+- **Measured 2026-11-29** (Dev, Harrison, dedicated client, socket `bytesRead`, 20 iterations after a
+  warm-up): the three database reads behind `readSolarSystemRows` cost a median 3,382 bytes per request
+  (min and max equal). A 304 saves response bytes only; the database bytes are the same. Estimated monthly
+  egress, 90 sites x 30 days, each site assumed to be in the named state every day: watching (40 reads a day
+  for a 10-minute session at 15 s) 365 MB; foreground (12 reads a day) 110 MB; both summed 475 MB as an upper
+  bound. Watching only happens during an active onboarding (days to weeks per site), so the real figure
+  is a small fraction of that; but one site watching all month is about 4 MB. Treat 50 MB a month across
+  the fleet as the line to revisit the 15 s cadence.
 - **iOS cache** (`ServerSolarSystemCache`, app-group file per account and site): the last body and its
   ETag. Forecast, Solar Health, Savings and deep history read it synchronously through the adapter.
 
