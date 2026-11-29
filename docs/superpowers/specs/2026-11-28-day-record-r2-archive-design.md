@@ -12,6 +12,11 @@ current Supabase tier was estimated to carry roughly 100–200 sites. Moving the
 for finished periods into object storage removes it from both database egress and database size,
 so the same tier carries more sites.
 
+Archiving also shrinks every database backup. Each daily backup is a full dump of about 17 MB
+zipped, about 38 MB of SQL (`docs/database-backups.md`), and most of it is day data. Without
+payloads, the daily dump's Supabase egress (about 1.1 GB a month, the largest regular egress item)
+and the ~32 retained backups in Vercel Blob both drop by most of that.
+
 Measured in Prod on 2026-11-28: the database is 97 MB, and `EnergyDayArchive` is 29 MB of it
 (14 MB of compressed day data, about 2.1 KB per site-day across 7,365 days and 53 sites).
 `EnergyDaySummary` is 6 MB. Harrison (2252268092126997) has 1,098 days and is the test site.
@@ -223,21 +228,24 @@ resolver anyway for safety.
 - Every `!row.payload` "empty day" check becomes "`status = 'empty'`" or "no payload and no
   pointer".
 
-### Second copy
+### No second copy
 
-The nightly database backup job (`docs/database-backups.md`, Vercel Blob) also copies any archive
-object written since its last run to Blob under `history-archive/{bucket}/{key}`, and deletes the
-Blob copy when the R2 object is deleted. That covers a deleted bucket, a leaked token or a bug in
-the deletion logic for a few MB of storage. It's a last resort only: Tesla's API can still re-serve
-any site's full history, so the Blob copy needs no restore tooling beyond a script that copies it
-back to R2.
+R2 holds the only copy of archived day data. There's no backup bucket or Vercel Blob copy, which
+was decided after weighing Blob quota (shared with database backups) against the risk. The
+safeguards are:
+
+- Tesla's API can re-serve any site's history. Recovery is a re-import through the existing
+  onboarding/backfill path. This works only for sites with a working token, so a revoked site's
+  archived history isn't recoverable if R2 loses it. That risk is accepted.
+- Deferred deletion: superseded objects survive 90 days.
+- The delete step re-checks, at delete time, that no row in its own database points at the key,
+  and deletes only keys in its own bucket.
 
 ### Account and site deletion
 
 When a site's history is deleted because its account is deleted (`account-deletion-repo.ts`,
 `purgeOrphanedSites` in `site-repo.ts`), its archive objects are deleted right away, not after the
-90-day delay. That means every key under `v1/{siteId}/` in the environment's own bucket, plus
-their Blob copies. The delete runs after the database transaction commits. If it fails, the
+90-day delay. That means every key under `v1/{siteId}/` in the environment's own bucket,. The delete runs after the database transaction commits. If it fails, the
 tombstones are already marked `delete_now` and the archive job retries them on its next run. A site
 merge or a repair that only re-points rows keeps the normal 90-day delay. Dev never deletes
 Prod-bucket objects, even when it deletes a site.
