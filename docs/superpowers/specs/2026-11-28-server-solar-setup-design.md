@@ -1,0 +1,218 @@
+# Server-owned solar setup (iOS parity)
+
+Date: 2026-11-28. Status: draft for approval.
+
+## Why
+
+A site's solar setup lives in two places. The web stores it on the server, in one `SiteSolarLayout`
+row per site. iOS stores it per account on the phone and syncs it through iCloud. So a site set up on
+the web is not set up on iOS, and the reverse. Each member of a shared home sets it up separately. And
+detection and onboarding use the phone's battery and stall when the app is closed.
+
+After this work, the server is the one place a site's home location, manual layout, detected layout and
+history onboarding live. iOS reads and writes them through the existing site routes, and shows the
+server's detection results and onboarding progress.
+
+## Goals
+
+- A location or layout saved on the web appears on iOS for the same site, and the reverse.
+- Every member of a shared home sees the same setup.
+- A phone keeps its location, manual layout and detected layout after the upgrade.
+- Onboarding finishes with the app closed, because the server runs it.
+- iOS no longer detects layouts or runs onboarding.
+
+## Non-goals
+
+These separate projects keep working, fed from the server through a cache adapter (below), and their
+calculations do not move: the solar forecast (Open-Meteo plane-of-array and correction), Solar Health,
+Savings, and the full-history download (`SiteDeepHistoryStore`).
+
+## Anti-goals
+
+- A phone loses its setup on upgrade, or one member's upload overwrites another's newer server value.
+- iOS polls in the background, or more than onboarding progress needs while the screen is open.
+- A parallel `/api/mobile/...` copy of a site route.
+
+## Facts this design rests on (checked 2026-11-28)
+
+- **Auth already works.** iOS sends the `site_auth` cookie (`MobileAuthService`) to
+  `/api/site/[id]/...`. `verifySiteAccess` reads it. `isCrossOriginRequest` allows a request with no
+  `Origin` header, and URLSession sends none. Smart Shift Jobs (PR #476) reached the same conclusion and
+  added an "iOS request shape" route test. No auth changes are needed.
+- **Prod data:** 90 sites, 1 `SiteSolarLayout` row, 2 `SiteHistoryOnboarding` rows, 1 site with more
+  than one member. Nearly all setups exist only on phones, so the one-time upload is the main path.
+- **Detector version mismatch.** The server stamps `CURRENT_SOLAR_DETECTOR_VERSION = 1`, but the Wasm
+  is compiled from PWUsageCore, where `SolarLayoutDetector.version = 2`. The server is stale.
+- **History is already on the server.** On-device onboarding filled days through
+  `POST /api/mobile/solar-history`, so `EnergyDayArchive` already holds those days. Server onboarding for
+  an upgraded site re-audits stored coverage and skips them.
+- **Privacy turnaround.** On 2026-11-01 the location was deliberately taken off the server (TODO.md,
+  "Automatic solar forecast"). `HomeLocationSheet` and `SolarSystemView` still promise "saved on this
+  device and in your iCloud". With this change the location is stored on the server and visible to
+  every member of the home.
+
+## Decisions
+
+### 1. Auth
+
+No change. iOS calls the existing routes with its cookie and sends no `Origin`. Each route gets a test
+for the iOS request shape (JSON body, no `Origin`, cookie auth), modeled on #476. If #476 lands first,
+reuse its test helper.
+
+### 2. Field match and contract
+
+| iOS (`SolarLayoutRecord` etc.) | Server (`SiteSolarLayoutRow`) | Rule |
+| --- | --- | --- |
+| `location: SolarHomeLocation` (lat, lon, source) | `latitude`, `longitude`, `locationSource` | Same four sources. The server rounds (`roundCoord`), and iOS adopts the coordinates the server returns and never compares them with its own rounding. JS `Math.round` and Swift `.rounded()` differ on negative half-values. |
+| `locationSetAt`, `detectedAt`, `attemptedAt`, `manualSetAt` | same, ISO 8601 | iOS decodes ISO 8601 with fractional seconds. |
+| `result: DetectedSolarLayout` | `result: DetectedSolarLayoutDTO` | Same JSON (the Wasm serializes the Swift type). Contract test: decode a server fixture in core. |
+| `detectorVersion` | `detectorVersion` | **Fix:** the server reads the version from the Wasm (a new `solar_layout_detector_version` bridge export) and drops its hard-coded 1. A test pins Wasm = core. |
+| `resultLocation` | `resultLatitude`, `resultLongitude`, `resultLocationSource` | Mapped into the adapter's `SolarHomeLocation`. |
+| `manualLayout: ManualSolarLayout` | `manualLayout` | **Shape differs.** iOS `installDate: Date` ↔ server `installMonth`/`installYear`; the mapping uses the site's time zone, day 1. The server gains optional `id` (UUID string) on systems and faces and keeps them, so editing on a second device keeps each system's and face's identity. iOS gives a missing id a deterministic UUID derived from the site, the indices and a hash of the content, so it stays the same across fetches. The iOS editor enforces the server limits: 1–10 systems, 1–20 faces, labels up to 80 characters, panel and inverter ranges. |
+| status derived from `result` | `status` (`pending`, `detected`, …) | The adapter still derives `MobileSolarLayoutResponse` with `SolarLayoutRecord.response`, unchanged. |
+| owed reveal (`SolarLayoutOwedReveals`) | `revealOwed` | See 5. |
+| onboarding (`SiteHistoryStatus`, day ledger) | `onboarding`, `storedHistory`, `presentation` | iOS decodes the server's `presentation` phase, counts, `days`, `effectiveLayout` and `wedgeAzimuthRange90`. iOS keeps its own wording and maps each phase to its existing copy. |
+
+The wire types go in PWUsageCore (`SolarLayout/ServerSolarSystem.swift`, as Decodable structs), with
+a fixture-based decode test against JSON produced by the server's route tests, so the two halves
+can't drift.
+
+### 3. One record per site: conflict rule for the upload
+
+The upload goes through one new route, `POST /api/site/[id]/solar-layout/import`. It is a conditional
+merge, not a copy of PUT: plain PUT always overwrites, while the upload must never overwrite. Per field
+group, in one transaction (`SELECT … FOR UPDATE`):
+
+- **Location.** Applied only when the server has none. A phone never uploads an `estimated` location
+  (those were admin-seeded and the server can estimate again).
+- **Manual layout.** Applied only when the server has none and `manual_set_at` is null. A layout the
+  server cleared on purpose is not brought back.
+- **Detected result.** Applied only when all of these hold:
+  - the server has no usable result;
+  - the uploaded `resultLocation` equals the server's location after server rounding (the one just
+    applied counts);
+  - the uploaded `detectorVersion` equals the server's current version;
+  - the result passes validation (plane bounds, 1–3 planes, status enum).
+
+  An uploaded usable result never sets `reveal_owed`, since it was not found just now.
+
+When two members upload, the first to reach the server wins each group. The second gets the server's
+values back and adopts them. Uploads are infrequent and phones can't tell which setup a person
+considers right, so newest-wins among phones is not worth a timestamp contest. The response is the
+same body as `GET solar-system`, plus `applied: { location, manualLayout, result }` for logging.
+
+The route is safe to retry. Repeating the same upload is a no-op once the first succeeds, because every
+branch only writes into empty fields.
+
+The route also calls `HistoryOnboardingRepo.ensureActive` for the site, even when nothing was applied.
+Today server onboarding starts only on a location save or a `step` call, so without this a site that
+was set up only on a phone would never onboard while the app is closed. When a location is applied, it
+reactivates onboarding the same way the location PUT does (`reactivateForLocationChange`). An empty
+body is valid and only activates onboarding.
+
+### 4. Moving existing data (one-time upload)
+
+- **When:** after an authorized site list installs, for every site the account has (not only the
+  selected site), once per account and site. A site with no local record sends an empty body, which
+  starts server onboarding.
+- **What:** the local store's record. If the local store has none, iOS does a one-time read of iCloud
+  through the existing `SolarLayoutCloudSync` fetch path. This covers a reinstalled phone.
+- **Marker:** `SolarSetupUploadLedger` (per account and site, excluded from backup) records
+  `uploadedAt` only after a 200 response. A 4xx validation failure is logged and marked done, so a bad
+  record never loops; transport errors and 5xx retry on the next activation.
+- **After confirmation**, iOS stops reading the local record store and iCloud for that site and reads
+  only the server cache. The local files stay on disk until PR (d) deletes them, so a failed release
+  can be rolled back.
+- **Detected layout:** uploaded, not re-detected. Re-detecting would decode about a year of
+  `EnergyDayArchive` payloads per site (about 1.3 MB of egress each) and run the Wasm fit inside the
+  60-second Hobby limit, for a layout we already have. PR (a) measures one Wasm detection on Harrison
+  and records the time in this spec.
+- **CloudKit:** this release stops syncing (no subscriptions, no uploads) and keeps only the one-time
+  read. A later release (PR d) removes the code, the entitlement and the local files.
+
+### 5. Reveal
+
+Use the server's single per-site `reveal_owed` flag with `GET solar-system?ackReveal=1`; the first
+member to watch the reveal uses it up for everyone (owner's choice, 2026-11-28). iOS sends `ackReveal=1`
+at the moment the old code marked a reveal seen: the house starts to rise, a skip, or immediately under
+Reduce Motion. The banner shows "Found your solar system" while `revealOwed` is true. `SolarLayoutOwedReveals`
+and `SolarLayout-reveals.json` are deleted in PR (c). Debug's Replay Reveal becomes local-only: it
+replays without touching the server flag.
+
+### 6. Onboarding
+
+- iOS stops calling `POST /api/mobile/solar-history` for fills. The fill route stays for now (the
+  server onboarding uses the importer directly); delete its fill branch only if nothing else calls it.
+- **Nudge:** only while Solar System or the banner is on screen, the phase is loading or waiting, and the
+  server's `next_attempt_at` has passed: `POST onboarding/step` at most once a minute. A 529 sets the
+  next nudge after `Retry-After`. The server's lease and lock remain the real throttle.
+- **Progress:** while watching an active onboarding, refresh `solar-system` every 15 s with
+  `If-None-Match`. Otherwise read it on screen appearance and foreground, at most once per 5 minutes.
+  No background tasks.
+- **Delete** (PR c): `SiteHistoryOnboarding*`, `BackgroundSiteHistoryOnboarding` and its
+  `BGProcessingTask` identifier, `SiteHistoryDayLedger`, `SiteHistoryOnboardingStore`, the backoff and
+  throttle code, `PWUsageAPI.fillSolarHistory`, `BackgroundSolarLayoutDetection`,
+  `SolarLayoutDetectionRunner`, and the core `SiteHistoryCheckpoints`, but only if the Wasm bridge no
+  longer needs it; the bridge compiles PWUsageCore, so the detector and checkpoint logic **stay in core**
+  for the server. Debug's "Forget onboarding progress" becomes a call to `onboarding/restart`.
+
+### 7. Database egress
+
+- `GET solar-system` gets a weak ETag built from the `updated_at` of both rows, `storedDays` and
+  `latestDay`, and answers 304 on `If-None-Match`. The cheap check reads the two rows by primary key
+  first. The ETag must cover the archive count, so the COUNT over `EnergyDayArchive` either runs on
+  every request, or is replaced by `SiteHistoryOnboarding.days_with_data` when that is current; PR (a)
+  measures both on the Dev database and picks one.
+- **Measure** in PR (a) on the Dev database (positive dev marker), using the socket byte count from the
+  cron egress method: bytes per 200 and per 304 for a year-long Harrison history. Estimate monthly
+  egress for 90 sites at the cadence above and record it here.
+- **iOS cache** (`ServerSolarSystemCache`, app-group file per account and site): the last body and its
+  ETag. Forecast, Solar Health, Savings and deep history read it synchronously through the adapter.
+
+### The adapter
+
+`ServerSolarLayoutRecords` (an actor in `State/Solar/`) replaces `SolarLayoutRecordStore` for readers.
+It exposes `record(scope:) -> SolarLayoutRecord?` built from the cached server row, and `response(...)`
+through the unchanged `SolarLayoutRecord.response`. Writes (`setLocation`, `setManualLayout`, clears)
+call the PUT and DELETE routes and replace the cache with the response. Callers in
+`DashboardCoordinator+HomeLocation`, `+ManualLayout`, `+SolarLayout`, `SolarHealthModel` and
+`DashboardCoordinator+RateCountry` move to it. The pure mapping (server row to `SolarLayoutRecord`,
+manual-layout conversion, upload plan) goes in PWUsageCore with tests. Transport and observable state
+stay in the app.
+
+### Demo mode
+
+`DemoSession` and `DemoSolarHealth` feed the adapter from fixtures and never call the network. Demo
+fixtures gain a `solar-system` JSON body.
+
+### Copy
+
+Following `docs/voice-and-terms.md`, the two iCloud strings change to say the location is rounded to
+about 1 km and saved with your home, so everyone with access to it shares it.
+
+## PR stack
+
+- **(a) Server contract.** Detector version from Wasm; optional manual ids; `solar-layout/import`;
+  `solar-system` ETag/304; iOS-shape route tests; egress and Wasm-timing measurements in this doc.
+- **(b) iOS read/write + upload.** Core wire types and mapping; `ServerSolarLayoutRecords` and its cache;
+  writes through the routes; upload ledger; reveal ack; progress UI from the server; iCloud sync stopped
+  (except the one-time read); copy change; demo fixtures.
+- **(c) Remove on-device detection and onboarding.** The deletions in 6, Periphery clean.
+- **(d) Remove CloudKit** (later release): code, entitlement, local layout files.
+
+Each PR: TDD on both sides, web lint/typecheck/test/build, iOS `lint.sh`, zero warnings,
+`run-core-tests.sh`, `run-tests.sh`, Periphery after deletions. Folder READMEs, the `ARCHITECTURE.md`
+domain table, `docs/plans/2026-11-02-history-onboarding-design.md` (mark the on-device job superseded)
+and `TODO.md` are updated in the same PRs.
+
+## Left to the builder
+
+- Exact Swift type names and file split within the budgets.
+- Whether the cached body is stored raw or as the decoded struct.
+- The backoff details for upload retries (between activations only, no timers).
+
+## Needs checking on a phone (handoff)
+
+First launch after the upgrade (location, manual layout and detected layout survive; no reveal replay),
+two accounts on one home (same setup; the first viewer uses up the reveal), the reveal moment, and
+onboarding progressing with the app closed.
