@@ -115,6 +115,7 @@ Smart Shift now projects rate-period banks to the bill date from 7 days of Solca
 The server is again the one place for a site's home location, layout and onboarding; see the [server solar setup spec](docs/superpowers/specs/2026-11-28-server-solar-setup-design.md). Solar history is available to every user with access to their site. See the [spec](docs/superpowers/specs/2026-10-27-auto-solar-forecast-design.md) and the [on-device plan](docs/superpowers/plans/2026-10-30-on-device-solar-layout.md).
 
 - [ ] **Server solar setup (b), iOS read/write and upload:** wire types and mapping, the server layout cache, writes through the routes, upload ledger, reveal ack, server-driven progress, iCloud sync stopped except one-time read, copy and demo fixtures.
+- [ ] **Server solar setup, before (b) ships:** in `history-onboarding-service.ts`, the check after a detection reads the raw detection output, not the row it kept. So a site whose uploaded medium layout was kept can finish `detector_needs_other_action` and stop improving toward high. Feed the kept row's result into that check. Also parked: an imported row's `attempted_at`/`detected_at` describe the upload time, and a step already running can race the import's reactivation (only sites that already have rows).
 - [ ] **Server solar setup (c), remove on-device detection and onboarding:** the spec's section 6 deletions, Periphery clean.
 - [ ] **Server solar setup (d), remove CloudKit (later release):** code, entitlement and local layout files.
 
