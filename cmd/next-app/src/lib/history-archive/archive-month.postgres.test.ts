@@ -213,6 +213,25 @@ describe.skipIf(!socket)('archive a month on private local PostgreSQL', { timeou
         expect(await tombstones()).toEqual([{ bucket: 'test-bucket', object_key: 'v1/site/2026-01.bin', delete_now: false }]);
     });
 
+    it('deletes the new object at once when the site is deleted before attaching', async () => {
+        const o = objects();
+        const store = new CompactHistoryStore(pool, 15000, undefined, o);
+        const jan = bounds('2026-01');
+        await writeMonth(store, jan);
+        try {
+            const result = await archiveMonth({ store, objects: o, prefix: '', beforeAttach: async () => {
+                // Account deletion commits while the upload is in flight.
+                await pool.query(`DELETE FROM "EnergyDayArchive" WHERE site_id='site'`);
+                await pool.query(`DELETE FROM "Site" WHERE id='site'`);
+            } }, jan);
+            expect(result.attached).toBe(0);
+            expect(await o.head(result.key)).toBeNull();
+            expect(await tombstones()).toEqual([{ bucket: 'test-bucket', object_key: result.key, delete_now: true }]);
+        } finally {
+            await pool.query(`INSERT INTO "Site" VALUES ('site','America/Chicago') ON CONFLICT DO NOTHING`);
+        }
+    });
+
     it('throws ArchiveBusyError when the site writer lock is held, leaving rows untouched', async () => {
         const o = objects();
         const store = new CompactHistoryStore(pool, 15000, undefined, o);

@@ -584,11 +584,20 @@ export class CompactHistoryStore implements HistorySnapshotStore {
         }
     }
 
-    /** Records an object no row references so the tombstone sweep deletes it later. */
-    async tombstoneObject(bucket: string, objectKey: string): Promise<void> {
-        await this.pool.query(
-            'INSERT INTO "ArchiveObjectTombstone" (bucket,object_key,delete_now) VALUES ($1,$2,false) ON CONFLICT (bucket,object_key) DO NOTHING',
-            [bucket, objectKey]);
+    /**
+     * Records an object no row references so the tombstone sweep deletes it. When the site no
+     * longer exists (deleted while the object was uploading) the tombstone is `delete_now` and
+     * this returns true, so the caller can remove the object right away.
+     */
+    async tombstoneObject(bucket: string, objectKey: string, siteId: string): Promise<boolean> {
+        const {rows} = await this.pool.query<{delete_now:boolean}>(
+            `INSERT INTO "ArchiveObjectTombstone" (bucket,object_key,delete_now)
+             VALUES ($1,$2,NOT EXISTS (SELECT 1 FROM "Site" WHERE id=$3))
+             ON CONFLICT (bucket,object_key) DO UPDATE
+                SET delete_now = "ArchiveObjectTombstone".delete_now OR EXCLUDED.delete_now
+             RETURNING delete_now`,
+            [bucket, objectKey, siteId]);
+        return rows[0]?.delete_now === true;
     }
 
     private async readArchivedDays<T>(

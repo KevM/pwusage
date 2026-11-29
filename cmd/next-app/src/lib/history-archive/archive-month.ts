@@ -133,10 +133,21 @@ export async function putVerifyAttach(
       })),
     );
   } catch (error) {
-    await store.tombstoneObject(objects.bucket, key).catch(() => undefined);
+    await discardObject(deps, siteId, key).catch(() => undefined);
     throw error;
   }
-  // Every day changed under us: nothing references the object.
-  if (result.attached === 0) await store.tombstoneObject(objects.bucket, key);
+  // Every day changed under us (or the site was deleted): nothing references the object.
+  if (result.attached === 0) await discardObject(deps, siteId, key);
   return { key, ...result };
+}
+
+/**
+ * Tombstones an object nothing references. If its site was deleted meanwhile, the account
+ * deletion's purge may already have run, so delete the object now instead of in 90 days; the
+ * `delete_now` tombstone stays as the retry if this delete fails.
+ */
+async function discardObject(deps: ArchiveMonthDeps, siteId: string, key: string): Promise<void> {
+  if (await deps.store.tombstoneObject(deps.objects.bucket, key, siteId)) {
+    await deps.objects.delete(key);
+  }
 }

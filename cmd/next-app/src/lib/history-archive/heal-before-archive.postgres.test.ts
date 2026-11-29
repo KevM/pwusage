@@ -10,6 +10,7 @@ import type { TeslaClient } from '../tesla-client';
 import type { EnsureDataResult } from '../importer';
 import type { DateWindow } from '../importer/import-planner';
 import { findReauthRefetchDays, healMonthBeforeArchive, refetchReauthDays, type HealDeps } from './heal-before-archive';
+import { TeslaConnectionRequiredError } from '../tesla-refresh-outcome';
 
 const socket = process.env.COMPACT_HISTORY_TEST_SOCKET;
 const migrationDir = new URL('../../../db-migrations/', import.meta.url);
@@ -177,6 +178,23 @@ describe.skipIf(!socket)('heal before archiving on private local PostgreSQL', { 
         const { deps } = makeDeps({ complete: false, processed: 1 });
         expect(await heal(deps)).toBe('budget');
         expect(await attempts()).toEqual([{ day: '2026-01-11', reason: 'tesla_missing' }]);
+    });
+
+    it('records no_token when the stored connection needs reconnecting', async () => {
+        await seed([10, 11]);
+        const deps: HealDeps = { ...makeDeps().deps, refetch: async () => { throw new TeslaConnectionRequiredError(); } };
+        expect(await heal(deps)).toBe('ready');
+        expect(await attempts()).toEqual([
+            { day: '2026-01-11', reason: 'no_token' },
+            { day: '2026-01-12', reason: 'no_token' },
+        ]);
+    });
+
+    it('rethrows other refetch failures and records nothing', async () => {
+        await seed([10]);
+        const deps: HealDeps = { ...makeDeps().deps, refetch: async () => { throw new Error('network down'); } };
+        await expect(heal(deps)).rejects.toThrow('network down');
+        expect(await attempts()).toEqual([]);
     });
 
     it('leaves a failed request retryable when a later day is answered', async () => {

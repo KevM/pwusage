@@ -3,7 +3,13 @@ import type { TeslaClient } from '../tesla-client';
 import type { EnsureDataResult } from '../importer';
 import type { DateWindow } from '../importer/import-planner';
 import { siteAuthRestoredSql, siteConnectionUserSql } from '../site-outage-sql';
+import { isTeslaConnectionRequired } from '../tesla-refresh-outcome';
 import type { ArchiveCandidate } from './archive-month';
+
+/** Connection-required or rejected-credential failures: Tesla cannot be asked until re-auth. */
+function isTerminalTeslaConnectionError(error: unknown): boolean {
+  return isTeslaConnectionRequired(error) || (error instanceof Error && error.name === 'TeslaAuthError');
+}
 
 export interface HealDeps {
   pool: Pool;
@@ -91,7 +97,16 @@ async function healDays(
     await recordAttempts(deps.pool, siteId, days, 'no_token', opts.now);
     return 'ready';
   }
-  const res = await deps.refetch(client, siteId, days, opts.maxTimeMs);
+  let res: EnsureDataResult;
+  try {
+    res = await deps.refetch(client, siteId, days, opts.maxTimeMs);
+  } catch (error) {
+    // A stored token whose connection is revoked or needs reconnecting still yields a client;
+    // treat it like no token so the month archives and the days retry after re-auth.
+    if (!isTerminalTeslaConnectionError(error)) throw error;
+    await recordAttempts(deps.pool, siteId, days, 'no_token', opts.now);
+    return 'ready';
+  }
   if (!res.complete) {
     // Only days Tesla actually answered can be recorded as missing; a failed request or a day
     // the budget never reached stays eligible for the next run.
