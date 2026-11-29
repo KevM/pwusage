@@ -164,14 +164,14 @@ replays without touching the server flag.
 ### 7. Database egress
 
 - `GET solar-system` gets a weak ETag, a hash of the serialized body, and answers 304 on a matching
-  `If-None-Match`. The database work per request is two rows read by primary key and one aggregate row,
+  `If-None-Match`. The database work per request is three small reads (two rows by primary key, the account retry time) and one aggregate row,
   all small, so the 304 mainly saves response bytes and the phone's decoding. PR (a) measures the
   database bytes to confirm this.
 - **Measure** in PR (a) on the Dev database (positive dev marker), using the socket byte count from the
   cron egress method: bytes per 200 and per 304 for a year-long Harrison history. Estimate monthly
   egress for 90 sites at the cadence above and record it here.
 - **Measured 2026-11-29** (Dev, Harrison, dedicated client, socket `bytesRead`, 20 iterations after a
-  warm-up): the three database reads behind `readSolarSystemRows` cost a median 3,382 bytes per request
+  warm-up): the four database reads behind `readSolarSystemRows` cost a median 3,382 bytes per request
   (min and max equal). A 304 saves response bytes only; the database bytes are the same. Estimated monthly
   egress, 90 sites x 30 days, each site assumed to be in the named state every day: watching (40 reads a day
   for a 10-minute session at 15 s) 365 MB; foreground (12 reads a day) 110 MB; both summed 475 MB as an upper
