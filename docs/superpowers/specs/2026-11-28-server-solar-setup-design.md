@@ -66,7 +66,7 @@ reuse its test helper.
 | `location: SolarHomeLocation` (lat, lon, source) | `latitude`, `longitude`, `locationSource` | Same four sources. The server rounds (`roundCoord`), and iOS adopts the coordinates the server returns and never compares them with its own rounding. JS `Math.round` and Swift `.rounded()` differ on negative half-values. |
 | `locationSetAt`, `detectedAt`, `attemptedAt`, `manualSetAt` | same, ISO 8601 | iOS decodes ISO 8601 with fractional seconds. |
 | `result: DetectedSolarLayout` | `result: DetectedSolarLayoutDTO` | Same JSON (the Wasm serializes the Swift type). Contract test: decode a server fixture in core. |
-| `detectorVersion` | `detectorVersion` | **Fix:** the server reads the version from the Wasm (a new `solar_layout_detector_version` bridge export) and drops its hard-coded 1. A test pins Wasm = core. |
+| `detectorVersion` | `detectorVersion` | **Fix:** set the server constant to 2, and add a test that pins it to `SolarLayoutDetector.version` in the Swift source the Wasm is built from. This avoids rebuilding the committed `.wasm`. A migration restamps rows already saved as 1. |
 | `resultLocation` | `resultLatitude`, `resultLongitude`, `resultLocationSource` | Mapped into the adapter's `SolarHomeLocation`. |
 | `manualLayout: ManualSolarLayout` | `manualLayout` | **Shape differs.** iOS `installDate: Date` ↔ server `installMonth`/`installYear`; the mapping uses the site's time zone, day 1. The server gains optional `id` (UUID string) on systems and faces and keeps them, so editing on a second device keeps each system's and face's identity. iOS gives a missing id a deterministic UUID derived from the site, the indices and a hash of the content, so it stays the same across fetches. The iOS editor enforces the server limits: 1–10 systems, 1–20 faces, labels up to 80 characters, panel and inverter ranges. |
 | status derived from `result` | `status` (`pending`, `detected`, …) | The adapter still derives `MobileSolarLayoutResponse` with `SolarLayoutRecord.response`, unchanged. |
@@ -158,11 +158,10 @@ replays without touching the server flag.
 
 ### 7. Database egress
 
-- `GET solar-system` gets a weak ETag built from the `updated_at` of both rows, `storedDays` and
-  `latestDay`, and answers 304 on `If-None-Match`. The cheap check reads the two rows by primary key
-  first. The ETag must cover the archive count, so the COUNT over `EnergyDayArchive` either runs on
-  every request, or is replaced by `SiteHistoryOnboarding.days_with_data` when that is current; PR (a)
-  measures both on the Dev database and picks one.
+- `GET solar-system` gets a weak ETag, a hash of the serialized body, and answers 304 on a matching
+  `If-None-Match`. The database work per request is two rows read by primary key and one aggregate row,
+  all small, so the 304 mainly saves response bytes and the phone's decoding. PR (a) measures the
+  database bytes to confirm this.
 - **Measure** in PR (a) on the Dev database (positive dev marker), using the socket byte count from the
   cron egress method: bytes per 200 and per 304 for a year-long Harrison history. Estimate monthly
   egress for 90 sites at the cadence above and record it here.
