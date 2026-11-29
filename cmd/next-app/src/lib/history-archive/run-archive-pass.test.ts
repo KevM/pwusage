@@ -1,0 +1,89 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { Pool } from 'pg';
+import { ArchiveBusyError } from './archive-month';
+import { runArchivePass, type ArchivePassFns } from './run-archive-pass';
+
+const cand = (siteId: string, month = 1) => ({
+  siteId, timezone: 'UTC', monthStart: new Date(Date.UTC(2025, month - 1, 1)), monthEnd: new Date(Date.UTC(2025, month, 1)),
+});
+
+function setup(overrides: Partial<ArchivePassFns> = {}, clock = { t: 0 }) {
+  const fns = {
+    sweepTombstones: vi.fn().mockResolvedValue({ deleted: 2, skipped: 0 }),
+    findReauthRefetchDays: vi.fn().mockResolvedValue([]),
+    refetchReauthDays: vi.fn().mockResolvedValue('ready'),
+    findArchiveCandidates: vi.fn().mockResolvedValue([]),
+    healMonthBeforeArchive: vi.fn().mockResolvedValue('ready'),
+    archiveMonth: vi.fn().mockResolvedValue({ key: 'k', attached: 1, skipped: 0 }),
+    findRollupCandidates: vi.fn().mockResolvedValue([]),
+    rollUpYear: vi.fn().mockResolvedValue({ key: 'k', attached: 1, skipped: 0 }),
+    ...overrides,
+  };
+  const deps = {
+    pool: {} as Pool, objects: { bucket: 'b' } as never, heal: {} as never, prefix: 'p/',
+    now: () => new Date(clock.t), fns: fns as unknown as ArchivePassFns,
+  };
+  return { fns, deps, clock };
+}
+const opts = { siteIds: null, rollup: false, budgetMs: 40_000 };
+
+describe('runArchivePass', () => {
+  it('stops starting work after the budget', async () => {
+    const clock = { t: 0 };
+    const { fns, deps } = setup({
+      findArchiveCandidates: vi.fn().mockResolvedValue([cand('a'), cand('b'), cand('c')]),
+      archiveMonth: vi.fn().mockImplementation(async () => { clock.t += 30_000; return { key: 'k', attached: 1, skipped: 0 }; }),
+    }, clock);
+    const summary = await runArchivePass(deps, opts);
+    expect(fns.archiveMonth).toHaveBeenCalledTimes(2);
+    expect(summary).toMatchObject({ monthsArchived: 2, stopped: 'budget', swept: 2 });
+  });
+
+  it('stops when healing runs out of budget', async () => {
+    const { fns, deps } = setup({
+      findArchiveCandidates: vi.fn().mockResolvedValue([cand('a'), cand('b')]),
+      healMonthBeforeArchive: vi.fn().mockResolvedValue('budget'),
+    });
+    const summary = await runArchivePass(deps, opts);
+    expect(fns.archiveMonth).not.toHaveBeenCalled();
+    expect(summary.stopped).toBe('budget');
+  });
+
+  it('skips roll-ups unless enabled', async () => {
+    const { fns, deps } = setup({ findRollupCandidates: vi.fn().mockResolvedValue([{ siteId: 'a', timezone: 'UTC', year: 2024 }]) });
+    expect((await runArchivePass(deps, opts)).yearsRolledUp).toBe(0);
+    expect(fns.findRollupCandidates).not.toHaveBeenCalled();
+    expect((await runArchivePass(deps, { ...opts, rollup: true })).yearsRolledUp).toBe(1);
+  });
+
+  it('honours the site allowlist', async () => {
+    const { fns, deps } = setup();
+    await runArchivePass(deps, { siteIds: ['a'], rollup: true, budgetMs: 40_000 });
+    expect(fns.findArchiveCandidates).toHaveBeenCalledWith(deps.pool, expect.any(Date), expect.objectContaining({ siteIds: ['a'] }));
+    expect(fns.findReauthRefetchDays).toHaveBeenCalledWith(deps.pool, expect.objectContaining({ siteIds: ['a'] }));
+    expect(fns.findRollupCandidates).toHaveBeenCalledWith(deps.pool, expect.any(Date), expect.objectContaining({ siteIds: ['a'] }));
+  });
+
+  it('refetches re-auth days it finds', async () => {
+    const days = [{ start: new Date(0), end: new Date(1) }];
+    const { fns, deps } = setup({ findReauthRefetchDays: vi.fn().mockResolvedValue([{ siteId: 'a', days }]) });
+    const summary = await runArchivePass(deps, opts);
+    expect(fns.refetchReauthDays).toHaveBeenCalledWith(deps.heal, 'a', days, expect.objectContaining({ maxTimeMs: 40_000 }));
+    expect(summary.reauthRefetched).toBe(1);
+  });
+
+  it('counts a failing month and keeps going; busy counts as skipped', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { fns, deps } = setup({
+      findArchiveCandidates: vi.fn().mockResolvedValue([cand('a'), cand('b'), cand('c')]),
+      archiveMonth: vi.fn()
+        .mockRejectedValueOnce(new Error('boom'))
+        .mockRejectedValueOnce(new ArchiveBusyError('b'))
+        .mockResolvedValueOnce({ key: 'k', attached: 1, skipped: 0 }),
+    });
+    const summary = await runArchivePass(deps, opts);
+    expect(fns.archiveMonth).toHaveBeenCalledTimes(3);
+    expect(summary).toMatchObject({ failed: 1, skipped: 1, monthsArchived: 1, stopped: 'done' });
+  });
+});
