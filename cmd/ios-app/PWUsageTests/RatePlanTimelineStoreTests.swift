@@ -35,6 +35,23 @@ struct RatePlanTimelineStoreTests {
         #expect(saved.etag == "\"etag-v1\"")
     }
 
+    @Test("Refreshing a server bill revalidates the saved Savings timeline")
+    func serverBillRefreshRevalidatesTimeline() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = RatePlanTimelineStore(directory: folder)
+        let initial = try decodeFixture(siteID: "a")
+        let updated = try decodeFixture(siteID: "a", currency: "CAD")
+        try await store.save(initial, etag: "old", scope: scopeA)
+        let api = RevalidatingTariffTestAPI(nextFetch: .changed(updated, etag: "new"))
+        let coordinator = DashboardCoordinator(
+            siteID: "a", api: api, accountScopeID: "account-1", timerInterval: nil, ratePlanTimelines: store
+        )
+        await coordinator.refreshBill(trigger: .userGesture)
+        #expect(api.lastKnownETag == "old")
+        #expect(coordinator.savingsTimeline == updated)
+    }
+
     @Test("Editor responses replace the saved copy immediately")
     func editorResponseReplacesSavedCopy() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -64,9 +81,12 @@ struct RatePlanTimelineStoreTests {
         #expect(afterFetch.etag == "\"etag-v2\"")
 
         let edited = try decodeFixture(siteID: "a", currency: "GBP")
+        await coordinator.refreshBill(trigger: .userGesture)
+        api.nextFetch = .unchanged
         api.mutationResponse = edited
         let created = try await coordinator.createTariffPeriod(sampleWriteRequest())
         #expect(created == edited)
+        #expect(api.billFetchCount == 2)
         let afterCreate = try #require(await store.saved(scope: scopeA))
         #expect(afterCreate.timeline == edited)
     }
@@ -151,6 +171,7 @@ private final class RevalidatingTariffTestAPI: MobileDashboardDataAPI, MobileTar
     var nextFetch: TimelineFetch
     var mutationResponse: SiteTariffsTimelineResponse?
     var lastKnownETag: String?
+    private(set) var billFetchCount = 0
 
     init(nextFetch: TimelineFetch, mutationResponse: SiteTariffsTimelineResponse? = nil) {
         self.nextFetch = nextFetch
@@ -203,7 +224,13 @@ private final class RevalidatingTariffTestAPI: MobileDashboardDataAPI, MobileTar
     }
 
     func fetchBill(siteID: String) async throws -> MobileBillResponse {
-        throw PWUsageAPIError.invalidResponse
+        billFetchCount += 1
+        return MobileBillResponse(
+            version: 1, site: .init(id: siteID, name: "Home", timezone: "UTC"),
+            currentBill: .init(estimatedCost: 42, currency: "USD", cycleStart: .distantPast,
+                               cycleEnd: .distantFuture, periods: []),
+            loadTiming: nil, tariffReattribution: nil, sources: .init(calculatedAt: .now, energyDataThrough: nil)
+        )
     }
 
     private func requireMutationResponse() throws -> SiteTariffsTimelineResponse {

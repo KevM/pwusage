@@ -16,6 +16,10 @@ $39.47 with identical rate-period totals. A warm bill revalidation returned 304 
 1,454 bytes of PostgreSQL protocol traffic. A cold full response used 23,847 bytes.
 The old conditional timeline and unchanged flow reads used 21,925 and 2,558 bytes.
 
+- [ ] Reduce egress on unchanged Bill refreshes with Savings timeline revalidation. The Harrison
+  Dev trace measured 23,379 PostgreSQL protocol bytes for the conditional bill and timeline
+  reads together, compared with 22,745 bytes for the old conditional timeline and unchanged
+  flow reads. This sample assumes the phone already has current flows.
 - [ ] Repeat Harrison's Bill, Home, widget and offline relaunch checks on the server-only build.
 - [ ] Compare the inputs to the cycle-end forecasts. Harrison showed 502.4 kWh off-peak and
   52.6 kWh on-peak on iOS, compared with 497.2 and 49.8 kWh on the web.

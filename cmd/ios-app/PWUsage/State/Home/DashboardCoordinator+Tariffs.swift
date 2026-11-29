@@ -200,18 +200,45 @@ extension DashboardCoordinator {
         let generation = siteGeneration
         let siteID = selectedSiteID
         let scope = tariffScope(siteID: siteID)
+        let previous = await savedTimeline(for: scope)?.timeline
+        guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled else {
+            throw CancellationError()
+        }
         do {
             let response = try await action(tariffAPI, siteID)
             guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled else {
                 throw CancellationError()
             }
             let validated = try response.validating(siteID: siteID)
+            let refreshesBill = (bill.response != nil || billTask != nil)
+                && Self.billInputsChanged(from: previous, to: validated)
+            if refreshesBill, let running = billTask {
+                running.cancel()
+                await running.value
+            }
+            guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled else {
+                throw CancellationError()
+            }
             await saveTimeline(validated, etag: nil, scope: scope)
+            if refreshesBill, generation == siteGeneration, !Task.isCancelled {
+                await refreshBillDiscardingRunning()
+            }
             return validated
         } catch {
             handleTariffError(error, generation: generation)
             throw error
         }
+    }
+
+    private static func billInputsChanged(
+        from previous: SiteTariffsTimelineResponse?, to current: SiteTariffsTimelineResponse
+    ) -> Bool {
+        guard let previous else { return true }
+        return previous.periods != current.periods
+            || previous.currency != current.currency
+            || previous.timezone != current.timezone
+            || previous.holidayDates != current.holidayDates
+            || previous.reattribution != current.reattribution
     }
 
     /// Reads from the utility endpoints, which return their own values rather than a timeline.
