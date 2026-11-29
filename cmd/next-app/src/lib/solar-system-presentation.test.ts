@@ -80,6 +80,28 @@ describe('solar-system-presentation', () => {
     expect(pres.bannerMode).toBe('loading');
   });
 
+  it('exposes the account Tesla retry time as ISO, or null', () => {
+    const retry = new Date('2026-11-29T18:30:00.000Z');
+    const withRetry = buildSolarSystemPresentation({
+      onboarding: makeOnboarding(),
+      solarLayout: makeLayout(),
+      userRetryAfter: retry,
+    });
+    expect(withRetry.teslaRetryAfter).toBe(retry.toISOString());
+    const without = buildSolarSystemPresentation({ onboarding: makeOnboarding(), solarLayout: makeLayout() });
+    expect(without.teslaRetryAfter).toBeNull();
+  });
+
+  it('says onboarding starts soon when nothing has run yet', () => {
+    const pres = buildSolarSystemPresentation({
+      onboarding: null,
+      solarLayout: makeLayout(),
+      storedHistory: null,
+    });
+    expect(pres.phase).toBe('loading');
+    expect(pres.statusLine).toBe('Starts soon');
+  });
+
   it('shows needsLocation banner when location is missing', () => {
     const pres = buildSolarSystemPresentation({
       onboarding: makeOnboarding(),
