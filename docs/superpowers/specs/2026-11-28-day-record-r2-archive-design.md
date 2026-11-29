@@ -52,7 +52,7 @@ main win is egress, which grows with every history-heavy read.
 - Silently treating an archived day as empty. Today several paths read `!row.payload` as "empty
   day" (for example `reattributeArchiveChunk`, store:420). Every such check must learn about
   archived days.
-- The Dev copy or a beta deploy writing to, or deleting from, the production bucket.
+- The Dev or beta app touching the production bucket at all. Only the CI copy job reads it.
 - Archive reads that get slower with each new site or year (no listing buckets at read time).
 
 ## Constraints
@@ -148,8 +148,8 @@ Harrison's sizes for reference: about 65 KB for a month and 780 KB for a year.
 
 - `archive_object text NULL`: the object key.
 - `archive_offset integer NULL`, `archive_length integer NULL`: this day's byte range in the object.
-- `archive_bucket text NULL`: which bucket (see Environments). It's stored per row, so a Dev row
-  copied from Prod still says where its bytes live.
+- `archive_bucket text NULL`: which bucket (see Environments). It's stored per row so every reader and
+  deleter can check it belongs to their own environment. The Prod→Dev copy rewrites it.
 - Constraint: either `payload IS NOT NULL`, or all four archive columns are set, or the day is
   `empty`. `EnergyDayArchive_empty_record_check` is replaced so that "non-empty and no payload" is
   legal only with a pointer.
@@ -246,7 +246,7 @@ safeguards are:
 
 When a site's history is deleted because its account is deleted (`account-deletion-repo.ts`,
 `purgeOrphanedSites` in `site-repo.ts`), its archive objects are deleted right away, not after the
-90-day delay. That means every key under `v1/{siteId}/` in the environment's own bucket,. The delete runs after the database transaction commits. If it fails, the
+90-day delay. That means every key under `v1/{siteId}/` in the environment's own bucket. The delete runs after the database transaction commits. If it fails, the
 tombstones are already marked `delete_now` and the archive job retries them on its next run. A site
 merge or a repair that only re-points rows keeps the normal 90-day delay. Dev never deletes
 Prod-bucket objects, even when it deletes a site.
@@ -258,16 +258,32 @@ in backups removed within the backup window.
 ### Environments
 
 - Two buckets: `pwusage-history-prod` and `pwusage-history-dev`. Beta uses the Dev bucket.
-- Prod has read/write credentials for the prod bucket only.
-- Dev and beta have read/write credentials for the dev bucket and a **read-only** token for the
-  prod bucket, so copied rows whose month Prod has already archived still resolve. The archive job
-  writes only to its own environment's bucket, refuses to delete in any bucket other than its own,
-  and checks the row's `archive_bucket` before it touches an object.
-- `scripts/prune-dev-copy.sql` keeps deleting old rows. It never deletes objects, because Dev rows
-  can point at Prod objects. The dev-copy doc gains a section on this.
+- The Prod app has read/write credentials for the prod bucket only. The Dev and beta apps have
+  read/write credentials for the dev bucket only. No app holds credentials for another
+  environment's bucket.
+- **The Prod→Dev copy carries archive files across.** After restoring the 45-day slice, the copy
+  job (CI) lists the distinct `archive_object` keys in the copied rows, and copies each one from
+  the prod bucket to the same key in the dev bucket, skipping keys already there. A key always
+  holds the same bytes (a rewrite gets a new revision suffix), so a key already present is
+  already correct, and after the first run each copy moves only files Prod wrote since the last
+  one. The copy then sets `archive_bucket` to the dev bucket on every copied row. Offsets stay
+  valid. Only the CI copy job holds a prod-bucket read-only token (plus dev-bucket write).
+- **Dev cleanup is a sweep at the end of the copy, not the 90-day tombstone delay.** Once the copy
+  finishes, Dev's rows are the complete truth for the dev bucket. The copy lists the dev bucket
+  and deletes every key, outside the `dev/` prefix, that no Dev row points at. That removes files
+  Prod has since replaced or rolled up, and files for sites that dropped out of the slice. Dev
+  has no backups to restore, so it doesn't need the delay. The tombstone trigger still runs in
+  Dev, so account deletion in Dev deletes dev-bucket files right away through the same code as
+  Prod.
+- The Dev archive job runs only by hand, and writes under a `dev/` key prefix so it never collides
+  with a key copied from Prod. Each copy wipes Dev's database, so the sweep also deletes `dev/`
+  keys no Dev row points at.
+- `scripts/prune-dev-copy.sql` keeps deleting old rows. The tombstone trigger records those
+  deletions, and the end-of-copy sweep makes them moot. The dev-copy doc gains a section on all of
+  this.
 - Local tests use an in-memory or filesystem fake behind the same small interface (`put`,
-  `getRange`, `head`, `delete`). One integration test runs against a real R2 Dev bucket when
-  credentials are present.
+  `getRange`, `head`, `list`, `copy`, `delete`). One integration test runs against a real R2 Dev
+  bucket when credentials are present.
 
 ### Latency expectations
 
@@ -289,9 +305,7 @@ archiving more sites.
 2. Archive Harrison's months in Dev, then measure. The Dev copy holds only 45 days, which is not
    one complete month. So first a hand-run script copies about three complete months of Harrison's
    rows from Prod into Dev (roughly 200 KB of egress). In Dev the archive job runs only when started
-   by hand, never on a schedule, because each Prod→Dev copy wipes Dev's archive state. Orphaned
-   Dev-bucket objects are left alone (they cost nothing in the free tier), and the bucket can be
-   emptied by hand at any time. No sweep script.
+   by hand, never on a schedule (see Environments).
 3. Archive Harrison in Prod, then measure. Run `VACUUM FULL` by hand.
 4. Turn on the year roll-up for Harrison.
 5. Enable for all sites, then run `VACUUM FULL` again.
