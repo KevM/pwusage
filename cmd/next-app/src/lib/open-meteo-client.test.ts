@@ -47,8 +47,8 @@ describe('open-meteo-client', () => {
     );
     expect(url.searchParams.get('timezone')).toBe('GMT');
     expect(url.searchParams.get('timeformat')).toBe('unixtime');
-    expect(url.searchParams.get('past_days')).toBe('1');
-    expect(url.searchParams.get('forecast_days')).toBe('3');
+    expect(url.searchParams.get('past_days')).toBe('2');
+    expect(url.searchParams.get('forecast_days')).toBe('4');
     expect(url.searchParams.get('apikey')).toBeNull();
   });
 

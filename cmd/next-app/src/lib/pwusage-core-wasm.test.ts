@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { buildOpenMeteoForecastUrl, openMeteoForecastWindow } from './open-meteo-client';
 import { buildSiteTimeZone, PWUsageCoreWasmError } from './pwusage-core-wasm';
 import {
     estimateCarChargeWasm,
@@ -163,6 +164,60 @@ describe('PWUsageCore Wasm bridge', () => {
         expect(detected.forecastLayout?.planes).toHaveLength(2);
         expect(detected.historyOutlook).toBe('usable');
     }, 30_000);
+
+    // Open-Meteo with timezone=GMT returns whole UTC days: past_days before today (UTC) through
+    // forecast_days from today, hourly. The site-local window must fit inside that span even when
+    // the UTC date differs from the site's date (US evenings, Australian mornings).
+    it.runIf(shouldTestWasm).each([
+        { timeZone: 'America/Chicago', now: '2026-11-29T00:30:00Z' },
+        { timeZone: 'America/Chicago', now: '2026-11-28T18:00:00Z' },
+        { timeZone: 'Pacific/Honolulu', now: '2026-11-29T09:30:00Z' },
+        { timeZone: 'Australia/Sydney', now: '2026-11-28T23:30:00Z' },
+        { timeZone: 'Pacific/Kiritimati', now: '2026-11-28T09:30:00Z' },
+    ])('Open-Meteo request covers the $timeZone forecast window at $now', async ({ timeZone, now }) => {
+        const nowDate = new Date(now);
+        const location = { latitude: 30.27, longitude: -97.74 };
+        const { url } = buildOpenMeteoForecastUrl(location);
+        const pastDays = Number(url.searchParams.get('past_days'));
+        const forecastDays = Number(url.searchParams.get('forecast_days'));
+        const daySec = 86_400;
+        const utcMidnightSec = Math.floor(nowDate.getTime() / 1000 / daySec) * daySec;
+        const firstSec = utcMidnightSec - pastDays * daySec;
+        const time = Array.from({ length: (pastDays + forecastDays) * 24 }, (_, i) => firstSec + i * 3600);
+        const radiation = time.map(() => 300);
+        const { start, end } = openMeteoForecastWindow(nowDate, timeZone);
+
+        const intervals = await computeOpenMeteoForecastWasm({
+            weather: {
+                utc_offset_seconds: 0,
+                hourly_units: {
+                    time: 'unixtime',
+                    shortwave_radiation: 'W/m²',
+                    direct_normal_irradiance: 'W/m²',
+                    diffuse_radiation: 'W/m²',
+                },
+                hourly: {
+                    time,
+                    shortwave_radiation: radiation,
+                    direct_normal_irradiance: radiation,
+                    diffuse_radiation: radiation,
+                },
+            },
+            layout: {
+                planes: [{ azimuth: 180, tilt: 25, dcKwp: 8 }],
+                acClipKw: 5.5,
+                confidence: 'high',
+                detectedAt: firstSec,
+            },
+            location,
+            windowStartSec: Math.floor(start.getTime() / 1000),
+            windowEndSec: Math.floor(end.getTime() / 1000),
+            timeZone,
+        });
+
+        expect(intervals[0].periodStart).toBeLessThanOrEqual(start.getTime() / 1000);
+        expect(intervals.at(-1)!.periodEnd).toBeGreaterThanOrEqual(end.getTime() / 1000);
+    });
 
     it.runIf(shouldTestWasm)('computes Open-Meteo solar forecast intervals and applies cohort correction', async () => {
         const startSec = Date.parse('2026-06-15T00:00:00Z') / 1000;
