@@ -1,7 +1,8 @@
 -- Hand-run, read-only, against PRODUCTION. NOT part of CI. Writes the day records
 -- of one site for a date range in the same files and format as
--- scripts/export-dev-energy-data.sql, so scripts/load-dev-energy-data.sql loads
--- them on dev (rollout step 2: load three complete Harrison months, then run
+-- scripts/export-dev-energy-data.sql, so scripts/load-dev-site-months.sql loads
+-- them on dev, replacing overlapping day records (rollout step 2: load three
+-- complete Harrison months, then run
 -- `npx tsx scripts/archive-history.ts --site 2252268092126997`).
 --
 --   psql -X -v ON_ERROR_STOP=1 "$PROD_DATABASE_URL" \

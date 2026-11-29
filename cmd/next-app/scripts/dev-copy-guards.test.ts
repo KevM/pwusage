@@ -7,6 +7,8 @@ import { describe, expect, it } from 'vitest';
 const run = promisify(execFile);
 const WORKFLOWS = '../../.github/workflows';
 const DEV_ONLY_SCRIPTS = ['assert-dev-database.sql', 'load-dev-energy-data.sql', 'sanitize-dev-copy.sql', 'prune-dev-copy.sql', 'check-dev-database-url.sh', 'copy-dev-archive-objects.ts'];
+// Hand-run against Dev only; no workflow runs them, and each must start with the dev guard.
+const HAND_RUN_DEV_SCRIPTS = ['load-dev-site-months.sql'];
 
 // Splits a workflow into top-level jobs, and a job into its steps. Indentation
 // follows the repo's workflows: jobs at two spaces, steps at six.
@@ -45,8 +47,18 @@ describe('dev-only database scripts stay away from prod', () => {
         for (const file of workflowFiles) {
             for (const [name, job] of Object.entries(jobs(readFileSync(join(WORKFLOWS, file), 'utf8')))) {
                 if (file === 'ci.yml' && name === 'verify-db') continue;
-                for (const script of DEV_ONLY_SCRIPTS) expect(job, `${file} job ${name}`).not.toContain(script);
+                for (const script of [...DEV_ONLY_SCRIPTS, ...HAND_RUN_DEV_SCRIPTS]) expect(job, `${file} job ${name}`).not.toContain(script);
             }
+        }
+    });
+
+    it('guards every hand-run dev loader before it touches anything', () => {
+        for (const script of HAND_RUN_DEV_SCRIPTS) {
+            const sql = readFileSync(join('scripts', script), 'utf8');
+            const code = sql.split('\n').filter((line) => !line.startsWith('--')).join('\n');
+            expect(code.indexOf('\\ir assert-dev-database.sql'), script).toBeGreaterThanOrEqual(0);
+            expect(code.indexOf('\\ir assert-dev-database.sql'), script).toBeLessThan(code.search(/\b(BEGIN|DELETE|INSERT|\\copy)\b/));
+            expect(script).toMatch(/^[^/]*-dev-[^/]*$/);
         }
     });
 

@@ -109,8 +109,19 @@ psql -X -v ON_ERROR_STOP=1 "$PROD_DATABASE_URL" \
 `from` and `to` are anything Postgres casts to `timestamptz` (a bare date is
 midnight in the session time zone; give an offset to cut at site midnight), and
 the range is half-open on `day_start`. It writes the same `dev-day-archive.csv`
-and `dev-day-summary.csv` as the CI export, so `scripts/load-dev-energy-data.sql`
-loads them on dev (run it with the dev guard first, as the restore does). Export
+and `dev-day-summary.csv` as the CI export. Load them from the same directory
+with `scripts/load-dev-site-months.sql`, not `load-dev-energy-data.sql`, whose raw
+`\copy` fails on `EnergyDayArchive_pkey` for days the 45-day slice already holds:
+
+```sh
+psql -X -v ON_ERROR_STOP=1 "$DEV_DATABASE_URL" -f scripts/load-dev-site-months.sql
+```
+
+It runs the dev guard first (refusing any database without the dev marker),
+stages the CSVs, replaces the dev copy's record for each overlapping
+`(site_id, day_start)` (summaries cascade; an archived row's R2 object is
+tombstoned) and inserts the exported rows in one transaction, so it is safe to
+run twice. Don't add `--single-transaction`. Export
 months prod has not archived yet, since an archived row has no payload. With
 three complete Harrison months loaded, run the archive pass on dev:
 `npx tsx scripts/archive-history.ts --site 2252268092126997`. The script is not
