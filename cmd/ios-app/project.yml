@@ -198,6 +198,10 @@ schemes:
     run:
       debugEnabled: false
     test:
+      # Tests compare formatted money and dates, so they run in US English whatever the simulator's
+      # own region is. A fresh simulator has none and formats USD as "US$".
+      language: en
+      region: US
       environmentVariables:
         PWUSAGE_FUZZ_STRESS: "$(PWUSAGE_FUZZ_STRESS)"
         PWUSAGE_FUZZ_SEED: "$(PWUSAGE_FUZZ_SEED)"
@@ -218,6 +222,8 @@ schemes:
       config: DebugOptimized
     test:
       config: DebugOptimized
+      language: en
+      region: US
       environmentVariables:
         PWUSAGE_FUZZ_STRESS: "$(PWUSAGE_FUZZ_STRESS)"
         PWUSAGE_FUZZ_SEED: "$(PWUSAGE_FUZZ_SEED)"
