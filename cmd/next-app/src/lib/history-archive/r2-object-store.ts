@@ -16,6 +16,29 @@ function httpStatus(err: unknown): number | undefined {
   return (err as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode;
 }
 
+export interface R2ClientOptions {
+  accountId: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+}
+
+/**
+ * The S3 client for R2. Checksums are only calculated/validated when an operation requires them:
+ * the app verifies sha256 itself, and ranged reads must not be validated against a whole-object
+ * checksum. Timeouts keep a stalled connection inside the cron's hard I/O deadline.
+ */
+export function createR2Client(opts: R2ClientOptions): S3Client {
+  return new S3Client({
+    region: 'auto',
+    endpoint: `https://${opts.accountId}.r2.cloudflarestorage.com`,
+    credentials: { accessKeyId: opts.accessKeyId, secretAccessKey: opts.secretAccessKey },
+    requestChecksumCalculation: 'WHEN_REQUIRED',
+    responseChecksumValidation: 'WHEN_REQUIRED',
+    maxAttempts: 3,
+    requestHandler: { connectionTimeout: 2000, requestTimeout: 5000 },
+  });
+}
+
 /** Cloudflare R2 (S3-compatible) implementation. Thin SDK-error mapping only. */
 export class R2ObjectStore implements ArchiveObjectStore {
   readonly bucket: string;
@@ -28,11 +51,7 @@ export class R2ObjectStore implements ArchiveObjectStore {
     bucket: string;
   }) {
     this.bucket = opts.bucket;
-    this.client = new S3Client({
-      region: 'auto',
-      endpoint: `https://${opts.accountId}.r2.cloudflarestorage.com`,
-      credentials: { accessKeyId: opts.accessKeyId, secretAccessKey: opts.secretAccessKey },
-    });
+    this.client = createR2Client(opts);
   }
 
   async put(key: string, body: Buffer): Promise<void> {
