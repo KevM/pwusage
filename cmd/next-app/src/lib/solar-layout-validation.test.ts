@@ -169,4 +169,60 @@ describe('validateSolarSetupUpload', () => {
     const systems = Array.from({ length: 11 }, () => ({ faces: [{ panelCount: 1, panelWatts: 400 }] }));
     expect(() => validateSolarSetupUpload({ manualLayout: { systems } })).toThrow(SolarLayoutValidationError);
   });
+
+  it('accepts a full upload and keeps its values', () => {
+    const detectedAtIso = '2026-11-29T10:00:00.000Z';
+    const upload = validateSolarSetupUpload({
+      location: { latitude: 45.523, longitude: -122.676, source: 'device' },
+      manualLayout: { systems: [{ id: UUID_A, faces: [{ panelCount: 10, panelWatts: 400 }] }] },
+      result: {
+        result: detectedFixture(),
+        detectedAt: detectedAtIso,
+        detectorVersion: 2,
+        resultLatitude: 45.517,
+        resultLongitude: -122.676,
+        resultLocationSource: 'map',
+      },
+    });
+
+    expect(upload.location).toEqual({ latitude: 45.52, longitude: -122.68, source: 'device' });
+    expect(upload.manualLayout?.systems[0].id).toBe(UUID_A);
+    expect(upload.result?.detectedAt).toBeInstanceOf(Date);
+    expect(upload.result?.detectedAt.getTime()).toBe(Date.parse(detectedAtIso));
+    expect(upload.result?.resultLatitude).toBe(45.52);
+    expect(upload.result?.resultLongitude).toBe(-122.68);
+    expect(upload.result?.resultLocationSource).toBe('map');
+  });
+
+  it('accepts a low-confidence result with no planes', () => {
+    expect(() => validateDetectedResult(detectedFixture({ status: 'low-confidence', planes: [] }))).not.toThrow();
+  });
+
+  it('rejects an invalid shortfall', () => {
+    expect(() =>
+      validateDetectedResult(detectedFixture({ shortfall: 'bogus' as DetectedSolarLayoutDTO['shortfall'] })),
+    ).toThrow(SolarLayoutValidationError);
+  });
+
+  it('rejects a negative effectiveKw', () => {
+    expect(() => validateDetectedResult(withPlane(0, { effectiveKw: -1 }))).toThrow(SolarLayoutValidationError);
+  });
+
+  it('rejects a non-string reasons entry', () => {
+    expect(() => validateDetectedResult(detectedFixture({ reasons: [42 as unknown as string] }))).toThrow(
+      SolarLayoutValidationError,
+    );
+  });
+
+  it('rejects a detectedAt that is not a full ISO 8601 date-time', () => {
+    const result = {
+      result: detectedFixture(),
+      detectedAt: '2026',
+      detectorVersion: 2,
+      resultLatitude: 51.5,
+      resultLongitude: -0.12,
+      resultLocationSource: 'device',
+    };
+    expect(() => validateSolarSetupUpload({ result })).toThrow(SolarLayoutValidationError);
+  });
 });

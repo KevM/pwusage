@@ -14,6 +14,7 @@ export type SolarLayoutRowStatus = 'pending' | 'detected' | 'not-enough-history'
 export const CURRENT_SOLAR_DETECTOR_VERSION = 2;
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const ISO_8601_DATE_TIME_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 
 export interface ManualSolarFace {
   id?: string;
@@ -274,7 +275,9 @@ export function validateSolarSetupUpload(input: unknown): SolarSetupUpload {
 
   if (body.result !== undefined && body.result !== null) {
     const result = asRecord(body.result, 'Detection upload must be an object.');
-    if (typeof result.detectedAt !== 'string') throw new SolarLayoutValidationError('detectedAt must be a string.');
+    if (typeof result.detectedAt !== 'string' || !ISO_8601_DATE_TIME_PATTERN.test(result.detectedAt)) {
+      throw new SolarLayoutValidationError('detectedAt must be an ISO 8601 date-time.');
+    }
     const detectedAt = new Date(result.detectedAt);
     if (Number.isNaN(detectedAt.getTime())) throw new SolarLayoutValidationError('detectedAt must be a valid date.');
     if (typeof result.detectorVersion !== 'number' || !Number.isInteger(result.detectorVersion)) {
