@@ -15,6 +15,9 @@ struct LoadProfilesSheet: View {
     @State var isSaving = false
     /// Why the editor's last save failed; shown over the editor, which stays open with the draft.
     @State var editorError: String?
+    /// Bumped each time the editor goes away, so a save that finishes later only closes the editor it
+    /// came from, never one opened since.
+    @State var editorGeneration = 0
 
     var body: some View {
         NavigationStack {
@@ -58,15 +61,7 @@ struct LoadProfilesSheet: View {
                     draft = template
                 }
             }
-            .sheet(item: $draft) { value in
-                ProfileEditorSheet(
-                    draft: value,
-                    isSaving: isSaving,
-                    errorMessage: $editorError,
-                    onCancel: { draft = nil },
-                    onSave: save
-                )
-            }
+            .sheet(item: $draft, onDismiss: editorDismissed, content: editor)
             .confirmationDialog(
                 "Delete \(pendingDeletion?.name ?? "this job")?",
                 isPresented: Binding(
@@ -143,6 +138,18 @@ struct LoadProfilesSheet: View {
         .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 5 : 1)
     }
 
+    func editorDismissed() { editorGeneration += 1 }
+
+    func editor(_ value: ProfileDraft) -> some View {
+        ProfileEditorSheet(
+            draft: value,
+            isSaving: isSaving,
+            errorMessage: $editorError,
+            onCancel: { draft = nil },
+            onSave: save
+        )
+    }
+
     func save(_ draft: ProfileDraft) {
         guard draft.isValid else {
             editorError = draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -152,6 +159,7 @@ struct LoadProfilesSheet: View {
         }
         guard !isSaving else { return }
         isSaving = true
+        let generation = editorGeneration
         Task {
             defer { isSaving = false }
             do {
@@ -169,9 +177,12 @@ struct LoadProfilesSheet: View {
                     savedID = try await store.addProfile(draft.newProfile).id
                 }
                 try store.selectProfile(id: savedID)
-                self.draft = nil
-            } catch {
+                if generation == editorGeneration { self.draft = nil }
+            } catch where generation == editorGeneration {
                 editorError = message(for: error)
+            } catch {
+                // The editor this came from is gone; report on the Jobs list instead.
+                validationMessage = message(for: error)
             }
         }
     }
