@@ -426,7 +426,9 @@ export class CompactHistoryStore implements HistorySnapshotStore {
                     ON CONFLICT (site_id,day_start) DO UPDATE SET fetched_at=EXCLUDED.fetched_at
                     WHERE "EnergyDayArchive".status='empty' AND "EnergyDayArchive".fetched_at<EXCLUDED.fetched_at`,
                 [siteId,start,end,randomUUID(),Math.ceil((+end-+start)/300000),fetchedAt]);
-                await client.query('COMMIT');return {status:kept?'empty':'checked-empty'};
+                await client.query('COMMIT');
+                if(!kept)this.invalidateSettledDay(siteId,start,timezone,now);
+                return {status:kept?'empty':'checked-empty'};
             }
             const stored=(await client.query<{revision:string;fetched_at:Date|null;status:DayRecordStatus|null;payload_checksum:string|null;
                 archive_bucket:string|null;archive_object:string|null;archive_offset:number|null;archive_length:number|null}>(
@@ -437,13 +439,18 @@ export class CompactHistoryStore implements HistorySnapshotStore {
             const siteLocalDate = siteLocalDateString(start, timezone);
             const {tariffs}=await new TariffTimelineRepo().resolveTariffForDate(client,siteId,siteLocalDate);
             const prepared=this.prepareSamples(siteId,timezone,start,end,sorted,tariffs,fetchedAt,now,site.auth_restored_at);
-            if (stored && await this.updateUnchangedDay(client, siteId, start, prepared)) {
+            // An archived day whose stored bytes match is only trusted while its object still reads back:
+            // a lost or corrupt object makes this refetch the repair, writing the fresh bytes inline.
+            const sameArchivedBytes=!!stored?.archive_object&&prepared.payloadChecksum===stored.payload_checksum;
+            const pointerReadable=sameArchivedBytes&&await this.archivedPayloadReadable(stored);
+            if (stored && (!stored.archive_object || pointerReadable) && await this.updateUnchangedDay(client, siteId, start, prepared)) {
                 await client.query('COMMIT');
+                this.invalidateSettledDay(siteId,start,timezone,now);
                 return {status:'unchanged',revision:stored.revision,attributionComplete:prepared.attributionComplete,
                     dayStatus:prepared.record.status};
             }
             // Identical bytes (only attribution changed) keep the day in the object store, as in reattributeArchiveChunk.
-            const pointer=stored?.archive_object&&prepared.payloadChecksum===stored.payload_checksum
+            const pointer=pointerReadable&&stored?.archive_object
                 ?{bucket:stored.archive_bucket as string,object:stored.archive_object,offset:stored.archive_offset as number,length:stored.archive_length as number}
                 :undefined;
             const revision=await this.replaceDay(client,siteId,start,end,sorted.length,prepared,pointer);
@@ -455,6 +462,27 @@ export class CompactHistoryStore implements HistorySnapshotStore {
             return {status:'written',revision,attributionComplete:prepared.attributionComplete,dayStatus:prepared.record.status};
         } catch(error) {await client.query('ROLLBACK');throw error;}
         finally {client.release(this.transactionTimeoutMs!==undefined);}
+    }
+
+    /** Whether an archived row's object still returns bytes matching its checksum. */
+    private async archivedPayloadReadable(row:{payload_checksum:string|null;archive_bucket:string|null;archive_object:string|null;archive_offset:number|null;archive_length:number|null}):Promise<boolean> {
+        try {
+            await resolveArchivedPayloads([{...row,payload:null}],this.objectStore);
+            return true;
+        } catch(error) {
+            if(error instanceof ArchiveReadError)return false;
+            throw error;
+        }
+    }
+
+    /**
+     * Writes that keep the revision (an empty check, a finality-only update) still change what a
+     * cached settled month returns. Days inside the gap-heal window are never in a settled month,
+     * so frequent recent writes skip the invalidation.
+     */
+    private invalidateSettledDay(siteId:string,start:Date,timezone:string,now:Date):void {
+        if(+start>=+addDaysInSiteTimezone(getSiteMidnight(now,timezone),-DAY_GAP_HEAL_DAYS,timezone))return;
+        invalidateSettledSolarArchiveCache(siteId,siteLocalDateString(start,timezone).slice(0,7));
     }
 
     /** Re-attribute changed archive days and commit the fenced re-attribution checkpoint atomically. */
