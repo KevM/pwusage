@@ -1,3 +1,4 @@
+import { addDaysInSiteTimezone, getSiteMidnight } from './date-utils';
 import type { OpenMeteoWeatherDTO, SolarHomeLocationDTO } from './solar-forecast-wasm';
 
 export const OPEN_METEO_FREE_HOST = 'api.open-meteo.com';
@@ -67,6 +68,19 @@ export function isValidLocation(location: SolarHomeLocationDTO): boolean {
   );
 }
 
+/**
+ * The site-local span a forecast fetch must cover: yesterday's local midnight (elapsed weather for
+ * the balance projection) through local midnight three days out. `buildOpenMeteoForecastUrl`
+ * requests whole UTC days, so its day counts must cover this window whatever the UTC date is.
+ */
+export function openMeteoForecastWindow(now: Date, timeZone: string): { start: Date; end: Date } {
+  const todayMidnight = getSiteMidnight(now, timeZone);
+  return {
+    start: addDaysInSiteTimezone(todayMidnight, -1, timeZone),
+    end: addDaysInSiteTimezone(todayMidnight, 3, timeZone),
+  };
+}
+
 export function buildOpenMeteoForecastUrl(
   location: SolarHomeLocationDTO,
   apiKey?: string | null,
@@ -82,8 +96,9 @@ export function buildOpenMeteoForecastUrl(
   url.searchParams.set('hourly', 'shortwave_radiation,direct_normal_irradiance,diffuse_radiation');
   url.searchParams.set('timezone', 'GMT');
   url.searchParams.set('timeformat', 'unixtime');
-  url.searchParams.set('past_days', '1');
-  url.searchParams.set('forecast_days', '3');
+  // Whole UTC days; one spare each side covers openMeteoForecastWindow in any site time zone.
+  url.searchParams.set('past_days', '2');
+  url.searchParams.set('forecast_days', '4');
   if (trimmedKey) {
     url.searchParams.set('apikey', trimmedKey);
   }

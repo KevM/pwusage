@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { addDaysInSiteTimezone, formatSiteDate, getSiteMidnight } from './date-utils';
 import type { Site } from './db-types';
 import { logEvent, errorFields } from './observability';
-import { OpenMeteoClient, OpenMeteoClientError } from './open-meteo-client';
+import { OpenMeteoClient, OpenMeteoClientError, openMeteoForecastWindow } from './open-meteo-client';
 import { SiteRepo } from './site-repo';
 import { aggregateSolarActuals, SOLAR_ACTUALS_DAYS } from './solar-actuals';
 import {
@@ -322,8 +322,7 @@ export async function refreshSolarForecastForSite(
       }
 
       const todayMidnight = getSiteMidnight(now, site.timezone);
-      const windowStart = addDaysInSiteTimezone(todayMidnight, -1, site.timezone);
-      const windowEnd = addDaysInSiteTimezone(todayMidnight, 3, site.timezone);
+      const { start: windowStart, end: windowEnd } = openMeteoForecastWindow(now, site.timezone);
       const windowStartSec = Math.floor(windowStart.getTime() / 1000);
       const windowEndSec = Math.floor(windowEnd.getTime() / 1000);
 
