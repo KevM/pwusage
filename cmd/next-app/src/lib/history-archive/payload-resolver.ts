@@ -79,13 +79,15 @@ export async function resolveArchivedPayloads<T extends PointerColumns>(
   });
   if (byObject.size === 0) return rows;
 
+  if (!store) throw new ArchiveReadError('Day record is archived but no object store is configured');
+  const source = store;
   const out = [...rows];
   const fetches: Promise<void>[] = [];
   for (const [key, ranges] of byObject) {
     for (const group of coalesce(ranges)) {
       fetches.push(
         (async () => {
-          const bytes = await store!.getRange(key, group.offset, group.end - group.offset);
+          const bytes = await source.getRange(key, group.offset, group.end - group.offset);
           if (bytes.length !== group.end - group.offset) {
             throw new ArchiveReadError(`Short read from ${key}`);
           }

@@ -147,33 +147,33 @@ export class CompactHistoryStore implements HistorySnapshotStore {
     }
 
     async getLatestEnergyData(siteId:string,asOf=new Date()):Promise<LatestEnergySnapshot|null> {
-        const candidates=await this.latestEnergyCandidates(siteId,asOf);
-        const details=await this.withPayloads(candidates.flatMap(c=>'detail' in c?[c.detail]:[]));
-        let next=0;
-        for(const c of candidates) {
+        // Newest day first; the older day is only looked at (and verified) when the newer one yields nothing.
+        for(let index=0;index<2;index++) {
+            const c=await this.latestEnergyCandidate(siteId,asOf,index);
+            if(!c)return null;
             if('projected' in c)return c.projected;
-            const row=this.decodeSamples(details[next++]).findLast(r=>r.timestamp<=asOf);
+            const [detail]=await this.withPayloads([c.detail]);
+            const row=this.decodeSamples(detail).findLast(r=>r.timestamp<=asOf);
             if(row)return {timestamp:row.timestamp,batterySoc:row.battery_soc??null,batteryPower:row.battery_power,solarPower:row.solar_power,gridPower:row.grid_power,loadPower:row.load_power};
         }
         return null;
     }
-    /** Newest first: a projected sample answers outright; otherwise the day's row is decoded after the commit. */
-    private async latestEnergyCandidates(siteId:string,asOf:Date):Promise<({projected:LatestEnergySnapshot}|{detail:DetailArchiveRecord})[]> {
+    /** The `index`th newest day: a projected sample answers outright; otherwise its row is decoded after the commit. */
+    private async latestEnergyCandidate(siteId:string,asOf:Date,index:number):Promise<{projected:LatestEnergySnapshot}|{detail:DetailArchiveRecord}|null> {
         if(!siteId||!Number.isSafeInteger(+asOf))throw new Error('Invalid latest energy window');
         const client=await this.pool.connect();
         try {
             await beginTransaction(client,'ISOLATION LEVEL REPEATABLE READ READ ONLY');await client.query("SET LOCAL statement_timeout='15s'");
-            const archives=(await client.query<LatestArchiveRecord>(`SELECT ${latestColumns} FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start<=$2
-                AND ${HAS_SAMPLES_SQL()} ORDER BY day_start DESC LIMIT 2`,[siteId,asOf])).rows;
-            const candidates:({projected:LatestEnergySnapshot}|{detail:DetailArchiveRecord})[]=[];
-            for(const a of archives) {
+            const a=(await client.query<LatestArchiveRecord>(`SELECT ${latestColumns} FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start<=$2
+                AND ${HAS_SAMPLES_SQL()} ORDER BY day_start DESC LIMIT 1 OFFSET $3`,[siteId,asOf,index])).rows[0];
+            let candidate:{projected:LatestEnergySnapshot}|{detail:DetailArchiveRecord}|null=null;
+            if(a) {
                 const latest=verifyLatest(a);
-                if(latest.sample.timestamp<=+asOf){candidates.push({projected:projectedEnergy(latest.sample)});break;}
-                const detail=(await client.query<DetailArchiveRecord>(`SELECT ${detailColumns} FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start=$2`,[siteId,a.day_start])).rows[0];
-                candidates.push({detail});
+                if(latest.sample.timestamp<=+asOf)candidate={projected:projectedEnergy(latest.sample)};
+                else candidate={detail:(await client.query<DetailArchiveRecord>(`SELECT ${detailColumns} FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start=$2`,[siteId,a.day_start])).rows[0]};
             }
             await client.query('COMMIT');
-            return candidates;
+            return candidate;
         } catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
     }
 
@@ -219,37 +219,37 @@ export class CompactHistoryStore implements HistorySnapshotStore {
      * before the latest sample needs the day's payload.
      */
     async getLatestTimestamp(siteId:string,asOf=new Date()):Promise<Date|null> {
-        const candidates=await this.latestTimestampCandidates(siteId,asOf);
-        const details=await this.withPayloads(candidates.flatMap(c=>'detail' in c?[c.detail]:[]));
-        let next=0;
-        for(const c of candidates) {
+        // Newest day first; the older day is only looked at (and verified) when the newer one yields nothing.
+        for(let index=0;index<2;index++) {
+            const c=await this.latestTimestampCandidate(siteId,asOf,index);
+            if(!c)return null;
             if('latest' in c)return c.latest;
-            const found=this.decodeSamples(details[next++]).findLast(sample=>sample.timestamp<=asOf)?.timestamp;
+            const [detail]=await this.withPayloads([c.detail]);
+            const found=this.decodeSamples(detail).findLast(sample=>sample.timestamp<=asOf)?.timestamp;
             if(found)return found;
         }
         return null;
     }
-    private async latestTimestampCandidates(siteId:string,asOf:Date):Promise<({latest:Date}|{detail:DetailArchiveRecord})[]> {
+    private async latestTimestampCandidate(siteId:string,asOf:Date,index:number):Promise<{latest:Date}|{detail:DetailArchiveRecord}|null> {
         if(!siteId||!Number.isSafeInteger(+asOf)) throw new Error('Invalid site');
         const client=await this.pool.connect();
         try {
             await beginTransaction(client,'ISOLATION LEVEL REPEATABLE READ READ ONLY');
             await client.query("SET LOCAL statement_timeout='15s'");
             // The day containing asOf may have no sample at or before it yet; the previous day then has the latest.
-            const archives=(await client.query<{day_start:Date;day_end:Date;last_timestamp:Date|null;verified:boolean}>(`SELECT day_start,day_end,last_timestamp,
+            const archive=(await client.query<{day_start:Date;day_end:Date;last_timestamp:Date|null;verified:boolean}>(`SELECT day_start,day_end,last_timestamp,
                 CASE WHEN ${MODERN_METADATA_SQL()}
                     THEN public.verify_compact_day_metadata(site_id,day_start,false) ELSE false END AS verified
-                FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start<=$2 AND ${HAS_SAMPLES_SQL()} ORDER BY day_start DESC LIMIT 2`,[siteId,asOf])).rows;
-            const candidates:({latest:Date}|{detail:DetailArchiveRecord})[]=[];
-            for(const archive of archives) {
+                FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start<=$2 AND ${HAS_SAMPLES_SQL()} ORDER BY day_start DESC LIMIT 1 OFFSET $3`,[siteId,asOf,index])).rows[0];
+            let candidate:{latest:Date}|{detail:DetailArchiveRecord}|null=null;
+            if(archive) {
                 if(!archive.verified||!archive.last_timestamp) throw new Error('Day metadata mismatch');
-                if(archive.last_timestamp<=asOf){candidates.push({latest:new Date(archive.last_timestamp)});break;}
-                const a=(await client.query<DetailArchiveRecord>(`SELECT ${detailColumns} FROM "EnergyDayArchive"
-                    WHERE site_id=$1 AND day_start=$2`,[siteId,archive.day_start])).rows[0];
-                candidates.push({detail:a});
+                if(archive.last_timestamp<=asOf)candidate={latest:new Date(archive.last_timestamp)};
+                else candidate={detail:(await client.query<DetailArchiveRecord>(`SELECT ${detailColumns} FROM "EnergyDayArchive"
+                    WHERE site_id=$1 AND day_start=$2`,[siteId,archive.day_start])).rows[0]};
             }
             await client.query('COMMIT');
-            return candidates;
+            return candidate;
         } catch(error) {await client.query('ROLLBACK');throw error;} finally {client.release();}
     }
 

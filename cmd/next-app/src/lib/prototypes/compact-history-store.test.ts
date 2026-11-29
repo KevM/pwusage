@@ -729,6 +729,23 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             objects.failNext('getRange',new Error('r2 down'));
             await expect(storeWith(objects).readEnergyDays('site',day(0),day(3),null,10)).rejects.toThrow();
         });
+        it('lets the newest payload-decoded day answer a latest read without verifying the older day',async()=>{
+            await seed();
+            const objects=new MemoryObjectStore('test-bucket');
+            const mid=new Date(+day(1)+3600000*5);
+            const expected={energy:await store.getLatestEnergyData('site',mid),ts:await store.getLatestTimestamp('site',mid)};
+            await archive(objects,[day(0),day(1)]);
+            // Corrupt the older day's digests and drop its object: reading it would throw.
+            await pool.query(`UPDATE "EnergyDayArchive" SET latest_checksum=repeat('0',64),metadata_checksum=repeat('0',64) WHERE day_start=$1`,[day(0)]);
+            await pool.query(`UPDATE "EnergyDayArchive" SET archive_object='missing' WHERE day_start=$1`,[day(0)]);
+            const calls:string[]=[];
+            const real=objects.getRange.bind(objects);
+            objects.getRange=async(k,o,l)=>{calls.push(`${k}@${o}`);return real(k,o,l);};
+            const archived=storeWith(objects);
+            expect(await archived.getLatestEnergyData('site',mid)).toEqual(expected.energy);
+            expect(await archived.getLatestTimestamp('site',mid)).toEqual(expected.ts);
+            expect(calls).toHaveLength(2);
+        });
         it('does not hold a pooled connection while reading from the object store',async()=>{
             await seed();
             const objects=new MemoryObjectStore('test-bucket');

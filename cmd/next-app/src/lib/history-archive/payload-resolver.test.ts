@@ -52,14 +52,14 @@ describe('resolveArchivedPayloads', () => {
     expect(rows[0].payload).toBeNull();
   });
 
-  it('splits ranges separated by more than the coalesce gap', async () => {
+  it('merges a 4096-byte gap but splits a 4097-byte gap', async () => {
     const store = new MemoryObjectStore('b');
     const body = Buffer.alloc(20000, 7);
     await store.put('k', body);
     let calls = 0;
     const real = store.getRange.bind(store);
     store.getRange = async (...a) => { calls++; return real(...a); };
-    const rows = [pointerRow('b', 'k', body, 0, 10), pointerRow('b', 'k', body, 10 + 4096, 10), pointerRow('b', 'k', body, 15000, 10)];
+    const rows = [pointerRow('b', 'k', body, 0, 10), pointerRow('b', 'k', body, 10 + 4096, 10), pointerRow('b', 'k', body, 10 + 4096 + 10 + 4097, 10)];
     const out = await resolveArchivedPayloads(rows, store);
     expect(calls).toBe(2);
     expect(out.every((r) => r.payload?.length === 10)).toBe(true);
