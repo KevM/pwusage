@@ -15,6 +15,7 @@ final class DashboardCache {
         var sites: [MobileSite] = []
         var live: [String: Reading<MobileLiveResponse>] = [:]
         var bill: [String: Reading<MobileBillResponse>] = [:]
+        var serverBillSiteIDs: Set<String>?
     }
 
     private(set) var snapshot: Snapshot
@@ -34,6 +35,8 @@ final class DashboardCache {
         self.fileURL = fileURL
         snapshot = (try? Data(contentsOf: fileURL))
             .flatMap { try? JSONDecoder().decode(Snapshot.self, from: $0) } ?? Snapshot()
+        let serverBillIDs = snapshot.serverBillSiteIDs ?? []
+        snapshot.bill = snapshot.bill.filter { serverBillIDs.contains($0.key) || $0.value.response.revision != nil }
     }
 
     static func persistent(apiOrigin: URL) -> DashboardCache {
@@ -49,6 +52,7 @@ final class DashboardCache {
         let authorizedIDs = Set(sites.map(\.id))
         snapshot.live = snapshot.live.filter { authorizedIDs.contains($0.key) }
         snapshot.bill = snapshot.bill.filter { authorizedIDs.contains($0.key) }
+        snapshot.serverBillSiteIDs?.formIntersection(authorizedIDs)
         let selectedSiteWasRevoked = widgetSiteID.map { !authorizedIDs.contains($0) } ?? false
         // The App Group file can outlive an evicted private cache and its in-memory selection.
         if sites.isEmpty || selectedSiteWasRevoked { selectWidgetSite(nil) }
@@ -107,6 +111,7 @@ final class DashboardCache {
 
     func storeBill(_ response: MobileBillResponse, at date: Date) {
         guard snapshot.sites.contains(where: { $0.id == response.site.id }) else { return }
+        snapshot.serverBillSiteIDs = (snapshot.serverBillSiteIDs ?? []).union([response.site.id])
         snapshot.bill[response.site.id] = Reading(response: response, savedAt: date)
         persist()
     }

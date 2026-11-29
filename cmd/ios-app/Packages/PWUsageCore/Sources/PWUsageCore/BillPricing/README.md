@@ -2,7 +2,7 @@
 
 Everything that prices a bill or edits a rate plan without touching the UI:
 
-- **Pricing**: billing cycles, the rate period resolver, local bill assembly from energy flows, Bill
+- **Pricing**: billing cycles, the rate period resolver, shared pricing for Savings and Wasm, Bill
   Outlook projections and shifts, marginal cost and the next cheaper period.
 - **Rate plans**: the timeline cache, tariff timeline validation, drafts and their write requests,
   the rate plan history guide's walk-back, fixed comparison pairing and staging, Rate Plans polling
@@ -13,7 +13,7 @@ Everything that prices a bill or edits a rate plan without touching the UI:
 **App side**
 
 - `PWUsage/Models/Bill/`: presentation, copy, formatting and the observable editor and review models.
-- `PWUsage/State/Bill/`: `LocalBillBuilder` (reads the history store) and the bill shadow comparison.
+- `PWUsage/State/Home/DashboardCoordinator+Bill.swift`: fetches and caches the server bill.
 - `PWUsage/Networking/PWUsageAPI+Tariffs.swift` and `+RatePlanSelection.swift`: transport.
 - `PWUsage/Views/Bill/`: the screens.
 

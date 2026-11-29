@@ -260,7 +260,6 @@ extension DashboardCoordinator {
         guard let scope else { return }
         let generation = siteGeneration
         try? await ratePlanTimelines.save(timeline, etag: etag, scope: scope)
-        await repriceLocalBillIfTimelineChanged(timeline, scope: scope, generation: generation)
         guard !Task.isCancelled,
               siteGeneration == generation,
               tariffScope(siteID: selectedSiteID) == scope else { return }

@@ -75,7 +75,6 @@ final class PWUsageAppModel: ObservableObject {
     let solarCloudSync: SolarLayoutCloudSync
     let solarSessionCleanup: SolarSessionCleanup
     let coordinatorFactory: CoordinatorFactory
-    let shadowDedup = BillShadowDedupTracker()
     var coordinatorAuthSubscription: AnyCancellable?
     var sceneIsActive = false
 
@@ -122,7 +121,6 @@ final class PWUsageAppModel: ObservableObject {
         self.historyOnboarding = isDemo ? nil : historyOnboarding
         self.demoSolarHealth = isDemo ? demoSolarHealth : nil
         selectedTab = userDefaults.string(forKey: Self.selectedTabDefaultsKey).flatMap(AppTab.init(rawValue:)) ?? .home
-        let billPricingMode = BillPricingMode(configuration: configuration, defaults: userDefaults)
         self.coordinatorFactory = coordinatorFactory ?? Self.makeDefaultCoordinatorFactory(
             DefaultCoordinatorDependencies(
                 api: api,
@@ -131,9 +129,7 @@ final class PWUsageAppModel: ObservableObject {
                 forecastService: forecastService,
                 solarHistory: solarHistory,
                 solarRecords: solarRecords,
-                runner: runner,
-                billPricingMode: billPricingMode,
-                shadowDedup: shadowDedup
+                runner: runner
             )
         )
         var cleanup = sessionCleanup ?? SolarSessionCleanup(
