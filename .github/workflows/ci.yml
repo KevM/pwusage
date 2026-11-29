@@ -406,6 +406,39 @@ jobs:
           PRUNE_DB_URL=$(echo "$DEV_DATABASE_URL" | sed 's/:6543/:5432/')
           psql -X -v ON_ERROR_STOP=1 "$PRUNE_DB_URL" -f scripts/prune-dev-copy.sql
 
+      - name: Use Node.js (archive object copy)
+        uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: ./cmd/next-app/package-lock.json
+
+      - run: npm ci
+
+      # After the prune: the rows that survive point at prod-bucket objects. Copies
+      # those objects into the dev bucket, repoints the rows, then sweeps every dev
+      # key no Dev row references. Skipped (notice, exit 0) until the R2 secrets
+      # exist. See docs/dev-database-copy.md.
+      - name: Copy Archive Objects to Dev Bucket
+        env:
+          DEV_DATABASE_URL: ${{ secrets.DEV_DATABASE_URL }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_PROD_READ_ACCESS_KEY_ID: ${{ secrets.R2_PROD_READ_ACCESS_KEY_ID }}
+          R2_PROD_READ_SECRET_ACCESS_KEY: ${{ secrets.R2_PROD_READ_SECRET_ACCESS_KEY }}
+          R2_DEV_ACCESS_KEY_ID: ${{ secrets.R2_DEV_ACCESS_KEY_ID }}
+          R2_DEV_SECRET_ACCESS_KEY: ${{ secrets.R2_DEV_SECRET_ACCESS_KEY }}
+          R2_PROD_BUCKET: pwusage-history-prod
+          R2_DEV_BUCKET: pwusage-history-dev
+        run: |
+          if [ -z "$R2_ACCOUNT_ID" ] || [ -z "$R2_PROD_READ_ACCESS_KEY_ID" ] || [ -z "$R2_PROD_READ_SECRET_ACCESS_KEY" ] || [ -z "$R2_DEV_ACCESS_KEY_ID" ] || [ -z "$R2_DEV_SECRET_ACCESS_KEY" ]; then
+            echo "::notice::R2 secrets are not set; skipping the archive object copy (archiving not enabled yet)."
+            exit 0
+          fi
+          # Dev guard first, as in every dev-only step.
+          psql -X -v ON_ERROR_STOP=1 "$DEV_DATABASE_URL" -f scripts/assert-dev-database.sql
+          # The script's database is the dev one: it reads DATABASE_URL.
+          DATABASE_URL="$DEV_DATABASE_URL" npx tsx scripts/copy-dev-archive-objects.ts
+
   deploy-preview:
     name: Deploy to Vercel (Preview)
     needs: [test, build, verify-db, check-db-changes, build-pwusage-core-wasm]

@@ -237,6 +237,25 @@ describe.skipIf(!safeSocket)('dev-only SQL scripts against isolated PostgreSQL',
         expect((await readFile(join(work, 'dev-day-archive.csv'), 'utf8')).split('\n')[0] + '\n').toBe(ARCHIVE_HEADER);
     });
 
+    it('exports one site\'s day records for a half-open range with the hand-run month export', async () => {
+        await target!.query(`DELETE FROM public."EnergyDayArchive"; INSERT INTO public."Site" (id) VALUES ('s2');
+            INSERT INTO public."EnergyDayArchive" (site_id, day_start, day_end, sample_count) VALUES
+                ('s1', '2026-08-31 00:00:00+00', '2026-09-01 00:00:00+00', 288),
+                ('s1', '2026-09-01 00:00:00+00', '2026-09-02 00:00:00+00', 288),
+                ('s1', '2026-10-01 00:00:00+00', '2026-10-02 00:00:00+00', 288),
+                ('s2', '2026-09-01 00:00:00+00', '2026-09-02 00:00:00+00', 288);
+            INSERT INTO public."EnergyDaySummary" SELECT site_id, day_start, revision, 1, 1 FROM public."EnergyDayArchive";`);
+        const result = await run('psql', [targetUrl(), '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-v', 'site=s1', '-v', 'from=2026-09-01T00:00:00Z', '-v', 'to=2026-10-01T00:00:00Z',
+            '-f', script('scripts/export-dev-site-months.sql')], { cwd: work });
+        expect(result.stdout).toBe('');
+        const lines = async (file: string) => (await readFile(join(work, file), 'utf8')).trim().split('\n');
+        const archive = await lines('dev-day-archive.csv');
+        expect(archive[0] + '\n').toBe(ARCHIVE_HEADER);
+        // day_start prints in the session time zone, so match on the site and the instant.
+        expect(archive.slice(1).map((line) => `${line.split(',')[0]},${new Date(line.split(',')[1]).toISOString()}`)).toEqual(['s1,2026-09-01T00:00:00.000Z']);
+        expect((await lines('dev-day-summary.csv')).slice(1)).toHaveLength(1);
+    });
+
     it('loads day records and summaries, dropping whole days whose site or tariff was deleted before the dump', async () => {
         await target!.query(`${MARK_DEV} DELETE FROM public."EnergyDayArchive"; INSERT INTO public."Site" (id, last_live_refresh_at) VALUES ('s2', 600);`);
         await dayRecordFiles(
