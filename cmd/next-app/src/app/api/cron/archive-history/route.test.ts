@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { passMock } = vi.hoisted(() => ({ passMock: vi.fn() }));
+const { passMock, guardMock } = vi.hoisted(() => ({ passMock: vi.fn(), guardMock: vi.fn() }));
+vi.mock('@/lib/history-archive/bucket-guard', () => ({ assertBucketMatchesDatabase: guardMock }));
 vi.mock('@/lib/history-archive/run-archive-pass', () => ({ runArchivePass: passMock }));
 vi.mock('@/lib/db', () => ({ pool: {} }));
 
@@ -14,6 +15,7 @@ describe('archive-history cron', () => {
   beforeEach(() => {
     vi.unstubAllEnvs();
     vi.stubEnv('CRON_SECRET', 'secret');
+    guardMock.mockReset().mockResolvedValue(undefined);
     passMock.mockReset().mockResolvedValue({ swept: 0, monthsArchived: 1, stopped: 'done' });
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -46,6 +48,18 @@ describe('archive-history cron', () => {
     const res = await GET(req('Bearer secret') as never);
     expect(await res.json()).toMatchObject({ success: true, monthsArchived: 1, stopped: 'done' });
     expect(passMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ budgetMs: 40_000 }));
+  });
+
+  it('refuses to run when the bucket does not match the database', async () => {
+    vi.stubEnv('HISTORY_ARCHIVE_ENABLED', 'true');
+    vi.stubEnv('R2_ACCOUNT_ID', 'acct');
+    vi.stubEnv('R2_ACCESS_KEY_ID', 'id');
+    vi.stubEnv('R2_SECRET_ACCESS_KEY', 'sk');
+    vi.stubEnv('R2_HISTORY_BUCKET', 'bucket');
+    guardMock.mockRejectedValue(new Error('Refusing to run'));
+    const res = await GET(req('Bearer secret') as never);
+    expect(res.status).toBe(503);
+    expect(passMock).not.toHaveBeenCalled();
   });
 
   it('503 without leaking the error', async () => {

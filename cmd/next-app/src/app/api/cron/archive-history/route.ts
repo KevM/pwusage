@@ -7,6 +7,7 @@ export const maxDuration = 60;
 
 import { NextRequest, NextResponse } from 'next/server';
 import { pool } from '@/lib/db';
+import { assertBucketMatchesDatabase } from '@/lib/history-archive/bucket-guard';
 import { archiveKeyPrefix, archiveSiteAllowlist, historyArchiveEnabled, objectStoreFromEnv, yearRollupEnabled } from '@/lib/history-archive/config';
 import { defaultHealDeps } from '@/lib/history-archive/heal-before-archive';
 import { runArchivePass } from '@/lib/history-archive/run-archive-pass';
@@ -23,6 +24,7 @@ async function handleGET(request: NextRequest) {
   try {
     const objects = historyArchiveEnabled() ? objectStoreFromEnv() : null;
     if (!objects) return NextResponse.json({ success: true, stopped: 'disabled' });
+    await assertBucketMatchesDatabase(pool, objects, archiveKeyPrefix());
     logEvent('info', 'cron.archive-history.started');
     flushLogEvents();
     const siteIds = archiveSiteAllowlist();
