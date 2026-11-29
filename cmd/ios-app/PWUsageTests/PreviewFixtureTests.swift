@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 @testable import PWUsage
 import PWUsageCore
@@ -72,12 +71,12 @@ struct PreviewFixtureTests {
             clock: clock
         )
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("preview-test-\(UUID().uuidString)")
-        let recordsDir = tempDir.appendingPathComponent("records")
         let historyStore = SolarHistoryStore(directory: tempDir.appendingPathComponent("history"))
         let scope = SolarForecastSiteScope(accountScopeID: "preview-account", siteID: "preview-home")
-        let records = Self.makeSeededRecords(recordsDir: recordsDir, scope: scope, now: now)
+        let records = SolarPreviewSetup.records(scope: scope, directory: tempDir.appendingPathComponent("setup"))
         let api = DashboardPreviewAPI(mode: .normal)
-        let runner = SolarLayoutDetectionRunner(history: historyStore, records: records, api: api)
+        let localRecords = SolarLayoutRecordStore(directory: tempDir.appendingPathComponent("records"))
+        let runner = SolarLayoutDetectionRunner(history: historyStore, records: localRecords, api: api)
         let coordinator = DashboardCoordinator(
             siteID: "preview-home",
             api: api,
@@ -88,7 +87,7 @@ struct PreviewFixtureTests {
             forecastService: service,
             history: historyStore,
             records: records,
-            solarSetup: nil,
+            solarSetup: records,
             runner: runner
         )
         coordinator.scenePhaseChanged(isActive: true)
@@ -167,31 +166,5 @@ struct PreviewFixtureTests {
         #expect(try verdict(.laterWithoutForecast).notes == [.noForecast(usesHistory: false)])
         #expect(try verdict(.nowIsCheapest).choices.count == 1)
         #expect(try verdict(.threePeriods).rateBars.count >= 2)
-    }
-
-    private static func makeSeededRecords(
-        recordsDir: URL, scope: SolarForecastSiteScope, now: Date
-    ) -> SolarLayoutRecordStore {
-        try? FileManager.default.createDirectory(at: recordsDir, withIntermediateDirectories: true)
-        let location = SolarHomeLocation(latitude: 41.8781, longitude: -87.6298, source: .device)
-        let plane = DetectedSolarLayout.Plane(
-            azimuth: 180, tilt: 25, dcKwp: 6.0, effectiveKw: 5.5,
-            azimuthRange90: [170, 190], tiltRange90: [20, 30]
-        )
-        let detected = DetectedSolarLayout(
-            status: .detected, confidence: "high", reasons: [],
-            planes: [plane], acClipKw: nil, historyDays: 90, clearDays: 30,
-            firstDay: "2025-01-01", lastDay: "2025-04-01"
-        )
-        let record = SolarLayoutRecord(
-            location: location, locationSetAt: now, result: detected, detectedAt: now,
-            attemptedAt: now, detectorVersion: SolarLayoutDetector.version, resultLocation: location
-        )
-        let hash = SHA256.hash(data: Data("\(scope.accountScopeID)|\(scope.siteID)".utf8))
-            .map { String(format: "%02x", $0) }.joined()
-        if let data = try? JSONEncoder().encode(record) {
-            try? data.write(to: recordsDir.appendingPathComponent("\(hash).json"))
-        }
-        return SolarLayoutRecordStore(directory: recordsDir) { "preview-account" }
     }
 }

@@ -155,7 +155,8 @@ final class AutomaticForecastHarness {
         location: detectedLocation, layout: detectedLayout, reason: nil
     )
 
-    init(siteID: String = "site-a", seedDetected: Bool = true) async {
+    /// With `uploadConfirmed` the phone's own store is ignored, so only the server body can answer.
+    init(siteID: String = "site-a", seedDetected: Bool = true, uploadConfirmed: Bool = false) async {
         let clock = api.clock
         automatic = StubAutomaticProvider { clock.now() }
         history = SolarForecastHistory(file: InMemorySolarFile(), clock: clock)
@@ -173,7 +174,7 @@ final class AutomaticForecastHarness {
             api: setupAPI, cache: ServerSolarSystemCache(directory: tempDir.appendingPathComponent("ServerSolar")),
             legacy: records,
             environment: .init(
-                isUploadConfirmed: { _ in false }, activeAccountScopeID: { "account-a" },
+                isUploadConfirmed: { _ in uploadConfirmed }, activeAccountScopeID: { "account-a" },
                 calendar: Calendar(identifier: .gregorian), now: { clock.now() }
             )
         )
@@ -204,6 +205,11 @@ final class AutomaticForecastHarness {
     }
 
     /// Stands in for the server finishing its layout search: the next lookup reads it.
+    /// The server body the setup route answers with: a location, and a detected layout unless `pending`.
+    func serveSetup(pending: Bool = false) async throws {
+        await setupAPI.setNext(try SolarSetupFixture.fetch(withLayout: !pending, manual: false))
+    }
+
     func deliverDetectedLayout(siteID: String = "site-a") async throws {
         let scope = SolarForecastSiteScope(accountScopeID: "account-a", siteID: siteID)
         try await records.saveResult(Self.detectedResult, scope: scope, for: Self.detectedLocation, at: api.now)

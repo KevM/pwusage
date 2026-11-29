@@ -2,8 +2,6 @@ import CryptoKit
 import Foundation
 import PWUsageCore
 
-private final class DemoBundleToken {}
-
 /// Builds the demo's model: signed in on the sample home, answered by
 /// `DemoAPI`, with its own defaults suite, a temporary folder for the cache and
 /// solar stores, and a cloud sync with no transport. Nothing it touches is the
@@ -120,26 +118,14 @@ enum DemoSession {
             setup = Self.makeSetup(folder: folder, suiteName: suiteName)
         }
 
-        /// Reads the bundled `solar-system` body for the sample home; nothing here touches the network.
-        private static func makeSetup(folder: URL, suiteName: String) -> ServerSolarLayoutRecords {
+        /// The bundled `solar-system` body for the sample home, edited in memory: no network.
+        private static func makeSetup(folder: URL, suiteName _: String) -> ServerSolarLayoutRecords {
             let scope = SolarForecastSiteScope(
                 accountScopeID: DemoSession.accountScopeID, siteID: DemoFixtures.site.id)
-            var seed: [SolarForecastSiteScope: ServerSolarSystemCache.Entry] = [:]
-            let url = Bundle(for: DemoBundleToken.self).url(forResource: "demo-solar-system", withExtension: "json")
-            if let url, let data = try? Data(contentsOf: url),
-               (try? MobileContractDecoder.make().decode(ServerSolarSystem.self, from: data)) != nil {
-                seed[scope] = .init(body: data, etag: nil, fetchedAt: Date())
-            }
-            return ServerSolarLayoutRecords(
-                api: nil,
-                cache: ServerSolarSystemCache(
-                    directory: folder.appendingPathComponent("ServerSolarSystem"), seed: seed),
-                legacy: nil,
-                environment: .init(
-                    isUploadConfirmed: { _ in true }, activeAccountScopeID: { DemoSession.accountScopeID },
-                    calendar: .current, now: Date.init
-                )
-            )
+            let api = DemoSolarSetupAPI()
+            return DemoSolarSetup.records(
+                seed: DemoSolarSetupAPI.bundledData(), scope: scope,
+                directory: folder.appendingPathComponent("ServerSolarSystem"), api: api)
         }
 
         private static func seedDemoRecord(in directory: URL) {

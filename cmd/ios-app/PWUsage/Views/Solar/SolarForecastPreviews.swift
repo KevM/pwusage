@@ -1,5 +1,4 @@
 #if DEBUG
-    import CryptoKit
     import Foundation
     import PWUsageCore
     import SwiftUI
@@ -141,6 +140,29 @@
         }
     }
 
+    /// A Chicago home with a detected 6 kW south plane, as the server would describe it.
+    enum SolarPreviewSetup {
+        static func records(scope: SolarForecastSiteScope, directory: URL) -> ServerSolarLayoutRecords {
+            let data = DemoSolarSetup.bundledData { body in
+                var layout = body["solarLayout"] as? [String: Any] ?? [:]
+                for (key, value) in [("latitude", 41.88), ("longitude", -87.63),
+                                     ("resultLatitude", 41.88), ("resultLongitude", -87.63)] {
+                    layout[key] = value
+                }
+                var result = layout["result"] as? [String: Any] ?? [:]
+                result["planes"] = [[
+                    "azimuth": 180, "tilt": 25, "dcKwp": 6.0, "effectiveKw": 5.5,
+                    "azimuthRange90": [170, 190], "tiltRange90": [20, 30]
+                ]]
+                layout["result"] = result
+                layout["manualLayout"] = NSNull()
+                layout["manualSetAt"] = NSNull()
+                body["solarLayout"] = layout
+            }
+            return DemoSolarSetup.records(seed: data, scope: scope, directory: directory, api: nil)
+        }
+    }
+
     @MainActor
     private func makePreviewCoordinator(mode: ForecastPreviewMode, now: Date) -> DashboardCoordinator {
         let api = DashboardPreviewAPI(mode: .normal)
@@ -150,32 +172,13 @@
             history: SolarForecastHistory(file: MemorySolarForecastFile())
         )
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("preview-\(UUID().uuidString)")
-        let recordsDir = tempDir.appendingPathComponent("records")
-        try? FileManager.default.createDirectory(at: recordsDir, withIntermediateDirectories: true)
         let historyStore = SolarHistoryStore(directory: tempDir.appendingPathComponent("history"))
         let scope = SolarForecastSiteScope(accountScopeID: "preview-account", siteID: "preview-home")
-        let location = SolarHomeLocation(latitude: 41.8781, longitude: -87.6298, source: .device)
-        let plane = DetectedSolarLayout.Plane(
-            azimuth: 180, tilt: 25, dcKwp: 6.0, effectiveKw: 5.5, azimuthRange90: [170, 190], tiltRange90: [20, 30]
-        )
-        let detected = DetectedSolarLayout(
-            status: .detected, confidence: "high", reasons: [], planes: [plane], acClipKw: nil,
-            historyDays: 90, clearDays: 30, firstDay: "2025-01-01", lastDay: "2025-04-01"
-        )
-        let record = SolarLayoutRecord(
-            location: location, locationSetAt: now, result: detected, detectedAt: now,
-            attemptedAt: now, detectorVersion: SolarLayoutDetector.version, resultLocation: location
-        )
-        let hash = SHA256.hash(data: Data("\(scope.accountScopeID)|\(scope.siteID)".utf8))
-            .map { String(format: "%02x", $0) }.joined()
-        if let data = try? JSONEncoder().encode(record) {
-            try? data.write(to: recordsDir.appendingPathComponent("\(hash).json"))
-        }
-        let records = SolarLayoutRecordStore(directory: recordsDir) { "preview-account" }
+        let records = SolarPreviewSetup.records(scope: scope, directory: tempDir.appendingPathComponent("setup"))
         return DashboardCoordinator(
             siteID: "preview-home", api: api, planningAPI: PreviewPlanningAPI(mode: mode, now: now),
             accountScopeID: "preview-account", now: { now }, timerInterval: nil,
-            forecastService: service, history: historyStore, records: records, solarSetup: nil
+            forecastService: service, history: historyStore, records: records, solarSetup: records
         )
     }
 

@@ -57,7 +57,25 @@ struct ServerSolarSetupCoordinatorTests {
         #expect(await harness.setupAPI.calls.filter { $0 == "fetch" }.count == 2)
     }
 
-    @Test("The demo reads its bundled fixture and never reaches a network")
+    @Test("A layout only the server body holds shows as detected, with no local fallback")
+    func serverBodyAloneYieldsDetectedLayout() async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false, uploadConfirmed: true)
+        await harness.coordinator.loadTimingDetailAppeared()
+        #expect(harness.coordinator.solarForecastSource == nil)
+        try await harness.serveSetup()
+        harness.coordinator.invalidateSolarLayout()
+        await harness.coordinator.loadTimingDetailAppeared()
+
+        guard case .enabled(_, let layout?, _) = harness.coordinator.solarLayoutStatus else {
+            Issue.record("Expected a layout from the server body")
+            return
+        }
+        #expect(!layout.planes.isEmpty)
+        #expect(harness.coordinator.solarForecastSource == .openMeteo)
+        #expect(try await harness.records.record(scope: scope) == nil)
+    }
+
+    @Test("The demo reads its bundled fixture and saves edits in memory, with no network")
     func demoReadsFixtureWithoutNetwork() async throws {
         let suiteName = "pwusage.demo.tests.\(UUID().uuidString)"
         let model = DemoSession.makeModel(suiteName: suiteName)
@@ -69,10 +87,15 @@ struct ServerSolarSetupCoordinatorTests {
         #expect(record.location == SolarHomeLocation(latitude: 37.77, longitude: -122.42, source: .device))
         #expect(record.result?.planes.count == 2)
         #expect(record.manualLayout?.systems.first?.faces.count == 2)
-        // With no API the adapter cannot refresh; writes are refused rather than sent anywhere.
-        await #expect(throws: ServerSolarLayoutRecordsError.unavailable) {
-            try await model.solarSetup.setManualLayout(nil, scope: demoScope)
-        }
+        // The demo's own offline API takes writes; nothing real is reached.
+        let layout = DemoSolarHealth.manualLayout
+        try await model.solarSetup.setManualLayout(layout, scope: demoScope)
+        #expect(try await model.solarSetup.record(scope: demoScope)?.manualLayout?.systems.count == 1)
+        try await model.solarSetup.setManualLayout(nil, scope: demoScope)
+        #expect(try await model.solarSetup.record(scope: demoScope)?.manualLayout == nil)
+        let moved = SolarHomeLocation(latitude: 40.7128, longitude: -74.0060, source: .map)
+        try await model.solarSetup.setLocation(moved, scope: demoScope)
+        #expect(try await model.solarSetup.record(scope: demoScope)?.location?.latitude == 40.71)
     }
 
     @Test("Signing out clears the server cache")

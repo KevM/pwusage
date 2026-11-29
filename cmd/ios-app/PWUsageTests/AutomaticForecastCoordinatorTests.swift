@@ -185,8 +185,8 @@ struct AutomaticForecastCoordinatorTests {
 
     @Test("Restoring history availability picks up the layout the server found")
     func restoringHistoryAvailabilityReadsServerLayout() async throws {
-        let harness = await AutomaticForecastHarness(seedDetected: false)
-        try await harness.setPending()
+        let harness = await AutomaticForecastHarness(seedDetected: false, uploadConfirmed: true)
+        try await harness.serveSetup(pending: true)
         harness.api.historyResponse = .disabled
         let scope = SolarForecastSiteScope(accountScopeID: "account-a", siteID: "site-a")
         _ = try await harness.historyStore.sync(scope: scope, api: harness.api, now: harness.api.now)
@@ -195,14 +195,14 @@ struct AutomaticForecastCoordinatorTests {
         #expect(harness.coordinator.solarLayoutStatus == .disabled)
         #expect(!harness.coordinator.historyEnabled)
 
-        try await harness.deliverDetectedLayout()
+        try await harness.serveSetup()
         harness.api.historyResponse = .enabled(timeZone: .gmt, days: [], nextFrom: nil)
         harness.coordinator.invalidateSolarLayout()
         await harness.coordinator.refreshSolarForecast(manual: true)
 
         try await eventually {
-            harness.coordinator.solarLayoutStatus == AutomaticForecastHarness.detectedResponse
-                && harness.coordinator.solarForecastSource == .openMeteo
+            guard case .enabled(_, let layout?, _) = harness.coordinator.solarLayoutStatus else { return false }
+            return !layout.planes.isEmpty && harness.coordinator.solarForecastSource == .openMeteo
         }
     }
 }
