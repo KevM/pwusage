@@ -128,3 +128,9 @@ it('keeps errors uncacheable', async () => {
   mocks.site.mockResolvedValue(null);
   expect((await get()).status).toBe(404);
 });
+
+it('serves a GET with no Origin header (iOS request shape)', async () => {
+  const res = await get('', { Accept: 'application/json' });
+  expect(res.status).toBe(200);
+  expect(res.headers.get('ETag')).toBeTruthy();
+});

@@ -57,6 +57,8 @@ vi.mock('@/lib/tariff-timeline-repo', () => ({
 
 import { DELETE, PUT } from './route';
 
+const ctx = { params: Promise.resolve({ id: 's1' }) };
+
 const pendingLayout = () => ({
   siteId: 's1',
   latitude: 45.52,
@@ -150,5 +152,57 @@ describe('/api/site/[id]/solar-layout/location', () => {
     const res = await DELETE(req, { params: Promise.resolve({ id: 's1' }) });
     expect(res.status).toBe(200);
     expect(mocks.clearLocation).toHaveBeenCalledWith('s1');
+  });
+
+  it('sends an ETag on PUT and DELETE responses', async () => {
+    const put = await PUT(
+      new NextRequest('http://localhost/api/site/s1/solar-layout/location', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ latitude: 45.52, longitude: -122.68, source: 'searched' }),
+      }),
+      ctx,
+    );
+    expect(put.headers.get('ETag')).toMatch(/^W\/"[0-9a-f]{32}"$/);
+
+    const del = await DELETE(new NextRequest('http://localhost/api/site/s1/solar-layout/location', { method: 'DELETE' }), ctx);
+    expect(del.headers.get('ETag')).toMatch(/^W\/"[0-9a-f]{32}"$/);
+  });
+
+  describe('iOS request shape (real cross-origin check)', () => {
+    beforeEach(async () => {
+      const actual = await vi.importActual<typeof import('@/lib/request-security')>('@/lib/request-security');
+      mocks.isCrossOriginRequest.mockImplementation(actual.isCrossOriginRequest);
+    });
+
+    it('accepts PUT with a JSON body and no Origin header', async () => {
+      const res = await PUT(
+        new NextRequest('http://localhost/api/site/s1/solar-layout/location', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ latitude: 45.52, longitude: -122.68, source: 'device' }),
+        }),
+        ctx,
+      );
+      expect(res.status).not.toBe(403);
+      expect(res.status).toBe(200);
+    });
+
+    it('accepts DELETE with no Origin header', async () => {
+      const res = await DELETE(new NextRequest('http://localhost/api/site/s1/solar-layout/location', { method: 'DELETE' }), ctx);
+      expect(res.status).toBe(200);
+    });
+
+    it('still rejects a cross-origin PUT', async () => {
+      const res = await PUT(
+        new NextRequest('http://localhost/api/site/s1/solar-layout/location', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
+          body: '{}',
+        }),
+        ctx,
+      );
+      expect(res.status).toBe(403);
+    });
   });
 });

@@ -12,13 +12,15 @@ import {
   validateCoordinates,
   validateLocationSource,
 } from '@/lib/solar-layout-repo';
-import { loadSolarSystemBody } from '@/lib/solar-system-body';
+import { loadSolarSystemBody, solarSystemEtag, type SolarSystemBody } from '@/lib/solar-system-body';
 import { TariffTimelineRepo } from '@/lib/tariff-timeline-repo';
 
 export const dynamic = 'force-dynamic';
 
-const json = (body: unknown, status = 200) =>
-  NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store, max-age=0', ...headers } });
+
+const jsonBody = (body: SolarSystemBody) => json(body, 200, { ETag: solarSystemEtag(body) });
 
 export function PUT(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   return observeRoute('/api/site/[id]/solar-layout/location', async () => {
@@ -78,7 +80,7 @@ export function PUT(req: NextRequest, context: { params: Promise<{ id: string }>
       }
       const body = await loadSolarSystemBody(site, { solarLayout, onboarding });
 
-      return json(body, 200);
+      return jsonBody(body);
     } catch (error) {
       if (error instanceof SolarLayoutValidationError) {
         return json({ error: error.message }, 400);
@@ -105,6 +107,6 @@ export function DELETE(req: NextRequest, context: { params: Promise<{ id: string
     }
 
     const solarLayout = await new SolarLayoutRepo().clearLocation(siteId);
-    return json(await loadSolarSystemBody(site, { solarLayout }), 200);
+    return jsonBody(await loadSolarSystemBody(site, { solarLayout }));
   })(req);
 }

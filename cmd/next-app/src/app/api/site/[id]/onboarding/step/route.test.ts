@@ -69,4 +69,23 @@ describe('/api/site/[id]/onboarding/step', () => {
     expect(json.outcome).toBe('advanced');
     expect(json.presentation).toBeDefined();
   });
+
+  describe('iOS request shape (real cross-origin check)', () => {
+    beforeEach(async () => {
+      const actual = await vi.importActual<typeof import('@/lib/request-security')>('@/lib/request-security');
+      mocks.isCrossOriginRequest.mockImplementation(actual.isCrossOriginRequest);
+    });
+
+    it('accepts POST with a JSON body and no Origin header', async () => {
+      mocks.runOnboardingStepForSite.mockResolvedValue({ outcome: 'advanced', onboarding: null, layout: null });
+      const req = new NextRequest('http://localhost/api/site/s1/onboarding/step', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      const res = await POST(req, { params: Promise.resolve({ id: 's1' }) });
+      expect(res.status).not.toBe(403);
+      expect(res.status).toBe(200);
+    });
+  });
 });

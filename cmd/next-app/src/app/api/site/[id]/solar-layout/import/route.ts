@@ -10,17 +10,18 @@ import {
   SolarLayoutValidationError,
   validateSolarSetupUpload,
 } from '@/lib/solar-layout-repo';
-import { loadSolarSystemBody } from '@/lib/solar-system-body';
+import { loadSolarSystemBody, solarSystemEtag } from '@/lib/solar-system-body';
 
 export const dynamic = 'force-dynamic';
 
-const json = (body: unknown, status = 200) =>
-  NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store, max-age=0', ...headers } });
 
 /**
- * One-time upload of the phone's on-device solar setup. It always starts server
- * onboarding, even when nothing applies, so a phone-only site onboards with the
- * app closed.
+ * One-time upload of the phone's on-device solar setup. Each group is validated
+ * on its own: an invalid group is reported in `rejected` and the rest still
+ * applies. It always starts server onboarding, even when nothing applies, so a
+ * phone-only site onboards with the app closed.
  */
 export function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   return observeRoute('/api/site/[id]/solar-layout/import', async () => {
@@ -46,24 +47,34 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
     }
 
     try {
-      const upload = validateSolarSetupUpload(body);
+      const { upload, rejected } = validateSolarSetupUpload(body);
 
       const site = await new SiteRepo().getSite(siteId);
       if (!site) {
         return json({ error: 'Site not found' }, 404);
       }
 
-      const { row, applied } = await new SolarLayoutRepo().importSetup(siteId, upload);
+      const hasGroups =
+        upload.location !== undefined || upload.manualLayout !== undefined || upload.result !== undefined;
+      const imported = hasGroups ? await new SolarLayoutRepo().importSetup(siteId, upload) : undefined;
+      const applied = imported?.applied ?? { location: false, manualLayout: false, result: false };
+
       const onboardingRepo = new HistoryOnboardingRepo();
       if (applied.location) {
         await onboardingRepo.reactivateForLocationChange(siteId, { layoutCleared: false });
       }
-      const onboarding = site.timezone
-        ? await onboardingRepo.ensureActive(siteId, formatSiteDate(new Date(), site.timezone))
-        : undefined;
+      let onboarding;
+      if (site.timezone) {
+        onboarding = await onboardingRepo.ensureActive(siteId, formatSiteDate(new Date(), site.timezone));
+      } else {
+        console.warn(`Solar setup import for site ${siteId}: no timezone, onboarding not activated`);
+      }
 
-      const systemBody = await loadSolarSystemBody(site, { solarLayout: row, onboarding });
-      return json({ ...systemBody, applied }, 200);
+      const systemBody = await loadSolarSystemBody(site, {
+        ...(imported ? { solarLayout: imported.row } : {}),
+        onboarding,
+      });
+      return json({ ...systemBody, applied, rejected }, 200, { ETag: solarSystemEtag(systemBody) });
     } catch (error) {
       if (error instanceof SolarLayoutValidationError) {
         return json({ error: error.message }, 400);
