@@ -139,3 +139,27 @@ slot rounding and the effective-dated tariff timeline. The Solar Health bridge
 accepts the shared layout, history samples and historical precipitation flags.
 See [Harrison parity evidence](../../task.md#harrison-matched-input-replay) for
 the initial Dev comparison.
+
+
+## Solar analysis snapshots
+
+`GET /api/site/[id]/solar-analysis` authorizes the site member and returns the
+last stored Solar Health, Savings and Payback result, or a null snapshot while
+the first refresh is pending. The response carries the original computation
+time, history span, weather coverage, and missing prerequisites. A read renews
+site demand at most once an hour. Interactive requests never load archive
+payloads or call Open-Meteo.
+
+The `solar-analysis-trigger` database schedule calls the authenticated cron
+every ten minutes when a requested site is due. Each invocation claims one
+site with a bounded lease. The worker checks the archive revisions and status,
+site-local day, site billing settings, rate plans, repricing status, battery
+metadata, System Costs, and location and layout. Model changes bump
+`MODEL_VERSION`. The worker compares the inputs again before publishing and
+rejects a write from an expired or replaced lease. An unchanged revision
+preserves the original result and computation time.
+
+Settled history reads reuse the archive cache. Historical precipitation covers
+the model's dates through seven days ago and extends by one missing range per
+refresh. Weather failures retain the matching cached range and retry after
+15 minutes. This worker makes no operational forecast requests.
