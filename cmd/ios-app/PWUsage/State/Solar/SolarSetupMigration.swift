@@ -74,9 +74,14 @@ actor SolarSetupMigration {
             log(imported.result.rejected, siteID: scope.siteID)
             do {
                 try await setup.adopt(imported.data, etag: imported.etag, scope: scope)
+            } catch is CancellationError {
+                // The account changed meanwhile: nothing may be recorded for it.
+                return false
             } catch {
-                // The server has the setup; the next refresh brings its copy to the phone.
+                // Unmarked, so the phone's own record stays the truth and the next activation sends again
+                // (the server's import is idempotent).
                 Self.logger.error("Could not keep the imported solar setup for site \(scope.siteID, privacy: .private)")
+                return true
             }
             await markDone(scope)
             return true
@@ -84,6 +89,8 @@ actor SolarSetupMigration {
             Self.logger.error(
                 "The server refused the solar setup import for site \(scope.siteID, privacy: .private): \(status)")
             await markDone(scope)
+            // The phone's record no longer counts, so show whatever the server holds instead of nothing.
+            _ = try? await setup.refresh(scope: scope)
             return true
         } catch PWUsageAPIError.signInRequired, is CancellationError, is URLError {
             return false
@@ -101,14 +108,17 @@ actor SolarSetupMigration {
         }
     }
 
-    /// Reasons only: nothing the server rejected is logged with its value.
+    /// Group names and the server's validation reasons, which carry no user values; never coordinates.
     private func log(_ rejected: ServerSolarImport.Rejected, siteID: String) {
         for (group, reason) in [
             ("location", rejected.location), ("manualLayout", rejected.manualLayout), ("result", rejected.result)
         ] {
             guard let reason else { continue }
             Self.logger.notice(
-                "Solar setup import for site \(siteID, privacy: .private) rejected \(group): \(reason)")
+                """
+                Solar setup import for site \(siteID, privacy: .private) rejected \(group, privacy: .public): \
+                \(reason, privacy: .public)
+                """)
         }
     }
 }

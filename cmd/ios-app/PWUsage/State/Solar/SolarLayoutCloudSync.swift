@@ -11,8 +11,7 @@ protocol SolarLayoutSyncing: AnyObject, Sendable {
 /// source of truth this never uploads: it fetches once so the phone can send what iCloud held to the
 /// server (`SolarSetupMigration`), and applies what it fetches to the local record store.
 ///
-/// It separates three identities. It separates three
-/// identities: the persisted account scope, the in-process session authority, and the
+/// It separates three identities: the persisted account scope, the in-process session authority, and the
 /// engine token of one CloudKit attempt. Every continuation after a suspension proves
 /// ownership through `owns(_:)` or `session(owning:)` before it mutates anything.
 /// See docs/plans/2026-11-01-solar-cloud-lifecycle-spec.md.
@@ -23,14 +22,14 @@ actor SolarLayoutCloudSync: SolarLayoutSyncing {
 
     private enum Phase {
         case inactive
-        /// Binding the record store and recovering unsynced saves; joiners wait.
+        /// Binding the record store; joiners wait.
         case activating(SolarCloudSession, Task<Void, Never>)
         case active(SolarCloudSession)
         case ending(Task<Void, any Error>)
         case cleanupFailed
     }
 
-    /// Engine states within an active session. `offline` is authorized and keeps pending work.
+    /// Engine states within an active session. `offline` is authorized but not attached to CloudKit.
     private enum Engine {
         case offline
         case starting(SolarCloudEngineToken)
@@ -122,7 +121,7 @@ actor SolarLayoutCloudSync: SolarLayoutSyncing {
         }
     }
 
-    /// Publishes `.active` only after the store is bound, then recovers unsynced saves.
+    /// Publishes `.active` only after the store is bound.
     private func bind(_ session: SolarCloudSession) async {
         await store.bind(session, to: self)
         guard session.isValid, case .activating(let current, _) = phase, current === session else { return }
@@ -190,8 +189,9 @@ actor SolarLayoutCloudSync: SolarLayoutSyncing {
     }
 
     /// Returns once the first iCloud fetch has finished or failed, at once when there is no iCloud
-    /// transport or it already did, and after `initialFetchTimeout` whatever the engine is doing,
-    /// so a stalled fetch never holds back the upload of what the phone already has.
+    /// transport or it already did, and after `initialFetchTimeout` whatever the engine is doing.
+    /// A timeout or an early engine release (no iCloud account, sign-out) counts as finished, so a
+    /// stalled iCloud read uploads only the record the phone already has.
     func awaitInitialFetch() async {
         guard transport != nil, initialFetch == .pending else { return }
         let id = UUID()
@@ -225,7 +225,7 @@ actor SolarLayoutCloudSync: SolarLayoutSyncing {
         waiters.values.forEach { $0.resume() }
     }
 
-    /// Ends the current CloudKit attempt only. The session and its pending changes remain.
+    /// Ends the current CloudKit attempt only. The session remains.
     func stopEngine() {
         guard let token = engine.token else { return }
         releaseEngine(token)

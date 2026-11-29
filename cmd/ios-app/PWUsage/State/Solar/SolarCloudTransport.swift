@@ -6,7 +6,7 @@ import Foundation
 protocol SolarCloudEngine: AnyObject, Sendable {
     func fetchChanges() async throws
     /// CloudKit documents cancellation as asynchronous: operations already in flight,
-    /// including submitted uploads, may still finish after this returns. Callers never
+    /// may still finish after this returns. Callers never
     /// treat it as transport quiescence; local tokens fence everything it may deliver.
     func cancelOperations() async
 }

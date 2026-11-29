@@ -35,14 +35,12 @@ struct SolarSetupMigrationTests {
         SolarForecastSiteScope(accountScopeID: account, siteID: site)
     }
 
-    private func rig(
-        answer: Result<SolarSetupImport, any Error>? = nil, cloud: FakeInitialFetch = FakeInitialFetch()
-    ) throws -> Rig {
+    private func rig(active: String? = "acct", cloud: FakeInitialFetch = FakeInitialFetch()) throws -> Rig {
         let api = FakeSolarSetupAPI(next: .notModified)
         let records = SolarLayoutRecordStore(directory: folder.appendingPathComponent("records")) { nil }
         let ledger = SolarSetupUploadLedger(fileURL: folder.appendingPathComponent("ledger.json"))
         let environment = ServerSolarLayoutRecords.Environment(
-            isUploadConfirmed: { await ledger.isUploaded($0) }, activeAccountScopeID: { "acct" },
+            isUploadConfirmed: { await ledger.isUploaded($0) }, activeAccountScopeID: { active },
             calendar: Calendar(identifier: .gregorian), now: Date.init
         )
         let setup = ServerSolarLayoutRecords(
@@ -57,7 +55,7 @@ struct SolarSetupMigrationTests {
     }
 
     /// The shared solar-system fixture with the import's `applied` and `rejected` added.
-    private func importAnswer(rejectedManual: String? = nil) throws -> SolarSetupImport {
+    private func importAnswer(rejectedManual: String? = nil, garbage: Bool = false) throws -> SolarSetupImport {
         let url = try #require(Bundle(for: SolarFixtureAnchor.self)
             .url(forResource: "server-solar-system", withExtension: "json"))
         var root = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
@@ -65,7 +63,7 @@ struct SolarSetupMigrationTests {
         root["rejected"] = rejectedManual.map { ["manualLayout": $0] } ?? [:]
         let data = try JSONSerialization.data(withJSONObject: root)
         let result = try MobileContractDecoder.make().decode(ServerSolarImport.self, from: data)
-        return SolarSetupImport(result: result, data: data, etag: "\"i1\"")
+        return SolarSetupImport(result: result, data: garbage ? Data("{}".utf8) : data, etag: "\"i1\"")
     }
 
     @Test("Each site uploads once; a second run sends nothing")
@@ -175,12 +173,16 @@ struct SolarSetupMigrationTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let rig = try rig()
         await rig.api.setImportAnswer(.failure(PWUsageAPIError.requestRejected(statusCode: 422, message: "no")))
+        await rig.api.setNext(try SolarSetupFixture.fetch())
 
         await rig.migration.run(accountScopeID: account, siteIDs: ["s1"])
         await rig.migration.run(accountScopeID: account, siteIDs: ["s1"])
 
         #expect(await rig.api.imports.count == 1)
         #expect(await rig.ledger.isUploaded(scope("s1")))
+        // The server's state was fetched, so the phone shows it rather than nothing.
+        #expect(await rig.api.calls.contains("fetch"))
+        #expect(try await rig.setup.record(scope: scope("s1"))?.location?.latitude == 37.77)
     }
 
     @Test("After the upload the record is the server's, not the phone's")
@@ -195,6 +197,49 @@ struct SolarSetupMigrationTests {
 
         let adopted = try #require(await rig.setup.record(scope: scope("s1")))
         #expect(adopted.location?.latitude == 37.77)
+    }
+
+    @Test("A response that cannot be kept leaves the site unmarked and the phone's record readable")
+    func undecodableBodyLeavesSiteUnmarked() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let rig = try rig()
+        await rig.api.setImportAnswer(.success(try importAnswer(garbage: true)))
+        try await rig.records.setLocation(phoneHome, scope: scope("s1"))
+
+        await rig.migration.run(accountScopeID: account, siteIDs: ["s1"])
+
+        #expect(await rig.ledger.isUploaded(scope("s1")) == false)
+        #expect(try await rig.setup.record(scope: scope("s1"))?.location?.latitude == 43.39)
+    }
+
+    @Test("An account that is no longer active stops the run and writes nothing to the ledger")
+    func inactiveAccountLeavesLedgerUntouched() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let rig = try rig(active: nil)
+        await rig.api.setImportAnswer(.success(try importAnswer()))
+
+        await rig.migration.run(accountScopeID: account, siteIDs: ["s1", "s2"])
+
+        #expect(await rig.api.imports.count == 1)
+        #expect(await rig.ledger.isUploaded(scope("s1")) == false)
+        #expect(await rig.ledger.isUploaded(scope("s2")) == false)
+    }
+
+    @Test("Cancelling after the first site stops before the second")
+    func cancelBetweenSitesStops() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let rig = try rig()
+        await rig.api.setImportAnswer(.success(try importAnswer()))
+        let box = TaskBox()
+        await rig.api.setAfterImport { box.cancel() }
+        let migration = rig.migration
+        let account = account
+
+        let task = Task { await migration.run(accountScopeID: account, siteIDs: ["s1", "s2"]) }
+        box.set(task)
+        await task.value
+
+        #expect(await rig.api.imports.map(\.siteID) == ["s1"])
     }
 
     @Test("A cancelled run stops before the next site")
@@ -232,6 +277,26 @@ struct SolarSetupMigrationTests {
         await gate.open()
         await first.value
         #expect(await rig.api.imports.count == 1)
+    }
+}
+
+private final class TaskBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var task: Task<Void, Never>?
+    private var cancelled = false
+
+    func set(_ task: Task<Void, Never>) {
+        lock.withLock {
+            self.task = task
+            if cancelled { task.cancel() }
+        }
+    }
+
+    func cancel() {
+        lock.withLock {
+            cancelled = true
+            task?.cancel()
+        }
     }
 }
 

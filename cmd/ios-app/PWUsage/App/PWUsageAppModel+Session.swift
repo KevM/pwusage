@@ -78,8 +78,8 @@ extension PWUsageAppModel {
         solarCloudSession = nil
         solarCloudStartup?.cancel()
         solarCloudStartup = nil
+        // Kept, so the next account's run starts only once this one has stopped.
         solarMigrationTask?.cancel()
-        solarMigrationTask = nil
         siteInstallGeneration += 1
         sessionVerified = false
         cache?.clear()

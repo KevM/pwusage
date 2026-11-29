@@ -18,6 +18,8 @@ actor FakeSolarSetupAPI: SolarSetupAPI {
     /// What the import answers; it fails like an unreachable server until a test scripts it.
     var importAnswer: Result<SolarSetupImport, any Error> = .failure(PWUsageAPIError.invalidResponse)
     private(set) var imports: [(siteID: String, upload: SolarSetupUpload)] = []
+    /// Runs after each import is recorded, before it answers.
+    var afterImport: (@Sendable () -> Void)?
 
     init(next: SolarSystemFetch) { self.next = next }
 
@@ -50,8 +52,11 @@ actor FakeSolarSetupAPI: SolarSetupAPI {
 
     func importSolarSetup(_ upload: SolarSetupUpload, siteID: String) async throws -> SolarSetupImport {
         imports.append((siteID, upload))
+        afterImport?()
         return try importAnswer.get()
     }
+
+    func setAfterImport(_ hook: (@Sendable () -> Void)?) { afterImport = hook }
 
     func setImportAnswer(_ answer: Result<SolarSetupImport, any Error>) { importAnswer = answer }
 
