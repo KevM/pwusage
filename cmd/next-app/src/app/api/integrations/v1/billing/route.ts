@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { authenticateGrantToken } from '@/lib/oauth/oauth-repo';
 import { INTEGRATION_RESOURCE } from '@/lib/oauth/types';
 import { readCurrentBilling } from '@/lib/current-billing-service';
-import { checkGrantRateLimit, grantRateLimitResponseHeaders } from '@/lib/grant-rate-limit';
+import { checkGrantRateLimit, grantRateLimitRejection, grantRateLimitResponseHeaders } from '@/lib/grant-rate-limit';
 import { errorFields, logEvent, observeRoute, setLogContext } from '@/lib/observability';
 import { computeJsonETag, ifNoneMatchMatches } from '@/lib/tariff-etag';
 import { withRequestContext } from '@/lib/request-context';
@@ -39,9 +39,10 @@ async function handleGET(request: Request) {
             setLogContext({ siteId, grantId: grant.grantId });
             const limit = await checkGrantRateLimit(grant.grantId);
             if (!limit.allowed) {
-                logEvent('warn', 'grant_rate_limit.blocked', { grantId: grant.grantId, route: '/api/integrations/v1/billing' });
-                return NextResponse.json({ error: 'rate_limited' }, {
-                    status: 429,
+                logEvent('warn', 'grant_rate_limit.blocked', { grantId: grant.grantId, route: '/api/integrations/v1/billing', reason: limit.reason });
+                const { status, error } = grantRateLimitRejection(limit);
+                return NextResponse.json({ error }, {
+                    status,
                     headers: { ...PRIVATE_RESPONSE, ...grantRateLimitResponseHeaders(limit) },
                 });
             }

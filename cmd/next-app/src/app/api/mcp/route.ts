@@ -1,6 +1,6 @@
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { NextResponse } from 'next/server';
-import { checkGrantRateLimit, grantRateLimitResponseHeaders } from '@/lib/grant-rate-limit';
+import { checkGrantRateLimit, grantRateLimitRejection, grantRateLimitResponseHeaders } from '@/lib/grant-rate-limit';
 import { createPwusageMcpServer } from '@/lib/mcp/server';
 import { authenticateGrantToken } from '@/lib/oauth/oauth-repo';
 import { expectedMcpResource } from '@/lib/oauth/validation';
@@ -70,10 +70,11 @@ export const POST = observeRoute('/api/mcp', async (request: Request): Promise<R
 
     const limit = await checkGrantRateLimit(ctx.grantId);
     if (!limit.allowed) {
-        logEvent('warn', 'grant_rate_limit.blocked', { grantId: ctx.grantId, route: '/api/mcp' });
+        logEvent('warn', 'grant_rate_limit.blocked', { grantId: ctx.grantId, route: '/api/mcp', reason: limit.reason });
+        const { status, error } = grantRateLimitRejection(limit);
         return NextResponse.json(
-            { error: 'rate_limited' },
-            { status: 429, headers: { ...grantRateLimitResponseHeaders(limit), 'Cache-Control': 'no-store', ...CORS_HEADERS } },
+            { error },
+            { status, headers: { ...grantRateLimitResponseHeaders(limit), 'Cache-Control': 'no-store', ...CORS_HEADERS } },
         );
     }
 

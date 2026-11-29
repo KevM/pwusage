@@ -693,8 +693,11 @@ are rejected on the integration routes.
 **Rate limit.** Once a token is accepted, `checkGrantRateLimit` (`src/lib/grant-rate-limit.ts`)
 counts the request against its grant: 60 requests per 60-second window, shared by `/api/mcp`
 and `/api/integrations/v1/billing`, stored in `GrantRateLimit` so every instance adds to the
-same count. Over the limit returns `429` with `Retry-After`. Invalid tokens are not counted, and
-a limiter database error lets the request through (logged as `grant_rate_limit.error`).
+same count. Over the limit returns `429` with `Retry-After`. Invalid tokens are not counted. A
+limiter database error fails closed with `503` + `Retry-After: 5` (auth just succeeded on the
+same database, so an error means it is struggling and more queries would make it worse); the one
+exception is a missing `GrantRateLimit` table (`42P01`, deploy ahead of its migration), which lets
+the request through. Both are logged as `grant_rate_limit.error`.
 
 `POST /api/oauth/grants` (`{ siteId, name }`, same-origin, body capped at
 16 KB) creates a token;

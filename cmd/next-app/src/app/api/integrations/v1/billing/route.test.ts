@@ -24,10 +24,14 @@ vi.mock('@/lib/energy-repo-factory', () => ({
 vi.mock('@/lib/mobile-history-revision', () => ({ readMobileHistoryRevision: mocks.history }));
 vi.mock('@/lib/tariff-reattribution', () => ({ getSiteReattributionStatus: async () => null }));
 vi.mock('@/lib/today-refresh', () => ({ refreshTodayData: mocks.refresh }));
-vi.mock('@/lib/grant-rate-limit', () => ({
+vi.mock('@/lib/grant-rate-limit', async (importOriginal) => {
+    const { grantRateLimitRejection: actualRejection } = await importOriginal<typeof import('@/lib/grant-rate-limit')>();
+    return {
     checkGrantRateLimit: mocks.rateLimit,
     grantRateLimitResponseHeaders: ({ retryAfterSeconds }: { retryAfterSeconds: number }) => ({ 'Retry-After': String(retryAfterSeconds) }),
-}));
+    grantRateLimitRejection: actualRejection,
+    };
+});
 vi.mock('@/lib/auth-checks', () => ({
     verifySiteAccess: async () => true, getAuthorizedSiteIds: mocks.siteIds, getCurrentUser: mocks.user,
 }));
@@ -215,7 +219,7 @@ describe('billing integration', () => {
     });
 
     it('returns 429 with Retry-After when the grant is over its rate limit', async () => {
-        mocks.rateLimit.mockResolvedValueOnce({ allowed: false, retryAfterSeconds: 30 });
+        mocks.rateLimit.mockResolvedValueOnce({ allowed: false, reason: 'rate_limited', retryAfterSeconds: 30 });
         const response = await poll();
         expect(response.status).toBe(429);
         expect(response.headers.get('retry-after')).toBe('30');
@@ -223,6 +227,15 @@ describe('billing integration', () => {
         expect(await response.json()).toEqual({ error: 'rate_limited' });
         expect(mocks.site).not.toHaveBeenCalled();
         expect(mocks.refresh).not.toHaveBeenCalled();
+    });
+
+    it('returns 503 with Retry-After when the limiter cannot reach the database', async () => {
+        mocks.rateLimit.mockResolvedValueOnce({ allowed: false, reason: 'unavailable', retryAfterSeconds: 5 });
+        const response = await poll();
+        expect(response.status).toBe(503);
+        expect(response.headers.get('retry-after')).toBe('5');
+        expect(await response.json()).toEqual({ error: 'temporarily_unavailable' });
+        expect(mocks.site).not.toHaveBeenCalled();
     });
 
     it('counts each authenticated request against its grant', async () => {

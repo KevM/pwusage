@@ -37,17 +37,24 @@ describe('checkGrantRateLimit', () => {
     it('blocks the 61st request with the seconds left in the window', async () => {
         mocks.query.mockResolvedValueOnce(counterRow(61, new Date(+now - 15_000)));
 
-        await expect(checkGrantRateLimit(grantId, now)).resolves.toEqual({ allowed: false, retryAfterSeconds: 45 });
+        await expect(checkGrantRateLimit(grantId, now)).resolves.toEqual({ allowed: false, reason: 'rate_limited', retryAfterSeconds: 45 });
     });
 
     it('never asks a blocked caller to wait less than 1 second', async () => {
         mocks.query.mockResolvedValueOnce(counterRow(61, new Date(+now - 59_900)));
 
-        await expect(checkGrantRateLimit(grantId, now)).resolves.toEqual({ allowed: false, retryAfterSeconds: 1 });
+        await expect(checkGrantRateLimit(grantId, now)).resolves.toEqual({ allowed: false, reason: 'rate_limited', retryAfterSeconds: 1 });
     });
 
-    it('fails open and logs when the counter query fails', async () => {
-        mocks.query.mockRejectedValueOnce(new Error('pool exhausted'));
+    it('fails closed and logs when the counter query fails', async () => {
+        mocks.query.mockRejectedValueOnce(new Error('timeout exceeded when trying to connect'));
+
+        await expect(checkGrantRateLimit(grantId, now)).resolves.toEqual({ allowed: false, reason: 'unavailable', retryAfterSeconds: 5 });
+        expect(mocks.log).toHaveBeenCalledWith('warn', 'grant_rate_limit.error', expect.objectContaining({ grantId }));
+    });
+
+    it('fails open while the counter table does not exist yet', async () => {
+        mocks.query.mockRejectedValueOnce(Object.assign(new Error('relation "GrantRateLimit" does not exist'), { code: '42P01' }));
 
         await expect(checkGrantRateLimit(grantId, now)).resolves.toEqual({ allowed: true });
         expect(mocks.log).toHaveBeenCalledWith('warn', 'grant_rate_limit.error', expect.objectContaining({ grantId }));

@@ -9,7 +9,19 @@ import { errorFields, logEvent } from '@/lib/observability';
 export const GRANT_RATE_LIMIT_MAX = 60;
 export const GRANT_RATE_LIMIT_WINDOW_SECONDS = 60;
 
-export type GrantRateLimitResult = { allowed: true } | { allowed: false; retryAfterSeconds: number };
+/** How long to ask callers to back off when the counter can't be read. */
+export const GRANT_RATE_LIMIT_UNAVAILABLE_RETRY_SECONDS = 5;
+
+export type GrantRateLimitResult =
+    | { allowed: true }
+    | { allowed: false; reason: 'rate_limited' | 'unavailable'; retryAfterSeconds: number };
+
+/** Postgres `undefined_table`: the deploy went live before its migration ran. */
+const UNDEFINED_TABLE = '42P01';
+
+function isUndefinedTable(error: unknown): boolean {
+    return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === UNDEFINED_TABLE;
+}
 
 interface CounterRow {
     count: number;
@@ -33,14 +45,26 @@ export async function checkGrantRateLimit(grantId: string, now: Date = new Date(
         const result = await pool.query<CounterRow>(BUMP_COUNTER_SQL, [grantId, now, GRANT_RATE_LIMIT_WINDOW_SECONDS]);
         row = result.rows[0];
     } catch (error) {
-        // The limiter must never take the integrations down with it.
         logEvent('warn', 'grant_rate_limit.error', { grantId, ...errorFields(error) });
-        return { allowed: true };
+        // A missing table is a deploy/migration ordering gap, not database distress:
+        // let traffic through rather than turning it into an outage.
+        if (isUndefinedTable(error)) return { allowed: true };
+        // Otherwise fail closed. Auth just succeeded on this same database, so an
+        // error here usually means it is overloaded or out of connections, and
+        // letting the request through would add load exactly when it hurts.
+        return { allowed: false, reason: 'unavailable', retryAfterSeconds: GRANT_RATE_LIMIT_UNAVAILABLE_RETRY_SECONDS };
     }
     if (!row || row.count <= GRANT_RATE_LIMIT_MAX) return { allowed: true };
 
     const windowEndMs = new Date(row.window_start).getTime() + GRANT_RATE_LIMIT_WINDOW_SECONDS * 1000;
-    return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil((windowEndMs - now.getTime()) / 1000)) };
+    return { allowed: false, reason: 'rate_limited', retryAfterSeconds: Math.max(1, Math.ceil((windowEndMs - now.getTime()) / 1000)) };
+}
+
+/** HTTP status and JSON error body for a request the limiter refused. */
+export function grantRateLimitRejection(result: { reason: 'rate_limited' | 'unavailable' }): { status: number; error: string } {
+    return result.reason === 'rate_limited'
+        ? { status: 429, error: 'rate_limited' }
+        : { status: 503, error: 'temporarily_unavailable' };
 }
 
 export function grantRateLimitResponseHeaders(result: { retryAfterSeconds: number }): Record<string, string> {

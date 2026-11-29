@@ -25,7 +25,8 @@ exposure is Vercel function time and Supabase reads/egress (500 MB shared Prod+D
 - Checked right after `authenticateGrantToken` succeeds, before any work.
 - Over the limit → `429` with `Retry-After` (seconds until the window ends). MCP keeps its CORS
   headers.
-- Limiter DB error → fail open, log a warning event.
+- Limiter DB error → fail closed with `503` + `Retry-After: 5` (the limiter shares the database it
+  protects, so an error signals distress), except a missing table (`42P01`) → allow. Log a warning.
 
 ## Non-goals
 
