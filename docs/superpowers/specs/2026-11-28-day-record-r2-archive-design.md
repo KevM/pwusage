@@ -235,8 +235,9 @@ was decided after weighing Blob quota (shared with database backups) against the
 safeguards are:
 
 - Tesla's API can re-serve any site's history. Recovery is a re-import through the existing
-  onboarding/backfill path. This works only for sites with a working token, so a revoked site's
-  archived history isn't recoverable if R2 loses it. That risk is accepted.
+  onboarding/backfill path. It needs a working token. A revoked site isn't getting new data and
+  isn't an active user, so its lost history is re-imported when it re-authorizes, the same way
+  its `no_token` days are.
 - Deferred deletion: superseded objects survive 90 days.
 - The delete step re-checks, at delete time, that no row in its own database points at the key,
   and deletes only keys in its own bucket.
