@@ -7,6 +7,8 @@ import type {
 import {
   EMPTY_DATES,
   allDayManualDraft,
+  addScheduleSlot,
+  allDaySlot,
   canApplyReview,
   canVerifyAgainstBill,
   dateBounds,
@@ -17,6 +19,7 @@ import {
   parseFixedComparisonDraft,
   parseManualDraft,
   reviewReducer,
+  seasonPeriods,
   sameRequest,
   timelineGaps,
   type ReviewState,
@@ -125,58 +128,80 @@ describe('effective dates', () => {
 });
 
 describe('manual rates', () => {
-  it('parses a time-of-use draft into server seasons, keeping midnight as the end of the day', () => {
+  const offPeak = (buyRate: number, sellRate: number, from = 0, to = 24) => ({
+    touName: 'OFF_PEAK' as const, fromHour: from, fromMinute: 0, toHour: to, toMinute: 0, buyRate, sellRate,
+  });
+
+  it('prices each rate period once and applies it everywhere the schedule uses it', () => {
     const draft = allDayManualDraft();
     draft.name = '  Summer TOU ';
     draft.seasons[0].weekday = [
-      { touName: 'ON_PEAK', from: '16:00', to: '21:00', buy: '0.42', sell: '0.08' },
-      { touName: 'OFF_PEAK', from: '21:00', to: '16:00', buy: '0.21', sell: '0.08' },
+      { touName: 'OFF_PEAK', from: '00:00', to: '16:00' },
+      { touName: 'ON_PEAK', from: '16:00', to: '21:00' },
+      { touName: 'OFF_PEAK', from: '21:00', to: '00:00' },
     ];
-    draft.seasons[0].weekend = [{ touName: 'OFF_PEAK', from: '00:00', to: '00:00', buy: '0.21', sell: '' }];
+    draft.seasons[0].rates = { ON_PEAK: { buy: '0.42', sell: '0.08' }, OFF_PEAK: { buy: '0.21', sell: '' } };
+    expect(seasonPeriods(draft.seasons[0])).toEqual(['ON_PEAK', 'OFF_PEAK']);
     const parsed = parseManualDraft(draft);
+    const offPeakWindows = [
+      { touName: 'OFF_PEAK', fromHour: 0, fromMinute: 0, toHour: 16, toMinute: 0, buyRate: 0.21, sellRate: 0 },
+      { touName: 'ON_PEAK', fromHour: 16, fromMinute: 0, toHour: 21, toMinute: 0, buyRate: 0.42, sellRate: 0.08 },
+      { touName: 'OFF_PEAK', fromHour: 21, fromMinute: 0, toHour: 24, toMinute: 0, buyRate: 0.21, sellRate: 0 },
+    ];
+    // Weekends follow the weekday schedule until the owner gives them their own.
     expect(parsed).toEqual({
       ok: true,
       name: 'Summer TOU',
-      seasons: [
-        {
-          name: 'All Year',
-          fromMonth: 1,
-          toMonth: 12,
-          weekdayPeriods: [
-            { touName: 'ON_PEAK', fromHour: 16, fromMinute: 0, toHour: 21, toMinute: 0, buyRate: 0.42, sellRate: 0.08 },
-            { touName: 'OFF_PEAK', fromHour: 21, fromMinute: 0, toHour: 16, toMinute: 0, buyRate: 0.21, sellRate: 0.08 },
-          ],
-          weekendPeriods: [
-            { touName: 'OFF_PEAK', fromHour: 0, fromMinute: 0, toHour: 24, toMinute: 0, buyRate: 0.21, sellRate: 0 },
-          ],
-        },
-      ],
+      seasons: [{ name: 'All Year', fromMonth: 1, toMonth: 12, weekdayPeriods: offPeakWindows, weekendPeriods: offPeakWindows }],
     });
   });
 
-  it('explains a missing name, rate or time in owner words', () => {
+  it('adds a rate period by splitting the longest one, like iOS', () => {
+    expect(addScheduleSlot([allDaySlot('OFF_PEAK')])).toEqual([
+      { touName: 'OFF_PEAK', from: '00:00', to: '12:00' },
+      { touName: 'ON_PEAK', from: '12:00', to: '00:00' },
+    ]);
+    expect(
+      addScheduleSlot([
+        { touName: 'OFF_PEAK', from: '21:00', to: '16:00' },
+        { touName: 'ON_PEAK', from: '16:00', to: '21:00' },
+      ])
+    ).toEqual([
+      { touName: 'OFF_PEAK', from: '21:00', to: '06:30' },
+      { touName: 'PARTIAL_PEAK', from: '06:30', to: '16:00' },
+      { touName: 'ON_PEAK', from: '16:00', to: '21:00' },
+    ]);
+  });
+
+  it('uses a separate weekend schedule with the same season prices', () => {
+    const draft = allDayManualDraft();
+    draft.name = 'Plan';
+    draft.seasons[0].weekday = [
+      { touName: 'ON_PEAK', from: '16:00', to: '21:00' },
+      { touName: 'OFF_PEAK', from: '21:00', to: '16:00' },
+    ];
+    draft.seasons[0].weekendSameAsWeekday = false;
+    draft.seasons[0].weekend = [allDaySlot('OFF_PEAK')];
+    draft.seasons[0].rates = { ON_PEAK: { buy: '0.42', sell: '0' }, OFF_PEAK: { buy: '0.21', sell: '0' } };
+    const parsed = parseManualDraft(draft);
+    expect(parsed.ok && parsed.seasons[0].weekendPeriods).toEqual([
+      { touName: 'OFF_PEAK', fromHour: 0, fromMinute: 0, toHour: 24, toMinute: 0, buyRate: 0.21, sellRate: 0 },
+    ]);
+  });
+
+  it('explains a missing name, price or time in owner words', () => {
     const draft = allDayManualDraft();
     expect(parseManualDraft(draft)).toEqual({ ok: false, problem: 'Enter a name for this rate plan.' });
     draft.name = 'Mine';
-    expect(parseManualDraft(draft)).toEqual({
-      ok: false,
-      problem: 'Enter the usage rate for All Year weekdays, Off-Peak.',
-    });
-    draft.seasons[0].weekday[0].buy = '0.2';
-    draft.seasons[0].weekday[0].sell = '-1';
-    expect(parseManualDraft(draft)).toEqual({
-      ok: false,
-      problem: 'Enter a production rate of 0 or more for All Year weekdays, Off-Peak.',
-    });
-    draft.seasons[0].weekday[0].sell = '0';
+    expect(parseManualDraft(draft)).toEqual({ ok: false, problem: 'Enter the buy price for All Year, Off-Peak.' });
+    draft.seasons[0].rates.OFF_PEAK = { buy: '0.2', sell: '-1' };
+    expect(parseManualDraft(draft)).toEqual({ ok: false, problem: 'Enter a sell price of 0 or more for All Year, Off-Peak.' });
+    draft.seasons[0].rates.OFF_PEAK = { buy: '0.2', sell: '0' };
     draft.seasons[0].weekday[0].from = '';
-    expect(parseManualDraft(draft)).toEqual({
-      ok: false,
-      problem: 'Choose start and end times for All Year weekdays, Off-Peak.',
-    });
+    expect(parseManualDraft(draft)).toEqual({ ok: false, problem: 'Choose start and end times for All Year weekdays, Off-Peak.' });
   });
 
-  it('copies rates from an existing plan but never its dates', () => {
+  it('copies schedules and one price per period from an existing plan, but never its dates', () => {
     const draft = manualDraftFromSeasons('Tesla Plan', [
       {
         name: 'Summer',
@@ -184,11 +209,10 @@ describe('manual rates', () => {
         toMonth: 9,
         weekdayPeriods: [
           { touName: 'ON_PEAK', fromHour: 16, fromMinute: 0, toHour: 21, toMinute: 0, buyRate: 0.4, sellRate: 0.05 },
-          { touName: 'OFF_PEAK', fromHour: 21, fromMinute: 0, toHour: 24, toMinute: 0, buyRate: 0.2, sellRate: 0.05 },
+          offPeak(0.2, 0.05, 21, 24),
+          offPeak(0.2, 0.05, 0, 16),
         ],
-        weekendPeriods: [
-          { touName: 'OFF_PEAK', fromHour: 0, fromMinute: 0, toHour: 24, toMinute: 0, buyRate: 0.2, sellRate: 0.05 },
-        ],
+        weekendPeriods: [offPeak(0.2, 0.05)],
       },
     ]);
     expect(draft).toEqual({
@@ -201,10 +225,13 @@ describe('manual rates', () => {
           toMonth: 9,
           toDay: '',
           weekday: [
-            { touName: 'ON_PEAK', from: '16:00', to: '21:00', buy: '0.4', sell: '0.05' },
-            { touName: 'OFF_PEAK', from: '21:00', to: '00:00', buy: '0.2', sell: '0.05' },
+            { touName: 'ON_PEAK', from: '16:00', to: '21:00' },
+            { touName: 'OFF_PEAK', from: '21:00', to: '00:00' },
+            { touName: 'OFF_PEAK', from: '00:00', to: '16:00' },
           ],
-          weekend: [{ touName: 'OFF_PEAK', from: '00:00', to: '00:00', buy: '0.2', sell: '0.05' }],
+          weekend: [{ touName: 'OFF_PEAK', from: '00:00', to: '00:00' }],
+          weekendSameAsWeekday: false,
+          rates: { ON_PEAK: { buy: '0.4', sell: '0.05' }, OFF_PEAK: { buy: '0.2', sell: '0.05' } },
         },
       ],
     });
@@ -212,12 +239,11 @@ describe('manual rates', () => {
   });
 
   it('keeps mid-month season boundaries when copying and sending a plan', () => {
-    const window = { touName: 'OFF_PEAK' as const, fromHour: 0, fromMinute: 0, toHour: 24, toMinute: 0, buyRate: 0.2, sellRate: 0 };
     const draft = manualDraftFromSeasons('Split', [
-      { name: 'Summer', fromMonth: 6, fromDay: 15, toMonth: 9, toDay: 14, weekdayPeriods: [window], weekendPeriods: [window] },
-      { name: 'Winter', fromMonth: 9, fromDay: 15, toMonth: 6, toDay: 14, weekdayPeriods: [window], weekendPeriods: [window] },
+      { name: 'Summer', fromMonth: 6, fromDay: 15, toMonth: 9, toDay: 14, weekdayPeriods: [offPeak(0.2, 0)], weekendPeriods: [offPeak(0.2, 0)] },
+      { name: 'Winter', fromMonth: 9, fromDay: 15, toMonth: 6, toDay: 14, weekdayPeriods: [offPeak(0.2, 0)], weekendPeriods: [offPeak(0.2, 0)] },
     ]);
-    expect(draft.seasons.map(s => [s.fromDay, s.toDay])).toEqual([['15', '14'], ['15', '14']]);
+    expect(draft.seasons.map(s => [s.fromDay, s.toDay, s.weekendSameAsWeekday])).toEqual([['15', '14', true], ['15', '14', true]]);
     const parsed = parseManualDraft(draft);
     expect(parsed.ok && parsed.seasons.map(s => [s.fromMonth, s.fromDay, s.toMonth, s.toDay])).toEqual([
       [6, 15, 9, 14],
@@ -228,8 +254,7 @@ describe('manual rates', () => {
   it('sends whole months when no day is given and rejects a day the month lacks', () => {
     const draft = allDayManualDraft();
     draft.name = 'Plan';
-    draft.seasons[0].weekday[0].buy = '0.2';
-    draft.seasons[0].weekend[0].buy = '0.2';
+    draft.seasons[0].rates.OFF_PEAK = { buy: '0.2', sell: '' };
     const parsed = parseManualDraft(draft);
     expect(parsed.ok && 'fromDay' in parsed.seasons[0]).toBe(false);
     draft.seasons[0].fromMonth = 2;

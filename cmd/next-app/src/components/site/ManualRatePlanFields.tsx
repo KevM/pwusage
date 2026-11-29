@@ -5,34 +5,39 @@ import {
   FIXED_COMPARISON_DEFAULT_NAME,
   MONTH_DAYS,
   PERIOD_LABELS,
-  emptyWindow,
+  addScheduleSlot,
+  emptySeason,
+  seasonPeriods,
   type FixedComparisonDraft,
   type ManualPlanDraft,
+  type RateDraft,
+  type ScheduleSlotDraft,
   type SeasonDraft,
-  type WindowDraft,
 } from '@/lib/rate-plan-editor';
 import { monthAbbreviation } from '@/lib/rate-plan-presentation';
 import { Button } from '@/components/ui/Button';
-import { Input, Label, Select } from '@/components/ui/Form';
+import { Checkbox, Input, Label, Select } from '@/components/ui/Form';
 
 const PERIOD_NAMES = Object.keys(PERIOD_LABELS) as TariffPeriodName[];
 const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
 
-interface WindowRowsProps {
+function ScheduleRows({
+  idPrefix,
+  title,
+  slots,
+  onChange,
+}: {
   idPrefix: string;
   title: string;
-  windows: WindowDraft[];
-  currency: string;
-  onChange: (windows: WindowDraft[]) => void;
-}
-
-function WindowRows({ idPrefix, title, windows, currency, onChange }: WindowRowsProps) {
-  const update = (index: number, patch: Partial<WindowDraft>) =>
-    onChange(windows.map((w, i) => (i === index ? { ...w, ...patch } : w)));
+  slots: ScheduleSlotDraft[];
+  onChange: (slots: ScheduleSlotDraft[]) => void;
+}) {
+  const update = (index: number, patch: Partial<ScheduleSlotDraft>) =>
+    onChange(slots.map((slot, i) => (i === index ? { ...slot, ...patch } : slot)));
   return (
     <fieldset className="space-y-2">
       <legend className="text-xs font-semibold text-gray-700 dark:text-gray-300">{title}</legend>
-      {windows.map((w, index) => {
+      {slots.map((slot, index) => {
         const id = `${idPrefix}-${index}`;
         const label = `${title} rate period ${index + 1}`;
         return (
@@ -40,11 +45,11 @@ function WindowRows({ idPrefix, title, windows, currency, onChange }: WindowRows
             key={index}
             role="group"
             aria-label={label}
-            className="grid grid-cols-2 gap-2 rounded-md border border-gray-200 p-2 sm:grid-cols-[1.3fr_1fr_1fr_1fr_1fr_auto] sm:items-end dark:border-slate-700"
+            className="grid grid-cols-2 gap-2 sm:grid-cols-[1.4fr_1fr_1fr_auto] sm:items-end"
           >
             <div className="col-span-2 space-y-1 sm:col-span-1">
               <Label htmlFor={`${id}-period`} className="text-xs">Rate period</Label>
-              <Select id={`${id}-period`} value={w.touName} onChange={e => update(index, { touName: e.target.value as TariffPeriodName })}>
+              <Select id={`${id}-period`} value={slot.touName} onChange={e => update(index, { touName: e.target.value as TariffPeriodName })}>
                 {PERIOD_NAMES.map(name => (
                   <option key={name} value={name}>{PERIOD_LABELS[name]}</option>
                 ))}
@@ -52,36 +57,72 @@ function WindowRows({ idPrefix, title, windows, currency, onChange }: WindowRows
             </div>
             <div className="space-y-1">
               <Label htmlFor={`${id}-from`} className="text-xs">Starts</Label>
-              <Input id={`${id}-from`} type="time" step={1800} value={w.from} onChange={e => update(index, { from: e.target.value })} />
+              <Input id={`${id}-from`} type="time" step={1800} value={slot.from} onChange={e => update(index, { from: e.target.value })} />
             </div>
             <div className="space-y-1">
               <Label htmlFor={`${id}-to`} className="text-xs">Ends</Label>
-              <Input id={`${id}-to`} type="time" step={1800} value={w.to} onChange={e => update(index, { to: e.target.value })} />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor={`${id}-buy`} className="text-xs">Usage rate ({currency}/kWh)</Label>
-              <Input id={`${id}-buy`} inputMode="decimal" placeholder="0.25" value={w.buy} onChange={e => update(index, { buy: e.target.value })} />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor={`${id}-sell`} className="text-xs">Production rate ({currency}/kWh)</Label>
-              <Input id={`${id}-sell`} inputMode="decimal" placeholder="0.00" value={w.sell} onChange={e => update(index, { sell: e.target.value })} />
+              <Input id={`${id}-to`} type="time" step={1800} value={slot.to} onChange={e => update(index, { to: e.target.value })} />
             </div>
             <Button
               size="sm"
               variant="outline"
               className="col-span-2 sm:col-span-1"
-              disabled={windows.length === 1}
+              disabled={slots.length === 1}
               aria-label={`Remove ${label}`}
-              onClick={() => onChange(windows.filter((_, i) => i !== index))}
+              onClick={() => onChange(slots.filter((_, i) => i !== index))}
             >
               Remove
             </Button>
           </div>
         );
       })}
-      <Button size="sm" variant="outline" onClick={() => onChange([...windows, emptyWindow()])} aria-label={`Add a ${title.toLowerCase()} rate period`}>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => onChange(addScheduleSlot(slots))}
+        aria-label={`Add a ${title.toLowerCase()} rate period`}
+      >
         Add Rate Period
       </Button>
+    </fieldset>
+  );
+}
+
+function PriceRows({
+  idPrefix,
+  season,
+  currency,
+  onChange,
+}: {
+  idPrefix: string;
+  season: SeasonDraft;
+  currency: string;
+  onChange: (rates: SeasonDraft['rates']) => void;
+}) {
+  const update = (period: TariffPeriodName, patch: Partial<RateDraft>) =>
+    onChange({ ...season.rates, [period]: { buy: '', sell: '', ...season.rates[period], ...patch } });
+  return (
+    <fieldset className="space-y-2">
+      <legend className="sr-only">Prices</legend>
+      <p className="text-xs text-gray-700 dark:text-gray-300">One price per rate period, in {currency} per kWh.</p>
+      {seasonPeriods(season).map(period => {
+        const id = `${idPrefix}-${period}`;
+        const rate = season.rates[period] ?? { buy: '', sell: '' };
+        return (
+          <div key={period} role="group" aria-label={`${PERIOD_LABELS[period]} prices`} className="grid grid-cols-[1fr_1fr] gap-2 sm:grid-cols-[1.4fr_1fr_1fr] sm:items-end">
+            <p className="col-span-2 text-sm font-medium text-gray-900 sm:col-span-1 sm:pb-2.5 dark:text-white">{PERIOD_LABELS[period]}</p>
+            <div className="space-y-1">
+              <Label htmlFor={`${id}-buy`} className="text-xs">Buy</Label>
+              <Input id={`${id}-buy`} inputMode="decimal" placeholder="0.25" value={rate.buy} onChange={e => update(period, { buy: e.target.value })} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor={`${id}-sell`} className="text-xs">Sell</Label>
+              <Input id={`${id}-sell`} inputMode="decimal" placeholder="0.00" value={rate.sell} onChange={e => update(period, { sell: e.target.value })} />
+            </div>
+          </div>
+        );
+      })}
+      <p className="text-xs text-gray-700 dark:text-gray-300">Sell prices estimate export credits. Leave Sell blank for 0.</p>
     </fieldset>
   );
 }
@@ -102,39 +143,68 @@ function SeasonFields({
   onRemove: () => void;
 }) {
   const id = `manual-season-${index}`;
+  const stepHeading = 'text-sm font-semibold text-gray-900 dark:text-white';
   return (
-    <section aria-label={season.name || `Season ${index + 1}`} className="space-y-3 rounded-lg border border-gray-200 p-3 dark:border-slate-700">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-[2fr_1fr_0.7fr_1fr_0.7fr_auto] sm:items-end">
-        <div className="col-span-2 space-y-1 sm:col-span-1">
-          <Label htmlFor={`${id}-name`} className="text-xs">Season name</Label>
-          <Input id={`${id}-name`} value={season.name} maxLength={64} onChange={e => onChange({ ...season, name: e.target.value })} />
+    <section aria-label={season.name || `Season ${index + 1}`} className="space-y-4 rounded-lg border border-gray-200 p-3 dark:border-slate-700">
+      <div className="space-y-2">
+        <h4 className={stepHeading}>Season</h4>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-[2fr_1fr_0.7fr_1fr_0.7fr_auto] sm:items-end">
+          <div className="col-span-2 space-y-1 sm:col-span-1">
+            <Label htmlFor={`${id}-name`} className="text-xs">Season name</Label>
+            <Input id={`${id}-name`} value={season.name} maxLength={64} onChange={e => onChange({ ...season, name: e.target.value })} />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor={`${id}-from`} className="text-xs">From</Label>
+            <Select id={`${id}-from`} value={season.fromMonth} onChange={e => onChange({ ...season, fromMonth: Number(e.target.value) })}>
+              {MONTHS.map(m => <option key={m} value={m}>{monthAbbreviation(m)}</option>)}
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor={`${id}-from-day`} className="text-xs">From day</Label>
+            <Input id={`${id}-from-day`} inputMode="numeric" placeholder="1" value={season.fromDay} onChange={e => onChange({ ...season, fromDay: e.target.value })} />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor={`${id}-to`} className="text-xs">Through</Label>
+            <Select id={`${id}-to`} value={season.toMonth} onChange={e => onChange({ ...season, toMonth: Number(e.target.value) })}>
+              {MONTHS.map(m => <option key={m} value={m}>{monthAbbreviation(m)}</option>)}
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor={`${id}-to-day`} className="text-xs">Through day</Label>
+            <Input id={`${id}-to-day`} inputMode="numeric" placeholder={String(MONTH_DAYS[season.toMonth - 1])} value={season.toDay} onChange={e => onChange({ ...season, toDay: e.target.value })} />
+          </div>
+          <Button size="sm" variant="outline" className="col-span-2 sm:col-span-1" disabled={!canRemove} onClick={onRemove} aria-label={`Remove season ${season.name || index + 1}`}>
+            Remove Season
+          </Button>
         </div>
-        <div className="space-y-1">
-          <Label htmlFor={`${id}-from`} className="text-xs">From</Label>
-          <Select id={`${id}-from`} value={season.fromMonth} onChange={e => onChange({ ...season, fromMonth: Number(e.target.value) })}>
-            {MONTHS.map(m => <option key={m} value={m}>{monthAbbreviation(m)}</option>)}
-          </Select>
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor={`${id}-from-day`} className="text-xs">From day</Label>
-          <Input id={`${id}-from-day`} inputMode="numeric" placeholder="1" value={season.fromDay} onChange={e => onChange({ ...season, fromDay: e.target.value })} />
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor={`${id}-to`} className="text-xs">Through</Label>
-          <Select id={`${id}-to`} value={season.toMonth} onChange={e => onChange({ ...season, toMonth: Number(e.target.value) })}>
-            {MONTHS.map(m => <option key={m} value={m}>{monthAbbreviation(m)}</option>)}
-          </Select>
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor={`${id}-to-day`} className="text-xs">Through day</Label>
-          <Input id={`${id}-to-day`} inputMode="numeric" placeholder={String(MONTH_DAYS[season.toMonth - 1])} value={season.toDay} onChange={e => onChange({ ...season, toDay: e.target.value })} />
-        </div>
-        <Button size="sm" variant="outline" className="col-span-2 sm:col-span-1" disabled={!canRemove} onClick={onRemove} aria-label={`Remove season ${season.name || index + 1}`}>
-          Remove Season
-        </Button>
       </div>
-      <WindowRows idPrefix={`${id}-wd`} title="Weekdays" windows={season.weekday} currency={currency} onChange={weekday => onChange({ ...season, weekday })} />
-      <WindowRows idPrefix={`${id}-we`} title="Weekends and holidays" windows={season.weekend} currency={currency} onChange={weekend => onChange({ ...season, weekend })} />
+
+      <div className="space-y-3 border-t border-gray-100 pt-3 dark:border-slate-800">
+        <h4 className={stepHeading}>Schedule</h4>
+        <ScheduleRows idPrefix={`${id}-wd`} title="Weekdays" slots={season.weekday} onChange={weekday => onChange({ ...season, weekday })} />
+        <label className="flex items-center gap-2 text-sm text-gray-900 dark:text-gray-100">
+          <Checkbox
+            checked={season.weekendSameAsWeekday}
+            onChange={e =>
+              onChange({
+                ...season,
+                weekendSameAsWeekday: e.target.checked,
+                // Starting a separate weekend schedule begins from the weekday one.
+                weekend: e.target.checked ? season.weekend : season.weekday.map(slot => ({ ...slot })),
+              })
+            }
+          />
+          Weekends and holidays use the weekday schedule
+        </label>
+        {!season.weekendSameAsWeekday && (
+          <ScheduleRows idPrefix={`${id}-we`} title="Weekends and holidays" slots={season.weekend} onChange={weekend => onChange({ ...season, weekend })} />
+        )}
+      </div>
+
+      <div className="space-y-2 border-t border-gray-100 pt-3 dark:border-slate-800">
+        <h4 className={stepHeading}>Prices</h4>
+        <PriceRows idPrefix={`${id}-price`} season={season} currency={currency} onChange={rates => onChange({ ...season, rates })} />
+      </div>
     </section>
   );
 }
@@ -157,7 +227,7 @@ export function ManualRatePlanFields({
   return (
     <div className="space-y-3">
       <p className="text-xs text-gray-700 dark:text-gray-300">
-        Copy the prices and time periods from your utility bill. Seasons must cover the whole year (leave a day blank for the whole month), and each day’s rate periods must cover all 24 hours. An end of 12:00 AM means midnight.
+        Copy your plan from your utility bill: set each season’s months, then when each rate period runs, then one price per rate period. Seasons must cover the whole year (leave a day blank for the whole month), and each day’s schedule must cover all 24 hours. An end of 12:00 AM means midnight.
       </p>
       {copySourceName && (
         <Button size="sm" variant="outline" onClick={onCopyFromCurrent}>
@@ -186,7 +256,7 @@ export function ManualRatePlanFields({
         onClick={() =>
           onChange({
             ...draft,
-            seasons: [...draft.seasons, { name: `Season ${draft.seasons.length + 1}`, fromMonth: 1, fromDay: '', toMonth: 12, toDay: '', weekday: [emptyWindow()], weekend: [emptyWindow()] }],
+            seasons: [...draft.seasons, emptySeason(`Season ${draft.seasons.length + 1}`)],
           })
         }
       >

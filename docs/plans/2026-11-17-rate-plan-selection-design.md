@@ -215,8 +215,12 @@ the same routes and copy, so non-iOS owners never need the app to correct a plan
   range is offered through a **Use These Dates** button, never pre-filled.
   Dates are site-calendar strings in the site's time zone.
 - The plan comes from public utility plans in effect on the start date (fixed
-  plans only for the fixed comparison plan) or from manual entry: seasons and
-  rate periods for the rate plan, one flat price for the fixed comparison plan.
+  plans only for the fixed comparison plan) or from manual entry. Manual entry
+  follows iOS's order: each season's months (and optional start and end days),
+  then its weekday schedule of rate periods (weekends follow it unless the owner
+  gives them their own), then one Buy and Sell price per rate period in that
+  season. Add Rate Period splits the longest period, as iOS does. The fixed
+  comparison plan takes one flat price.
   Manual entry can start from today's plan's rates, never its dates. An unknown
   country asks the owner (only a country code is sent, `source: owner`); outside
   the US, manual entry is the default and the country can be corrected; a US site

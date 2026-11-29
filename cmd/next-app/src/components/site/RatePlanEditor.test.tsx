@@ -125,6 +125,24 @@ describe('Change Plan dialog', () => {
     expect(outside).toContain('Start from EV-TOU-5');
   });
 
+  it('enters a manual plan as season, then schedule, then one price per rate period', () => {
+    const html = renderDialog(timeline({ rateCountry: { countryCode: 'CA', source: 'owner', updatedAt: null, eligibility: 'outside_us' } }), {
+      kind: 'change',
+      scope: 'actual',
+    });
+    const season = html.indexOf('>Season<');
+    const schedule = html.indexOf('>Schedule<');
+    const prices = html.indexOf('>Prices<');
+    expect(season).toBeGreaterThan(-1);
+    expect(schedule).toBeGreaterThan(season);
+    expect(prices).toBeGreaterThan(schedule);
+    expect(html).toMatch(/type="checkbox"[^>]*checked=""[^>]*\/>Weekends and holidays use the weekday schedule/);
+    // The all-day Off-Peak default is priced once, not once per weekday and weekend row.
+    expect(html.match(/aria-label="Off-Peak prices"/g)).toHaveLength(1);
+    expect(html.match(/id="manual-season-0-price-OFF_PEAK-buy"/g)).toHaveLength(1);
+    expect(html).not.toContain('Weekends and holidays rate period 1');
+  });
+
   it('searches for a utility when a US site has none', () => {
     const html = renderDialog(timeline({ estimates: { ...timeline().estimates!, utilityName: null } }), { kind: 'change', scope: 'actual' });
     expect(html).toContain('Find your electric utility');

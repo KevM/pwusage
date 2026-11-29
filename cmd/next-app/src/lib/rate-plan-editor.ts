@@ -82,11 +82,16 @@ export function draftDates(draft: DateDraft, bounds: DateBounds): { from: string
 // ---------------------------------------------------------------------------------------------
 // Manual rates
 
-export interface WindowDraft {
+/** One stretch of a day's schedule: which rate period runs when. Prices live on the season. */
+export interface ScheduleSlotDraft {
   touName: TariffPeriodName;
   /** HH:MM; an end of 00:00 means midnight at the end of the day. */
   from: string;
   to: string;
+}
+
+/** Buy and sell prices for one rate period, entered once per season like iOS's Set Prices. */
+export interface RateDraft {
   buy: string;
   sell: string;
 }
@@ -99,8 +104,11 @@ export interface SeasonDraft {
   toMonth: number;
   /** Day of `toMonth` the season ends, inclusive; blank means the month's last day. */
   toDay: string;
-  weekday: WindowDraft[];
-  weekend: WindowDraft[];
+  weekday: ScheduleSlotDraft[];
+  weekend: ScheduleSlotDraft[];
+  /** Weekends and holidays follow the weekday schedule, as iOS defaults to. */
+  weekendSameAsWeekday: boolean;
+  rates: Partial<Record<TariffPeriodName, RateDraft>>;
 }
 
 export interface ManualPlanDraft {
@@ -115,46 +123,113 @@ export const PERIOD_LABELS: Record<TariffPeriodName, string> = {
   SUPER_OFF_PEAK: 'Super Off-Peak',
 };
 
-export function emptyWindow(touName: TariffPeriodName = 'OFF_PEAK'): WindowDraft {
-  return { touName, from: '00:00', to: '00:00', buy: '', sell: '' };
+/** Display order for a season's price list, most expensive first as utilities list them. */
+const PERIOD_ORDER: TariffPeriodName[] = ['ON_PEAK', 'PARTIAL_PEAK', 'OFF_PEAK', 'SUPER_OFF_PEAK'];
+
+export function allDaySlot(touName: TariffPeriodName = 'OFF_PEAK'): ScheduleSlotDraft {
+  return { touName, from: '00:00', to: '00:00' };
 }
 
-export function allDayManualDraft(): ManualPlanDraft {
+export function emptySeason(name: string, fromMonth = 1, toMonth = 12): SeasonDraft {
   return {
-    name: '',
-    seasons: [{ name: 'All Year', fromMonth: 1, fromDay: '', toMonth: 12, toDay: '', weekday: [emptyWindow()], weekend: [emptyWindow()] }],
+    name,
+    fromMonth,
+    fromDay: '',
+    toMonth,
+    toDay: '',
+    weekday: [allDaySlot()],
+    weekend: [allDaySlot()],
+    weekendSameAsWeekday: true,
+    rates: {},
   };
 }
 
+export function allDayManualDraft(): ManualPlanDraft {
+  return { name: '', seasons: [emptySeason('All Year')] };
+}
+
+/** The schedule weekends actually use. */
+export function weekendSlots(season: SeasonDraft): ScheduleSlotDraft[] {
+  return season.weekendSameAsWeekday ? season.weekday : season.weekend;
+}
+
+/** The rate periods a season's schedules use, each priced once. */
+export function seasonPeriods(season: SeasonDraft): TariffPeriodName[] {
+  const used = new Set([...season.weekday, ...weekendSlots(season)].map(slot => slot.touName));
+  return PERIOD_ORDER.filter(name => used.has(name));
+}
+
 const pad2 = (n: number) => String(n).padStart(2, '0');
+
+function minutesOf(time: string): number | null {
+  const match = /^(\d{2}):(\d{2})$/.exec(time);
+  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+}
+
+/** Minutes a slot runs; an equal start and end is the whole day. */
+function slotLength(slot: ScheduleSlotDraft): number {
+  const from = minutesOf(slot.from);
+  const to = minutesOf(slot.to);
+  if (from === null || to === null) return 0;
+  return (to - from + 1440) % 1440 || 1440;
+}
+
+/**
+ * Adds a rate period by splitting the longest one at its half hour nearest the middle, as
+ * iOS's addTimePeriod does, so the day stays covered. The new half gets the next unused period.
+ */
+export function addScheduleSlot(slots: ScheduleSlotDraft[]): ScheduleSlotDraft[] {
+  const longest = slots.reduce((best, slot, i) => (slotLength(slot) > slotLength(slots[best]) ? i : best), 0);
+  const target = slots[longest];
+  const length = slotLength(target);
+  const from = minutesOf(target.from);
+  const used = new Set(slots.map(s => s.touName));
+  const touName = PERIOD_ORDER.find(name => !used.has(name)) ?? 'OFF_PEAK';
+  if (from === null || length < 60) return [...slots, allDaySlot(touName)];
+  const split = (from + Math.floor(length / 60) * 30) % 1440;
+  const splitClock = `${pad2(Math.floor(split / 60))}:${pad2(split % 60)}`;
+  const next = [...slots];
+  next.splice(longest, 1, { ...target, to: splitClock }, { touName, from: splitClock, to: target.to });
+  return next;
+}
 
 function clock(hour: number, minute: number): string {
   return `${pad2(hour % 24)}:${pad2(minute)}`;
 }
 
-function windowToDraft(w: TimePeriodWindowInput): WindowDraft {
-  return {
-    touName: w.touName,
-    from: clock(w.fromHour, w.fromMinute),
-    to: clock(w.toHour, w.toMinute),
-    buy: String(w.buyRate),
-    sell: String(w.sellRate),
-  };
+function slotFromWindow(w: TimePeriodWindowInput): ScheduleSlotDraft {
+  return { touName: w.touName, from: clock(w.fromHour, w.fromMinute), to: clock(w.toHour, w.toMinute) };
 }
 
-/** A draft holding an existing plan's rates and schedule. Dates are never copied. */
+const sameSlots = (a: ScheduleSlotDraft[], b: ScheduleSlotDraft[]) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * A draft holding an existing plan's schedule and prices. Dates are never copied. Each rate
+ * period takes the first price the plan lists for it in that season, as iOS's Set Prices does.
+ */
 export function manualDraftFromSeasons(name: string, seasons: TariffSeasonInput[]): ManualPlanDraft {
   return {
     name,
-    seasons: seasons.map(season => ({
-      name: season.name,
-      fromMonth: season.fromMonth,
-      fromDay: season.fromDay !== undefined && season.fromDay !== 1 ? String(season.fromDay) : '',
-      toMonth: season.toMonth,
-      toDay: season.toDay !== undefined && season.toDay !== MONTH_DAYS[season.toMonth - 1] ? String(season.toDay) : '',
-      weekday: season.weekdayPeriods.map(windowToDraft),
-      weekend: season.weekendPeriods.map(windowToDraft),
-    })),
+    seasons: seasons.map(season => {
+      const weekday = season.weekdayPeriods.map(slotFromWindow);
+      const weekend = season.weekendPeriods.map(slotFromWindow);
+      const rates: Partial<Record<TariffPeriodName, RateDraft>> = {};
+      for (const w of [...season.weekdayPeriods, ...season.weekendPeriods]) {
+        rates[w.touName] ??= { buy: String(w.buyRate), sell: String(w.sellRate) };
+      }
+      const same = sameSlots(weekday, weekend);
+      return {
+        name: season.name,
+        fromMonth: season.fromMonth,
+        fromDay: season.fromDay !== undefined && season.fromDay !== 1 ? String(season.fromDay) : '',
+        toMonth: season.toMonth,
+        toDay: season.toDay !== undefined && season.toDay !== MONTH_DAYS[season.toMonth - 1] ? String(season.toDay) : '',
+        weekday,
+        weekend: same ? weekday.map(slot => ({ ...slot })) : weekend,
+        weekendSameAsWeekday: same,
+        rates,
+      };
+    }),
   };
 }
 
@@ -185,28 +260,26 @@ function parseClock(raw: string): { hour: number; minute: number } | null {
   return hour <= 23 && minute <= 59 ? { hour, minute } : null;
 }
 
-function parseWindows(windows: WindowDraft[], where: string): TimePeriodWindowInput[] | string {
+function parseSlots(
+  slots: ScheduleSlotDraft[],
+  prices: Map<TariffPeriodName, { buyRate: number; sellRate: number }>,
+  where: string
+): TimePeriodWindowInput[] | string {
   const parsed: TimePeriodWindowInput[] = [];
-  for (const w of windows) {
-    const label = `${where}, ${PERIOD_LABELS[w.touName]}`;
-    const from = parseClock(w.from);
-    const to = parseClock(w.to);
-    if (!from || !to) return `Choose start and end times for ${label}.`;
-    if (w.buy.trim() === '') return `Enter the usage rate for ${label}.`;
-    const buyRate = parseRate(w.buy);
-    if (buyRate === null) return `Enter a usage rate of 0 or more for ${label}.`;
-    const sellRate = w.sell.trim() === '' ? 0 : parseRate(w.sell);
-    if (sellRate === null) return `Enter a production rate of 0 or more for ${label}.`;
+  for (const slot of slots) {
+    const from = parseClock(slot.from);
+    const to = parseClock(slot.to);
+    if (!from || !to) return `Choose start and end times for ${where}, ${PERIOD_LABELS[slot.touName]}.`;
+    const price = prices.get(slot.touName) as { buyRate: number; sellRate: number };
     const endsAtMidnight = to.hour === 0 && to.minute === 0;
     parsed.push({
-      touName: w.touName,
+      touName: slot.touName,
       fromHour: from.hour,
       fromMinute: from.minute,
       // The server reads 24:00 as the end of the day; a 00:00 end otherwise reads as zero length.
       toHour: endsAtMidnight ? 24 : to.hour,
       toMinute: endsAtMidnight ? 0 : to.minute,
-      buyRate,
-      sellRate,
+      ...price,
     });
   }
   return parsed;
@@ -232,9 +305,20 @@ export function parseManualDraft(draft: ManualPlanDraft): ParsedPlan {
     if (toDay === 'invalid') {
       return { ok: false, problem: `Choose an end day from 1 to ${MONTH_DAYS[season.toMonth - 1]} for ${seasonName}.` };
     }
-    const weekday = parseWindows(season.weekday, `${seasonName} weekdays`);
+    const prices = new Map<TariffPeriodName, { buyRate: number; sellRate: number }>();
+    for (const period of seasonPeriods(season)) {
+      const label = `${seasonName}, ${PERIOD_LABELS[period]}`;
+      const rate = season.rates[period] ?? { buy: '', sell: '' };
+      if (rate.buy.trim() === '') return { ok: false, problem: `Enter the buy price for ${label}.` };
+      const buyRate = parseRate(rate.buy);
+      if (buyRate === null) return { ok: false, problem: `Enter a buy price of 0 or more for ${label}.` };
+      const sellRate = rate.sell.trim() === '' ? 0 : parseRate(rate.sell);
+      if (sellRate === null) return { ok: false, problem: `Enter a sell price of 0 or more for ${label}.` };
+      prices.set(period, { buyRate, sellRate });
+    }
+    const weekday = parseSlots(season.weekday, prices, `${seasonName} weekdays`);
     if (typeof weekday === 'string') return { ok: false, problem: weekday };
-    const weekend = parseWindows(season.weekend, `${seasonName} weekends`);
+    const weekend = parseSlots(weekendSlots(season), prices, `${seasonName} weekends`);
     if (typeof weekend === 'string') return { ok: false, problem: weekend };
     seasons.push({
       name: seasonName,
