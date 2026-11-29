@@ -82,6 +82,7 @@ describe('/api/mcp route', () => {
         expect(res.status).toBe(429);
         expect(res.headers.get('retry-after')).toBe('30');
         expect(res.headers.get('access-control-allow-origin')).toBe('*');
+        expect(res.headers.get('access-control-expose-headers')).toContain('Retry-After');
         expect(await res.json()).toEqual({ error: 'rate_limited' });
         expect(mockCheckGrantRateLimit).toHaveBeenCalledWith('grant-1');
         expect(mockCreateServer).not.toHaveBeenCalled();
