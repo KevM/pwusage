@@ -40,6 +40,8 @@ final class PWUsageAppModel: ObservableObject {
     let authService: MobileAuthService
     let api: any PWUsageApplicationAPI
     let userDefaults: UserDefaults
+    /// The Jobs stores this session made, held weakly; sign-out ends each so late replies can't save again.
+    let jobsStores = NSHashTable<LoadProfileStore>.weakObjects()
     let cache: DashboardCache?
     /// Replaced on each external route (widget, Battery Saver control) so every
     /// tab rebuilds its stack, dropping old paths and tab-local modals.

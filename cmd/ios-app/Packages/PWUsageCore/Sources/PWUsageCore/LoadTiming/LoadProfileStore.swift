@@ -29,7 +29,11 @@ public final class LoadProfileStore: ObservableObject {
     private let now: @Sendable () -> Date
     private var state: JobsSyncState
     private var lastSyncedAt: Date?
-    private var isFetching = false
+    /// Fetches still running, and the number of the newest; only the newest may publish its answer.
+    private var fetchesInFlight = 0
+    private var latestFetch = 0
+    /// Set once the session ends: late answers are dropped and nothing new is sent or saved.
+    private var isInvalidated = false
     /// Bumped by every write and reply, so a fetch that started before one is not allowed to overwrite it.
     private var writeGeneration = 0
     private var drainTask: Task<Void, Never>?
@@ -67,18 +71,35 @@ public final class LoadProfileStore: ObservableObject {
     // MARK: Fetching
 
     /// Fetches unless a fetch or the cache is less than `refreshInterval` old, or one is already running.
+    /// Ends this store with the session: cancels queued writes, fails awaited ones, and drops any answer
+    /// still on its way, so a reply arriving after sign-out can't save the account's Jobs again.
+    public func invalidate() {
+        isInvalidated = true
+        drainTask?.cancel()
+        let pending = waiters
+        waiters.removeAll()
+        for waiter in pending.values {
+            waiter.resume(throwing: CancellationError())
+        }
+    }
+
     public func refreshIfStale() async {
         if let lastSyncedAt, now().timeIntervalSince(lastSyncedAt) < Self.refreshInterval { return }
-        guard !isFetching else { return }
+        guard fetchesInFlight == 0 else { return }
         await refresh()
     }
 
     public func refresh() async {
-        isFetching = true
-        defer { isFetching = false }
+        guard !isInvalidated else { return }
+        fetchesInFlight += 1
+        defer { fetchesInFlight -= 1 }
+        latestFetch += 1
+        let fetch = latestFetch
         let generation = writeGeneration
         do {
             let jobs = try await transport.fetchJobs(siteID: siteID)
+            // A newer fetch answers for itself; an older answer arriving last must not replace it.
+            guard !isInvalidated, fetch == latestFetch else { return }
             // A write that began or finished while this was in flight makes the answer possibly stale.
             guard generation == writeGeneration, state.fetched(jobs) else {
                 // Discarded as possibly stale. If nothing has loaded yet (a first write failed), the
@@ -94,6 +115,7 @@ public final class LoadProfileStore: ObservableObject {
         } catch is CancellationError {
             return
         } catch {
+            guard !isInvalidated, fetch == latestFetch else { return }
             loadState = state.displayed == nil ? .failed : .showingCached
         }
     }
@@ -202,22 +224,24 @@ public final class LoadProfileStore: ObservableObject {
     }
 
     private func sendAwaited(_ request: SiteJobRequest) async throws -> SiteJobsResult {
-        try await withCheckedThrowingContinuation { continuation in
+        if isInvalidated { throw CancellationError() }
+        return try await withCheckedThrowingContinuation { continuation in
             waiters[enqueue(request)] = continuation
         }
     }
 
     private func startDrainIfNeeded() {
-        guard drainTask == nil else { return }
+        guard drainTask == nil, !isInvalidated else { return }
         drainTask = Task { await drain() }
     }
 
     /// Sends queued requests one at a time until none are left.
     private func drain() async {
         var needsRefetch = false
-        while let operation = state.nextToSend() {
+        while !isInvalidated, let operation = state.nextToSend() {
             do {
                 let result = try await transport.send(operation.request, siteID: siteID)
+                guard !isInvalidated else { break }
                 state.succeeded(operation.id, jobs: result.jobs)
                 writeGeneration += 1
                 cache.save(result.jobs, siteID: siteID, at: now())
@@ -226,6 +250,7 @@ public final class LoadProfileStore: ObservableObject {
                 publish()
                 waiters.removeValue(forKey: operation.id)?.resume(returning: result)
             } catch {
+                guard !isInvalidated else { break }
                 state.failed(operation.id)
                 publish()
                 if let waiter = waiters.removeValue(forKey: operation.id) {
@@ -237,7 +262,7 @@ public final class LoadProfileStore: ObservableObject {
             }
         }
         drainTask = nil
-        if needsRefetch { await refresh() }
+        if needsRefetch, !isInvalidated { await refresh() }
     }
 
     /// A 404 means the Job is gone; a refused reorder (400) means the list no longer matches ours.

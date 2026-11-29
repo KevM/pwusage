@@ -16,6 +16,8 @@ the server refuses it. Creates and duplicates are awaited rather than optimistic
 `LoadProfileStore.message(for:)` is public and turns a write error into the readable text the app shows.
 The cache is per site and `SiteJobsCache.removeAll()` forgets every site at sign-out. A refused reorder (400) or a
 missing Job (404) refetches the list once. Edits that collapse keep a target the earlier edit lifted.
+When fetches overlap, only the newest may publish its answer. At sign-out the app calls `invalidate()` on
+every store before clearing the cache, so a reply still on its way can't save the Jobs again.
 
 **App side**
 

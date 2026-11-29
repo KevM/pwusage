@@ -120,6 +120,18 @@ struct PWUsageAppModelTests {
         #expect(cache.load(siteID: "site-1") == nil)
     }
 
+    @Test("Signing out ends every Jobs store the session made")
+    func signOutInvalidatesJobsStores() async throws {
+        let defaults = makeDefaults()
+        let model = try makeModel(api: ApplicationAPISpy(sites: [Self.site("site-1")]), userDefaults: defaults)
+        await model.bootstrap()
+        let store = model.makeLoadProfileStore(siteID: "site-1")
+        await model.signOut()
+        await #expect(throws: CancellationError.self) {
+            try await store.addProfile(NewProfile(name: "Pool", kind: .custom, energyKwh: 4, durationHours: 2))
+        }
+    }
+
     @Test("Dismissing the launcher alert discards the pending request")
     func cancellingControlRequestStopsLaterNavigation() async throws {
         let api = ApplicationAPISpy(sites: [Self.site("site-1"), Self.site("site-2")])

@@ -83,6 +83,9 @@ extension PWUsageAppModel {
         sessionVerified = false
         cache?.clear()
         controlSiteStore?.clear()
+        // End the stores first: a reply still on its way would otherwise save the Jobs again.
+        jobsStores.allObjects.forEach { $0.invalidate() }
+        jobsStores.removeAllObjects()
         SiteJobsCache(userDefaults: userDefaults).removeAll()
         coordinatorAuthSubscription = nil
         coordinator?.authenticationInvalidated()

@@ -22,7 +22,9 @@ extension PWUsageAppModel {
     /// A site's Jobs come from the server through the model's API. Their saved copy lives beside the
     /// model's other settings, so a model on its own defaults (the screenshot run) keeps it there too.
     func makeLoadProfileStore(siteID: String) -> LoadProfileStore {
-        LoadProfileStore(siteID: siteID, transport: api, cache: SiteJobsCache(userDefaults: userDefaults))
+        let store = LoadProfileStore(siteID: siteID, transport: api, cache: SiteJobsCache(userDefaults: userDefaults))
+        jobsStores.add(store)
+        return store
     }
 
     /// Rebuilds every tab's stack for an external route, Settings' path included.
