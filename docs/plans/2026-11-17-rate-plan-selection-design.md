@@ -199,6 +199,52 @@ app-specific checks from both AGENTS.md files before implementation completion.
 Older clients must continue decoding additive contract fields; new clients
 must tolerate an older server without presenting unsupported actions.
 
+## Web editor (2026-11-29)
+
+The web Rates page (`TariffList`) offers the same owner workflows as iOS, using
+the same routes and copy, so non-iOS owners never need the app to correct a plan:
+
+- **Change Plan** sits beside both "Your rate plan" and "Fixed comparison plan"
+  at all times. **Fill Gap** appears on every stretch of missing dates: between
+  plans, after a plan that ended before today, and when there is no fixed
+  comparison plan. **Restore Original Tesla Rate Plan** appears on an owner
+  override that has a selection record (same rule as iOS `canRestoreTesla`).
+- One dialog handles change, fill gap and restore. Dates start empty; the owner
+  picks a start (2015-01-01 to a year from today, the server's bounds) and
+  explicitly chooses **Ongoing** or **On a date**. A gap or the override's own
+  range is offered through a **Use These Dates** button, never pre-filled.
+  Dates are site-calendar strings in the site's time zone.
+- The plan comes from public utility plans in effect on the start date (fixed
+  plans only for the fixed comparison plan) or from manual entry: seasons and
+  rate periods for the rate plan, one flat price for the fixed comparison plan.
+  Manual entry can start from today's plan's rates, never its dates. An unknown
+  country asks the owner (only a country code is sent, `source: owner`); outside
+  the US, manual entry is the default and the country can be corrected; a US site
+  with no utility searches for one.
+- **Review Change** posts the request to `tariffs/selection/preview` and shows
+  every affected interval: before and after plan names and sources, aligned
+  seasonal weekday and weekend usage and production rates, gaps that gain a plan,
+  dates that stay the same, restoration provenance, approximation notes,
+  holidays, and the repricing range. The acknowledgement is required; bill
+  verification is a separate unchecked box (hidden for a followed public fixed
+  comparison plan). Any draft edit discards the review; a late preview for an
+  old draft is ignored. A `REVIEW_STALE` 409 shows the server's fresh comparison
+  and clears both boxes. Cancel calls nothing.
+- After apply, the timeline is replaced with the commit response and the existing
+  re-attribution status ("Updating historical rates · N of M days") polls until
+  it finishes. Plan cards show source, chooser and verification separately.
+- **Sync to Tesla** sits beside the mismatch notice when `syncAvailable`, and is
+  offered once after a saved change that covers today. Its own dialog reads
+  Tesla fresh (`tariffs/tesla-sync/preview`), shows Tesla now beside what PWUsage
+  will send, adjustments and blocking problems, and needs a separate checkbox
+  before the one Powerwall write (`tariffs/tesla-sync` with the preview
+  fingerprint). Confirmed, unconfirmed, rejected, failed and reconnect outcomes
+  use iOS's copy; a `conflict` outcome reloads the preview. A last unconfirmed
+  send triggers one quiet Check Tesla on load, as on iOS.
+
+All validation, date splitting, precedence, verification, restoration and
+repricing stay on the server; the web adds no routes.
+
 ## Follow-up: update the Powerwall
 
 After this UX is working well, investigate publishing the verified, currently

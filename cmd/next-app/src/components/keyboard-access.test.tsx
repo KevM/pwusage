@@ -40,11 +40,32 @@ import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
 import { DateNavigatorButton, DateNavigatorLabel } from './ui/DateNavigator';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/Tabs';
+import { RatePlanChangeDialog } from './site/RatePlanChangeDialog';
+import { RatePlanReviewPanel } from './site/RatePlanReviewPanel';
+import { TariffList } from './site/TariffList';
+import { TeslaSyncDialog } from './site/TeslaSyncDialog';
+import { backfill, syncPreview, timeline as rateTimeline } from './site/rate-plan-test-fixtures';
+import { createRatePlanClient } from '@/lib/rate-plan-client';
 import { planReserve } from '@/lib/battery-hold-rules';
 import type { LoadEvent } from '@/lib/nilm/load-detection';
 
 const noop = () => {};
 const html = renderToStaticMarkup;
+
+const rateClient = createRatePlanClient('site-1', async () => new Response('{}'));
+const rateNow = new Date('2026-11-29T18:00:00Z');
+const outsideUs = rateTimeline({ rateCountry: { countryCode: 'CA', source: 'owner', updatedAt: null, eligibility: 'outside_us' } });
+const unknownCountry = rateTimeline({ rateCountry: { countryCode: null, source: null, updatedAt: null, eligibility: 'unknown' } });
+const rateRequest = { scope: 'actual' as const, candidate: { kind: 'public' as const, label: 'abc' }, effectiveFrom: '2024-03-01', effectiveTo: null };
+const rateReview = { phase: 'reviewing' as const, request: rateRequest, preview: backfill, acknowledged: false, verified: false, refreshed: false, applyError: null };
+const rateEditors: Array<[string, React.ReactElement]> = [
+    ['rate plan timeline', <TariffList key="rt" timeline={rateTimeline()} onRefresh={async () => {}} refreshLoading={false} refreshStatus={null} client={rateClient} now={rateNow} />],
+    ['manual rate plan', <RatePlanChangeDialog key="rm" timeline={outsideUs} intent={{ kind: 'change', scope: 'actual' }} client={rateClient} now={rateNow} onClose={noop} onApplied={noop} onTimelineUpdated={noop} />],
+    ['fixed comparison plan', <RatePlanChangeDialog key="rf" timeline={outsideUs} intent={{ kind: 'change', scope: 'reference' }} client={rateClient} now={rateNow} onClose={noop} onApplied={noop} onTimelineUpdated={noop} />],
+    ['rate plan country', <RatePlanChangeDialog key="rc" timeline={unknownCountry} intent={{ kind: 'change', scope: 'actual' }} client={rateClient} now={rateNow} onClose={noop} onApplied={noop} onTimelineUpdated={noop} />],
+    ['rate plan review', <RatePlanReviewPanel key="rr" review={rateReview} request={rateRequest} dispatch={noop} onApply={noop} onEdit={noop} />],
+    ['Sync to Tesla', <TeslaSyncDialog key="ts" client={rateClient} currency="USD" onClose={noop} onTimeline={noop} initial={{ phase: 'review', preview: syncPreview, notice: null }} />],
+];
 
 /** Form controls with no label, wrapping label or ARIA name. Screen readers announce these as blank. */
 function unnamedControls(markup: string): string[] {
@@ -93,6 +114,7 @@ describe('form controls have names', () => {
         ['tag job', <TagModal key="e" isOpen onClose={noop} onSave={noop} availableTags={['EV']} />],
         ['Battery Saver', <ConfirmHoldModal key="f" soc={90} plan={planReserve(90)} onConfirm={noop} onClose={noop} />],
         ['bill date', <BillDateNav key="g" siteId="1" billingDay={1} prevDateStr="2026-10-01" nextDateStr="2026-12-01" isCurrentPeriod={false} dateRangeLabel="Nov 1" currentMonthVal="2026-11" fullBillDateStr="2026-11-01" />],
+        ...rateEditors,
     ])('%s', (_name, element) => {
         expect(unnamedControls(html(element))).toEqual([]);
     });
@@ -113,6 +135,7 @@ describe('everything stays in the tab order', () => {
         ['TRMNL checkbox', <Checkbox key="f" aria-label="Grid" />],
         ['Markdown links', <Markdown key="g">[docs](https://example.com)</Markdown>],
         ['footer', <Footer key="h" />],
+        ...rateEditors,
     ])('Safari tabs to every control in the %s', (_name, element) => {
         expect(skippedBySafari(html(element))).toEqual([]);
     });
@@ -123,6 +146,7 @@ describe('everything stays in the tab order', () => {
         ['Battery Saver', <ConfirmHoldModal key="a" soc={90} plan={planReserve(90)} onConfirm={noop} onClose={noop} />, 4],
         ['timezone', <TimezoneDisplayForm key="b" siteId="1" initialMode="SITE" />, 2],
         ['account deletion', <AccountDeleteForm key="c" sharedSites={[{ id: '1', name: 'Home', otherMembers: ['a@b.c'] }]} />, 2],
+        ['rate plan end and method', <RatePlanChangeDialog key="d" timeline={outsideUs} intent={{ kind: 'change', scope: 'actual' }} client={rateClient} now={rateNow} onClose={noop} onApplied={noop} onTimelineUpdated={noop} />, 4],
     ])('Tab reaches every %s radio', (_name, element, count) => {
         const radios = html(element).match(/<input[^>]*type="radio"[^>]*>/g) ?? [];
         expect(radios).toHaveLength(count);
