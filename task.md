@@ -46,3 +46,33 @@ Branch: codex/shared-site-membership
 - [ ] Phases 4–5: product and iOS states, merge tool, rollout and documentation.
 
 U2: The owner confirmed on 2026-11-08 that invited accounts can change the reserve with their own Tesla grant. This session did not rerun the beta script.
+
+# Server Solar Health, Savings, and Payback
+
+## Baseline and observed gaps
+
+The worktree starts at origin/main commit b6708e1c. Shared solar setup landed in #478 and server-only Bill pricing landed in #479 and #480. The latter cutover still leaves Savings flow synchronization on iOS.
+
+| Feature | Inputs to match |
+| --- | --- |
+| Solar Health | Chronological solar samples, site location and time zone, the shared manual layout and detected geometry, and the historical weather day exclusions. The manual health reference is stepped at array install dates. Detected geometry uses the site's best qualifying year. Compare the baseline score, findings, and annual fit outputs, including withheld results. |
+| Savings | Five-minute energy flows, actual and fixed comparison tariff timelines including effective dates and holidays, site time zone and billing day, battery metadata, and component install dates. Compare the same reporting instant and include coverage, estimated days and grouped gaps. |
+| Payback | The Savings cycle history and rate growth, System Costs and component start dates, and Solar Health aging evidence where available. Compare component and combined estimates and the displayed assumptions. |
+
+`SavingsCalculator` currently prices four paths. It prices recorded flows on both timelines, and Solar only and No Solar on the fixed comparison timeline. The six-cell table requires two additional actual-plan totals. Preserve the existing four paths and their coverage semantics in the native parity comparison, and explicitly test the coverage used by the added cells.
+
+The shared billing and forecast reactor already provides a JSON bridge pattern. A Swift 6.4.3 reactor probe under Node WASI resolved Chicago offsets to -21600 seconds in January and -18000 in July, matching native Swift. The Solar Health pass still uses CryptoKit fingerprints and a file-backed cache. Extract or inject the year cache boundary while keeping reference and per-year invalidation semantics. The reactor probe did not exercise those dependencies or either calculation.
+
+## Server and parity work
+
+- [ ] Establish fixtures consumed by both native Swift and the production Wasm ABI. Cover manual expansion, detected geometry, missing snow/weather data, short solar history, effective-rate changes, flow gaps, pending repricing, and measured versus default Payback assumptions.
+- [ ] Compare the iOS and server input manifests before comparing result values. Use a frozen computation instant and site-local windows. For Harrison, record coverage boundaries, history and weather request counts, layout/install revisions, tariff revisions, repricing state and costs availability.
+- [ ] Reuse the shared solar setup, archived day reads and tariff timeline repository. Keep the signed-in site membership check on snapshot reads. Refresh in background and publish compact result envelopes with input revision, computation time, and coverage or missing prerequisites.
+- [ ] Track input revisions for history writes/backfill, repricing, layout and location, component install dates and costs, provider history, and model version. Verify that a refresh started before a newer input revision cannot overwrite the newer snapshot. Measure cold computation, warm reads, response and database bytes, weather archive requests, and forecast request counts.
+
+## Delivery gates
+
+- [ ] Verify Harrison on marked Dev. The repository's read-only Dev guard rejected the database configured in the checkout's .env.dev. No Harrison data query ran. The standard Dev copy also keeps a 45-day slice, so verify actual date coverage before using it for annual and lifetime conclusions.
+- [ ] Add the Solar Health panel to Solar System and scenario/Payback results to Bill and Solar System. Reuse the System Costs route where cost editing is needed.
+- [ ] Once parity is established, use authenticated snapshots in iOS, retaining the last usable account/site result and its original timestamp across offline launch. Keep demo fixture-only. Trace the remaining history callers before deleting Savings or Health fetches. Keep automatic solar forecast on device.
+- [ ] Verify web lint, typecheck, tests and build. Verify iOS lint, core and app tests, and Periphery. Update the feature READMEs and TODO.md as implementation lands.
