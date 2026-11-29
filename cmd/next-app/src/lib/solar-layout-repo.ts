@@ -689,18 +689,23 @@ export class SolarLayoutRepo {
       const applyManual =
         current.manualLayout === null && current.manualSetAt === null && upload.manualLayout !== undefined;
 
-      const lat = applyLocation ? roundCoord(upload.location!.latitude) : current.latitude;
-      const lon = applyLocation ? roundCoord(upload.location!.longitude) : current.longitude;
+      const location = applyLocation ? upload.location : undefined;
+      const lat = location ? roundCoord(location.latitude) : current.latitude;
+      const lon = location ? roundCoord(location.longitude) : current.longitude;
 
       const incoming = upload.result;
-      const applyResult =
+      const resultToApply =
         incoming !== undefined &&
         (current.result === null || current.status !== 'detected') &&
         lat !== null &&
         lon !== null &&
         roundCoord(lat) === roundCoord(incoming.resultLatitude) &&
         roundCoord(lon) === roundCoord(incoming.resultLongitude) &&
-        incoming.detectorVersion === CURRENT_SOLAR_DETECTOR_VERSION;
+        incoming.detectorVersion === CURRENT_SOLAR_DETECTOR_VERSION
+          ? incoming
+          : undefined;
+      const applyResult = resultToApply !== undefined;
+      const manualToApply = applyManual ? upload.manualLayout : undefined;
 
       let row = current;
       if (applyLocation || applyManual || applyResult) {
@@ -728,17 +733,17 @@ export class SolarLayoutRepo {
             applyLocation,
             applyLocation ? lat : null,
             applyLocation ? lon : null,
-            applyLocation ? upload.location!.source : null,
+            location ? location.source : null,
             applyManual,
-            applyManual ? JSON.stringify(upload.manualLayout) : null,
+            manualToApply ? JSON.stringify(manualToApply) : null,
             applyResult,
-            applyResult ? JSON.stringify(incoming!.result) : null,
-            applyResult ? incoming!.result.status : null,
-            applyResult ? incoming!.detectedAt : null,
-            applyResult ? incoming!.detectorVersion : null,
-            applyResult ? roundCoord(incoming!.resultLatitude) : null,
-            applyResult ? roundCoord(incoming!.resultLongitude) : null,
-            applyResult ? incoming!.resultLocationSource : null,
+            resultToApply ? JSON.stringify(resultToApply.result) : null,
+            resultToApply ? resultToApply.result.status : null,
+            resultToApply ? resultToApply.detectedAt : null,
+            resultToApply ? resultToApply.detectorVersion : null,
+            resultToApply ? roundCoord(resultToApply.resultLatitude) : null,
+            resultToApply ? roundCoord(resultToApply.resultLongitude) : null,
+            resultToApply ? resultToApply.resultLocationSource : null,
             siteId,
           ],
         );

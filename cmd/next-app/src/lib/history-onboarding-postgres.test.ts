@@ -12,7 +12,7 @@ vi.mock('./db', () => ({
 }));
 
 import { HistoryOnboardingRepo } from './history-onboarding-repo';
-import { SolarLayoutRepo, type SolarSetupUpload } from './solar-layout-repo';
+import { CURRENT_SOLAR_DETECTOR_VERSION, SolarLayoutRepo, type SolarSetupUpload } from './solar-layout-repo';
 import type { DetectedSolarLayoutDTO } from './solar-layout-wasm';
 
 describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration (isolated PostgreSQL)', () => {
@@ -232,7 +232,7 @@ describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration 
     const manualLayout = {
       systems: [{ id: 'sys-1', faces: [{ id: 'face-1', panelCount: 10, panelWatts: 400 }] }],
     };
-    const resultAt = (latitude: number, longitude: number, detectorVersion = 2): NonNullable<SolarSetupUpload['result']> => ({
+    const resultAt = (latitude: number, longitude: number, detectorVersion = CURRENT_SOLAR_DETECTOR_VERSION): NonNullable<SolarSetupUpload['result']> => ({
       result: detected,
       detectedAt: new Date('2026-11-20T12:00:00Z'),
       detectorVersion,
@@ -260,7 +260,7 @@ describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration 
         locationSource: 'device',
         manualLayout,
         status: 'detected',
-        detectorVersion: 2,
+        detectorVersion: CURRENT_SOLAR_DETECTOR_VERSION,
         resultLatitude: 45.52,
         resultLongitude: -122.68,
         resultLocationSource: 'device',
@@ -318,7 +318,7 @@ describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration 
     it('result not applied over an existing detected result', async () => {
       await seed(
         `latitude, longitude, location_source, location_set_at, result, status, detector_version, result_latitude, result_longitude, result_location_source`,
-        `45.52, -122.68, 'map', now(), '{"status":"detected","planes":[],"reasons":[],"historyDays":1,"clearDays":1}'::jsonb, 'detected', 2, 45.52, -122.68, 'map'`,
+        `45.52, -122.68, 'map', now(), '{"status":"detected","planes":[],"reasons":[],"historyDays":1,"clearDays":1}'::jsonb, 'detected', ${CURRENT_SOLAR_DETECTOR_VERSION}, 45.52, -122.68, 'map'`,
       );
 
       const { applied, row } = await repo().importSetup('s1', { result: resultAt(45.52, -122.68) }, now);
@@ -349,6 +349,20 @@ describe.skipIf(!safeSocket)('SiteHistoryOnboarding & SiteSolarLayout migration 
 
       expect(second.applied).toEqual({ location: false, manualLayout: false, result: false });
       expect(second.row.updatedAt).toEqual(first.row.updatedAt);
+    });
+
+    it('invalidates the forecast cache only when something is applied', async () => {
+      const cacheRows = async () =>
+        (await pool.query('SELECT 1 FROM "SolarForecastCache" WHERE site_id = $1', ['s1'])).rowCount;
+      await pool.query(`INSERT INTO "SolarForecastCache" (site_id) VALUES ('s1')`);
+
+      await repo().importSetup('s1', full, now);
+      expect(await cacheRows()).toBe(0);
+
+      await pool.query(`INSERT INTO "SolarForecastCache" (site_id) VALUES ('s1')`);
+      const retry = await repo().importSetup('s1', full, now);
+      expect(retry.applied).toEqual({ location: false, manualLayout: false, result: false });
+      expect(await cacheRows()).toBe(1);
     });
 
     it('concurrent uploads pick one location', async () => {
