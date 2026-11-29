@@ -13,6 +13,8 @@ struct LoadProfilesSheet: View {
     @State var validationMessage: String?
     /// True while an awaited create or duplicate is in flight, so a second tap can't submit it again.
     @State var isSaving = false
+    /// Why the editor's last save failed; shown over the editor, which stays open with the draft.
+    @State var editorError: String?
 
     var body: some View {
         NavigationStack {
@@ -52,6 +54,7 @@ struct LoadProfilesSheet: View {
             .navigationDestination(isPresented: $isChoosingTemplate) {
                 JobTemplatePicker { template in
                     isChoosingTemplate = false
+                    editorError = nil
                     draft = template
                 }
             }
@@ -59,6 +62,7 @@ struct LoadProfilesSheet: View {
                 ProfileEditorSheet(
                     draft: value,
                     isSaving: isSaving,
+                    errorMessage: $editorError,
                     onCancel: { draft = nil },
                     onSave: save
                 )
@@ -84,6 +88,7 @@ struct LoadProfilesSheet: View {
             } message: {
                 Text("This removes the job from this device.")
             }
+            .jobsErrorAlert(store)
             .alert("Couldn’t update jobs", isPresented: Binding(
                 get: { validationMessage != nil },
                 set: { if !$0 { validationMessage = nil } }
@@ -140,7 +145,7 @@ struct LoadProfilesSheet: View {
 
     func save(_ draft: ProfileDraft) {
         guard draft.isValid else {
-            validationMessage = draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            editorError = draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 ? "Enter a name for this job."
                 : "Energy and duration must be greater than zero. Check the car charge settings too."
             return
@@ -166,7 +171,7 @@ struct LoadProfilesSheet: View {
                 try store.selectProfile(id: savedID)
                 self.draft = nil
             } catch {
-                validationMessage = message(for: error)
+                editorError = message(for: error)
             }
         }
     }

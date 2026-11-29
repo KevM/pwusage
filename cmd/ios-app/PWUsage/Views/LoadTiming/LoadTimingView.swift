@@ -21,6 +21,8 @@ struct LoadTimingView: View {
     @State var isCarSheetPresented = false
     @State var isJobPickerPresented = false
     @State var isSolarForecastSheetPresented = false
+    /// True while Retry's fetch runs, so the button can't start a second one.
+    @State var isRetrying = false
     @State var detailsSnapshot: SmartShiftDetailsSnapshot?
     @State var exploredProfileID: String?
     /// Bumped when the comparison goes stale on its own (see `nextRefresh`), to run a body pass.
@@ -135,7 +137,7 @@ struct LoadTimingView: View {
         .task(id: isSelected) {
             if isSelected { await profileStore.refreshIfStale() }
         }
-        .jobsErrorAlert(profileStore)
+        .jobsErrorAlert(profileStore, isSuppressed: isProfileSheetPresented || isCarSheetPresented)
         .onDisappear { coordinator.solarSurfaceDisappeared() }
         .task(id: "\(coordinator.selectedSiteID):\(coordinator.isForeground)") {
             await refreshBatteryHoldWhileVisible()

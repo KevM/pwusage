@@ -5,18 +5,21 @@ struct ProfileEditorSheet: View {
     @State var draft: ProfileDraft
     let original: ProfileDraft
     let isSaving: Bool
+    @Binding var errorMessage: String?
     let onCancel: () -> Void
     let onSave: (ProfileDraft) -> Void
     @FocusState var nameFocused: Bool
     @State var isConfirmingDiscard = false
 
     init(
-        draft: ProfileDraft, isSaving: Bool = false, onCancel: @escaping () -> Void,
+        draft: ProfileDraft, isSaving: Bool = false, errorMessage: Binding<String?> = .constant(nil),
+        onCancel: @escaping () -> Void,
         onSave: @escaping (ProfileDraft) -> Void
     ) {
         _draft = State(initialValue: draft)
         original = draft
         self.isSaving = isSaving
+        _errorMessage = errorMessage
         self.onCancel = onCancel
         self.onSave = onSave
     }
@@ -88,6 +91,14 @@ struct ProfileEditorSheet: View {
                         onSave(draft)
                     }
                 }
+            }
+            .alert("Couldn’t save job", isPresented: Binding(
+                get: { errorMessage != nil },
+                set: { if !$0 { errorMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) { errorMessage = nil }
+            } message: {
+                Text(errorMessage ?? "")
             }
             .confirmationDialog(
                 "Discard changes to this job?", isPresented: $isConfirmingDiscard, titleVisibility: .visible) {
