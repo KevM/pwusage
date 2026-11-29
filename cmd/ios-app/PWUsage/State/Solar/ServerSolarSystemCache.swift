@@ -16,7 +16,9 @@ actor ServerSolarSystemCache {
     private let fileManager: FileManager
     private var memory: [SolarForecastSiteScope: Entry] = [:]
 
-    init(fileManager: FileManager = .default, directory: URL? = nil) {
+    /// `seed` fills the in-memory copy at once, for the demo, which has no server to ask.
+    init(fileManager: FileManager = .default, directory: URL? = nil, seed: [SolarForecastSiteScope: Entry] = [:]) {
+        memory = seed
         self.fileManager = fileManager
         self.directory = directory ?? (fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? fileManager.temporaryDirectory).appendingPathComponent("ServerSolarSystem", isDirectory: true)

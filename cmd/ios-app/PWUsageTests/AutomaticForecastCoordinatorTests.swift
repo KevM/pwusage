@@ -183,8 +183,8 @@ struct AutomaticForecastCoordinatorTests {
         #expect(harness.coordinator.layoutInvalidated)
     }
 
-    @Test("Restoring history availability with a pending location starts due detection")
-    func restoringHistoryAvailabilityStartsDueDetection() async throws {
+    @Test("Restoring history availability picks up the layout the server found")
+    func restoringHistoryAvailabilityReadsServerLayout() async throws {
         let harness = await AutomaticForecastHarness(seedDetected: false)
         try await harness.setPending()
         harness.api.historyResponse = .disabled
@@ -195,6 +195,7 @@ struct AutomaticForecastCoordinatorTests {
         #expect(harness.coordinator.solarLayoutStatus == .disabled)
         #expect(!harness.coordinator.historyEnabled)
 
+        try await harness.deliverDetectedLayout()
         harness.api.historyResponse = .enabled(timeZone: .gmt, days: [], nextFrom: nil)
         harness.coordinator.invalidateSolarLayout()
         await harness.coordinator.refreshSolarForecast(manual: true)

@@ -13,9 +13,9 @@ extension DashboardCoordinator {
 
     /// Saves the entered layout, or clears it with nil. Returns whether it was stored.
     func saveManualLayout(_ layout: ManualSolarLayout?) async -> Bool {
-        guard let scope = manualLayoutScope else { return false }
+        guard let scope = manualLayoutScope, let solarSetup else { return false }
         do {
-            try await records.setManualLayout(layout?.normalized(), scope: scope)
+            try await solarSetup.setManualLayout(layout?.normalized(), scope: scope)
             return true
         } catch {
             manualLayoutLogger.error("Saving the manual layout failed: \(String(describing: error), privacy: .public)")

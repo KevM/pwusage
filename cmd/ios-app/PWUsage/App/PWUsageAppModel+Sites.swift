@@ -198,7 +198,7 @@ extension PWUsageAppModel {
         let cadenceNow: () -> ContinuousClock.Instant
         let forecastService: (any SolarForecastServing)?
         let solarHistory: SolarHistoryStore
-        let solarRecords: SolarLayoutRecordStore
+        let solarSetup: ServerSolarLayoutRecords
         let runner: SolarLayoutDetectionRunner?
         let billPricingMode: BillPricingMode
         let shadowDedup: BillShadowDedupTracker
@@ -217,7 +217,8 @@ extension PWUsageAppModel {
                 cadenceNow: deps.cadenceNow,
                 forecastService: deps.forecastService,
                 history: deps.solarHistory,
-                records: deps.solarRecords,
+                records: deps.solarSetup,
+                solarSetup: deps.solarSetup,
                 runner: deps.runner,
                 billPricingMode: deps.billPricingMode,
                 shadowDedup: deps.shadowDedup

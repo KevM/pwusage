@@ -11,6 +11,7 @@ struct SolarSessionCleanup: SolarForecastSessionCleanup {
     var service: (any SolarForecastServing)?
     var historyStore: SolarHistoryStore = .shared
     var layoutRecordStore: SolarLayoutRecordStore = .shared
+    var serverRecords: ServerSolarLayoutRecords = .shared
     var cloudSync: SolarLayoutCloudSync = .shared
     var onboardingStore: SiteHistoryOnboardingStore = .shared
     var deepHistoryStore: SiteDeepHistoryStore = .shared
@@ -27,15 +28,19 @@ struct SolarSessionCleanup: SolarForecastSessionCleanup {
 
     private func clearLocalData() async throws {
         var firstError: (any Error)?
-        do { try await service?.clearAccountData() } catch { firstError = error }
-        do { try await historyStore.removeAll() } catch { firstError = firstError ?? error }
-        do { try await layoutRecordStore.removeAll() } catch { firstError = firstError ?? error }
-        do { try await onboardingStore.removeAll() } catch { firstError = firstError ?? error }
-        do { try await deepHistoryStore.removeAll() } catch { firstError = firstError ?? error }
-        do { try await dayLedgerStore.removeAll() } catch { firstError = firstError ?? error }
-        do { try await ratePlanTimelineStore.removeAll() } catch { firstError = firstError ?? error }
-        if let additionalCleanup {
-            do { try await additionalCleanup() } catch { firstError = firstError ?? error }
+        let steps: [@Sendable () async throws -> Void] = [
+            { try await service?.clearAccountData() },
+            { try await historyStore.removeAll() },
+            { try await layoutRecordStore.removeAll() },
+            { try await serverRecords.removeAll() },
+            { try await onboardingStore.removeAll() },
+            { try await deepHistoryStore.removeAll() },
+            { try await dayLedgerStore.removeAll() },
+            { try await ratePlanTimelineStore.removeAll() },
+            { try await additionalCleanup?() }
+        ]
+        for step in steps {
+            do { try await step() } catch { firstError = firstError ?? error }
         }
         if let firstError { throw firstError }
     }

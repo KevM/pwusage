@@ -14,7 +14,7 @@ final class SolarHealthModel {
     ) async throws -> SolarHealthResult?
 
     private let history: SolarHistoryStore
-    private let records: SolarLayoutRecordStore
+    private let records: any SolarLayoutRecordSource
     private let cache: SolarHealthCache
     private let defaults: UserDefaults
     private let runner: PassRunner
@@ -31,7 +31,7 @@ final class SolarHealthModel {
 
     init(
         history: SolarHistoryStore = .shared,
-        records: SolarLayoutRecordStore = .shared,
+        records: any SolarLayoutRecordSource = ServerSolarLayoutRecords.shared,
         cache: SolarHealthCache = SolarHealthCache(),
         defaults: UserDefaults = .standard,
         runner: @escaping PassRunner = { scope, history, record, cache, now in

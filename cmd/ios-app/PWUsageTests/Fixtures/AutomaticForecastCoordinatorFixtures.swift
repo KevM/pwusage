@@ -129,6 +129,10 @@ final class AutomaticForecastHarness {
     let history: SolarForecastHistory
     let service: SolarForecastService
     let records: SolarLayoutRecordStore
+    /// Reads fall back to `records` (no confirmed upload); writes reach `setupAPI`, which answers
+    /// 304 until a test scripts a body.
+    let setupAPI = FakeSolarSetupAPI(next: .notModified)
+    let solarSetup: ServerSolarLayoutRecords
     let historyStore: SolarHistoryStore
     let runner: SolarLayoutDetectionRunner
     let coordinator: DashboardCoordinator
@@ -165,6 +169,14 @@ final class AutomaticForecastHarness {
         )
         records = SolarLayoutRecordStore(directory: tempDir.appendingPathComponent("SolarLayout"))
         historyStore = SolarHistoryStore(directory: tempDir.appendingPathComponent("SolarHistory"))
+        solarSetup = ServerSolarLayoutRecords(
+            api: setupAPI, cache: ServerSolarSystemCache(directory: tempDir.appendingPathComponent("ServerSolar")),
+            legacy: records,
+            environment: .init(
+                isUploadConfirmed: { _ in false }, activeAccountScopeID: { "account-a" },
+                calendar: Calendar(identifier: .gregorian), now: { clock.now() }
+            )
+        )
         runner = SolarLayoutDetectionRunner(
             history: historyStore, records: records, api: api,
             detect: { _, _, _, _, _ in Self.detectedResult },
@@ -173,7 +185,7 @@ final class AutomaticForecastHarness {
         coordinator = DashboardCoordinator(
             siteID: siteID, api: api, planningAPI: api, accountScopeID: "account-a",
             now: { clock.now() }, timerInterval: nil, forecastService: service,
-            history: historyStore, records: records, runner: runner,
+            history: historyStore, records: solarSetup, solarSetup: solarSetup, runner: runner,
             billPricingMode: .server
         )
         if seedDetected {
@@ -189,6 +201,12 @@ final class AutomaticForecastHarness {
         let date = api.now
         try await records.remove(scope: scope)
         try await records.setLocation(Self.detectedLocation, scope: scope, at: date)
+    }
+
+    /// Stands in for the server finishing its layout search: the next lookup reads it.
+    func deliverDetectedLayout(siteID: String = "site-a") async throws {
+        let scope = SolarForecastSiteScope(accountScopeID: "account-a", siteID: siteID)
+        try await records.saveResult(Self.detectedResult, scope: scope, for: Self.detectedLocation, at: api.now)
     }
 
     func setNeedsLocation(siteID: String = "site-a") async throws {

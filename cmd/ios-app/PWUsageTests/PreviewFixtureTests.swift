@@ -88,6 +88,7 @@ struct PreviewFixtureTests {
             forecastService: service,
             history: historyStore,
             records: records,
+            solarSetup: nil,
             runner: runner
         )
         coordinator.scenePhaseChanged(isActive: true)

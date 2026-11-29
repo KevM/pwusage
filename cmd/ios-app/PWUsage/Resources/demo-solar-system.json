@@ -1,0 +1,210 @@
+{
+  "onboarding": {
+    "siteId": "demo-home",
+    "status": "finished",
+    "pauseReason": null,
+    "finishReason": "layout_found",
+    "checkedUntil": "2026-11-28",
+    "oldestChecked": "2026-10-29",
+    "historyStart": "2023-11-28",
+    "lastAssessedCheckedDays": 30,
+    "detectedTargets": null,
+    "sortedCheckedDays": null,
+    "producingDays": 9,
+    "clearDays": 4,
+    "lastOutlook": null,
+    "daysWithData": 10,
+    "dayLedgerFirstDay": "2026-11-19",
+    "dayLedgerTypes": "cocnccoocc",
+    "checkpointRanAt": null,
+    "checkpointAzimuthRange90": null,
+    "failures": 0,
+    "nextAttemptAt": null,
+    "waitReason": null,
+    "lockId": null,
+    "lockExpiresAt": null,
+    "updatedAt": "2026-11-29T11:45:00.000Z",
+    "createdAt": "2026-11-28T09:00:00.000Z",
+    "teslaRetryAfter": null
+  },
+  "solarLayout": {
+    "siteId": "demo-home",
+    "latitude": 37.77,
+    "longitude": -122.42,
+    "locationSource": "device",
+    "locationSetAt": "2026-11-28T09:00:00.000Z",
+    "result": {
+      "status": "detected",
+      "confidence": "high",
+      "reasons": [],
+      "planes": [
+        {
+          "azimuth": 90,
+          "tilt": 20,
+          "dcKwp": 4,
+          "effectiveKw": 4,
+          "azimuthRange90": [
+            85,
+            95
+          ],
+          "tiltRange90": [
+            15,
+            25
+          ]
+        },
+        {
+          "azimuth": 270,
+          "tilt": 20,
+          "dcKwp": 4,
+          "effectiveKw": 4,
+          "azimuthRange90": [
+            265,
+            275
+          ],
+          "tiltRange90": [
+            15,
+            25
+          ]
+        }
+      ],
+      "acClipKw": null,
+      "historyDays": 90,
+      "clearDays": 30,
+      "firstDay": "2026-01-01",
+      "lastDay": "2026-03-31"
+    },
+    "status": "detected",
+    "detectedAt": "2026-11-29T11:00:00.000Z",
+    "attemptedAt": "2026-11-29T11:00:00.000Z",
+    "detectorVersion": 2,
+    "resultLatitude": 37.77,
+    "resultLongitude": -122.42,
+    "resultLocationSource": "device",
+    "manualLayout": {
+      "systems": [
+        {
+          "id": "demo-system",
+          "label": "Sample Roof",
+          "installMonth": 7,
+          "installYear": 2023,
+          "inverterAcKw": 7.6,
+          "faces": [
+            {
+              "id": "demo-east",
+              "label": "East",
+              "panelCount": 10,
+              "panelWatts": 400,
+              "azimuthDegrees": 90,
+              "tiltDegrees": 20
+            },
+            {
+              "id": "demo-west",
+              "label": "West",
+              "panelCount": 10,
+              "panelWatts": 400,
+              "azimuthDegrees": 270,
+              "tiltDegrees": 20
+            }
+          ]
+        }
+      ]
+    },
+    "manualSetAt": "2026-11-28T10:00:00.000Z",
+    "revealOwed": false,
+    "updatedAt": "2026-11-29T11:00:00.000Z"
+  },
+  "storedHistory": {
+    "storedDays": 10,
+    "earliestDay": "2026-11-19",
+    "latestDay": "2026-11-28"
+  },
+  "presentation": {
+    "phase": "foundFinal",
+    "rowValue": "Configured",
+    "statusLine": "",
+    "countsText": "10 days downloaded, 4 clear",
+    "action": null,
+    "showsBanner": false,
+    "bannerMode": null,
+    "bannerTitle": null,
+    "bannerDetailText": null,
+    "downloadedDays": 10,
+    "checkedDays": 30,
+    "historyRangeText": "Nov 19 \u2013 Nov 28, 2026",
+    "isOnboardingActive": false,
+    "producingDays": 9,
+    "clearDays": 4,
+    "days": [
+      {
+        "day": "2026-11-19",
+        "type": "clear"
+      },
+      {
+        "day": "2026-11-20",
+        "type": "cloudy"
+      },
+      {
+        "day": "2026-11-21",
+        "type": "clear"
+      },
+      {
+        "day": "2026-11-22",
+        "type": "none"
+      },
+      {
+        "day": "2026-11-23",
+        "type": "clear"
+      },
+      {
+        "day": "2026-11-24",
+        "type": "clear"
+      },
+      {
+        "day": "2026-11-25",
+        "type": "cloudy"
+      },
+      {
+        "day": "2026-11-26",
+        "type": "cloudy"
+      },
+      {
+        "day": "2026-11-27",
+        "type": "clear"
+      },
+      {
+        "day": "2026-11-28",
+        "type": "clear"
+      }
+    ],
+    "hasLocation": true,
+    "hasManualLayout": true,
+    "hasUsableLayout": true,
+    "revealOwed": false,
+    "teslaRetryAfter": null,
+    "effectiveLayout": {
+      "isManual": true,
+      "totalDcKwp": 8,
+      "confidence": "manual",
+      "planes": [
+        {
+          "label": "East",
+          "dcKwp": 4,
+          "azimuth": 90,
+          "tilt": 20,
+          "isManual": true
+        },
+        {
+          "label": "West",
+          "dcKwp": 4,
+          "azimuth": 270,
+          "tilt": 20,
+          "isManual": true
+        }
+      ]
+    },
+    "wedgeAzimuthRange90": [
+      85,
+      95
+    ]
+  }
+}

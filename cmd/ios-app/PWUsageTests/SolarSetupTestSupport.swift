@@ -1,6 +1,7 @@
 import Foundation
 @testable import PWUsage
 import PWUsageCore
+import Testing
 
 /// Shared by the server solar setup tests: a scriptable `SolarSetupAPI` and small recorders.
 actor FakeSolarSetupAPI: SolarSetupAPI {
@@ -80,3 +81,34 @@ final class SolarChangeLog: @unchecked Sendable {
 }
 
 final class SolarFixtureAnchor {}
+
+/// Server bodies for coordinator tests, cut from the shared `server-solar-system.json` fixture.
+enum SolarSetupFixture {
+    /// The fixture with its location moved and, unless `withLayout`, no detected result or manual
+    /// layout; `manual: false` drops only the manual layout.
+    static func fetch(
+        latitude: Double? = nil, longitude: Double? = nil, withLayout: Bool = true, manual: Bool = true
+    ) throws
+        -> SolarSystemFetch {
+        let url = try #require(Bundle(for: SolarFixtureAnchor.self)
+            .url(forResource: "server-solar-system", withExtension: "json"))
+        var root = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        var layout = try #require(root["solarLayout"] as? [String: Any])
+        if let latitude, let longitude {
+            layout["latitude"] = latitude
+            layout["longitude"] = longitude
+            layout["resultLatitude"] = latitude
+            layout["resultLongitude"] = longitude
+        }
+        if !withLayout {
+            for key in ["result", "status", "detectedAt", "attemptedAt", "manualLayout", "manualSetAt"] {
+                layout[key] = NSNull()
+            }
+        }
+        if !manual { layout["manualLayout"] = NSNull() }
+        root["solarLayout"] = layout
+        let data = try JSONSerialization.data(withJSONObject: root)
+        let system = try MobileContractDecoder.make().decode(ServerSolarSystem.self, from: data)
+        return .body(system, data: data, etag: "\"v1\"")
+    }
+}

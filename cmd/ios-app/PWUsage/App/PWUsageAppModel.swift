@@ -59,7 +59,10 @@ final class PWUsageAppModel: ObservableObject {
     var isBatteryHoldNavigationLoading: Bool { pendingBatteryHoldSiteID != nil && siteRequestCount > 0 }
     let forecastService: (any SolarForecastServing)?
     let solarHistory: SolarHistoryStore
+    /// The phone's own record store: still feeds on-device detection and iCloud until they go.
     let solarRecords: SolarLayoutRecordStore
+    /// Every reader and writer of a site's solar setup goes through the server adapter.
+    let solarSetup: ServerSolarLayoutRecords
     let solarRunner: SolarLayoutDetectionRunner?
     /// Backfills the selected site's history until a layout can be detected. Absent in the demo.
     let historyOnboarding: SiteHistoryOnboardingLifecycle?
@@ -98,6 +101,7 @@ final class PWUsageAppModel: ObservableObject {
         liveActivities: BatteryHoldActivityCoordinator? = nil,
         solarHistory: SolarHistoryStore = .shared,
         solarRecords: SolarLayoutRecordStore = .shared,
+        solarSetup: ServerSolarLayoutRecords = .shared,
         solarRunner: SolarLayoutDetectionRunner? = nil,
         historyOnboarding: SiteHistoryOnboardingLifecycle? = nil,
         demoSolarHealth: SolarHealthModel? = nil,
@@ -114,6 +118,7 @@ final class PWUsageAppModel: ObservableObject {
         self.forecastService = forecastService
         self.solarHistory = solarHistory
         self.solarRecords = solarRecords
+        self.solarSetup = solarSetup
         self.solarCloudSync = solarCloudSync
         let runner = solarRunner ?? (forecastService != nil ? SolarLayoutDetectionRunner(
             history: solarHistory, records: solarRecords, api: api
@@ -130,7 +135,7 @@ final class PWUsageAppModel: ObservableObject {
                 cadenceNow: cadenceNow,
                 forecastService: forecastService,
                 solarHistory: solarHistory,
-                solarRecords: solarRecords,
+                solarSetup: solarSetup,
                 runner: runner,
                 billPricingMode: billPricingMode,
                 shadowDedup: shadowDedup
@@ -138,7 +143,7 @@ final class PWUsageAppModel: ObservableObject {
         )
         var cleanup = sessionCleanup ?? SolarSessionCleanup(
             service: forecastService,
-            historyStore: solarHistory, layoutRecordStore: solarRecords,
+            historyStore: solarHistory, layoutRecordStore: solarRecords, serverRecords: solarSetup,
             cloudSync: solarCloudSync
         )
         cleanup.cloudSync = solarCloudSync
@@ -383,6 +388,5 @@ final class PWUsageAppModel: ObservableObject {
         guard scope == currentScope else { return }
         updateHistoryOnboarding()
         solarRunner?.onRecordChanged?(scope)
-        _ = await solarRunner?.runIfDue(scope: scope)
     }
 }

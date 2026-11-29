@@ -6,7 +6,7 @@ import Testing
 @MainActor
 @Suite("Automatic solar forecast foreground lifecycle")
 struct AutomaticForecastLifecycleTests {
-    @Test("Pending detection updates to detected when runner completes without a timer")
+    @Test("A pending layout becomes detected on the next lookup after the server finds it")
     func pendingThenDetected() async throws {
         let harness = await AutomaticForecastHarness(seedDetected: false)
         try await harness.setPending()
@@ -19,55 +19,27 @@ struct AutomaticForecastLifecycleTests {
         }
         #expect(reason == .pending)
 
-        // Detection completes on runner, which fires onRecordChanged and reloads
+        try await harness.deliverDetectedLayout()
+        harness.coordinator.invalidateSolarLayout()
+        await harness.coordinator.loadTimingDetailAppeared()
         try await eventually {
             harness.coordinator.solarForecastSource == .openMeteo
         }
         #expect(harness.coordinator.solarLayoutStatus == AutomaticForecastHarness.detectedResponse)
     }
 
-    @Test("In-flight detection survives leaving view and backgrounding, but switching site isolates scope")
-    func backgroundingSurvives() async throws {
-        for leave in 0 ..< 2 {
-            let harness = await AutomaticForecastHarness(seedDetected: false)
-            try await harness.setPending()
-            harness.coordinator.scenePhaseChanged(isActive: true)
-            await harness.coordinator.loadTimingDetailAppeared()
-            if leave == 0 {
-                harness.coordinator.solarSurfaceDisappeared()
-            } else {
-                harness.coordinator.scenePhaseChanged(isActive: false)
-            }
-            try await eventually {
-                harness.coordinator.solarForecastSource == .openMeteo
-            }
-            #expect(harness.coordinator.solarLayoutStatus == AutomaticForecastHarness.detectedResponse)
-        }
-
+    @Test("Repeated appearances sync history once and start no on-device detection")
+    func appearancesSyncOnce() async throws {
         let harness = await AutomaticForecastHarness(seedDetected: false)
         try await harness.setPending()
         harness.coordinator.scenePhaseChanged(isActive: true)
         await harness.coordinator.loadTimingDetailAppeared()
-        harness.coordinator.selectSite("site-b")
+        await harness.coordinator.loadTimingDetailAppeared()
         try await staysTrue {
             harness.coordinator.solarLayoutStatus != AutomaticForecastHarness.detectedResponse
         }
-    }
-
-    @Test("Repeated appearances coalesce detection into a single run")
-    func coalesced() async throws {
-        let harness = await AutomaticForecastHarness(seedDetected: false)
-        try await harness.setPending()
-        harness.coordinator.scenePhaseChanged(isActive: true)
-        await harness.coordinator.loadTimingDetailAppeared()
-        await harness.coordinator.loadTimingDetailAppeared()
-        try await eventually {
-            harness.coordinator.solarForecastSource == .openMeteo
-        }
-        #expect(harness.coordinator.solarLayoutStatus == AutomaticForecastHarness.detectedResponse)
-        // A single initial sync reads once from the 366-day UTC bootstrap and trims to the
-        // site-local 365-day boundary, with no restart request.
-        #expect(harness.api.historyFetches.count == 1)
+        // A record exists, so no history sync is due and nothing else reaches the network.
+        #expect(harness.api.historyFetches.isEmpty)
     }
 
     @Test("A role revoked on revalidation clears the automatic forecast")

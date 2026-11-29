@@ -5,8 +5,8 @@ import PWUsageCore
 enum SolarForecastSurface: Hashable { case smartShift, bill, settings }
 
 extension DashboardCoordinator {
-    /// The selected site's status, read from the local record on disk. Triggers on-device
-    /// detection if due and returns the current record's response immediately.
+    /// The selected site's status, read from the server's setup (refreshed at most every five
+    /// minutes, or at once after an invalidation) and returned immediately.
     func solarLayoutLookup(siteID: String, operation: Int) async -> MobileSolarLayoutResponse? {
         guard operation == forecastGeneration, siteID == selectedSiteID else { return nil }
         activeSolarLayoutLookups += 1
@@ -26,6 +26,7 @@ extension DashboardCoordinator {
             publishLayoutStatus(.disabled, siteID: siteID, operation: operation)
             return .disabled
         }
+        _ = try? await solarSetup?.refresh(scope: scope, maxAge: bypassTTL ? 0 : 300)
         let record = try? await records.record(scope: scope)
         guard operation == forecastGeneration, siteID == selectedSiteID else { return nil }
         let needsSync = eligibility.needsSync(record: record)
@@ -34,9 +35,6 @@ extension DashboardCoordinator {
             let step = await executeLookupSync(scope: scope, runner: runner, siteID: siteID, operation: operation)
             if step.shouldExit { return step.response }
             syncResult = step.result
-        }
-        if !needsSync || syncResult != nil {
-            scheduleLayoutDetection(scope: scope, operation: operation)
         }
         let currentRecord = try? await records.record(scope: scope)
         guard operation == forecastGeneration, siteID == selectedSiteID else { return nil }
@@ -50,13 +48,6 @@ extension DashboardCoordinator {
         }
         publishLayoutStatus(response, siteID: siteID, operation: operation)
         return response
-    }
-
-    private func scheduleLayoutDetection(scope: SolarForecastSiteScope, operation: Int) {
-        Task { [weak self] in
-            guard let self, operation == forecastGeneration, scope.siteID == selectedSiteID else { return }
-            _ = await runner?.runIfDue(scope: scope)
-        }
     }
 
     private struct CachedEligibility {
@@ -128,7 +119,32 @@ extension DashboardCoordinator {
             ?? .enabled(location: nil, layout: nil, reason: .needsLocation)
     }
 
-    /// Forces the next lookup to ask the runner, as pull-to-refresh, settings and a location
+    func configureRunner() {
+        runner?.onRecordChanged = { [weak self] scope in
+            guard let self, scope == solarScope, canRequestAccountData, historyEnabled else { return }
+            invalidateSolarLayout()
+            Task { [weak self] in
+                guard let self, scope == solarScope, canRequestAccountData, historyEnabled else { return }
+                await loadTimingDetailAppeared(surface: nil)
+            }
+        }
+        runner?.onHistoryDisabled = { [weak self] scope in
+            guard let self, scope == solarScope else { return }
+            let needsReload = !isPerformingSolarLayoutLookup
+                && solarLayoutStatus != nil
+                && solarLayoutStatus != .disabled
+            historyEnabled = false
+            publishLayoutStatus(.disabled, siteID: scope.siteID, operation: forecastGeneration)
+            if needsReload {
+                Task { [weak self] in
+                    guard let self, scope == solarScope else { return }
+                    await loadTimingDetailAppeared(surface: nil)
+                }
+            }
+        }
+    }
+
+    /// Forces the next lookup to ask the server, as pull-to-refresh, settings and a location
     /// post do.
     func invalidateSolarLayout() {
         layoutInvalidated = true

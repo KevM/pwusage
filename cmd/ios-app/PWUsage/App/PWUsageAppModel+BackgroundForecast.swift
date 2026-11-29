@@ -35,7 +35,7 @@ extension PWUsageAppModel {
             let scope = SolarForecastSiteScope(accountScopeID: account, siteID: siteID)
             let isEnabled = try? await solarHistory.isEnabled(scope: scope)
             let isSynced = (try? await solarHistory.isSynced(scope: scope, within: 86_400, now: now)) == true
-            guard let record = try await solarRecords.record(scope: scope), isCurrent(),
+            guard let record = try await solarSetup.record(scope: scope), isCurrent(),
                   case .enabled(let location?, let layout?, _) = record.response(historyEnabled: true) else {
                 return false
             }

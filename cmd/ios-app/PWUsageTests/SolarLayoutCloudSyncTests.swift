@@ -161,9 +161,9 @@ struct SolarLayoutCloudSyncTests {
         #expect(completed?.result?.status == .detected)
     }
 
-    @Test("Selected-site remote updates start detection", arguments: [false, true])
+    @Test("Selected-site remote updates start no on-device detection", arguments: [false, true])
     @MainActor
-    func selectedRemoteRecordStartsDetection(hasCoordinator: Bool) async throws {
+    func selectedRemoteRecordStartsNoDetection(hasCoordinator: Bool) async throws {
         let harness = await AutomaticForecastHarness(seedDetected: false)
         try await harness.setPending()
         let model = try cloudSyncModel(harness: harness)
@@ -177,7 +177,7 @@ struct SolarLayoutCloudSyncTests {
         await model.solarLayoutRecordChanged(scope, from: session)
 
         let record = try await harness.records.record(scope: scope)
-        #expect(record?.result?.status == .detected)
+        #expect(record?.result == nil)
     }
 
     @Test("A cloud callback queued before sign-out starts no detection afterwards")

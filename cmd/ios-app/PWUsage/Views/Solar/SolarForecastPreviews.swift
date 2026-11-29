@@ -175,7 +175,7 @@
         return DashboardCoordinator(
             siteID: "preview-home", api: api, planningAPI: PreviewPlanningAPI(mode: mode, now: now),
             accountScopeID: "preview-account", now: { now }, timerInterval: nil,
-            forecastService: service, history: historyStore, records: records
+            forecastService: service, history: historyStore, records: records, solarSetup: nil
         )
     }
 

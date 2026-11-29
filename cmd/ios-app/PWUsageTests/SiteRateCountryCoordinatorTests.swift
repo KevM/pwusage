@@ -93,7 +93,7 @@ struct SiteRateCountryCoordinatorTests {
         records = SolarLayoutRecordStore(directory: directory.appendingPathComponent("SolarLayout"))
         coordinator = DashboardCoordinator(
             siteID: "site-a", api: api, accountScopeID: "account-a", timerInterval: nil,
-            records: records,
+            records: records, solarSetup: nil,
             ratePlanTimelines: RatePlanTimelineStore(directory: directory.appendingPathComponent("Timelines"))
         )
     }

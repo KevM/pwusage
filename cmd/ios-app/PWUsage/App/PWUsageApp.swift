@@ -52,6 +52,7 @@ struct PWUsageApp: App {
             )
             let configuration = try AppConfiguration.fromBundle()
             let api = PWUsageAPI(configuration: configuration)
+            await ServerSolarLayoutRecords.shared.configure(api: api)
             let detectionRunner = SolarLayoutDetectionRunner(history: .shared, records: .shared, api: api)
             BackgroundSolarLayoutDetection.configure(runner: detectionRunner)
             let historyOnboarding = SiteHistoryOnboardingLifecycle.live(api: api, runner: detectionRunner)
@@ -138,7 +139,6 @@ struct PWUsageApp: App {
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
                 BackgroundSolarForecastRefresh.schedule()
-                Task { await BackgroundSolarLayoutDetection.scheduleSelectedRecordIfDue() }
             }
         }
         .commands {

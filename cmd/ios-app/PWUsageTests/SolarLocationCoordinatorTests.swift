@@ -50,11 +50,13 @@ struct SolarLocationCoordinatorTests {
         #expect(provider.requests == 1, "No permission prompt for a site that is no longer selected")
     }
 
-    @Test("A shared location is saved locally and shows pending")
+    @Test("A shared location is saved to the server and shows pending")
     func sharedThenPending() async throws {
         let harness = await AutomaticForecastHarness(seedDetected: false)
         try await harness.setNeedsLocation()
         await harness.coordinator.loadTimingDetailAppeared()
+        await harness.setupAPI.setWriteNext(
+            try SolarSetupFixture.fetch(latitude: 43.39, longitude: -87.87, withLayout: false))
         let result = await harness.coordinator.shareHomeLocation(
             confirmedSiteID: "site-a", provider: StubHomeLocationProvider(.success(Self.home))
         )
@@ -62,25 +64,21 @@ struct SolarLocationCoordinatorTests {
         #expect(harness.coordinator.solarLayoutStatus == .enabled(location: Self.home, layout: nil, reason: .pending))
     }
 
-    @Test("Sharing a location never calls the network except history sync, updating when runner finishes")
-    func sharedThenDetectedWithoutTimer() async throws {
+    @Test("A shared location starts no on-device detection; the server's layout shows on the next lookup")
+    func sharedThenServerDetects() async throws {
         let harness = await AutomaticForecastHarness(seedDetected: false)
         try await harness.setNeedsLocation()
         await harness.coordinator.loadTimingDetailAppeared()
+        await harness.setupAPI.setWriteNext(
+            try SolarSetupFixture.fetch(latitude: 43.39, longitude: -87.87, withLayout: false))
         let result = await harness.coordinator.shareHomeLocation(
             confirmedSiteID: "site-a", provider: StubHomeLocationProvider(.success(Self.home))
         )
         #expect(result == .shared)
-        #expect(harness.coordinator.solarLayoutStatus == .enabled(location: Self.home, layout: nil, reason: .pending))
-
-        // Runner runs in background, performs history sync (the only network call) and detects
-        try await eventually {
-            harness.coordinator.solarForecastSource == .openMeteo
+        try await staysTrue {
+            harness.coordinator.solarLayoutStatus == .enabled(location: Self.home, layout: nil, reason: .pending)
         }
-        #expect(harness.coordinator.solarLayoutStatus == AutomaticForecastHarness.detectedResponse)
-        // A single initial sync reads once from the 366-day UTC bootstrap and trims to the
-        // site-local 365-day boundary, with no restart request.
-        #expect(harness.api.historyFetches.count == 1)
+        #expect(harness.coordinator.solarForecastState == .basic)
     }
 
     @Test("Refining an estimated location keeps the forecast, then stops offering refinement")
@@ -88,6 +86,8 @@ struct SolarLocationCoordinatorTests {
         let harness = await AutomaticForecastHarness()
         await harness.coordinator.loadTimingDetailAppeared()
         #expect(harness.coordinator.solarForecastSource == .openMeteo)
+        await harness.setupAPI.setWriteNext(
+            try SolarSetupFixture.fetch(latitude: 43.39, longitude: -87.87, manual: false))
         let result = await harness.coordinator.shareHomeLocation(
             confirmedSiteID: "site-a", provider: StubHomeLocationProvider(.success(Self.home))
         )
