@@ -28,3 +28,10 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   `rollUpYear` (reads the year via `readMonthForArchive`, packs one `YYYY.bin` object, then the same
   put/verify/attach as `archiveMonth`, shared as `putVerifyAttach` in `archive-month.ts`). The trigger
   tombstones the month objects once unreferenced.
+- `sweep-tombstones.ts` — `sweepTombstones` deletes objects in this bucket that no row references:
+  `delete_now` tombstones at once, others after `TOMBSTONE_DELAY_DAYS` (90). References are re-checked in
+  SQL before each delete (a referenced object only loses its tombstone); the object is deleted before its
+  tombstone row so a crash retries. `post-delete-sweep.ts` (`sweepAfterDeletion`) is the best-effort
+  post-commit call from account deletion and `purgeOrphanedSites`, which set
+  `pwusage.archive_delete_now = 'on'` (transaction-local) before deleting the archive rows; it skips when
+  R2 is unconfigured and logs, never throws, on failure.

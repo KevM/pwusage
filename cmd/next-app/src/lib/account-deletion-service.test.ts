@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
     getSitesForDeletion: vi.fn(),
     repoDelete: vi.fn(),
     logEvent: vi.fn(),
+    sweep: vi.fn(),
 }));
 
 vi.mock('./site-repo', () => ({
@@ -37,6 +38,7 @@ vi.mock('./account-deletion-repo', () => {
         },
     };
 });
+vi.mock('./history-archive/post-delete-sweep', () => ({ sweepAfterDeletion: mocks.sweep }));
 vi.mock('./observability', () => ({
     accountFingerprint: (userId: string) => `hash-of-${userId}`,
     logEvent: mocks.logEvent,
@@ -55,6 +57,16 @@ describe('account deletion service', () => {
         mocks.createMemberClient.mockResolvedValue(null);
         mocks.repoDelete.mockResolvedValue({ deletedSiteIds: ['site-1'], survivingSiteIds: [] });
         mocks.repairConnection.mockResolvedValue(null);
+    });
+
+    it('sweeps freed archive objects after the delete commits, not when nothing was deleted', async () => {
+        await deleteAccount('user-1');
+        expect(mocks.sweep).toHaveBeenCalledTimes(1);
+        expect(mocks.sweep.mock.invocationCallOrder[0]).toBeGreaterThan(mocks.repoDelete.mock.invocationCallOrder[0]);
+        mocks.sweep.mockClear();
+        mocks.repoDelete.mockResolvedValue({ deletedSiteIds: [], survivingSiteIds: ['site-1'] });
+        await deleteAccount('user-1');
+        expect(mocks.sweep).not.toHaveBeenCalled();
     });
 
     it('lists sites with members and Battery Saver state', async () => {

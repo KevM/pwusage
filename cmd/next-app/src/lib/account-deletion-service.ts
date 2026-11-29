@@ -2,6 +2,7 @@ import { AccountDeletionRepo, ActiveBatterySaverError } from './account-deletion
 import { BatteryHoldRepo } from './battery-hold-repo';
 import { createSiteTeslaClient, restoreBattery, type RestoreResult } from './battery-hold-service';
 import { accountFingerprint, logEvent } from './observability';
+import { sweepAfterDeletion } from './history-archive/post-delete-sweep';
 import { SiteRepo } from './site-repo';
 import { createTeslaClientForSiteMember } from './tesla-client-factory';
 
@@ -89,6 +90,7 @@ export async function deleteAccount(userId: string, deleteSiteIds: string[] = []
     for (const siteId of deletedSiteIds) {
         siteRepo.invalidateCache(siteId);
     }
+    if (deletedSiteIds.length > 0) await sweepAfterDeletion();
 
     logEvent('info', 'user.account-deletion.completed', {
         accountId,
