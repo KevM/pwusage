@@ -1,6 +1,8 @@
 import type { EnergyData } from '@/lib/db';
 import { energyToAveragePower, wattsToKilowatts } from '@/lib/energy-utils';
 import { energyColors } from '@/lib/energy-colors';
+import type { SolarForecastIntervalDTO } from '@/lib/solar-forecast-wasm';
+import { buildTodayForecast } from './today-chart-forecast';
 
 
 export interface TodayEnergyChartProps {
@@ -14,7 +16,15 @@ export interface TodayEnergyChartProps {
         load: number;
         battery: number;
     };
+    /** Next site midnight; required for the forecast to draw. */
+    dayEnd?: Date;
+    solarForecast?: {
+        intervals: SolarForecastIntervalDTO[];
+        attribution: { label: string; url: string };
+    } | null;
 }
+
+const FORECAST_STROKE = 'stroke-amber-400 dark:stroke-amber-300';
 
 const WIDTH = 800;
 const HEIGHT = 240;
@@ -23,10 +33,11 @@ const PADDING = { top: 16, right: 14, bottom: 28, left: 36 };
 /**
  * Inline SVG line chart matching the look of the Trmnl "today" energy chart,
  * but with web colors. Four series — Solar (amber), Grid (brown), Usage (purple),
- * Battery (emerald, dashed). Spans site-local midnight → now, with hour labels
+ * Battery (emerald, dashed). Spans site-local midnight → now (or the forecast's
+ * sunset when a solar forecast is given, with a dotted amber forecast line), with hour labels
  * every 6 hours.
  */
-export function TodayEnergyChart({ rows, todayStart, now, timezone, currentPower }: TodayEnergyChartProps) {
+export function TodayEnergyChart({ rows, todayStart, now, timezone, currentPower, dayEnd, solarForecast }: TodayEnergyChartProps) {
     if (rows.length < 2) {
         return (
             <div className="flex h-48 items-center justify-center text-sm text-gray-500 dark:text-gray-400">
@@ -36,7 +47,10 @@ export function TodayEnergyChart({ rows, todayStart, now, timezone, currentPower
     }
 
     const startTime = todayStart.getTime();
-    const endTime = now.getTime();
+    const forecast = solarForecast && dayEnd
+        ? buildTodayForecast(solarForecast.intervals, todayStart, dayEnd, now)
+        : null;
+    const endTime = forecast ? forecast.axisEnd.getTime() : now.getTime();
     const duration = Math.max(1, endTime - startTime);
 
     // Convert 5-min Wh → average kW for plotting.
@@ -54,6 +68,7 @@ export function TodayEnergyChart({ rows, todayStart, now, timezone, currentPower
         maxKw = Math.max(maxKw, p.solarKw, p.gridKw, p.batteryKw, p.loadKw);
         minKw = Math.min(minKw, p.solarKw, p.gridKw, p.batteryKw, p.loadKw);
     }
+    if (forecast) maxKw = Math.max(maxKw, forecast.peakKw);
     const yMax = Math.max(1, Math.ceil(maxKw * 1.10));
     const yMin = minKw < 0 ? Math.max(-10, Math.floor(minKw * 1.15)) : 0;
     const yRange = Math.max(0.1, yMax - yMin);
@@ -65,6 +80,11 @@ export function TodayEnergyChart({ rows, todayStart, now, timezone, currentPower
 
     const buildPath = (key: 'solarKw' | 'gridKw' | 'batteryKw' | 'loadKw') =>
         series.map((p, i) => `${i === 0 ? 'M' : 'L'} ${getX(p.t).toFixed(2)} ${getY(p[key]).toFixed(2)}`).join(' ');
+
+    const forecastPath = forecast
+        ? forecast.points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${getX(p.t).toFixed(2)} ${getY(p.kw).toFixed(2)}`).join(' ')
+        : null;
+    const showNowMarker = forecast !== null && endTime > now.getTime();
 
     // Y-axis grid lines / labels: include zero when negatives are present.
     const yTicks: number[] = yMin < 0
@@ -109,13 +129,21 @@ export function TodayEnergyChart({ rows, todayStart, now, timezone, currentPower
                     dashed
                     kw={currentPower?.battery}
                 />
+                {forecast && (
+                    <LegendSwatch
+                        label="Forecast"
+                        strokeClass={FORECAST_STROKE}
+                        dotted
+                        kw={forecast.nowKw * 1000}
+                    />
+                )}
             </div>
             <svg
                 viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
                 className="w-full h-56"
                 preserveAspectRatio="none"
                 role="img"
-                aria-label="Today's energy chart"
+                aria-label={forecast ? "Today's energy chart with solar forecast" : "Today's energy chart"}
             >
                 {yTicks.map((v, i) => {
                     const y = getY(v);
@@ -136,6 +164,24 @@ export function TodayEnergyChart({ rows, todayStart, now, timezone, currentPower
                         </g>
                     );
                 })}
+
+                {forecastPath && (
+                    <path d={forecastPath} fill="none"
+                        data-series="solar-forecast"
+                        className={FORECAST_STROKE}
+                        strokeWidth={2} strokeDasharray="0 4" strokeLinecap="round" strokeLinejoin="round"
+                        vectorEffect="non-scaling-stroke" />
+                )}
+
+                {showNowMarker && (
+                    <line
+                        data-marker="now"
+                        x1={getX(now.getTime())} y1={PADDING.top}
+                        x2={getX(now.getTime())} y2={HEIGHT - PADDING.bottom}
+                        className="stroke-slate-300 dark:stroke-slate-600"
+                        strokeWidth={1}
+                        vectorEffect="non-scaling-stroke" />
+                )}
 
                 <path d={buildPath('solarKw')} fill="none"
                     className={energyColors.solar.stroke}
@@ -166,6 +212,15 @@ export function TodayEnergyChart({ rows, todayStart, now, timezone, currentPower
                     >{l.label}</text>
                 ))}
             </svg>
+            {forecast && solarForecast && (
+                <a
+                    href={solarForecast.attribution.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    tabIndex={0}
+                    className="text-xs text-gray-500 dark:text-gray-400 hover:underline"
+                >{solarForecast.attribution.label}</a>
+            )}
         </div>
     );
 }
@@ -174,10 +229,11 @@ interface LegendSwatchProps {
     label: string;
     strokeClass: string;
     dashed?: boolean;
+    dotted?: boolean;
     kw?: number;
 }
 
-function LegendSwatch({ label, strokeClass, dashed, kw }: LegendSwatchProps) {
+function LegendSwatch({ label, strokeClass, dashed, dotted, kw }: LegendSwatchProps) {
     const kwStr = kw !== undefined ? `${(kw / 1000).toFixed(1)} kW` : '';
 
     return (
@@ -187,7 +243,7 @@ function LegendSwatch({ label, strokeClass, dashed, kw }: LegendSwatchProps) {
                     x1="0" y1="2" x2="20" y2="2"
                     className={strokeClass}
                     strokeWidth="2"
-                    strokeDasharray={dashed ? '3 2' : undefined}
+                    strokeDasharray={dotted ? '0 3' : dashed ? '3 2' : undefined}
                     strokeLinecap="round"
                 />
             </svg>

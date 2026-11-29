@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { randomUUID } from 'node:crypto';
 import Link from 'next/link';
 import { Suspense } from 'react';
+import { after } from 'next/server';
 import { redirect } from 'next/navigation';
 import { createEnergyRepo } from '@/lib/energy-repo-factory';
 import { EnergyRepo } from '@/lib/energy-repo';
@@ -19,6 +20,9 @@ import { readLiveTodayHistory, storedLiveReading } from '@/lib/live-page-data';
 import { refreshLivePage } from '@/lib/live-page-refresh';
 import { RefreshWhenChanged } from '@/components/site/live/RefreshWhenChanged';
 import { energyToAveragePower } from '@/lib/energy-utils';
+import { addDaysInSiteTimezone } from '@/lib/date-utils';
+import { getSolarForecastForSite } from '@/lib/solar-forecast-service';
+import { errorFields, logEvent } from '@/lib/observability';
 import { PageBreadcrumbs } from '@/components/PageBreadcrumbs';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PageShell } from '@/components/ui/PageShell';
@@ -97,6 +101,7 @@ export default async function SiteLivePage({
     const now = new Date();
     const cycleStart = getCurrentCycleStart(site.billing_start_day, now, site.timezone);
     const todayStart = EnergyRepo.getSiteMidnight(now, site.timezone);
+    const todayEnd = addDaysInSiteTimezone(todayStart, 1, site.timezone);
 
     // Render the stored, timestamped snapshot right away. Fresh Tesla data
     // (today's samples and the live reading) is fetched by <LiveDataRefresh>,
@@ -121,12 +126,24 @@ export default async function SiteLivePage({
     }
 
     // One decoded read of today's samples feeds billing, the chart and the totals.
-    const [todayHistory, latestEnergyData, activeHold, activeNotice] = await Promise.all([
+    const [todayHistory, latestEnergyData, activeHold, activeNotice, forecastResult] = await Promise.all([
         readLiveTodayHistory(repo, id, cycleStart, todayStart, now),
         repo.getLatestEnergyData(id),
         holdRepo.getActiveHold(id),
         holdRepo.getLatestCancelledUnacked(id),
+        // Cached forecast only: the page never waits on Open-Meteo.
+        getSolarForecastForSite(site, {
+            now,
+            allowBlockingRefresh: false,
+            scheduleBackground: (fn) => { try { after(fn); } catch { /* outside request lifecycle */ } },
+        }).catch((error: unknown) => {
+            logEvent('warn', 'live.solar-forecast-failed', { siteId: id, error: errorFields(error) });
+            return { status: 'none' as const };
+        }),
     ]);
+    const solarForecast = forecastResult.status === 'ready'
+        ? { intervals: forecastResult.intervals, attribution: forecastResult.attribution }
+        : null;
     const { billing, todayChartRows, todayRows: rawEnergyRows, todayTotals } = todayHistory;
     const reading = storedLiveReading(site, latestEnergyData, now);
     const liveStatus = reading.liveStatus;
@@ -188,6 +205,7 @@ export default async function SiteLivePage({
                     todayTotals={todayTotals}
                     todayChartRows={todayChartRows}
                     todayStart={todayStart}
+                    todayEnd={todayEnd}
                     now={now}
                     hasTariff={hasTariff}
                     loadTiming={loadTiming}
@@ -201,6 +219,7 @@ export default async function SiteLivePage({
                     batteryNotice={activeNotice ? { current: activeNotice.cancelled_observed_reserve ?? activeNotice.target_reserve } : null}
                     sankeySnapshotSvg={sankeySnapshotSvg}
                     sankeyCumulativeSvg={sankeyCumulativeSvg}
+                    solarForecast={solarForecast}
                 />
             </div>
         </PageShell>
