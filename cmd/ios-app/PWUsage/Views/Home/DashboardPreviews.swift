@@ -71,6 +71,25 @@ import PWUsageCore
         func setBillingDay(siteID: String, day: Int) async throws -> MobileBillingDay {
             MobileBillingDay(billingDay: day, billingDayConfirmed: true)
         }
+        func fetchSolarSystem(siteID: String, etag: String?, acknowledgingReveal: Bool) async throws
+            -> SolarSystemFetch { throw URLError(.notConnectedToInternet) }
+        func saveLocation(_ location: SolarHomeLocation, siteID: String) async throws -> SolarSystemFetch {
+            throw URLError(.notConnectedToInternet)
+        }
+        func clearLocation(siteID: String) async throws -> SolarSystemFetch { throw URLError(.notConnectedToInternet) }
+        func saveManualLayout(_ layout: ServerManualLayout, siteID: String) async throws -> SolarSystemFetch {
+            throw URLError(.notConnectedToInternet)
+        }
+        func clearManualLayout(siteID: String) async throws -> SolarSystemFetch {
+            throw URLError(.notConnectedToInternet)
+        }
+        func importSolarSetup(
+            _ upload: SolarSetupUpload, siteID: String
+        ) async throws -> SolarSetupImport { throw URLError(.notConnectedToInternet) }
+        func nudgeOnboarding(siteID: String) async throws -> SolarSetupNudge { .accepted }
+        func restartOnboarding(siteID: String) async throws -> SolarSystemFetch {
+            throw URLError(.notConnectedToInternet)
+        }
         func exchangeSession(_ exchange: MobileSessionExchange) async throws -> MobileSessionCredential {
             MobileSessionCredential(cookies: [])
         }
