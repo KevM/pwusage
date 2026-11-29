@@ -1,15 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySiteAccess } from '@/lib/auth-checks';
-import { HistoryOnboardingRepo } from '@/lib/history-onboarding-repo';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { SiteRepo } from '@/lib/site-repo';
 import { SolarLayoutRepo } from '@/lib/solar-layout-repo';
-import { buildSolarSystemPresentation } from '@/lib/solar-system-presentation';
+import { composeSolarSystemBody, readSolarSystemRows, solarSystemEtag } from '@/lib/solar-system-body';
 
 export const dynamic = 'force-dynamic';
 
 const json = (body: unknown, status = 200) =>
   NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
+
+const stripWeak = (tag: string) => (tag.startsWith('W/') ? tag.slice(2) : tag);
+
+function matchesIfNoneMatch(header: string | null, etag: string): boolean {
+  if (!header) return false;
+  const current = stripWeak(etag);
+  return header
+    .split(',')
+    .map(part => part.trim())
+    .some(part => part === '*' || stripWeak(part) === current);
+}
 
 export function GET(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   return observeRoute('/api/site/[id]/solar-system', async () => {
@@ -24,33 +34,19 @@ export function GET(req: NextRequest, context: { params: Promise<{ id: string }>
       return json({ error: 'Site not found' }, 404);
     }
 
-    const onboardingRepo = new HistoryOnboardingRepo();
-    const layoutRepo = new SolarLayoutRepo();
     const ackReveal = req.nextUrl.searchParams.get('ackReveal') === '1';
-
-    const [onboarding, initialLayout, userRetryAfter, storedHistory] = await Promise.all([
-      onboardingRepo.getBySiteId(siteId),
-      layoutRepo.getBySiteId(siteId),
-      onboardingRepo.getUserHistoryRetryAfter(site.token_owner_id ?? site.user_id),
-      typeof onboardingRepo.getStoredHistorySummary === 'function'
-        ? onboardingRepo.getStoredHistorySummary(siteId, site.timezone)
-        : Promise.resolve(null),
-    ]);
-
-    let solarLayout = initialLayout;
-    if (ackReveal && solarLayout?.revealOwed) {
-      await layoutRepo.acknowledgeReveal(siteId);
-      solarLayout = { ...solarLayout, revealOwed: false };
+    const rows = await readSolarSystemRows(site);
+    if (ackReveal && rows.solarLayout?.revealOwed) {
+      await new SolarLayoutRepo().acknowledgeReveal(siteId);
+      rows.solarLayout = { ...rows.solarLayout, revealOwed: false };
     }
 
-    const presentation = buildSolarSystemPresentation({
-      onboarding,
-      solarLayout,
-      storedHistory,
-      userRetryAfter,
-      timeZone: site.timezone,
-    });
-
-    return json({ onboarding, solarLayout, storedHistory, presentation }, 200);
+    const body = composeSolarSystemBody(site, rows);
+    const etag = solarSystemEtag(body);
+    const headers = { ETag: etag, 'Cache-Control': 'private, no-cache' };
+    if (matchesIfNoneMatch(req.headers.get('if-none-match'), etag)) {
+      return new NextResponse(null, { status: 304, headers });
+    }
+    return NextResponse.json(body, { status: 200, headers });
   })(req);
 }

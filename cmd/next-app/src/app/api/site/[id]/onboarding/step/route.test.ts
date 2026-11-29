@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   getSite: vi.fn(),
   runOnboardingStepForSite: vi.fn(),
   getUserHistoryRetryAfter: vi.fn(),
+  getStoredHistorySummary: vi.fn(),
 }));
 
 vi.mock('@/lib/auth-checks', () => ({ verifySiteAccess: mocks.verifySiteAccess }));
@@ -22,6 +23,7 @@ vi.mock('@/lib/history-onboarding-service', () => ({
 vi.mock('@/lib/history-onboarding-repo', () => ({
   HistoryOnboardingRepo: class {
     getUserHistoryRetryAfter = mocks.getUserHistoryRetryAfter;
+    getStoredHistorySummary = mocks.getStoredHistorySummary;
   },
 }));
 
@@ -34,6 +36,7 @@ describe('/api/site/[id]/onboarding/step', () => {
     mocks.verifySiteAccess.mockResolvedValue(true);
     mocks.getSite.mockResolvedValue({ id: 's1', user_id: 'u1', timezone: 'UTC' });
     mocks.getUserHistoryRetryAfter.mockResolvedValue(null);
+    mocks.getStoredHistorySummary.mockResolvedValue(null);
   });
 
   it('returns 529 with Retry-After header when Tesla rate limit is hit', async () => {
@@ -65,5 +68,24 @@ describe('/api/site/[id]/onboarding/step', () => {
     const json = await res.json();
     expect(json.outcome).toBe('advanced');
     expect(json.presentation).toBeDefined();
+  });
+
+  describe('iOS request shape (real cross-origin check)', () => {
+    beforeEach(async () => {
+      const actual = await vi.importActual<typeof import('@/lib/request-security')>('@/lib/request-security');
+      mocks.isCrossOriginRequest.mockImplementation(actual.isCrossOriginRequest);
+    });
+
+    it('accepts POST with a JSON body and no Origin header', async () => {
+      mocks.runOnboardingStepForSite.mockResolvedValue({ outcome: 'advanced', onboarding: null, layout: null });
+      const req = new NextRequest('http://localhost/api/site/s1/onboarding/step', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      const res = await POST(req, { params: Promise.resolve({ id: 's1' }) });
+      expect(res.status).not.toBe(403);
+      expect(res.status).toBe(200);
+    });
   });
 });

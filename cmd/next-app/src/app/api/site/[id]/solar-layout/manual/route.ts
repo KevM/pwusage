@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySiteAccess } from '@/lib/auth-checks';
-import { HistoryOnboardingRepo } from '@/lib/history-onboarding-repo';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { SiteRepo } from '@/lib/site-repo';
@@ -9,12 +8,14 @@ import {
   SolarLayoutValidationError,
   validateManualSolarLayout,
 } from '@/lib/solar-layout-repo';
-import { buildSolarSystemPresentation } from '@/lib/solar-system-presentation';
+import { loadSolarSystemBody, solarSystemEtag, type SolarSystemBody } from '@/lib/solar-system-body';
 
 export const dynamic = 'force-dynamic';
 
-const json = (body: unknown, status = 200) =>
-  NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store, max-age=0', ...headers } });
+
+const jsonBody = (body: SolarSystemBody) => json(body, 200, { ETag: solarSystemEtag(body) });
 
 export function PUT(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   return observeRoute('/api/site/[id]/solar-layout/manual', async () => {
@@ -42,23 +43,8 @@ export function PUT(req: NextRequest, context: { params: Promise<{ id: string }>
     try {
       const validated = validateManualSolarLayout(body);
       const layoutRepo = new SolarLayoutRepo();
-      const onboardingRepo = new HistoryOnboardingRepo();
-      const [solarLayout, onboarding, userRetryAfter, storedHistory] = await Promise.all([
-        layoutRepo.setManualLayout(siteId, validated),
-        onboardingRepo.getBySiteId(siteId),
-        onboardingRepo.getUserHistoryRetryAfter(site.token_owner_id ?? site.user_id),
-        typeof onboardingRepo.getStoredHistorySummary === 'function'
-          ? onboardingRepo.getStoredHistorySummary(siteId, site.timezone)
-          : Promise.resolve(null),
-      ]);
-      const presentation = buildSolarSystemPresentation({
-        onboarding,
-        solarLayout,
-        storedHistory,
-        userRetryAfter,
-        timeZone: site.timezone,
-      });
-      return json({ solarLayout, onboarding, storedHistory, presentation }, 200);
+      const solarLayout = await layoutRepo.setManualLayout(siteId, validated);
+      return jsonBody(await loadSolarSystemBody(site, { solarLayout }));
     } catch (error) {
       if (error instanceof SolarLayoutValidationError) {
         return json({ error: error.message }, 400);
@@ -84,23 +70,7 @@ export function DELETE(req: NextRequest, context: { params: Promise<{ id: string
       return json({ error: 'Site not found' }, 404);
     }
 
-    const layoutRepo = new SolarLayoutRepo();
-    const onboardingRepo = new HistoryOnboardingRepo();
-    const [solarLayout, onboarding, userRetryAfter, storedHistory] = await Promise.all([
-      layoutRepo.setManualLayout(siteId, null),
-      onboardingRepo.getBySiteId(siteId),
-      onboardingRepo.getUserHistoryRetryAfter(site.token_owner_id ?? site.user_id),
-      typeof onboardingRepo.getStoredHistorySummary === 'function'
-        ? onboardingRepo.getStoredHistorySummary(siteId, site.timezone)
-        : Promise.resolve(null),
-    ]);
-    const presentation = buildSolarSystemPresentation({
-      onboarding,
-      solarLayout,
-      storedHistory,
-      userRetryAfter,
-      timeZone: site.timezone,
-    });
-    return json({ solarLayout, onboarding, storedHistory, presentation }, 200);
+    const solarLayout = await new SolarLayoutRepo().setManualLayout(siteId, null);
+    return jsonBody(await loadSolarSystemBody(site, { solarLayout }));
   })(req);
 }
