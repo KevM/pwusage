@@ -106,6 +106,14 @@ export interface EnsureDataResult {
      * was planned, so callers can skip re-reading history.
      */
     changedDays: Date[];
+    /**
+     * Windows Tesla answered in this run (imported without error), in order. A failed
+     * window is absent even when later ones succeed, so callers must not infer answered
+     * days from `processedWindows`. Set by `importWindows`.
+     */
+    answeredWindows?: DateWindow[];
+    /** True when `maxTimeMs` ran out before every window was tried. Set by `importWindows`. */
+    timeBudgetExceeded?: boolean;
 }
 
 export class Importer {
@@ -274,6 +282,7 @@ export class Importer {
     ): Promise<EnsureDataResult> {
         const allRows: EnergyDataRow[] = [];
         const changedDays: Date[] = [];
+        const answeredWindows: DateWindow[] = [];
         const dayChanged = (dayStart: Date) => {
             changedDays.push(dayStart);
             onDayChanged?.(dayStart);
@@ -297,6 +306,7 @@ export class Importer {
             try {
                 const rows = await this.importDayRecords(siteId, window.start, window.end, dayChanged);
                 allRows.push(...rows);
+                answeredWindows.push(window);
                 successCount++;
             } catch (error) {
                 // A throttle stops the run: further requests would be refused too,
@@ -324,7 +334,9 @@ export class Importer {
             rows: allRows,
             processedWindows: successCount,
             totalWindows,
-            changedDays
+            changedDays,
+            answeredWindows,
+            timeBudgetExceeded
         };
     }
 

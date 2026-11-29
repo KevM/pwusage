@@ -106,7 +106,7 @@ Audit and evidence: [multiplatform readiness audit](docs/superpowers/specs/2026-
 
 Smart Shift now projects rate-period banks to the bill date from 7 days of Solcast and the site's last 28 days of grid history. See the [design](docs/superpowers/specs/2026-10-18-smart-shift-cycle-projection-design.md).
 
-- [ ] **Backfill and per-slot rollups:** the projection reads whatever raw 5-minute history a site has (28 days, about 835 KB per read for Harrison, memoised per site per day). A new or patchy site gets flat banks or a noisy dull day until history fills in. Do this as part of the rollup-storage migration, and read the household pattern from rollups once they exist.
+- [ ] **Backfill and per-slot rollups:** the projection reads whatever raw 5-minute history a site has (28 days, about 835 KB per read for Harrison, memoised per site per day). A new or patchy site gets flat banks or a noisy dull day until history fills in. Do this as part of the rollup-storage migration (the R2 archive above moves payload bytes only; per-slot rollups are still open), and read the household pattern from rollups once they exist.
 - [ ] **A measured 1-in-4 cloudy *week* for the cautious history:** the phone approximates one by moving each typical slot 1/√7 of the way toward the server's 1-in-4 dull day, which assumes days are independent (real cloudy spells cluster). Replace it with weeks ranked from months of history once backfill lands.
 - [ ] **14-day projected-bill views using `pv_estimate10`:** a separate PR. The per-slot solar history (`solarKw`) added here is meant to feed it and to compare Solcast against what the roof actually did.
 
@@ -124,6 +124,17 @@ Day records are the only energy history: raw `EnergyData`, the archive job, trim
 - [ ] **Re-status stale `open` days:** 62 records on 15 revoked sites (days 2026-10-10 to 10-18) stay `open` because nothing refetches them. Mark open days older than the gap-heal window `gapped`, or let a re-auth refetch them.
 - [ ] **Automatic history onboarding:** include both new and existing sites with missing older history. Prioritize the latest N days for usability and forecasting, then work backward toward installation under shared request budgets and per-site progress. Use the currently configured tariff's rules at each sample date; historical effective-date tariff uploads and re-attribution come later. Honor `Site.history_backfill_from` (pre-provisioning gap) and settled empty days. About 40 tokened sites had no history at the cutover. See the [onboarding discussion](docs/plans/2026-10-27-history-onboarding-discussion.md).
 - **Existing settled gaps:** the cutover recorded 511 gapped days on revoked sites. `gapped` records stay settled on re-auth; the recovery cron repairs missing and open days, not every historical gap. Revisiting settled gaps requires an explicit repair policy.
+
+## Day-record R2 archive rollout (2026-11-29)
+
+Settled day-record payloads move from Postgres to Cloudflare R2; rows and summaries stay. This addresses the 500 MB Prod+Dev storage ceiling for day records. Design: [spec](docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md); rationale in [`DesignDecisions.md`](DesignDecisions.md). Operational steps after merge, in order:
+
+- [ ] **1. Buckets, tokens and env:** create buckets and tokens in Cloudflare (prod read/write, dev read/write, prod read-only for CI). Set Vercel env (Prod: R2 vars and `HISTORY_ARCHIVE_SITE_IDS=2252268092126997`; Dev/beta: dev-bucket R2 vars and `HISTORY_ARCHIVE_KEY_PREFIX=dev/`) and the CI secrets.
+- [ ] **2. Dev trial:** load three complete Harrison months with `export-dev-site-months.sql`, run `scripts/archive-history.ts --site 2252268092126997`, run `scripts/measure-archive-latency.ts`, and time `/api/mobile/solar-history` and the analysis route cold and warm. Bar: warm unchanged; cold year no more than about 300 ms slower.
+- [ ] **3. Prod, Harrison only:** set `HISTORY_ARCHIVE_ENABLED=true`, measure again, then run `VACUUM FULL "EnergyDayArchive"` by hand.
+- [ ] **4. Year roll-up:** set `HISTORY_ARCHIVE_YEAR_ROLLUP=true` in Prod.
+- [ ] **5. All sites:** clear `HISTORY_ARCHIVE_SITE_IDS` in Prod, then `VACUUM FULL` again.
+- [ ] **6. Follow-up:** revisit the Dev copy's 45-day slice from measured dump sizes.
 
 ## DB egress: remaining reduction candidates
 

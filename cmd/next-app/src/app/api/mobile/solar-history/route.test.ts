@@ -10,6 +10,11 @@ vi.mock('@/lib/auth-checks', () => ({ verifySiteAccess: verifyAccessMock }));
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSite = siteMock; getHistoryBackfillFrom = boundaryMock; } }));
 vi.mock('@/lib/db', () => ({ pool: {} }));
 vi.mock('@/lib/prototypes/compact-history-store', () => ({ CompactHistoryStore: class { readSolarDays = readDaysMock; readEnergyDays = readDaysMock; } }));
+// The month-splitting cache is covered by settled-solar-archive-cache.test.ts; here it forwards one read.
+vi.mock('@/lib/settled-solar-archive-cache', () => ({
+    readEnergyDaysWithSettledCache: (p: { siteId: string; from: Date; end: Date; changedSince: Date | null; limit: number }) =>
+        readDaysMock(p.siteId, p.from, p.end, p.changedSince, p.limit),
+}));
 vi.mock('@/lib/tesla-client-factory', () => ({ createTeslaClientForSite: clientMock }));
 vi.mock('@/lib/importer', () => ({ Importer: class { ensureDataForRange = ensureMock; }, planMissingWindows: planMissingMock }));
 

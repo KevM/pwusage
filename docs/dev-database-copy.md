@@ -61,6 +61,72 @@ full copy was downloaded only for most of it to be deleted.
    this is a safety net. A test checks that the export
    and the prune use the same interval.
 
+## Archive objects (R2)
+
+Settled day records move to Cloudflare R2 (`EnergyDayArchive.archive_bucket`,
+`archive_object`, offset and length point into an object). The export's
+`SELECT a.*` carries those pointer columns, so the copied rows still name
+`pwusage-history-prod`. Dev must never read the prod bucket, so the step
+**Copy Archive Objects to Dev Bucket** (`scripts/copy-dev-archive-objects.ts`)
+runs after **Prune Dev Copy**:
+
+1. Copies every distinct `archive_object` the copied rows reference in the prod
+   bucket into `pwusage-history-dev` (skipping keys already there; a key that
+   exists with a different size than prod fails the step, never overwritten).
+   Prod is only read, with a read-only key.
+2. Rewrites those rows' `archive_bucket` to the dev bucket. A prod object that a
+   row references but that is missing fails the step before any row changes.
+3. Sweeps the dev bucket: deletes every key no Dev row references, `dev/` keys
+   (written by beta between copies) included. The rows were just replaced, so
+   anything else is stale. An object swept after its pointers were attached
+   leaves rows with no bytes behind (reads of those days fail), so Dev archive
+   passes are hand-run only and must not overlap a CI copy.
+
+The script refuses to run when the two buckets are the same, and the step runs
+`assert-dev-database.sql` first (the script also re-checks the dev marker). Any
+error fails the step, leaving a known-bad copy as with the other steps. The row
+rewrite fires the tombstone trigger for the prod bucket names; dev never deletes
+objects outside its own bucket, so those rows are inert.
+
+Secrets: `R2_ACCOUNT_ID`, `R2_PROD_READ_ACCESS_KEY_ID`,
+`R2_PROD_READ_SECRET_ACCESS_KEY`, `R2_DEV_ACCESS_KEY_ID`,
+`R2_DEV_SECRET_ACCESS_KEY`; buckets come from `R2_PROD_BUCKET` and
+`R2_DEV_BUCKET` (workflow env, `pwusage-history-prod` / `pwusage-history-dev`).
+If any secret is empty the step prints a notice and exits 0 (archiving is not
+enabled yet). The job runs `npm ci` for it.
+
+### Loading complete months by hand (rollout step 2)
+
+The 45-day slice never holds a complete month. To exercise the archive on dev,
+export whole months for one site from production, read-only:
+
+```sh
+psql -X -v ON_ERROR_STOP=1 "$PROD_DATABASE_URL" \
+  -v site=2252268092126997 -v from=2026-08-01 -v to=2026-11-01 \
+  -f scripts/export-dev-site-months.sql
+```
+
+`from` and `to` are anything Postgres casts to `timestamptz` (a bare date is
+midnight in the session time zone; give an offset to cut at site midnight), and
+the range is half-open on `day_start`. It writes the same `dev-day-archive.csv`
+and `dev-day-summary.csv` as the CI export. Load them from the same directory
+with `scripts/load-dev-site-months.sql`, not `load-dev-energy-data.sql`, whose raw
+`\copy` fails on `EnergyDayArchive_pkey` for days the 45-day slice already holds:
+
+```sh
+psql -X -v ON_ERROR_STOP=1 "$DEV_DATABASE_URL" -f scripts/load-dev-site-months.sql
+```
+
+It runs the dev guard first (refusing any database without the dev marker),
+stages the CSVs, replaces the dev copy's record for each overlapping
+`(site_id, day_start)` (summaries cascade; an archived row's R2 object is
+tombstoned) and inserts the exported rows in one transaction, so it is safe to
+run twice. Don't add `--single-transaction`. Export
+months prod has not archived yet, since an archived row has no payload. With
+three complete Harrison months loaded, run the archive pass on dev:
+`npx tsx scripts/archive-history.ts --site 2252268092126997`. The script is not
+part of CI and is not guarded, because it runs against prod.
+
 ## What the scrub changes
 
 `scripts/sanitize-dev-copy.sql` is idempotent and skips each rule while its table
