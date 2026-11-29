@@ -1,0 +1,14 @@
+# history-archive
+
+Moves settled day-record payloads (`EnergyDayArchive.payload`) from Postgres into Cloudflare R2.
+Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
+
+- `object-store.ts` — `ArchiveObjectStore` interface plus `ObjectExistsError` (conditional put hit an
+  existing key) and `ArchiveReadError` (any R2 read failure or short read). No `copy`: copying is
+  head + `getRange` + `put`.
+- `r2-object-store.ts` — Cloudflare R2 client (S3 API, region `auto`). `put` is create-only
+  (`If-None-Match: *`); a 412 becomes `ObjectExistsError`.
+- `memory-object-store.ts` — in-memory fake for tests, with `failNext(op, error)` fault injection.
+- `config.ts` — env switches: `HISTORY_ARCHIVE_ENABLED`, `HISTORY_ARCHIVE_KEY_PREFIX` (`dev/` in
+  Dev/beta), `HISTORY_ARCHIVE_SITE_IDS`, `HISTORY_ARCHIVE_YEAR_ROLLUP`, and the `R2_*` credentials
+  read by `objectStoreFromEnv()` (null when any is missing).
