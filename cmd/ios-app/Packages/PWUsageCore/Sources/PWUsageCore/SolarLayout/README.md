@@ -4,6 +4,9 @@ Solar layout detection: sun position, clear-day selection, plane fitting and sha
 the site's layout record and its merge with another device's record, and the history onboarding
 checkpoint rules (`SiteHistoryCheckpoints`).
 
+`ServerSolarSystem.swift` holds the wire types for the server's solar setup body and its write
+response (`ServerSolarSystem`, `ServerSolarImport`), decoded with `MobileContractDecoder.make()`.
+
 **App side**
 
 - `PWUsage/State/Solar/`: the record store, detection runner, CloudKit sync and serializer, history
