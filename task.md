@@ -128,3 +128,20 @@ A cached API read and web request timing require the snapshot service.
 These were matched server inputs. A phone's local history coverage, unsynced
 layouts, and accumulated weather cache can differ. Verify production input
 assembly and pending repricing behavior before the iOS cutover.
+
+
+## Harrison snapshot probe
+
+The worktree ran the snapshot worker on verified Harrison Dev in a rolled-back
+transaction using a temporary snapshot table. The 676 archived days produced
+a 7,502-byte snapshot. Cold refresh took 9.99 seconds and the warm repository
+read plus demand check took 116 ms. The warm path transferred the compact
+result and did not scan history or request weather. The cold path fetched one
+ERA5 archive range through 2026-11-22 and made zero forecast requests. The last
+measured full archive payload was approximately 1.35 MB before request,
+row and protocol overhead. The unchanged revision preserved the original
+computation timestamp, and the stale lease could not write.
+
+A disposable Postgres migration check verified RLS and service-role grants.
+The hosted cron, Vercel warm route timing, and scheduling lag under concurrent
+site demand still need deployment verification.
