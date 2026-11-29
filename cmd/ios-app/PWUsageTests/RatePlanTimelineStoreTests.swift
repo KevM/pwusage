@@ -103,9 +103,7 @@ struct RatePlanTimelineStoreTests {
         return SolarLayoutCloudSync(
             store: records,
             userDefaults: defaults,
-            stateURL: folder.appendingPathComponent("state.json"),
-            systemFieldsURL: folder.appendingPathComponent("fields.json"),
-            pendingScopesURL: folder.appendingPathComponent("pending.json")
+            stateURL: folder.appendingPathComponent("state.json")
         )
     }
 

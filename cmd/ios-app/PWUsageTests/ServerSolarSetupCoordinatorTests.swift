@@ -130,9 +130,7 @@ struct ServerSolarSetupCoordinatorTests {
         let defaults = try #require(UserDefaults(suiteName: "SolarSetup.\(UUID().uuidString)"))
         return SolarLayoutCloudSync(
             store: store, userDefaults: defaults,
-            stateURL: folder.appendingPathComponent("state.json"),
-            systemFieldsURL: folder.appendingPathComponent("fields.json"),
-            pendingScopesURL: folder.appendingPathComponent("pending.json")
+            stateURL: folder.appendingPathComponent("state.json")
         )
     }
 }

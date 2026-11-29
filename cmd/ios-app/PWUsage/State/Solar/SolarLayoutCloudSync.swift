@@ -7,13 +7,19 @@ protocol SolarLayoutSyncing: AnyObject, Sendable {
     func recordChanged(_ scope: SolarForecastSiteScope, session: SolarCloudSession) async
 }
 
-/// The single owner of solar layout synchronization lifetime. It separates three
+/// The single owner of the one-time iCloud read of solar layout records. Since the server became the
+/// source of truth this never uploads: it fetches once so the phone can send what iCloud held to the
+/// server (`SolarSetupMigration`), and applies what it fetches to the local record store.
+///
+/// It separates three identities. It separates three
 /// identities: the persisted account scope, the in-process session authority, and the
 /// engine token of one CloudKit attempt. Every continuation after a suspension proves
 /// ownership through `owns(_:)` or `session(owning:)` before it mutates anything.
 /// See docs/plans/2026-11-01-solar-cloud-lifecycle-spec.md.
 actor SolarLayoutCloudSync: SolarLayoutSyncing {
     static let shared = SolarLayoutCloudSync()
+
+    private enum InitialFetch { case pending, finished }
 
     private enum Phase {
         case inactive
@@ -42,8 +48,9 @@ actor SolarLayoutCloudSync: SolarLayoutSyncing {
     private let store: SolarLayoutRecordStore
     private let transport: SolarCloudTransport?
     private let files: SolarCloudSyncFiles
-    private var systemFields: [String: Data] = [:]
-    private var pendingScopes: Set<SolarForecastSiteScope>
+    private let initialFetchTimeout: Duration
+    private var initialFetch = InitialFetch.pending
+    private var initialFetchWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     private var phase: Phase = .inactive
     private var engine: Engine = .offline
     private var phaseWaiters: [CheckedContinuation<Void, Never>] = []
@@ -54,23 +61,20 @@ actor SolarLayoutCloudSync: SolarLayoutSyncing {
         fileManager: FileManager = .default,
         userDefaults: UserDefaults = .standard,
         stateURL: URL? = nil,
-        systemFieldsURL: URL? = nil,
-        pendingScopesURL: URL? = nil,
-        transport: SolarCloudTransport? = .live(containerIdentifier: "iCloud.fm.rodeo.pwusage")
+        transport: SolarCloudTransport? = .live(containerIdentifier: "iCloud.fm.rodeo.pwusage"),
+        initialFetchTimeout: Duration = .seconds(20)
     ) {
         self.store = store
         self.transport = transport
+        self.initialFetchTimeout = initialFetchTimeout
         let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? fileManager.temporaryDirectory
         let baseDir = appSupport.appendingPathComponent("SolarLayout", isDirectory: true)
         files = SolarCloudSyncFiles(
             fileManager: fileManager,
             userDefaults: userDefaults,
-            stateURL: stateURL ?? baseDir.appendingPathComponent("sync-engine-state.json"),
-            systemFieldsURL: systemFieldsURL ?? baseDir.appendingPathComponent("system-fields.json"),
-            pendingScopesURL: pendingScopesURL ?? baseDir.appendingPathComponent("pending-scopes.json")
+            stateURL: stateURL ?? baseDir.appendingPathComponent("sync-engine-state.json")
         )
-        pendingScopes = files.loadPendingScopes()
     }
 
     var isStarted: Bool {
@@ -79,7 +83,6 @@ actor SolarLayoutCloudSync: SolarLayoutSyncing {
     }
 
     var currentEngineToken: SolarCloudEngineToken? { engine.token }
-    var pendingUploadScopes: Set<SolarForecastSiteScope> { pendingScopes }
 
     nonisolated func issueSession(accountScopeID: String) -> SolarCloudSession {
         sessions.issue(accountScopeID: accountScopeID)
@@ -124,7 +127,6 @@ actor SolarLayoutCloudSync: SolarLayoutSyncing {
         await store.bind(session, to: self)
         guard session.isValid, case .activating(let current, _) = phase, current === session else { return }
         transition(to: .active(session))
-        await reconcileLocalChanges(for: session)
     }
 
     /// Ends the session: revokes every issued session and the engine before the first
@@ -143,8 +145,7 @@ actor SolarLayoutCloudSync: SolarLayoutSyncing {
     private func clearSession(_ cleanup: @MainActor @Sendable () async throws -> Void) async throws {
         await store.close()
         var firstError: (any Error)?
-        systemFields.removeAll()
-        pendingScopes.removeAll()
+        resetInitialFetch()
         do { try files.removeAll() } catch { firstError = error }
         do { try await cleanup() } catch { firstError = firstError ?? error }
         transition(to: firstError == nil ? .inactive : .cleanupFailed)
@@ -180,14 +181,48 @@ actor SolarLayoutCloudSync: SolarLayoutSyncing {
         } catch {
             return releaseEngine(token)
         }
-        systemFields = files.loadSystemFields()
         let delegate = SolarCloudEngineDelegate(owner: self, token: token)
         let cloud = transport.makeEngine(files.loadState(), delegate)
         engine = .running(token, cloud, delegate)
-        cloud.saveZoneIfNeeded(alreadySaved: files.hasSavedZone)
-        cloud.addPendingSaves(pendingScopes.map { SolarLayoutCloudRecordSerializer.recordID(for: $0) })
         // CKSyncEngine retries failed fetches itself; the attempt stays running.
         try? await cloud.fetchChanges()
+        finishInitialFetch()
+    }
+
+    /// Returns once the first iCloud fetch has finished or failed, at once when there is no iCloud
+    /// transport or it already did, and after `initialFetchTimeout` whatever the engine is doing,
+    /// so a stalled fetch never holds back the upload of what the phone already has.
+    func awaitInitialFetch() async {
+        guard transport != nil, initialFetch == .pending else { return }
+        let id = UUID()
+        let timeout = initialFetchTimeout
+        let timer = Task { [weak self] in
+            try await Task.sleep(for: timeout)
+            await self?.resumeInitialFetchWaiter(id)
+        }
+        await withCheckedContinuation { continuation in
+            initialFetchWaiters[id] = continuation
+        }
+        timer.cancel()
+    }
+
+    private func resumeInitialFetchWaiter(_ id: UUID) {
+        initialFetchWaiters.removeValue(forKey: id)?.resume()
+    }
+
+    private func finishInitialFetch() {
+        initialFetch = .finished
+        let waiters = initialFetchWaiters
+        initialFetchWaiters.removeAll()
+        waiters.values.forEach { $0.resume() }
+    }
+
+    /// A new account's session reads iCloud afresh.
+    private func resetInitialFetch() {
+        initialFetch = .pending
+        let waiters = initialFetchWaiters
+        initialFetchWaiters.removeAll()
+        waiters.values.forEach { $0.resume() }
     }
 
     /// Ends the current CloudKit attempt only. The session and its pending changes remain.
@@ -205,6 +240,7 @@ actor SolarLayoutCloudSync: SolarLayoutSyncing {
     private func releaseEngine(_ token: SolarCloudEngineToken) {
         guard engine.token == token else { return }
         abandonEngine()
+        finishInitialFetch()
     }
 
     /// Synchronous, so engine authority changes within one actor turn. Local cleanup
@@ -233,34 +269,8 @@ actor SolarLayoutCloudSync: SolarLayoutSyncing {
 
     // MARK: - Local changes
 
-    func recordChanged(_ scope: SolarForecastSiteScope, session origin: SolarCloudSession) async {
-        guard owns(origin), scope.accountScopeID == origin.accountScopeID else { return }
-        await reconcileLocalChanges(for: origin)
-        guard owns(origin), let token = engine.token else { return }
-        await sendChanges(token)
-    }
-
-    /// Accepts the store's durable unsynced markers into the persisted upload queue,
-    /// then acknowledges them. A crash between the two steps only repeats an upload.
-    private func reconcileLocalChanges(for session: SolarCloudSession) async {
-        guard owns(session) else { return }
-        let markers = await store.unsyncedMarkers(for: session)
-        let unsynced = Set(markers.keys)
-        guard owns(session), !unsynced.isEmpty else { return }
-        let accepted = pendingScopes.union(unsynced)
-        do { try files.savePendingScopes(accepted) } catch { return }
-        pendingScopes = accepted
-        if case .running(_, let cloud, _) = engine {
-            cloud.addPendingSaves(unsynced.map { SolarLayoutCloudRecordSerializer.recordID(for: $0) })
-        }
-        await store.acknowledge(markers, for: session)
-    }
-
-    /// Detached: CKSyncEngine traps on engine calls made from inside its delegate callbacks.
-    private func sendChanges(_ token: SolarCloudEngineToken) async {
-        guard let cloud = runningEngine(token) else { return }
-        await Task.detached { try? await cloud.sendChanges() }.value
-    }
+    /// iCloud is read-only now: a local save never reaches CloudKit.
+    func recordChanged(_ scope: SolarForecastSiteScope, session origin: SolarCloudSession) async {}
 
     private func fetchChanges(_ token: SolarCloudEngineToken) async {
         guard let cloud = runningEngine(token) else { return }
@@ -278,12 +288,6 @@ actor SolarLayoutCloudSync: SolarLayoutSyncing {
             await handleAccountChange(change.changeType, token: token)
         case .fetchedRecordZoneChanges(let fetched):
             await applyFetchedRecords(fetched.modifications.map(\.record), token: token)
-        case .sentDatabaseChanges(let sent):
-            if sent.savedZones.contains(where: { $0.zoneID == SolarLayoutCloudRecordSerializer.zoneID }) {
-                files.hasSavedZone = true
-            }
-        case .sentRecordZoneChanges(let sent):
-            await handleSentRecords(sent, token: token)
         default:
             break
         }
@@ -308,7 +312,6 @@ actor SolarLayoutCloudSync: SolarLayoutSyncing {
     func applyFetchedRecords(_ records: [CKRecord], token: SolarCloudEngineToken) async {
         for record in records {
             guard session(owning: token) != nil else { return }
-            saveSystemFields(for: record)
             guard let (scope, remote) = SolarLayoutCloudRecordSerializer.parseRecord(record),
                   let outcome = try? await store.applyRemoteRecord(remote, scope: scope, from: self, engine: token)
             else { continue }
@@ -317,83 +320,8 @@ actor SolarLayoutCloudSync: SolarLayoutSyncing {
         }
     }
 
-    private func handleSentRecords(
-        _ sent: CKSyncEngine.Event.SentRecordZoneChanges, token: SolarCloudEngineToken
-    ) async {
-        for record in sent.savedRecords {
-            guard session(owning: token) != nil else { return }
-            saveSystemFields(for: record)
-            if let (scope, _) = SolarLayoutCloudRecordSerializer.parseRecord(record), pendingScopes.contains(scope) {
-                pendingScopes.remove(scope)
-                try? files.savePendingScopes(pendingScopes)
-            }
-        }
-        var shouldResend = false
-        for failure in sent.failedRecordSaves {
-            let retried = await retryFailedSave(failure, token: token)
-            shouldResend = shouldResend || retried
-        }
-        guard shouldResend, session(owning: token) != nil else { return }
-        Task { await self.sendChanges(token) }
-    }
-
-    private func retryFailedSave(
-        _ failure: CKSyncEngine.Event.SentRecordZoneChanges.FailedRecordSave, token: SolarCloudEngineToken
-    ) async -> Bool {
-        guard runningEngine(token) != nil else { return false }
-        let error = failure.error
-        if error.code == .zoneNotFound || error.code == .userDeletedZone {
-            files.hasSavedZone = false
-            runningEngine(token)?.saveZoneIfNeeded(alreadySaved: false)
-        } else if error.code == .serverRecordChanged, let serverRecord = error.serverRecord {
-            saveSystemFields(for: serverRecord)
-            if let (scope, remote) = SolarLayoutCloudRecordSerializer.parseRecord(serverRecord),
-               let outcome = try? await store.applyRemoteRecord(remote, scope: scope, from: self, engine: token),
-               let session = session(owning: token) {
-                outcome.appliedScopes.forEach { onRemoteRecordApplied?($0, session) }
-            }
-        } else {
-            return false
-        }
-        guard let cloud = runningEngine(token) else { return false }
-        cloud.addPendingSaves([failure.record.recordID])
-        return true
-    }
-
-    // MARK: - Outgoing records
-
-    func nextRecordZoneChangeBatch(
-        pending: [CKSyncEngine.PendingRecordZoneChange], token: SolarCloudEngineToken
-    ) async -> CKSyncEngine.RecordZoneChangeBatch? {
-        guard session(owning: token) != nil else { return nil }
-        return await CKSyncEngine.RecordZoneChangeBatch(pendingChanges: pending) { [weak self] recordID in
-            await self?.makeRecord(for: recordID, token: token)
-        }
-    }
-
-    /// Checked before the store read and again after it, before reading system fields.
-    /// Serialization is synchronous, so no third check is needed. A record already
-    /// handed to CloudKit cannot be retracted by any later check.
-    func makeRecord(for recordID: CKRecord.ID, token: SolarCloudEngineToken) async -> CKRecord? {
-        guard let owner = session(owning: token) else { return nil }
-        let parts = recordID.recordName.split(separator: ".", maxSplits: 1)
-        guard parts.count == 2 else { return nil }
-        let scope = SolarForecastSiteScope(accountScopeID: String(parts[0]), siteID: String(parts[1]))
-        guard let local = try? await store.recordForUpload(scope: scope),
-              session(owning: token) === owner else { return nil }
-        return SolarLayoutCloudRecordSerializer.makeRecord(
-            from: local, scope: scope, zoneID: recordID.zoneID, systemFieldsData: systemFields[recordID.recordName])
-    }
-
     // MARK: - Metadata
-    private func saveSystemFields(for record: CKRecord) {
-        systemFields[record.recordID.recordName] = SolarLayoutCloudRecordSystemFields.encode(record)
-        try? files.saveSystemFields(systemFields)
-    }
 
-    /// The upload queue is kept until a save is confirmed, not cleared on state updates:
-    /// a serialization can predate saves added after it. Re-adding an already pending
-    /// save when the next engine starts is harmless.
     private func saveState(_ serialization: CKSyncEngine.State.Serialization) {
         try? files.saveState(serialization)
     }

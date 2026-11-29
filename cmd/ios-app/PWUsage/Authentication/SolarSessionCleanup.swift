@@ -13,6 +13,7 @@ struct SolarSessionCleanup: SolarForecastSessionCleanup {
     var layoutRecordStore: SolarLayoutRecordStore = .shared
     var serverRecords: ServerSolarLayoutRecords = .shared
     var cloudSync: SolarLayoutCloudSync = .shared
+    var uploadLedger: SolarSetupUploadLedger = .shared
     var onboardingStore: SiteHistoryOnboardingStore = .shared
     var deepHistoryStore: SiteDeepHistoryStore = .shared
     var dayLedgerStore: SiteHistoryDayLedgerStore = .shared
@@ -33,6 +34,7 @@ struct SolarSessionCleanup: SolarForecastSessionCleanup {
             { try await historyStore.removeAll() },
             { try await layoutRecordStore.removeAll() },
             { try await serverRecords.removeAll() },
+            { try await uploadLedger.removeAll() },
             { try await onboardingStore.removeAll() },
             { try await deepHistoryStore.removeAll() },
             { try await dayLedgerStore.removeAll() },

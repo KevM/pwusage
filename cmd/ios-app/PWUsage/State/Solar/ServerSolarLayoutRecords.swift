@@ -18,9 +18,8 @@ actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
         var calendar: Calendar
         var now: @Sendable () -> Date
 
-        /// Task 9 wires the real import ledger; until then no upload counts as confirmed.
         static let live = Environment(
-            isUploadConfirmed: { _ in false },
+            isUploadConfirmed: { await SolarSetupUploadLedger.shared.isUploaded($0) },
             activeAccountScopeID: { UserDefaults.standard.string(forKey: PWUsageAppModel.accountScopeDefaultsKey) },
             calendar: .current,
             now: Date.init

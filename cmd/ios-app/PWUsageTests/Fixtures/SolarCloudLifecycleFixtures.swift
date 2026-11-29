@@ -42,13 +42,12 @@ enum FakeEngineCallback {
 final class FakeSolarCloudEngine: SolarCloudEngine {
     struct Counts: Equatable {
         var fetches = 0
-        var sends = 0
         var cancels = 0
-        /// Fetches or sends made from inside a delegate callback; CloudKit traps on these.
+        /// Fetches made from inside a delegate callback; CloudKit traps on these.
         var callbackViolations = 0
     }
 
-    private let state = OSAllocatedUnfairLock(initialState: (saves: [CKRecord.ID](), counts: Counts()))
+    private let state = OSAllocatedUnfairLock(initialState: Counts())
     private let fetchGate: LifecycleGate?
     /// Weak, as `CKSyncEngine.Configuration` holds its delegate.
     nonisolated(unsafe) private(set) weak var delegate: (any CKSyncEngineDelegate)?
@@ -58,34 +57,19 @@ final class FakeSolarCloudEngine: SolarCloudEngine {
         self.delegate = delegate
     }
 
-    var pendingSaves: [CKRecord.ID] { state.withLock { $0.saves } }
-    var counts: Counts { state.withLock { $0.counts } }
-
-    func saveZoneIfNeeded(alreadySaved: Bool) {}
-
-    func addPendingSaves(_ recordIDs: [CKRecord.ID]) {
-        state.withLock { $0.saves.append(contentsOf: recordIDs) }
-    }
+    var counts: Counts { state.withLock { $0 } }
 
     func fetchChanges() async throws {
         let inCallback = FakeEngineCallback.isActive
         state.withLock {
-            $0.counts.fetches += 1
-            if inCallback { $0.counts.callbackViolations += 1 }
+            $0.fetches += 1
+            if inCallback { $0.callbackViolations += 1 }
         }
         if let fetchGate { await fetchGate.pass() }
     }
 
-    func sendChanges() async throws {
-        let inCallback = FakeEngineCallback.isActive
-        state.withLock {
-            $0.counts.sends += 1
-            if inCallback { $0.counts.callbackViolations += 1 }
-        }
-    }
-
     func cancelOperations() async {
-        state.withLock { $0.counts.cancels += 1 }
+        state.withLock { $0.cancels += 1 }
     }
 }
 
@@ -156,12 +140,12 @@ struct SolarCloudLifecycleHarness {
     let sync: SolarLayoutCloudSync
 
     var recordsFolder: URL { folder.appendingPathComponent("records") }
-    var pendingURL: URL { folder.appendingPathComponent("pending.json") }
     var unsyncedURL: URL { folder.appendingPathComponent("records-unsynced.json") }
 
     /// Pass the folder of an earlier harness to model a process restart over the same files.
     init(
         transport: SolarCloudTransport? = nil,
+        initialFetchTimeout: Duration = .seconds(20),
         folder: URL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     ) throws {
         guard let defaults = UserDefaults(suiteName: "SolarCloudLifecycle.\(folder.lastPathComponent)") else {
@@ -172,9 +156,7 @@ struct SolarCloudLifecycleHarness {
         sync = SolarLayoutCloudSync(
             store: records, userDefaults: defaults,
             stateURL: folder.appendingPathComponent("state.json"),
-            systemFieldsURL: folder.appendingPathComponent("fields.json"),
-            pendingScopesURL: folder.appendingPathComponent("pending.json"),
-            transport: transport
+            transport: transport, initialFetchTimeout: initialFetchTimeout
         )
     }
 
@@ -189,11 +171,6 @@ struct SolarCloudLifecycleHarness {
 
     func freshRecord(_ scope: SolarForecastSiteScope) async throws -> SolarLayoutRecord? {
         try await SolarLayoutRecordStore(directory: recordsFolder) { nil }.record(scope: scope)
-    }
-
-    func persistedPendingScopes() throws -> Set<SolarForecastSiteScope> {
-        guard FileManager.default.fileExists(atPath: pendingURL.path) else { return [] }
-        return try Set(JSONDecoder().decode([SolarForecastSiteScope].self, from: Data(contentsOf: pendingURL)))
     }
 
     func removeFiles() {

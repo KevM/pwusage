@@ -70,6 +70,9 @@ final class PWUsageAppModel: ObservableObject {
     let demoSolarHealth: SolarHealthModel?
     var solarCloudSession: SolarCloudSession?
     var solarCloudStartup: Task<Void, Never>?
+    /// Sends each site's solar setup to the server once. Absent in the demo, which never uploads.
+    let solarMigration: SolarSetupMigration?
+    var solarMigrationTask: Task<Void, Never>?
     private var solarCloudRecordsWaitID: UUID?
     /// While iCloud starts (at most a few seconds), a site without a home location may only be
     /// waiting for its record: signing in again gives the phone a new account scope, and iCloud
@@ -106,10 +109,14 @@ final class PWUsageAppModel: ObservableObject {
         historyOnboarding: SiteHistoryOnboardingLifecycle? = nil,
         demoSolarHealth: SolarHealthModel? = nil,
         solarCloudSync: SolarLayoutCloudSync = .shared,
+        solarUploadLedger: SolarSetupUploadLedger = .shared,
         sessionCleanup: SolarSessionCleanup? = nil,
         isDemo: Bool = false
     ) {
         self.isDemo = isDemo
+        solarMigration = isDemo ? nil : SolarSetupMigration(
+            api: api, records: solarRecords, cloud: solarCloudSync, setup: solarSetup, ledger: solarUploadLedger
+        )
         self.controlSiteStore = controlSiteStore
         self.liveActivities = liveActivities
         self.api = api
@@ -144,7 +151,7 @@ final class PWUsageAppModel: ObservableObject {
         var cleanup = sessionCleanup ?? SolarSessionCleanup(
             service: forecastService,
             historyStore: solarHistory, layoutRecordStore: solarRecords, serverRecords: solarSetup,
-            cloudSync: solarCloudSync
+            cloudSync: solarCloudSync, uploadLedger: solarUploadLedger
         )
         cleanup.cloudSync = solarCloudSync
         solarSessionCleanup = cleanup

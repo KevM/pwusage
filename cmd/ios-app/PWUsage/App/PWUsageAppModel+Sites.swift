@@ -43,6 +43,7 @@ extension PWUsageAppModel {
         cache?.storeSites(availableSites)
         sessionVerified = true
         startSolarCloudSync()
+        startSolarMigration(accountScopeID: accountScopeID, siteIDs: availableSites.map(\.id))
         controlSiteStore?.save(availableSites.map { BatteryHoldControlSite(id: $0.id, name: $0.name) })
         liveActivities?.sitesAuthorized(availableSites)
         guard !availableSites.isEmpty else {
@@ -152,6 +153,19 @@ extension PWUsageAppModel {
         }
         if generation == siteInstallGeneration {
             signInMessage = "Could not clear local solar forecast data. Try again."
+        }
+    }
+
+    /// Sends every site's solar setup to the server once, after iCloud's one read has had its chance.
+    /// Only the newest authorized site list runs; sign-out cancels it between sites.
+    func startSolarMigration(accountScopeID: String, siteIDs: [String]) {
+        guard let solarMigration else { return }
+        // The superseded run stops between sites; the new one starts only once it has.
+        let superseded = solarMigrationTask
+        superseded?.cancel()
+        solarMigrationTask = Task {
+            await superseded?.value
+            await solarMigration.run(accountScopeID: accountScopeID, siteIDs: siteIDs)
         }
     }
 

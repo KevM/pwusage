@@ -46,26 +46,21 @@ struct SolarCloudSessionLifecycleTests {
             let nextScope = scope("site-new", account: nextAccount)
             try await harness.records.setLocation(.lifecycleOther, scope: nextScope)
             replacementScopes = [nextScope]
-            try await eventuallyAsync { await harness.sync.pendingUploadScopes == replacementScopes }
         }
         gate.release()
         try await eventuallyAsync { await relay.delivered == 1 }
 
         #expect(try await harness.freshRecord(oldScope) == nil)
-        #expect(await harness.sync.pendingUploadScopes == replacementScopes)
-        #expect(try harness.persistedPendingScopes() == replacementScopes)
-        #expect(!oldEngine.pendingSaves.contains(SolarLayoutCloudRecordSerializer.recordID(for: oldScope)))
-        #expect(oldEngine.counts.sends == 0)
+        #expect(oldEngine.counts.fetches == 1)
         if let nextScope = replacementScopes.first {
             #expect(try await harness.freshRecord(nextScope)?.location == .lifecycleOther)
         } else {
             #expect(!FileManager.default.fileExists(atPath: harness.recordsFolder.path))
-            #expect(!FileManager.default.fileExists(atPath: harness.pendingURL.path))
         }
     }
 
-    @Test("A delayed local-save notification for the current session is accepted and uploaded")
-    func currentNotificationIsAccepted() async throws {
+    @Test("A local save is never sent to iCloud: the engine only ever fetches")
+    func localSaveIsNotUploaded() async throws {
         let transport = FakeSolarCloudTransport()
         let harness = try SolarCloudLifecycleHarness(transport: transport.transport)
         defer { harness.removeFiles() }
@@ -73,78 +68,32 @@ struct SolarCloudSessionLifecycleTests {
         await harness.sync.start(session: session)
         let engine = try #require(transport.engines.first)
         let gate = LifecycleGate()
-        await harness.records.bind(session, to: DelayedSyncRelay(forwardingTo: harness.sync, gate: gate))
+        let relay = DelayedSyncRelay(forwardingTo: harness.sync, gate: gate)
+        await harness.records.bind(session, to: relay)
         let saved = scope("site-a")
         try await harness.records.setLocation(.lifecycleHome, scope: saved)
         try await eventually { gate.isHolding }
 
         gate.release()
+        try await eventuallyAsync { await relay.delivered == 1 }
 
-        try await eventuallyAsync { await harness.sync.pendingUploadScopes == [saved] }
-        #expect(try harness.persistedPendingScopes() == [saved])
-        #expect(engine.pendingSaves.contains(SolarLayoutCloudRecordSerializer.recordID(for: saved)))
-        try await eventually { engine.counts.sends == 1 }
-        #expect(await harness.records.unsyncedScopes(for: session).isEmpty)
+        #expect(engine.counts == FakeSolarCloudEngine.Counts(fetches: 1))
+        #expect(try await harness.freshRecord(saved)?.location == .lifecycleHome)
     }
 
-    @Test("Saves made offline or before notification survive a restart and are enqueued", arguments: [true, false])
-    func offlineSaveIsRecoveredAfterRestart(notified: Bool) async throws {
-        let first = try SolarCloudLifecycleHarness()
-        defer { first.removeFiles() }
-        let saved = scope("site-a")
-        if notified {
-            // Authorized and offline: the notification is accepted into the durable queue.
-            let session = first.sync.issueSession(accountScopeID: account)
-            #expect(await first.sync.activate(session) == .active)
-            try await first.records.setLocation(.lifecycleHome, scope: saved)
-            try await eventually { (try? first.persistedPendingScopes()) == [saved] }
-        } else {
-            // Committed before any session bound: only the write-ahead marker exists.
-            try await first.records.setLocation(.lifecycleHome, scope: saved)
-            #expect(FileManager.default.fileExists(atPath: first.unsyncedURL.path))
-        }
-
-        let transport = FakeSolarCloudTransport()
-        let restarted = try SolarCloudLifecycleHarness(transport: transport.transport, folder: first.folder)
-        await restarted.sync.start(session: restarted.sync.issueSession(accountScopeID: account))
-
-        let engine = try #require(transport.engines.first)
-        #expect(engine.pendingSaves.contains(SolarLayoutCloudRecordSerializer.recordID(for: saved)))
-        #expect(try restarted.persistedPendingScopes() == [saved])
-        #expect(try await restarted.freshRecord(saved)?.location == .lifecycleHome)
-    }
-
-    @Test("Another account's unsynced markers are not recovered into this session")
-    func otherAccountMarkersAreNotRecovered() async throws {
-        let first = try SolarCloudLifecycleHarness()
-        defer { first.removeFiles() }
-        try await first.records.setLocation(.lifecycleHome, scope: scope("site-a"))
-
-        let transport = FakeSolarCloudTransport()
-        let restarted = try SolarCloudLifecycleHarness(transport: transport.transport, folder: first.folder)
-        await restarted.sync.start(session: restarted.sync.issueSession(accountScopeID: "account-b"))
-
-        let engine = try #require(transport.engines.first)
-        #expect(engine.pendingSaves.isEmpty)
-        #expect(await restarted.sync.pendingUploadScopes.isEmpty)
-    }
-
-    @Test("Activating the current session again keeps its engine and pending work")
+    @Test("Activating the current session again keeps its engine")
     func repeatedActivationIsIdempotent() async throws {
         let transport = FakeSolarCloudTransport()
         let harness = try SolarCloudLifecycleHarness(transport: transport.transport)
         defer { harness.removeFiles() }
         let session = harness.sync.issueSession(accountScopeID: account)
         await harness.sync.start(session: session)
-        try await harness.records.setLocation(.lifecycleHome, scope: scope("site-a"))
-        try await eventuallyAsync { await harness.sync.pendingUploadScopes.count == 1 }
         let token = await harness.sync.currentEngineToken
 
         #expect(await harness.sync.activate(session) == .active)
         await harness.sync.start(session: session)
 
         #expect(await harness.sync.currentEngineToken == token)
-        #expect(await harness.sync.pendingUploadScopes == [scope("site-a")])
         #expect(transport.engines.count == 1)
         #expect(await harness.records.hasEngine)
     }
@@ -197,7 +146,6 @@ struct SolarCloudSessionLifecycleTests {
         #expect(await harness.sync.activate(old) == .active)
         let oldScope = scope("site-old")
         try await harness.records.setLocation(.lifecycleHome, scope: oldScope)
-        try await eventually { (try? harness.persistedPendingScopes()) == [oldScope] }
         final class CleanupGate: @unchecked Sendable { var shouldFail = true }
         let gateState = CleanupGate()
         var cleanup = harness.sessionCleanup()
@@ -217,7 +165,6 @@ struct SolarCloudSessionLifecycleTests {
         await #expect(throws: LifecycleCleanupFailure.self) { try await ending.value }
         #expect(await activation.value == .cleanupRequired)
         #expect(try await harness.freshRecord(oldScope) == nil)
-        #expect(!FileManager.default.fileExists(atPath: harness.pendingURL.path))
         #expect(await harness.records.isWritable == false)
         await #expect(throws: CancellationError.self) {
             try await harness.records.setLocation(.lifecycleOther, scope: scope("site-new"))
@@ -287,7 +234,7 @@ struct SolarCloudSessionLifecycleTests {
 
         let session = harness.sync.issueSession(accountScopeID: account)
         #expect(await harness.sync.activate(session) == .active)
-        #expect(await harness.sync.pendingUploadScopes == [scope("site-a")])
+        #expect(try await harness.freshRecord(scope("site-a"))?.location == .lifecycleHome)
     }
 
     @Test("Concurrent sign-outs join one cleanup barrier")

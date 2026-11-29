@@ -110,8 +110,6 @@ enum DemoSession {
             cloudSync = SolarLayoutCloudSync(
                 store: records, userDefaults: UserDefaults(suiteName: suiteName) ?? .standard,
                 stateURL: folder.appendingPathComponent("sync-engine-state.json"),
-                systemFieldsURL: folder.appendingPathComponent("system-fields.json"),
-                pendingScopesURL: folder.appendingPathComponent("pending-scopes.json"),
                 transport: nil
             )
             Self.seedDemoRecord(in: recordsDir)

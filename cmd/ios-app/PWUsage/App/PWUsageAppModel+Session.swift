@@ -78,6 +78,8 @@ extension PWUsageAppModel {
         solarCloudSession = nil
         solarCloudStartup?.cancel()
         solarCloudStartup = nil
+        solarMigrationTask?.cancel()
+        solarMigrationTask = nil
         siteInstallGeneration += 1
         sessionVerified = false
         cache?.clear()
