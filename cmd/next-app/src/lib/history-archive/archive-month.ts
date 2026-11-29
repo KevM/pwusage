@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import type { Pool } from 'pg';
 import { formatSiteDate } from '../date-utils';
 import { DAY_GAP_HEAL_DAYS } from '../prototypes/day-attribution';
-import { ArchiveBusyError, type CompactHistoryStore } from '../prototypes/compact-history-store';
-import { monthKey, newRevisionSuffix, packArchiveObject } from './archive-object';
+import { ArchiveBusyError, type CompactHistoryStore, type MonthArchiveDay } from '../prototypes/compact-history-store';
+import { monthKey, newRevisionSuffix, packArchiveObject, type PackedEntry } from './archive-object';
 import { ObjectExistsError, type ArchiveObjectStore } from './object-store';
 
 export { ArchiveBusyError };
@@ -73,24 +73,42 @@ export async function archiveMonth(
   deps: ArchiveMonthDeps,
   c: ArchiveCandidate,
 ): Promise<{ key: string; attached: number; skipped: number }> {
-  const { store, objects, prefix } = deps;
+  const { store, prefix } = deps;
   const days = await store.readMonthForArchive(c.siteId, c.monthStart, c.monthEnd);
   if (!days.length) return { key: '', attached: 0, skipped: 0 };
 
   const [year, month] = formatSiteDate(c.monthStart, c.timezone).split('-').map(Number);
   const keyBase = { prefix, siteId: c.siteId, year, month };
   const plainKey = monthKey(keyBase);
-  const { body, entries } = packArchiveObject(days);
+  const packed = packArchiveObject(days);
 
+  return putVerifyAttach(deps, c.siteId, days, packed, plainKey, rev => monthKey({ ...keyBase, rev }));
+}
+
+/**
+ * Shared by the month archive and the year roll-up: conditional put (retried once under a revision
+ * key when an orphan holds the plain key), verify size and one sampled range, then attach pointers.
+ * A failure after the put tombstones the new object and rethrows, leaving the rows untouched.
+ */
+export async function putVerifyAttach(
+  deps: ArchiveMonthDeps,
+  siteId: string,
+  days: MonthArchiveDay[],
+  packed: { body: Buffer; entries: PackedEntry[] },
+  plainKey: string,
+  revisionKey: (rev: string) => string,
+): Promise<{ key: string; attached: number; skipped: number }> {
+  const { store, objects } = deps;
+  const { body, entries } = packed;
   let key = days.some(d => d.pointer?.object === plainKey && d.pointer.bucket === objects.bucket)
-    ? monthKey({ ...keyBase, rev: newRevisionSuffix() })
+    ? revisionKey(newRevisionSuffix())
     : plainKey;
   try {
     await objects.put(key, body);
   } catch (error) {
     // An orphan from an earlier failed run holds the plain key; leave it for the sweep.
     if (!(error instanceof ObjectExistsError) || key !== plainKey) throw error;
-    key = monthKey({ ...keyBase, rev: newRevisionSuffix() });
+    key = revisionKey(newRevisionSuffix());
     await objects.put(key, body);
   }
 
@@ -107,7 +125,7 @@ export async function archiveMonth(
     }
     await deps.beforeAttach?.();
     result = await store.attachArchivePointers(
-      c.siteId,
+      siteId,
       days.map((d, i) => ({
         dayStart: d.dayStart,
         revision: d.revision,

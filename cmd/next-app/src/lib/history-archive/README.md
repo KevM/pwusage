@@ -23,3 +23,8 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   range, then `CompactHistoryStore.attachArchivePointers`). Rows whose revision changed since packing
   are skipped. A failure after the put tombstones the new object and leaves Postgres untouched;
   `ArchiveBusyError` means the site writer lock was held.
+- `rollup-year.ts` — `findRollupCandidates` (one query: site-local years that ended before the 14-day
+  window whose non-empty days all point at month objects, none inline; a first partial year counts) and
+  `rollUpYear` (reads the year via `readMonthForArchive`, packs one `YYYY.bin` object, then the same
+  put/verify/attach as `archiveMonth`, shared as `putVerifyAttach` in `archive-month.ts`). The trigger
+  tombstones the month objects once unreferenced.
