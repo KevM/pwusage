@@ -5,6 +5,7 @@ struct EmptyStateScreen: View {
     let title: String
     let message: String
     let actionTitle: String
+    var isBusy = false
     let action: () -> Void
 
     var body: some View {
@@ -15,7 +16,11 @@ struct EmptyStateScreen: View {
                 .accessibilityHidden(true)
             Text(title).font(.title2.bold()).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
             Text(message).font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            Button(actionTitle, action: action).buttonStyle(.borderedProminent).tint(.green)
+            if isBusy {
+                ProgressView()
+            } else {
+                Button(actionTitle, action: action).buttonStyle(.borderedProminent).tint(.green)
+            }
         }
         .padding(32)
         .frame(maxWidth: 500)

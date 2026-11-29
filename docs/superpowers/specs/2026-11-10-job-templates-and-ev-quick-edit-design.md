@@ -191,6 +191,7 @@ API.
 
 - iOS only; no Next.js / API / contract changes. No `MobileLiveContract` change.
 - Jobs remain on-device in UserDefaults.
+  Superseded 2026-11-28: Jobs live on the server (see 2026-11-28-ios-jobs-server-sync-design.md).
 - Must pass `./cmd/ios-app/lint.sh` clean (SwiftFormat + SwiftLint `--strict`) and zero compiler
   warnings; tests via `cmd/ios-app/run-tests.sh`. Follow the TDD and test-timeout guidance in
   `cmd/ios-app/AGENTS.md`.

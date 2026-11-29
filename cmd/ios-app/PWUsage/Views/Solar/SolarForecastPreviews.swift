@@ -190,15 +190,15 @@
             _coordinator = StateObject(wrappedValue: makePreviewCoordinator(mode: mode, now: now))
             let suiteName = "pwusage.preview.solar.\(mode.rawValue)"
             let defaults = PreviewDefaults.suite(suiteName)
-            let store = LoadProfileStore(userDefaults: defaults)
+            let store = PreviewJobs.store(siteID: "preview-home", defaults: defaults)
             if mode == .longCharge {
-                _ = try? store.editProfile(
-                    id: "car", energyKwh: 36, durationHours: 20,
+                _ = try? store.editProfile(id: "car", edit: ProfileEdit(
+                    energyKwh: 36, durationHours: 20,
                     carSettings: CarLoadSettings(
                         capacityKwh: 60, initialStateOfCharge: 20,
                         targetStateOfCharge: 80, chargingLevel: .level1
                     )
-                )
+                ))
             }
             profileStore = store
         }

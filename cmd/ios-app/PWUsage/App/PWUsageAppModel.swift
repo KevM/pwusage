@@ -40,6 +40,9 @@ final class PWUsageAppModel: ObservableObject {
     let authService: MobileAuthService
     let api: any PWUsageApplicationAPI
     let userDefaults: UserDefaults
+    /// The Jobs store for each site this session opened. Sign-out ends each so late replies can't save again.
+    /// Not published: views reach a store through `loadProfileStore(siteID:)` during body.
+    var jobsStores: [String: LoadProfileStore] = [:]
     let cache: DashboardCache?
     /// Replaced on each external route (widget, Battery Saver control) so every
     /// tab rebuilds its stack, dropping old paths and tab-local modals.

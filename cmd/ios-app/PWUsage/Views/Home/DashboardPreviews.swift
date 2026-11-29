@@ -58,6 +58,10 @@ import PWUsageCore
         ) async throws -> MobileSolarHistoryResponse {
             .enabled(timeZone: .gmt, days: [], nextFrom: nil)
         }
+        func fetchJobs(siteID: String) async throws -> [SiteJob] { DemoAPI.starterJobs() }
+        func send(_ request: SiteJobRequest, siteID: String) async throws -> SiteJobsResult {
+            throw URLError(.notConnectedToInternet)
+        }
         func fetchTrmnlDevices(siteID: String) async throws -> [TrmnlDevice] { [] }
         func fetchTrmnlPreview(siteID: String, screen: TrmnlComponentConfig?) async throws -> String {
             throw URLError(.notConnectedToInternet)
@@ -147,30 +151,28 @@ import PWUsageCore
     private struct LoadTimingPreview: View {
         @StateObject private var coordinator: DashboardCoordinator
         private let profileStore: LoadProfileStore
-        private let exploredProfileID: String?
         private let site = MobileSite(id: "preview-home", name: "Cedar House", utility: "Demo utility")
 
-        init(mode: DashboardPreviewMode, exploredProfileID: String? = nil) {
+        init(mode: DashboardPreviewMode, selectedJobID: String? = nil) {
             let api = DashboardPreviewAPI(mode: mode)
             _coordinator = StateObject(
                 wrappedValue: DashboardCoordinator(siteID: "preview-home", api: api, timerInterval: nil))
             let suiteName = "pwusage.preview.load-timing.\(mode.rawValue)"
             let defaults = PreviewDefaults.suite(suiteName)
-            let store = LoadProfileStore(userDefaults: defaults)
+            let store = PreviewJobs.store(siteID: "preview-home", defaults: defaults)
             if mode == .longLevel1 {
-                _ = try? store.editProfile(
-                    id: "car", energyKwh: 36, durationHours: 24,
+                _ = try? store.editProfile(id: "car", edit: ProfileEdit(
+                    energyKwh: 36, durationHours: 24,
                     carSettings: CarLoadSettings(capacityKwh: 60, initialStateOfCharge: 20,
-                                                 targetStateOfCharge: 80, chargingLevel: .level1))
+                                                 targetStateOfCharge: 80, chargingLevel: .level1)))
             }
+            if let selectedJobID { try? store.selectProfile(id: selectedJobID) }
             profileStore = store
-            self.exploredProfileID = exploredProfileID
         }
 
         var body: some View {
             NavigationStack {
-                LoadTimingView(coordinator: coordinator, site: site, profileStore: profileStore,
-                               initialExploredProfileID: exploredProfileID)
+                LoadTimingView(coordinator: coordinator, site: site, profileStore: profileStore)
             }
             .task {
                 coordinator.scenePhaseChanged(isActive: true)
@@ -231,7 +233,7 @@ import PWUsageCore
     }
 
     #Preview("Load timing · Alternative estimate") {
-        LoadTimingPreview(mode: .abundantSurplus, exploredProfileID: "washer")
+        LoadTimingPreview(mode: .abundantSurplus, selectedJobID: "washer")
     }
 
     #Preview("Load timing · No fit") {

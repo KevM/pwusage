@@ -47,7 +47,7 @@ struct DemoSessionTests {
         await coordinator.refreshAll(trigger: .userGesture)
         await coordinator.loadTimingDetailAppeared()
         model.selectTab(.bill)
-        _ = model.makeLoadProfileStore()
+        _ = model.loadProfileStore(siteID: "demo")
         #expect(Set(UserDefaults.standard.dictionaryRepresentation().keys) == before)
     }
 

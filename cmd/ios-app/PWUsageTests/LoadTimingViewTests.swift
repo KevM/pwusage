@@ -205,10 +205,39 @@ struct LoadTimingViewTests {
         let suiteName = "LoadTimingViewTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defaults.removePersistentDomain(forName: suiteName)
-        let store = LoadProfileStore(userDefaults: defaults)
-        #expect(LoadTimingView.initialJobID(store: store) == "car")
-        try store.selectProfile(id: "dryer")
-        #expect(LoadTimingView.initialJobID(store: LoadProfileStore(userDefaults: defaults)) == "dryer")
+        func store() -> LoadProfileStore {
+            LoadProfileStore(siteID: "s1", transport: DemoAPI(), cache: SiteJobsCache(userDefaults: defaults))
+        }
+        let cache = SiteJobsCache(userDefaults: defaults)
+        var jobs = DemoAPI.starterJobs()
+        cache.save(jobs, siteID: "s1", at: Date())
+        #expect(LoadTimingView.shownJobID(store: store()) == "car")
+        jobs = jobs.map { job in
+            var job = job
+            job.isSelected = job.id == "dryer"
+            return job
+        }
+        cache.save(jobs, siteID: "s1", at: Date())
+        #expect(LoadTimingView.shownJobID(store: store()) == "dryer")
+    }
+
+    @Test("The job on screen follows the store's selection, so a refused pick goes back")
+    @MainActor
+    func shownJobFollowsRolledBackSelection() async throws {
+        let suiteName = "LoadTimingViewTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defaults.removePersistentDomain(forName: suiteName)
+        let store = LoadProfileStore(siteID: "s1", transport: RefusingJobsTransport(jobs: DemoAPI.starterJobs()),
+                                     cache: SiteJobsCache(userDefaults: defaults))
+        await store.refresh()
+        #expect(LoadTimingView.shownJobID(store: store) == "car")
+        try store.selectProfile(id: "washer")
+        #expect(LoadTimingView.shownJobID(store: store) == "washer", "A pick shows at once.")
+        for _ in 0 ..< 100 where store.lastError == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(store.lastError != nil)
+        #expect(LoadTimingView.shownJobID(store: store) == "car", "A refused pick goes back to the saved one.")
     }
 
     @Test("A forecast comparison that can't run falls back to the forecast-free one and says why")
@@ -302,5 +331,14 @@ struct LoadTimingViewTests {
         // A resumed timeline can hand over a date later than the clock; the later one wins.
         let lateEntry = status(minuteStart.addingTimeInterval(-120), clock: minuteStart.addingTimeInterval(-300))
         #expect(lateEntry == "Updated 2 min ago")
+    }
+}
+
+/// Lists the starters and refuses every write, as the server does offline.
+private struct RefusingJobsTransport: SmartShiftJobsTransport {
+    let jobs: [SiteJob]
+    func fetchJobs(siteID _: String) async throws -> [SiteJob] { jobs }
+    func send(_: SiteJobRequest, siteID _: String) async throws -> SiteJobsResult {
+        throw URLError(.notConnectedToInternet)
     }
 }

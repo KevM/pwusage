@@ -166,7 +166,8 @@ struct AppTabView: View {
                      onOpenSmartShift: { model.selectTab(.smartShift) })
         case .smartShift:
             LoadTimingView(coordinator: coordinator, site: site, isSelected: model.selectedTab == .smartShift,
-                           profileStore: model.makeLoadProfileStore())
+                           profileStore: model.loadProfileStore(siteID: site.id))
+                .id(site.id)
         case .settings:
             SettingsView(site: site, coordinator: coordinator,
                          onChooseSite: model.openSitePicker,

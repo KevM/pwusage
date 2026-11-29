@@ -1,8 +1,27 @@
 # LoadTiming
 
-Smart Shift's engine: saved Jobs and their store, car charge steps, the forecast estimator and its
+Smart Shift's engine: the Jobs and their store, car charge steps, the forecast estimator and its
 projections, and `SmartShiftEvaluator`, which picks the projection (solar forecast, then grid history,
 then flat). `SmartShiftDiagnostics` records a pass as JSON and replays it offline.
+`SiteJob`, `SiteJobsSnapshot` and `SiteJobRequest` are the wire model for the server's Jobs API
+(`/api/site/[id]/jobs`), mirroring the web's `SiteLoadProfile`.
+`JobsSyncState` holds the optimistic-sync rules (confirmed list, pending requests, rollback) and
+`SiteJobsSnapshot.applying` the local guess for each request.
+
+Jobs live on the server. `LoadProfileStore` is a per-site optimistic cache over it: it shows the last
+saved list (`SiteJobsCache`, one entry per site) at once, fetches at most every 60 s, queues edits one at
+a time through a `SmartShiftJobsTransport` (the app supplies the HTTP half) and rolls an edit back when
+the server refuses it. Creates and duplicates are awaited rather than optimistic. A write that gets no answer
+at all marks the list as the saved copy (`.showingCached`), as a failed fetch does, until a write or
+fetch lands. The pre-server
+`UserDefaults` copy (`LoadProfileStore.legacyStorageKey`) is deleted, never read or uploaded.
+`LoadProfileStore.message(for:)` is public and turns a write error into the readable text the app shows.
+The cache is per site and `SiteJobsCache.removeAll()` forgets every site at sign-out. A refused reorder (400) or a
+missing Job (404) refetches the list once. Edits that collapse keep a target the earlier edit lifted.
+When fetches overlap, only the newest may publish its answer. At sign-out the app calls `invalidate()` on
+every store before clearing the cache, so a reply still on its way can't save the Jobs again.
+The app keeps one store per site for the session (`PWUsageAppModel.loadProfileStore(siteID:)`), so
+leaving a home and coming back finds the same queue and any write still in flight.
 
 **App side**
 

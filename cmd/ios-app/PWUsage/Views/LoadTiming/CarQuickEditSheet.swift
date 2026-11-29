@@ -42,6 +42,7 @@ struct CarQuickEditSheet: View {
                         Text("Add a car in Manage Jobs to set its charge here.")
                             .foregroundStyle(.secondary)
                     }
+                    SmartShiftJobsOfflineNote(store: store)
                 }
                 .padding(20)
             }
@@ -53,6 +54,7 @@ struct CarQuickEditSheet: View {
                 }
             }
         }
+        .jobsErrorAlert(store)
         .presentationDetents([.height(340), .large])
         .presentationBackgroundInteraction(.disabled)
         .presentationDragIndicator(.visible)

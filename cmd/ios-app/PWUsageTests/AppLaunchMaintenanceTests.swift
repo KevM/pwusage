@@ -1,10 +1,28 @@
 import Foundation
 @testable import PWUsage
+import PWUsageCore
 import Testing
 
 @MainActor
 @Suite("App launch maintenance")
 struct AppLaunchMaintenanceTests {
+    @Test("The legacy on-device Jobs key is removed once, and a second launch is a no-op")
+    func removesLegacyJobsKey() async throws {
+        let suite = "AppLaunchMaintenanceTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(Data("[]".utf8), forKey: LoadProfileStore.legacyStorageKey)
+        func launch() async throws {
+            try await AppLaunchMaintenance.run(
+                defaults: defaults, buildVersion: nil,
+                sweepLegacySolcast: {}, clearSessionCookie: {}, reloadControls: {})
+        }
+        try await launch()
+        #expect(defaults.object(forKey: LoadProfileStore.legacyStorageKey) == nil)
+        try await launch()
+        #expect(defaults.object(forKey: LoadProfileStore.legacyStorageKey) == nil)
+    }
+
     @Test("First launch sweeps once and controls reload only when the build changes")
     func installationAndBuildMarkers() async throws {
         let suite = "AppLaunchMaintenanceTests.\(UUID().uuidString)"
