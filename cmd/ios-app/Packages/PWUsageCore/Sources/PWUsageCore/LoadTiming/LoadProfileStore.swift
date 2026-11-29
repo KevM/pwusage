@@ -252,6 +252,9 @@ public final class LoadProfileStore: ObservableObject {
             } catch {
                 guard !isInvalidated else { break }
                 state.failed(operation.id)
+                // No answer from the server means no connection: say the list is the saved copy, as a
+                // failed fetch does. The next write or fetch that lands sets it back to `.loaded`.
+                if Self.serverUnreachable(error), state.displayed != nil { loadState = .showingCached }
                 publish()
                 if let waiter = waiters.removeValue(forKey: operation.id) {
                     waiter.resume(throwing: error)
@@ -263,6 +266,12 @@ public final class LoadProfileStore: ObservableObject {
         }
         drainTask = nil
         if needsRefetch, !isInvalidated { await refresh() }
+    }
+
+    /// True when the request got no answer from the server. The server's own answers, even errors,
+    /// arrive as `PWUsageAPIError`; a cancelled request says nothing about the connection.
+    private static func serverUnreachable(_ error: any Error) -> Bool {
+        !(error is PWUsageAPIError) && !(error is CancellationError)
     }
 
     /// A 404 means the Job is gone; a refused reorder (400) means the list no longer matches ours.

@@ -38,6 +38,7 @@ struct LoadProfilesSheet: View {
                 }
 
                 Section {
+                    SmartShiftJobsOfflineNote(store: store)
                     Text("Reordering jobs applies immediately. Edits take effect when you save.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)

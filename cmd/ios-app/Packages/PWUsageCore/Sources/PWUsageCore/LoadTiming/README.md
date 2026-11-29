@@ -11,7 +11,9 @@ then flat). `SmartShiftDiagnostics` records a pass as JSON and replays it offlin
 Jobs live on the server. `LoadProfileStore` is a per-site optimistic cache over it: it shows the last
 saved list (`SiteJobsCache`, one entry per site) at once, fetches at most every 60 s, queues edits one at
 a time through a `SmartShiftJobsTransport` (the app supplies the HTTP half) and rolls an edit back when
-the server refuses it. Creates and duplicates are awaited rather than optimistic. The pre-server
+the server refuses it. Creates and duplicates are awaited rather than optimistic. A write that gets no answer
+at all marks the list as the saved copy (`.showingCached`), as a failed fetch does, until a write or
+fetch lands. The pre-server
 `UserDefaults` copy (`LoadProfileStore.legacyStorageKey`) is deleted, never read or uploaded.
 `LoadProfileStore.message(for:)` is public and turns a write error into the readable text the app shows.
 The cache is per site and `SiteJobsCache.removeAll()` forgets every site at sign-out. A refused reorder (400) or a
