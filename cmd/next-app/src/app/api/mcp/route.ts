@@ -1,9 +1,10 @@
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { NextResponse } from 'next/server';
+import { checkGrantRateLimit, grantRateLimitResponseHeaders } from '@/lib/grant-rate-limit';
 import { createPwusageMcpServer } from '@/lib/mcp/server';
 import { authenticateGrantToken } from '@/lib/oauth/oauth-repo';
 import { expectedMcpResource } from '@/lib/oauth/validation';
-import { observeRoute } from '@/lib/observability';
+import { logEvent, observeRoute } from '@/lib/observability';
 import { getAppBaseUrl } from '@/lib/url-utils';
 
 export const dynamic = 'force-dynamic';
@@ -64,6 +65,15 @@ export const POST = observeRoute('/api/mcp', async (request: Request): Promise<R
                     ...CORS_HEADERS,
                 },
             },
+        );
+    }
+
+    const limit = await checkGrantRateLimit(ctx.grantId);
+    if (!limit.allowed) {
+        logEvent('warn', 'grant_rate_limit.blocked', { grantId: ctx.grantId, route: '/api/mcp' });
+        return NextResponse.json(
+            { error: 'rate_limited' },
+            { status: 429, headers: { ...grantRateLimitResponseHeaders(limit), 'Cache-Control': 'no-store', ...CORS_HEADERS } },
         );
     }
 

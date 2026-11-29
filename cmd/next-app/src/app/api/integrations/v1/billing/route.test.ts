@@ -7,7 +7,7 @@ import type { MobileBillSummary } from '@/lib/mobile-dashboard-contract';
 
 const mocks = vi.hoisted(() => ({
     query: vi.fn(), config: vi.fn(), site: vi.fn(), latest: vi.fn(), usage: vi.fn(), history: vi.fn(),
-    refresh: vi.fn(), user: vi.fn(), siteIds: vi.fn(), log: vi.fn(), setLogContext: vi.fn(),
+    refresh: vi.fn(), user: vi.fn(), siteIds: vi.fn(), log: vi.fn(), setLogContext: vi.fn(), rateLimit: vi.fn(),
 }));
 
 vi.mock('@/lib/db', () => ({ pool: { query: mocks.query } }));
@@ -24,6 +24,10 @@ vi.mock('@/lib/energy-repo-factory', () => ({
 vi.mock('@/lib/mobile-history-revision', () => ({ readMobileHistoryRevision: mocks.history }));
 vi.mock('@/lib/tariff-reattribution', () => ({ getSiteReattributionStatus: async () => null }));
 vi.mock('@/lib/today-refresh', () => ({ refreshTodayData: mocks.refresh }));
+vi.mock('@/lib/grant-rate-limit', () => ({
+    checkGrantRateLimit: mocks.rateLimit,
+    grantRateLimitResponseHeaders: ({ retryAfterSeconds }: { retryAfterSeconds: number }) => ({ 'Retry-After': String(retryAfterSeconds) }),
+}));
 vi.mock('@/lib/auth-checks', () => ({
     verifySiteAccess: async () => true, getAuthorizedSiteIds: mocks.siteIds, getCurrentUser: mocks.user,
 }));
@@ -64,6 +68,7 @@ beforeEach(() => {
     mocks.user.mockResolvedValue({ id: 'owner' });
     mocks.siteIds.mockResolvedValue(['home']);
     mocks.refresh.mockResolvedValue({ status: 'no-new-rows' });
+    mocks.rateLimit.mockResolvedValue({ allowed: true });
     auth.scopes = ['billing:read'];
     auth.siteIds = ['home'];
     mocks.query.mockImplementation((sql: string) => {
@@ -207,5 +212,26 @@ describe('billing integration', () => {
         expect(revoked.headers.get('www-authenticate')).toBe('Bearer');
         expect(mocks.latest).not.toHaveBeenCalled();
         expect(mocks.refresh).not.toHaveBeenCalled();
+    });
+
+    it('returns 429 with Retry-After when the grant is over its rate limit', async () => {
+        mocks.rateLimit.mockResolvedValueOnce({ allowed: false, retryAfterSeconds: 30 });
+        const response = await poll();
+        expect(response.status).toBe(429);
+        expect(response.headers.get('retry-after')).toBe('30');
+        expect(response.headers.get('cache-control')).toBe('private, no-store');
+        expect(await response.json()).toEqual({ error: 'rate_limited' });
+        expect(mocks.site).not.toHaveBeenCalled();
+        expect(mocks.refresh).not.toHaveBeenCalled();
+    });
+
+    it('counts each authenticated request against its grant', async () => {
+        expect((await poll()).status).toBe(200);
+        expect(mocks.rateLimit).toHaveBeenCalledWith(id);
+    });
+
+    it('does not count requests with an invalid token', async () => {
+        expect((await poll(undefined, 'invalid')).status).toBe(401);
+        expect(mocks.rateLimit).not.toHaveBeenCalled();
     });
 });

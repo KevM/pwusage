@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockAuthenticateGrantToken = vi.fn();
 const mockGetSite = vi.fn();
+const mockCheckGrantRateLimit = vi.fn();
+const mockCreateServer = vi.fn();
 
 vi.mock('@/lib/oauth/oauth-repo', () => ({
     authenticateGrantToken: (...args: unknown[]) => mockAuthenticateGrantToken(...args),
@@ -20,11 +22,28 @@ vi.mock('@/lib/observability', () => ({
     logEvent: vi.fn(),
 }));
 
+vi.mock('@/lib/grant-rate-limit', () => ({
+    checkGrantRateLimit: (...args: unknown[]) => mockCheckGrantRateLimit(...args),
+    grantRateLimitResponseHeaders: ({ retryAfterSeconds }: { retryAfterSeconds: number }) => ({ 'Retry-After': String(retryAfterSeconds) }),
+}));
+
+vi.mock('@/lib/mcp/server', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@/lib/mcp/server')>();
+    return {
+        ...actual,
+        createPwusageMcpServer: (...args: Parameters<typeof actual.createPwusageMcpServer>) => {
+            mockCreateServer(...args);
+            return actual.createPwusageMcpServer(...args);
+        },
+    };
+});
+
 import { DELETE, GET, OPTIONS, POST } from './route';
 
 describe('/api/mcp route', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mockCheckGrantRateLimit.mockResolvedValue({ allowed: true });
         process.env.NEXT_PUBLIC_APP_URL = 'https://pwusage.fm.rodeo';
     });
 
@@ -43,9 +62,29 @@ describe('/api/mcp route', () => {
             body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
         }));
         expect(res.status).toBe(401);
+        expect(mockCheckGrantRateLimit).not.toHaveBeenCalled();
         expect(res.headers.get('www-authenticate')).toBe(
             'Bearer resource_metadata="https://pwusage.fm.rodeo/.well-known/oauth-protected-resource"',
         );
+    });
+
+    it('returns 429 with Retry-After and CORS when the grant is over its rate limit', async () => {
+        mockAuthenticateGrantToken.mockResolvedValueOnce({
+            grantId: 'grant-1', userId: 'user-1', clientId: 'pwu_client_1', clientName: 'Claude',
+            scopes: ['billing:read'], authorizedSiteIds: ['site-1'],
+        });
+        mockCheckGrantRateLimit.mockResolvedValueOnce({ allowed: false, retryAfterSeconds: 30 });
+        const res = await POST(new Request('https://pwusage.fm.rodeo/api/mcp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer pwu_oat_valid' },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+        }));
+        expect(res.status).toBe(429);
+        expect(res.headers.get('retry-after')).toBe('30');
+        expect(res.headers.get('access-control-allow-origin')).toBe('*');
+        expect(await res.json()).toEqual({ error: 'rate_limited' });
+        expect(mockCheckGrantRateLimit).toHaveBeenCalledWith('grant-1');
+        expect(mockCreateServer).not.toHaveBeenCalled();
     });
 
     it('returns serverInfo icons on initialize', async () => {

@@ -690,6 +690,12 @@ trigger on `OAuthGrantSite` removes a `token` grant once it has no home left
 `403`. Integration tokens are rejected on `/api/mcp`, and MCP access tokens
 are rejected on the integration routes.
 
+**Rate limit.** Once a token is accepted, `checkGrantRateLimit` (`src/lib/grant-rate-limit.ts`)
+counts the request against its grant: 60 requests per 60-second window, shared by `/api/mcp`
+and `/api/integrations/v1/billing`, stored in `GrantRateLimit` so every instance adds to the
+same count. Over the limit returns `429` with `Retry-After`. Invalid tokens are not counted, and
+a limiter database error lets the request through (logged as `grant_rate_limit.error`).
+
 `POST /api/oauth/grants` (`{ siteId, name }`, same-origin, body capped at
 16 KB) creates a token;
 `GET /api/oauth/grants?siteId=` lists the home's connections, and
@@ -744,7 +750,7 @@ AI assistants (Claude, ChatGPT, Cursor, VS Code, Antigravity) connect to the sta
   - Refresh tokens rotate on every use; presenting an already-used refresh token or replaying a consumed auth code revokes the entire `OAuthGrant` and all its tokens.
   - `POST /api/oauth/revoke` (RFC 7009) revokes the token's grant. Users can also disconnect apps under **Site Settings → Connections** (`GET /api/oauth/grants`, `DELETE /api/oauth/grants/[id]`).
 - **User-facing setup:** the public `/mcp` page (footer link, sitemap) and the Connections card show the absolute server address from `mcpServerUrl()` (`src/lib/mcp/server-url.ts`), the same helper `expectedMcpResource` uses, so the address users paste is the canonical `resource`.
-- **Per-request authorization:** `POST /api/mcp` validates the `pwu_oat_` token, parent `OAuthGrant`, `resource`, active `User`, and live `SiteMember` intersection on every request. It sends CORS headers (`Access-Control-Allow-Origin: *`, no credentials: access is a bearer token) so browser MCP clients can call it and read the `WWW-Authenticate` challenge.
+- **Per-request authorization:** `POST /api/mcp` validates the `pwu_oat_` token, parent `OAuthGrant`, `resource`, active `User`, and live `SiteMember` intersection on every request. It sends CORS headers (`Access-Control-Allow-Origin: *`, no credentials: access is a bearer token) so browser MCP clients can call it and read the `WWW-Authenticate` challenge. Requests are capped per grant (see **Rate limit** under Integration tokens).
 
 ## Authorization Decision Summary
 
