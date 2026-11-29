@@ -1,0 +1,124 @@
+import { createHash } from 'node:crypto';
+import type { Pool } from 'pg';
+import { formatSiteDate } from '../date-utils';
+import { DAY_GAP_HEAL_DAYS } from '../prototypes/day-attribution';
+import { ArchiveBusyError, type CompactHistoryStore } from '../prototypes/compact-history-store';
+import { monthKey, newRevisionSuffix, packArchiveObject } from './archive-object';
+import { ObjectExistsError, type ArchiveObjectStore } from './object-store';
+
+export { ArchiveBusyError };
+
+export interface ArchiveCandidate {
+  siteId: string;
+  timezone: string;
+  monthStart: Date;
+  monthEnd: Date;
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Site-local months that still hold an inline payload and ended on or before the site midnight
+ * DAY_GAP_HEAL_DAYS ago (the settled-month rule of settled-solar-archive-cache), oldest first.
+ * One query: the cron runs it every tick, so it reads no payload bytes.
+ */
+export async function findArchiveCandidates(
+  pool: Pool,
+  now: Date,
+  opts: { limit: number; siteIds: string[] | null },
+): Promise<ArchiveCandidate[]> {
+  const { rows } = await pool.query<{ site_id: string; timezone: string; month_start: Date; month_end: Date }>(
+    `WITH months AS (
+       SELECT a.site_id, s.timezone,
+              date_trunc('month', a.day_start AT TIME ZONE s.timezone) AS local_month
+       FROM "EnergyDayArchive" a JOIN "Site" s ON s.id = a.site_id
+       WHERE a.payload IS NOT NULL AND a.payload_checksum IS NOT NULL AND a.status IS DISTINCT FROM 'empty'
+         AND ($2::text[] IS NULL OR a.site_id = ANY($2::text[]))
+       GROUP BY a.site_id, s.timezone, local_month
+     ), bounded AS (
+       SELECT site_id, timezone,
+              local_month AT TIME ZONE timezone AS month_start,
+              (local_month + interval '1 month') AT TIME ZONE timezone AS month_end,
+              date_trunc('day', ($1::timestamptz - make_interval(secs => $3::double precision)) AT TIME ZONE timezone) AT TIME ZONE timezone AS cutoff
+       FROM months
+     )
+     SELECT site_id, timezone, month_start, month_end FROM bounded
+     WHERE month_end <= cutoff
+     ORDER BY month_start, site_id
+     LIMIT $4`,
+    [now, opts.siteIds, DAY_GAP_HEAL_DAYS * DAY_MS / 1000, opts.limit],
+  );
+  return rows.map(r => ({
+    siteId: r.site_id,
+    timezone: r.timezone,
+    monthStart: new Date(r.month_start),
+    monthEnd: new Date(r.month_end),
+  }));
+}
+
+export interface ArchiveMonthDeps {
+  store: CompactHistoryStore;
+  objects: ArchiveObjectStore;
+  prefix: string;
+  /** Test hook: runs after the object is written and verified, before pointers are attached. */
+  beforeAttach?: () => Promise<void>;
+}
+
+/**
+ * Packs every non-empty day of the month into one object, verifies it, then moves the days'
+ * payloads out of Postgres. A failure after the put leaves Postgres untouched and tombstones the
+ * new object. Returns an empty key when the month has nothing to archive.
+ */
+export async function archiveMonth(
+  deps: ArchiveMonthDeps,
+  c: ArchiveCandidate,
+): Promise<{ key: string; attached: number; skipped: number }> {
+  const { store, objects, prefix } = deps;
+  const days = await store.readMonthForArchive(c.siteId, c.monthStart, c.monthEnd);
+  if (!days.length) return { key: '', attached: 0, skipped: 0 };
+
+  const [year, month] = formatSiteDate(c.monthStart, c.timezone).split('-').map(Number);
+  const keyBase = { prefix, siteId: c.siteId, year, month };
+  const plainKey = monthKey(keyBase);
+  const { body, entries } = packArchiveObject(days);
+
+  let key = days.some(d => d.pointer?.object === plainKey && d.pointer.bucket === objects.bucket)
+    ? monthKey({ ...keyBase, rev: newRevisionSuffix() })
+    : plainKey;
+  try {
+    await objects.put(key, body);
+  } catch (error) {
+    // An orphan from an earlier failed run holds the plain key; leave it for the sweep.
+    if (!(error instanceof ObjectExistsError) || key !== plainKey) throw error;
+    key = monthKey({ ...keyBase, rev: newRevisionSuffix() });
+    await objects.put(key, body);
+  }
+
+  let result: { attached: number; skipped: number };
+  try {
+    const head = await objects.head(key);
+    if (!head || head.size !== body.length) {
+      throw new Error(`Archive verification failed for ${key}: size ${head?.size ?? 'missing'} != ${body.length}`);
+    }
+    const probe = entries[Math.floor(entries.length / 2)];
+    const sample = await objects.getRange(key, probe.offset, probe.length);
+    if (createHash('sha256').update(sample).digest('hex') !== probe.checksum) {
+      throw new Error(`Archive verification failed for ${key}: checksum mismatch at ${probe.offset}`);
+    }
+    await deps.beforeAttach?.();
+    result = await store.attachArchivePointers(
+      c.siteId,
+      days.map((d, i) => ({
+        dayStart: d.dayStart,
+        revision: d.revision,
+        pointer: { bucket: objects.bucket, object: key, offset: entries[i].offset, length: entries[i].length },
+      })),
+    );
+  } catch (error) {
+    await store.tombstoneObject(objects.bucket, key).catch(() => undefined);
+    throw error;
+  }
+  // Every day changed under us: nothing references the object.
+  if (result.attached === 0) await store.tombstoneObject(objects.bucket, key);
+  return { key, ...result };
+}

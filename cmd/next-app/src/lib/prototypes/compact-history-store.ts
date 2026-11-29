@@ -87,6 +87,15 @@ function detailDay(a:ResolvedDetail,summaries:SummaryRecord[]):FinalizedHistoryD
 export interface DayWriteResult { status:'busy'|'empty'|'checked-empty'|'written'|'unchanged'|'superseded'; revision?:string; attributionComplete?:boolean; dayStatus?:DayStatus }
 /** Where an archived day's payload lives in the object store. */
 export interface ArchivePointer { bucket: string; object: string; offset: number; length: number }
+/** The site's writer lock is held by a day write, re-attribution or maintenance run; retry later. */
+export class ArchiveBusyError extends Error {
+    constructor(siteId: string) {
+        super(`Archive writer lock busy for site ${siteId}`);
+        this.name = 'ArchiveBusyError';
+    }
+}
+/** A non-empty day with its payload in hand (stored inline or fetched from its object). */
+export interface MonthArchiveDay { dayStart: Date; revision: string; payload: Buffer; payloadChecksum: string; pointer: ArchivePointer | null }
 export interface ReattributeArchiveChunkParams {
     siteId: string;
     timezone: string;
@@ -514,6 +523,66 @@ export class CompactHistoryStore implements HistorySnapshotStore {
         } finally {
             client.release(this.transactionTimeoutMs !== undefined);
         }
+    }
+
+    /** Every non-empty day record starting in `[monthStart, monthEnd)`, payloads resolved; call outside any transaction. */
+    async readMonthForArchive(siteId: string, monthStart: Date, monthEnd: Date): Promise<MonthArchiveDay[]> {
+        if (!siteId || !Number.isSafeInteger(+monthStart) || !Number.isSafeInteger(+monthEnd) || monthStart >= monthEnd) throw new Error('Invalid archive month');
+        const found = (await this.pool.query<PointerColumns & { day_start: Date; revision: string }>(
+            `SELECT day_start,revision,payload,${POINTER_COLUMNS_SQL} FROM "EnergyDayArchive"
+             WHERE site_id=$1 AND day_start>=$2 AND day_start<$3 AND ${HAS_SAMPLES_SQL()} AND payload_checksum IS NOT NULL
+             ORDER BY day_start`, [siteId, monthStart, monthEnd])).rows;
+        const rows = await this.withPayloads(found);
+        return rows.map(r => ({
+            dayStart: new Date(r.day_start),
+            revision: r.revision,
+            payload: r.payload,
+            payloadChecksum: r.payload_checksum as string,
+            pointer: r.archive_object === null ? null
+                : { bucket: r.archive_bucket as string, object: r.archive_object, offset: Number(r.archive_offset), length: Number(r.archive_length) },
+        }));
+    }
+
+    /**
+     * Points days at their packed object and drops the inline payload. A day whose revision changed
+     * since it was packed is skipped and keeps its payload. Throws ArchiveBusyError when the site's writer lock is held.
+     */
+    async attachArchivePointers(siteId: string, entries: Array<{ dayStart: Date; revision: string; pointer: ArchivePointer }>): Promise<{ attached: number; skipped: number }> {
+        if (!entries.length) return { attached: 0, skipped: 0 };
+        const client = await this.pool.connect();
+        try {
+            await beginTransaction(client, 'ISOLATION LEVEL READ COMMITTED');
+            await this.boundTransaction(client);
+            await client.query("SET LOCAL statement_timeout = '15s'");
+            await client.query("SET LOCAL lock_timeout = '3s'");
+            await this.mutationGuard?.(client);
+            if (!await this.claimMutation(client, siteId)) {
+                await client.query('ROLLBACK');
+                throw new ArchiveBusyError(siteId);
+            }
+            let attached = 0;
+            for (const e of entries) {
+                const result = await client.query(
+                    `UPDATE "EnergyDayArchive" SET payload=NULL,archive_bucket=$4,archive_object=$5,archive_offset=$6,archive_length=$7
+                     WHERE site_id=$1 AND day_start=$2 AND revision=$3 AND ${HAS_SAMPLES_SQL()} AND payload_checksum IS NOT NULL`,
+                    [siteId, e.dayStart, e.revision, e.pointer.bucket, e.pointer.object, e.pointer.offset, e.pointer.length]);
+                attached += result.rowCount ?? 0;
+            }
+            await client.query('COMMIT');
+            return { attached, skipped: entries.length - attached };
+        } catch (error) {
+            await client.query('ROLLBACK').catch(() => undefined);
+            throw error;
+        } finally {
+            client.release(this.transactionTimeoutMs !== undefined);
+        }
+    }
+
+    /** Records an object no row references so the tombstone sweep deletes it later. */
+    async tombstoneObject(bucket: string, objectKey: string): Promise<void> {
+        await this.pool.query(
+            'INSERT INTO "ArchiveObjectTombstone" (bucket,object_key,delete_now) VALUES ($1,$2,false) ON CONFLICT (bucket,object_key) DO NOTHING',
+            [bucket, objectKey]);
     }
 
     private async readArchivedDays<T>(
