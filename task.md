@@ -72,7 +72,7 @@ The shared billing and forecast reactor already provides a JSON bridge pattern. 
 
 ## Delivery gates
 
-- [ ] Verify Harrison on marked Dev. The repository's read-only Dev guard rejected the database configured in the checkout's .env.dev. No Harrison data query ran. The standard Dev copy also keeps a 45-day slice, so verify actual date coverage before using it for annual and lifetime conclusions.
+- [ ] Verify Harrison calculation parity on marked Dev. The worktree's `cmd/next-app/.env.dev` passed the Dev marker check on 2026-11-29. A read-only archive query found 675 complete day records from 2025-01-23 through 2026-11-28 and one open record for 2026-11-29. Archive status establishes the available date range. Verify tariff, weather, and component-install coverage before interpreting yearly or lifetime results.
 - [ ] Add the Solar Health panel to Solar System and scenario/Payback results to Bill and Solar System. Reuse the System Costs route where cost editing is needed.
 - [ ] Once parity is established, use authenticated snapshots in iOS, retaining the last usable account/site result and its original timestamp across offline launch. Keep demo fixture-only. Trace the remaining history callers before deleting Savings or Health fetches. Keep automatic solar forecast on device.
 - [ ] Verify web lint, typecheck, tests and build. Verify iOS lint, core and app tests, and Periphery. Update the feature READMEs and TODO.md as implementation lands.
