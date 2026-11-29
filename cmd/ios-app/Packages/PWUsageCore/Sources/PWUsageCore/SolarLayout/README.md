@@ -4,6 +4,8 @@ Solar layout detection: sun position, clear-day selection, plane fitting and sha
 the site's layout record and its merge with another device's record, and the history onboarding
 checkpoint rules (`SiteHistoryCheckpoints`).
 
+The record also selects the layout for forecasting, preferring saved manual geometry when present.
+
 **App side**
 
 - `PWUsage/State/Solar/`: the record store, detection runner, CloudKit sync and serializer, history

@@ -69,15 +69,14 @@ export function isValidLocation(location: SolarHomeLocationDTO): boolean {
 }
 
 /**
- * The site-local span a forecast fetch must cover: yesterday's local midnight (elapsed weather for
- * the balance projection) through local midnight three days out. `buildOpenMeteoForecastUrl`
- * requests whole UTC days, so its day counts must cover this window whatever the UTC date is.
+ * Required coverage runs from the evaluation instant through the end of tomorrow in the site's
+ * time zone. The converter keeps additional weather on both sides when the response includes it.
  */
 export function openMeteoForecastWindow(now: Date, timeZone: string): { start: Date; end: Date } {
   const todayMidnight = getSiteMidnight(now, timeZone);
   return {
-    start: addDaysInSiteTimezone(todayMidnight, -1, timeZone),
-    end: addDaysInSiteTimezone(todayMidnight, 3, timeZone),
+    start: now,
+    end: getSiteMidnight(addDaysInSiteTimezone(todayMidnight, 2, timeZone), timeZone),
   };
 }
 
@@ -96,7 +95,7 @@ export function buildOpenMeteoForecastUrl(
   url.searchParams.set('hourly', 'shortwave_radiation,direct_normal_irradiance,diffuse_radiation');
   url.searchParams.set('timezone', 'GMT');
   url.searchParams.set('timeformat', 'unixtime');
-  // Whole UTC days; one spare each side covers openMeteoForecastWindow in any site time zone.
+  // Whole UTC days, with padding for yesterday and an extra forecast day in the site's time zone.
   url.searchParams.set('past_days', '2');
   url.searchParams.set('forecast_days', '4');
   if (trimmedKey) {

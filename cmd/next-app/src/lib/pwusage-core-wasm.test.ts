@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { addDaysInSiteTimezone, getSiteMidnight } from './date-utils';
 import { buildOpenMeteoForecastUrl, openMeteoForecastWindow } from './open-meteo-client';
 import { buildSiteTimeZone, PWUsageCoreWasmError } from './pwusage-core-wasm';
 import {
@@ -169,6 +170,7 @@ describe('PWUsageCore Wasm bridge', () => {
     // forecast_days from today, hourly. The site-local window must fit inside that span even when
     // the UTC date differs from the site's date (US evenings, Australian mornings).
     it.runIf(shouldTestWasm).each([
+        { timeZone: 'America/Chicago', now: '2026-03-08T00:30:00Z' },
         { timeZone: 'America/Chicago', now: '2026-11-29T00:30:00Z' },
         { timeZone: 'America/Chicago', now: '2026-11-28T18:00:00Z' },
         { timeZone: 'Pacific/Honolulu', now: '2026-11-29T09:30:00Z' },
@@ -213,10 +215,13 @@ describe('PWUsageCore Wasm bridge', () => {
             windowStartSec: Math.floor(start.getTime() / 1000),
             windowEndSec: Math.floor(end.getTime() / 1000),
             timeZone,
+            retainingAdjacentDays: true,
         });
 
         expect(intervals[0].periodStart).toBeLessThanOrEqual(start.getTime() / 1000);
         expect(intervals.at(-1)!.periodEnd).toBeGreaterThanOrEqual(end.getTime() / 1000);
+        const extraEnd = getSiteMidnight(addDaysInSiteTimezone(end, 1, timeZone), timeZone);
+        expect(intervals.at(-1)!.periodEnd).toBeGreaterThanOrEqual(extraEnd.getTime() / 1000);
     });
 
     it.runIf(shouldTestWasm)('computes Open-Meteo solar forecast intervals and applies cohort correction', async () => {

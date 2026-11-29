@@ -18,6 +18,31 @@ struct AutomaticForecastCoordinatorTests {
         #expect(harness.coordinator.solarLayoutStatus == AutomaticForecastHarness.detectedResponse)
     }
 
+    @Test("A changed layout drops the published forecast while the new one loads")
+    func layoutChangeClearsOldForecast() async throws {
+        let harness = await AutomaticForecastHarness()
+        let coordinator = harness.coordinator
+        await coordinator.loadTimingDetailAppeared()
+        _ = try #require(coordinator.solarForecastPublication)
+        let scope = try #require(coordinator.solarScope)
+        try await harness.records.setManualLayout(ManualSolarLayoutFixtures.layout(), scope: scope)
+        await harness.automatic.setHold(true)
+        let refresh = Task { await coordinator.loadTimingDetailAppeared() }
+        do {
+            try await eventually { coordinator.solarLayoutStatus != AutomaticForecastHarness.detectedResponse }
+            #expect(coordinator.solarForecastPublication == nil)
+        } catch {
+            refresh.cancel()
+            await harness.automatic.resume()
+            await refresh.value
+            throw error
+        }
+        await harness.automatic.resume()
+        await refresh.value
+        #expect(await harness.automatic.requests.last?.layout?.isManual == true)
+        #expect(coordinator.solarForecastPublication != nil)
+    }
+
     @Test("A persisted sync result overrides stale in-memory history availability", arguments: [true, false])
     func persistedEligibilityWins(persistedEnabled: Bool) async throws {
         let harness = await AutomaticForecastHarness()

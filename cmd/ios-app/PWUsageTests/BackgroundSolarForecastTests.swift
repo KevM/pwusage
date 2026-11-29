@@ -29,6 +29,25 @@ struct BackgroundSolarForecastTests {
         #expect(await harness.provider.refreshes == 1)
     }
 
+    @Test("Background refresh accepts an existing manual setup without detected panels")
+    func manualLayoutPersistsForBackgroundForecast() async throws {
+        let harness = try await BackgroundForecastHarness()
+        let scope = SolarForecastSiteScope(accountScopeID: "account-a", siteID: "site-a")
+        try await harness.records.remove(scope: scope)
+        try await harness.records.setLocation(SolarProviderFixture.location, scope: scope)
+        try await harness.records.setManualLayout(ManualSolarLayoutFixtures.layout(), scope: scope)
+        let refreshed = await harness.model.refreshBackgroundForecast(
+            using: harness.api, now: harness.api.clock.now(), lowPowerMode: false
+        )
+        #expect(refreshed)
+        let request = try #require(await harness.provider.requests.first)
+        #expect(request.location == SolarProviderFixture.location)
+        #expect(request.layout?.isManual == true)
+        #expect(harness.api.siteFetches == 1)
+        #expect(harness.api.planningContextFetches == 1)
+        #expect(harness.model.coordinator == nil)
+    }
+
     @Test("Missing layout does not refresh")
     func missingLayoutUsesHistory() async throws {
         let harness = try await BackgroundForecastHarness()

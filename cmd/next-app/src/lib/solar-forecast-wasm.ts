@@ -37,6 +37,7 @@ export interface OpenMeteoForecastInput {
     /** UTC epoch seconds. */
     windowEndSec: number;
     timeZone: string;
+    retainingAdjacentDays?: boolean;
 }
 
 export interface SolarForecastHourEnergy {
@@ -90,6 +91,7 @@ export async function computeOpenMeteoForecastWasm(
             windowStart: input.windowStartSec,
             windowEnd: input.windowEndSec,
             siteTimeZone,
+            retainingAdjacentDays: input.retainingAdjacentDays,
         },
     );
     return response.intervals;

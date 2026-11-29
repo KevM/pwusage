@@ -59,7 +59,8 @@ public struct OpenMeteoWeather: Decodable, Sendable {
         layout: SolarLayout,
         location: SolarHomeLocation,
         window: DateInterval,
-        siteTimeZone: SiteTimeZone
+        siteTimeZone: SiteTimeZone,
+        retainingAdjacentDays: Bool = false
     ) throws -> [SolarForecastInterval] {
         let count = hourly.time.count
         let radiationFields = ["shortwave_radiation", "direct_normal_irradiance", "diffuse_radiation"]
@@ -68,8 +69,13 @@ public struct OpenMeteoWeather: Decodable, Sendable {
               count > 0, count <= 240,
               hourly.ghi.count == count, hourly.dni.count == count, hourly.dhi.count == count,
               window.duration > 0 else { throw OpenMeteoClientError.invalidResponse }
-        // A fresh balance just after midnight can project from the previous day.
-        let retentionStart = siteTimeZone.startOfDay(for: window.start).addingTimeInterval(-3600)
+        // Adjacent days allow elapsed balance projection and cache reuse after local midnight.
+        // They are optional: only the requested hours must be complete.
+        let retentionStart = siteTimeZone.startOfDay(
+            addingDays: retainingAdjacentDays ? -1 : 0, to: window.start
+        ).addingTimeInterval(-3600)
+        let retentionEnd = retainingAdjacentDays
+            ? siteTimeZone.startOfDay(addingDays: 1, to: window.end) : window.end
         var result: [SolarForecastInterval] = []
         for index in 0 ..< count {
             let stamp = hourly.time[index]
@@ -80,12 +86,13 @@ public struct OpenMeteoWeather: Decodable, Sendable {
             }
             let end = Date(timeIntervalSince1970: stamp)
             let start = end.addingTimeInterval(-3600)
-            guard end > retentionStart && start < window.end else { continue }
+            guard end > retentionStart && start < retentionEnd else { continue }
             guard let ghi = hourly.ghi[index], let dni = hourly.dni[index], let dhi = hourly.dhi[index],
                   [ghi, dni, dhi].allSatisfy({ $0.isFinite && $0 >= 0 && $0 <= 2000 }) else {
                 // Elapsed weather is retained for balance projection, never invented as zero.
                 // Missing optional past data must not hide an otherwise complete future forecast.
                 if end <= window.start { continue }
+                if start >= window.end { break }
                 throw OpenMeteoClientError.invalidResponse
             }
             let power = try OpenMeteoArrayModel.powerKw(

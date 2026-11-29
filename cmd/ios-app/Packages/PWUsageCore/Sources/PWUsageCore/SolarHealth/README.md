@@ -2,6 +2,8 @@
 
 Solar health scoring: the baseline and its score, the classifier and its aging rules, the health pass
 and its cache, yearly fits against a weather reference, and the owner's manual layout model.
+Solar Health evaluates systems installed by the date it models. The operational forecast uses the
+configured layout and shares its geometry defaults with web.
 
 **App side**
 

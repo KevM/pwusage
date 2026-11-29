@@ -50,13 +50,14 @@ public protocol SolarForecastRawHistoryRecording: Sendable {
     func record(identity: SolarForecastHistoryIdentity, intervals: [SolarForecastInterval], fetchedAt: Date) async
 }
 
-/// Raw forecasts kept for 15 days so correction can compare them with what was produced.
+/// Raw forecasts kept long enough for day-ahead training on the earliest of 14 site-local days.
 /// Every fetch is kept, so a later same-day update never replaces day-ahead training.
 public actor SolarForecastHistory: SolarForecastRawHistoryRecording {
     public static let shared = SolarForecastHistory(
         file: ProtectedSolarForecastFile(name: "history.json", backgroundAccessible: true)
     )
-    public static let retention: TimeInterval = 15 * 24 * 60 * 60
+    // A capture can date from 15 local days ago, early in that day. Allow for time changes too.
+    private static let retention: TimeInterval = 17 * 24 * 60 * 60
 
     private let file: any SolarForecastFileStoring<[SolarForecastHistoryEntry]>
     private let clock: any SolarForecastClock
