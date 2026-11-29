@@ -30,13 +30,29 @@ public struct JobsSyncState: Equatable, Sendable {
            let last = pending.last, !last.isInFlight,
            case let .quickEditCharge(lastID, lastCurrent, lastTarget) = last.request, lastID == id {
             pending[pending.count - 1].request = .quickEditCharge(
-                id: id, current: current ?? lastCurrent, target: target ?? lastTarget)
+                id: id, current: current ?? lastCurrent,
+                target: target ?? liftedTarget(by: last) ?? lastTarget)
             return last.id
         }
         let operation = PendingJobOperation(id: nextID, request: request, isInFlight: false)
         nextID += 1
         pending.append(operation)
         return operation.id
+    }
+
+    /// The target an unsent quick edit moved on screen (raising the current charge past it lifts it), or nil
+    /// when it left the target alone. A collapsed request carries it, so a later, lower current charge
+    /// can't drop the target back to what the server still has.
+    private func liftedTarget(by operation: PendingJobOperation) -> Double? {
+        guard let index = pending.firstIndex(where: { $0.id == operation.id }), let confirmed,
+              case let .quickEditCharge(id, _, _) = operation.request else { return nil }
+        let before = pending[..<index].reduce(confirmed) { $0.applying($1.request) }
+        let after = before.applying(operation.request)
+        func target(_ snapshot: SiteJobsSnapshot) -> Double? {
+            snapshot.profiles.first { $0.id == id }?.carSettings?.targetStateOfCharge
+        }
+        guard let lifted = target(after), lifted != target(before) else { return nil }
+        return lifted
     }
 
     /// The next request to send, marked in flight. Nil while one is already in flight or none wait.

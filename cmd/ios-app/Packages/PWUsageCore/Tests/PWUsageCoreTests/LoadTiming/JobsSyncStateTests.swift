@@ -37,6 +37,22 @@ struct JobsSyncStateTests {
         #expect(state.pending.first?.request == .quickEditCharge(id: "car", current: 25, target: 70))
     }
 
+    @Test("A collapse keeps a target the older tap lifted")
+    func collapseKeepsLiftedTarget() {
+        var jobs = SiteJob.starters()
+        jobs[0].carSettings?.targetStateOfCharge = 70
+        var state = JobsSyncState(confirmed: SiteJobsSnapshot(jobs: jobs))
+        state.enqueue(.quickEditCharge(id: "car", current: 80, target: nil))
+        let liftedTarget = state.displayed?.profiles.first { $0.id == "car" }?.carSettings?.targetStateOfCharge
+        state.enqueue(.quickEditCharge(id: "car", current: 30, target: nil))
+        #expect(liftedTarget == 80)
+        #expect(state.pending.count == 1)
+        #expect(state.pending.first?.request == .quickEditCharge(id: "car", current: 30, target: 80))
+        let shown = state.displayed?.profiles.first { $0.id == "car" }?.carSettings
+        #expect(shown?.initialStateOfCharge == 30)
+        #expect(shown?.targetStateOfCharge == 80)
+    }
+
     @Test("An operation after the quick edit stops a later one collapsing into it")
     func laterOperationBlocksCollapse() {
         var state = makeState()
