@@ -2,10 +2,10 @@ import { NextResponse } from 'next/server';
 import { Temporal } from '@js-temporal/polyfill';
 import { verifySiteAccess } from '@/lib/auth-checks';
 import { formatSiteDate, parseSiteLocalDateToMidnight } from '@/lib/date-utils';
-import { pool } from '@/lib/db';
 import { Importer, planMissingWindows } from '@/lib/importer';
-import { CompactHistoryStore, type EnergyHistoryDay } from '@/lib/prototypes/compact-history-store';
+import type { EnergyHistoryDay } from '@/lib/prototypes/compact-history-store';
 import { withRequestContext } from '@/lib/request-context';
+import { readEnergyDaysWithSettledCache } from '@/lib/settled-solar-archive-cache';
 import { SiteRepo } from '@/lib/site-repo';
 import { TeslaRateLimitError } from '@/lib/tesla-client';
 import { createTeslaClientForSite } from '@/lib/tesla-client-factory';
@@ -119,7 +119,7 @@ export async function GET(request: Request): Promise<NextResponse> {
             // The window runs through today's open day, which is archived as it fills.
             const start = parseSiteLocalDateToMidnight(from.toString(), timeZone);
             const end = parseSiteLocalDateToMidnight(today.add({ days: 1 }).toString(), timeZone);
-            const rows = await new CompactHistoryStore(pool).readEnergyDays(siteId, start, end, changedSince, PAGE_DAYS + 1);
+            const rows = await readEnergyDaysWithSettledCache({ siteId, timeZone, from: start, end, changedSince, limit: PAGE_DAYS + 1 });
             const days = rows.slice(0, PAGE_DAYS).map(day => dayJson(day, timeZone));
             const last = days.at(-1);
             const nextFrom = rows.length > PAGE_DAYS && last ? Temporal.PlainDate.from(last.day).add({ days: 1 }).toString() : null;
@@ -188,7 +188,7 @@ export async function POST(request: Request): Promise<NextResponse> {
                     status = result.complete ? 'complete' : result.totalWindows === 0 ? 'busy' : 'partial';
                 }
             }
-            const rows = await new CompactHistoryStore(pool).readEnergyDays(siteId, start, end, null, days);
+            const rows = await readEnergyDaysWithSettledCache({ siteId, timeZone, from: start, end, changedSince: null, limit: days });
             return json({ version: 1, enabled: true, timeZone, status, historyStart: historyStart.toString(),
                 days: rows.map(day => dayJson(day, timeZone)) });
         } catch (error) {
