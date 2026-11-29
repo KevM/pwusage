@@ -1,11 +1,14 @@
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  type GetObjectCommandOutput,
   HeadObjectCommand,
+  type HeadObjectCommandOutput,
   PutObjectCommand,
   S3Client,
   paginateListObjectsV2,
 } from '@aws-sdk/client-s3';
+import { checkIoDeadline, ioSignal } from '../io-deadline';
 import {
   ArchiveReadError,
   ObjectExistsError,
@@ -54,9 +57,17 @@ export class R2ObjectStore implements ArchiveObjectStore {
     this.client = createR2Client(opts);
   }
 
+  /** Sends one command, refusing to start past the caller's I/O deadline and aborting in flight when it expires. */
+  private send<T = unknown>(command: object): Promise<T> {
+    checkIoDeadline();
+    const abortSignal = ioSignal();
+    const send = this.client.send.bind(this.client) as (command: object, options?: { abortSignal: AbortSignal }) => Promise<T>;
+    return abortSignal ? send(command, { abortSignal }) : send(command);
+  }
+
   async put(key: string, body: Buffer): Promise<void> {
     try {
-      await this.client.send(
+      await this.send(
         new PutObjectCommand({
           Bucket: this.bucket,
           Key: key,
@@ -73,7 +84,7 @@ export class R2ObjectStore implements ArchiveObjectStore {
 
   async getRange(key: string, offset: number, length: number): Promise<Buffer> {
     try {
-      const res = await this.client.send(
+      const res = await this.send<GetObjectCommandOutput>(
         new GetObjectCommand({
           Bucket: this.bucket,
           Key: key,
@@ -93,7 +104,7 @@ export class R2ObjectStore implements ArchiveObjectStore {
 
   async head(key: string): Promise<{ size: number } | null> {
     try {
-      const res = await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
+      const res = await this.send<HeadObjectCommandOutput>(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
       return { size: res.ContentLength ?? 0 };
     } catch (err) {
       if (httpStatus(err) === 404 || (err as { name?: string })?.name === 'NotFound') return null;
@@ -117,6 +128,6 @@ export class R2ObjectStore implements ArchiveObjectStore {
   }
 
   async delete(key: string): Promise<void> {
-    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+    await this.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
   }
 }

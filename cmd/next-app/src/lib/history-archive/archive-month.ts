@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Pool } from 'pg';
 import { formatSiteDate } from '../date-utils';
+import { withIoDeadline } from '../io-deadline';
 import { DAY_GAP_HEAL_DAYS } from '../prototypes/day-attribution';
 import { ArchiveBusyError, type CompactHistoryStore, type MonthArchiveDay } from '../prototypes/compact-history-store';
 import { monthKey, newRevisionSuffix, packArchiveObject, type PackedEntry } from './archive-object';
@@ -133,13 +134,17 @@ export async function putVerifyAttach(
       })),
     );
   } catch (error) {
-    await discardObject(deps, siteId, key).catch(() => undefined);
+    // The caller's deadline may be what aborted us; cleanup runs in its own bounded scope so the
+    // tombstone is still persisted.
+    await withIoDeadline(CLEANUP_DEADLINE_MS, () => discardObject(deps, siteId, key), null).catch(() => undefined);
     throw error;
   }
   // Every day changed under us (or the site was deleted): nothing references the object.
   if (result.attached === 0) await discardObject(deps, siteId, key);
   return { key, ...result };
 }
+
+const CLEANUP_DEADLINE_MS = 2_000;
 
 /**
  * Tombstones an object nothing references. If its site was deleted meanwhile, the account

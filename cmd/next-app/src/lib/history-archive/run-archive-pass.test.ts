@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
+import { IoDeadlineError, withIoDeadline } from '../io-deadline';
 import { ArchiveBusyError } from './archive-month';
 import { runArchivePass, type ArchivePassFns } from './run-archive-pass';
 
@@ -131,5 +132,38 @@ describe('runArchivePass', () => {
     const summary = await runArchivePass(deps, opts);
     expect(fns.archiveMonth).toHaveBeenCalledTimes(3);
     expect(summary).toMatchObject({ failed: 1, skipped: 1, monthsArchived: 1, stopped: 'done' });
+  });
+
+  it('rethrows an I/O deadline instead of counting it as a failed candidate', async () => {
+    const { fns, deps } = setup({
+      findArchiveCandidates: vi.fn().mockResolvedValue([cand('a'), cand('b')]),
+      archiveMonth: vi.fn().mockRejectedValue(new IoDeadlineError()),
+    });
+    await expect(runArchivePass(deps, opts)).rejects.toBeInstanceOf(IoDeadlineError);
+    expect(fns.archiveMonth).toHaveBeenCalledTimes(1);
+  });
+
+  it('rethrows any error once the caller deadline has aborted (wrapped SDK abort)', async () => {
+    const { fns, deps } = setup({
+      findArchiveCandidates: vi.fn().mockResolvedValue([cand('a'), cand('b')]),
+      archiveMonth: vi.fn().mockRejectedValue(new Error('Failed to head k')),
+    });
+    const parent = new AbortController();
+    parent.abort(new IoDeadlineError());
+    await expect(withIoDeadline(1000, () => runArchivePass(deps, opts), parent.signal)).rejects.toBeInstanceOf(IoDeadlineError);
+    expect(fns.archiveMonth).not.toHaveBeenCalled();
+  });
+
+  it('rethrows an I/O deadline from re-auth refetch and roll-up candidates too', async () => {
+    const reauth = setup({
+      findReauthRefetchDays: vi.fn().mockResolvedValue([{ siteId: 'a', days: [new Date(0)] }]),
+      refetchReauthDays: vi.fn().mockRejectedValue(new IoDeadlineError()),
+    });
+    await expect(runArchivePass(reauth.deps, opts)).rejects.toBeInstanceOf(IoDeadlineError);
+    const rollup = setup({
+      findRollupCandidates: vi.fn().mockResolvedValue([{ siteId: 'a', timezone: 'UTC', year: 2024 }]),
+      rollUpYear: vi.fn().mockRejectedValue(new IoDeadlineError()),
+    });
+    await expect(runArchivePass(rollup.deps, { ...opts, rollup: true })).rejects.toBeInstanceOf(IoDeadlineError);
   });
 });

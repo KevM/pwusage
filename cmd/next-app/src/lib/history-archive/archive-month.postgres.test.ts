@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Pool } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { checkIoDeadline, IoDeadlineError, withIoDeadline } from '../io-deadline';
 import { addDaysInSiteTimezone, parseSiteLocalDateToMidnight } from '../date-utils';
 import { CompactHistoryStore } from '../prototypes/compact-history-store';
 import { CompactHistoryReader } from '../prototypes/compact-history-reader';
@@ -210,6 +211,23 @@ describe.skipIf(!socket)('archive a month on private local PostgreSQL', { timeou
         o.failNext('getRange', new Error('boom'));
         await expect(archiveMonth({ store, objects: o, prefix: '' }, jan)).rejects.toThrow('boom');
         expect(await payloadless()).toBe(0);
+        expect(await tombstones()).toEqual([{ bucket: 'test-bucket', object_key: 'v1/site/2026-01.bin', delete_now: false }]);
+    });
+
+    it('still tombstones the uploaded object when the caller deadline expires mid-archive', async () => {
+        const o = objects();
+        // Like the app's pool proxy: refuses to query inside an aborted deadline scope.
+        const guarded = new Proxy(pool, { get(target, prop) { checkIoDeadline(); const v = Reflect.get(target, prop, target); return typeof v === 'function' ? v.bind(target) : v; } });
+        const store = new CompactHistoryStore(guarded, 15000, undefined, o);
+        const jan = bounds('2026-01');
+        await writeMonth(new CompactHistoryStore(pool, 15000, undefined, o), jan);
+        const caller = new AbortController();
+        await expect(withIoDeadline(5000, () => archiveMonth({ store, objects: o, prefix: '', beforeAttach: async () => {
+            caller.abort(new IoDeadlineError());
+            checkIoDeadline();
+        } }, jan), caller.signal)).rejects.toBeInstanceOf(IoDeadlineError);
+        // Cleanup runs detached from the aborted caller; wait for it.
+        for (let i = 0; i < 50 && (await tombstones()).length === 0; i++) await new Promise(r => setTimeout(r, 40));
         expect(await tombstones()).toEqual([{ bucket: 'test-bucket', object_key: 'v1/site/2026-01.bin', delete_now: false }]);
     });
 

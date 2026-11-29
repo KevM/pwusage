@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { IoDeadlineError, ioSignal } from '../io-deadline';
 import { logEvent } from '../observability';
 import { CompactHistoryStore } from '../prototypes/compact-history-store';
 import { ArchiveBusyError, archiveMonth, findArchiveCandidates } from './archive-month';
@@ -17,6 +18,11 @@ export interface ArchivePassSummary {
   /** Candidates another writer held (ArchiveBusyError). */
   skipped: number;
   stopped: 'done' | 'budget' | 'disabled';
+}
+
+/** The cron's I/O deadline expired: stop the pass instead of counting every remaining candidate as failed. */
+function isDeadline(error: unknown): boolean {
+  return error instanceof IoDeadlineError || ioSignal()?.aborted === true;
 }
 
 export const MONTH_LIMIT = 20;
@@ -77,6 +83,7 @@ export async function runArchivePass(
   try {
     summary.swept = (await fns.sweepTombstones({ pool, objects }, { now: now(), limit: SWEEP_LIMIT })).deleted;
   } catch (error) {
+    if (isDeadline(error)) throw error;
     summary.failed++;
     logEvent('error', 'cron.archive-history.sweep-failed', { error });
   }
@@ -90,6 +97,7 @@ export async function runArchivePass(
       if (result === 'retry') { summary.skipped++; continue; }
       summary.reauthRefetched += days.length;
     } catch (error) {
+      if (isDeadline(error)) throw error;
       summary.failed++;
       logEvent('error', 'cron.archive-history.candidate-failed', { siteId, period: 'reauth-refetch', error });
     }
@@ -107,6 +115,7 @@ export async function runArchivePass(
       await fns.archiveMonth({ store, objects, prefix }, candidate);
       summary.monthsArchived++;
     } catch (error) {
+      if (isDeadline(error)) throw error;
       if (error instanceof ArchiveBusyError) { summary.skipped++; continue; }
       summary.failed++;
       logEvent('error', 'cron.archive-history.candidate-failed', {
@@ -124,6 +133,7 @@ export async function runArchivePass(
       await fns.rollUpYear({ store, objects, prefix }, candidate);
       summary.yearsRolledUp++;
     } catch (error) {
+      if (isDeadline(error)) throw error;
       if (error instanceof ArchiveBusyError) { summary.skipped++; continue; }
       summary.failed++;
       logEvent('error', 'cron.archive-history.candidate-failed', {
