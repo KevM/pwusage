@@ -6,7 +6,7 @@ import type { LoadTimingView } from '@/lib/load-timing';
 import { DailyTotalsRow } from './DailyTotalsRow';
 import { DailyByPeriodTable } from './DailyByPeriodTable';
 import { PeriodCardRow } from './PeriodCardRow';
-import { TodayEnergyChart } from './TodayEnergyChart';
+import { TodayEnergyChart, type TodayEnergyChartProps } from './TodayEnergyChart';
 import { HalfHourRefresh } from './HalfHourRefresh';
 import { BatteryHoldCard } from './BatteryHoldCard';
 import { SankeyCard } from './SankeyCard';
@@ -27,6 +27,8 @@ export interface LiveDetailViewProps {
     todayTotals: TodayTotals;
     todayChartRows: EnergyData[];
     todayStart: Date;
+    /** Next site midnight; with `solarForecast` it lets the Today chart draw the forecast. */
+    todayEnd?: Date;
     now: Date;
     hasTariff: boolean;
     loadTiming: LoadTimingView | null;
@@ -34,6 +36,7 @@ export interface LiveDetailViewProps {
     batteryNotice: { current: number } | null;
     sankeySnapshotSvg: string | null;
     sankeyCumulativeSvg: string | null;
+    solarForecast?: TodayEnergyChartProps['solarForecast'];
 }
 
 export function LiveDetailView({
@@ -41,13 +44,14 @@ export function LiveDetailView({
     batterySoC, batteryPower,
     solarPower, gridPower, loadPower,
     today, todayTotals, todayPricingUnavailable, cyclePricingUnavailable,
-    todayChartRows, todayStart, now,
+    todayChartRows, todayStart, todayEnd, now,
     hasTariff,
     loadTiming,
     batteryHold,
     batteryNotice,
     sankeySnapshotSvg,
-    sankeyCumulativeSvg
+    sankeyCumulativeSvg,
+    solarForecast
 }: LiveDetailViewProps) {
 
     const affordance = buildLoadAffordanceNow(loadTiming);
@@ -70,6 +74,8 @@ export function LiveDetailView({
                     rows={todayChartRows}
                     todayStart={todayStart}
                     now={now}
+                    dayEnd={todayEnd}
+                    solarForecast={solarForecast}
                     timezone={siteTimezone}
                     currentPower={{
                         solar: solarPower,
