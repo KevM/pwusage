@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ store: vi.fn(), sweep: vi.fn(), logEvent: vi.fn() }));
+const mocks = vi.hoisted(() => ({ store: vi.fn(), sweep: vi.fn(), logEvent: vi.fn(), guard: vi.fn() }));
+vi.mock('./bucket-guard', () => ({ assertBucketMatchesDatabase: mocks.guard }));
 vi.mock('../db', () => ({ pool: { tag: 'pool' } }));
 vi.mock('../observability', () => ({ logEvent: mocks.logEvent }));
 vi.mock('./config', () => ({ objectStoreFromEnv: mocks.store, archiveKeyPrefix: () => 'dev/' }));
@@ -10,7 +11,10 @@ import { MemoryObjectStore } from './memory-object-store';
 import { purgeSiteObjects, sweepAfterDeletion } from './post-delete-sweep';
 
 describe('sweepAfterDeletion', () => {
-    beforeEach(() => vi.clearAllMocks());
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.guard.mockResolvedValue(undefined);
+    });
 
     it('skips silently when R2 is unconfigured', async () => {
         mocks.store.mockReturnValue(null);
@@ -25,6 +29,25 @@ describe('sweepAfterDeletion', () => {
         mocks.sweep.mockResolvedValue({ deleted: 2, skipped: 0 });
         await sweepAfterDeletion();
         expect(mocks.sweep).toHaveBeenCalledWith({ pool: { tag: 'pool' }, objects }, expect.objectContaining({ onlyDeleteNow: true }));
+    });
+
+    it('checks the bucket against the database before sweeping', async () => {
+        const objects = { bucket: 'b' };
+        mocks.store.mockReturnValue(objects);
+        mocks.sweep.mockResolvedValue({ deleted: 0, skipped: 0 });
+        await sweepAfterDeletion(['s1']);
+        expect(mocks.guard).toHaveBeenCalledWith({ tag: 'pool' }, objects, 'dev/');
+    });
+
+    it('aborts without sweeping or purging, and without throwing, on a bucket mismatch', async () => {
+        const objects = new MemoryObjectStore('b');
+        await objects.put('dev/v1/s1/2024.bin', Buffer.from('x'));
+        mocks.store.mockReturnValue(objects);
+        mocks.guard.mockRejectedValue(new Error('Refusing to run'));
+        await expect(sweepAfterDeletion(['s1'])).resolves.toBeUndefined();
+        expect(mocks.sweep).not.toHaveBeenCalled();
+        expect(await objects.head('dev/v1/s1/2024.bin')).not.toBeNull();
+        expect(mocks.logEvent).toHaveBeenCalledWith('warn', 'history-archive.post-delete-sweep.bucket-mismatch', expect.anything());
     });
 
     it('logs and swallows failures', async () => {
