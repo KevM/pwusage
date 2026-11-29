@@ -29,6 +29,18 @@ describe('history-archive config', () => {
     expect(objectStoreFromEnv()?.bucket).toBe('bucket');
   });
 
+  it('objectStoreFromEnv reuses the store while the env is unchanged and rebuilds when it changes', () => {
+    for (const [k, v] of Object.entries(R2)) vi.stubEnv(k, v);
+    const first = objectStoreFromEnv();
+    expect(objectStoreFromEnv()).toBe(first);
+    vi.stubEnv('R2_HISTORY_BUCKET', 'other');
+    const second = objectStoreFromEnv();
+    expect(second).not.toBe(first);
+    expect(second?.bucket).toBe('other');
+    vi.stubEnv('R2_SECRET_ACCESS_KEY', 'rotated');
+    expect(objectStoreFromEnv()).not.toBe(second);
+  });
+
   it("archiveSiteAllowlist parses '1, 2' to ['1','2'] and unset to null", () => {
     vi.stubEnv('HISTORY_ARCHIVE_SITE_IDS', '1, 2');
     expect(archiveSiteAllowlist()).toEqual(['1', '2']);

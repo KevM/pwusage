@@ -25,12 +25,19 @@ export function yearRollupEnabled(): boolean {
   return process.env.HISTORY_ARCHIVE_YEAR_ROLLUP === 'true';
 }
 
-/** R2 store from env, or null when any credential/bucket var is missing. */
+let cached: { key: string; store: ArchiveObjectStore } | null = null;
+
+/**
+ * R2 store from env, or null when any credential/bucket var is missing. The store (and its S3
+ * client and connection pool) is reused while the env stays the same.
+ */
 export function objectStoreFromEnv(): ArchiveObjectStore | null {
   const accountId = process.env.R2_ACCOUNT_ID;
   const accessKeyId = process.env.R2_ACCESS_KEY_ID;
   const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY;
   const bucket = process.env.R2_HISTORY_BUCKET;
   if (!accountId || !accessKeyId || !secretAccessKey || !bucket) return null;
-  return new R2ObjectStore({ accountId, accessKeyId, secretAccessKey, bucket });
+  const key = JSON.stringify([accountId, accessKeyId, secretAccessKey, bucket]);
+  if (cached?.key !== key) cached = { key, store: new R2ObjectStore({ accountId, accessKeyId, secretAccessKey, bucket }) };
+  return cached.store;
 }
