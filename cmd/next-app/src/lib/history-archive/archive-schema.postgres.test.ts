@@ -1,0 +1,144 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { Pool } from 'pg';
+import { randomUUID } from 'node:crypto';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+
+const socket = process.env.COMPACT_HISTORY_TEST_SOCKET;
+const migrationDir = new URL('../../../db-migrations/', import.meta.url);
+const dayMs = 86400000;
+
+describe.skipIf(!socket)('history archive R2 schema on private local PostgreSQL', { timeout: 30000 }, () => {
+    let pool: Pool;
+    let admin: Pool;
+    const database = `archive_schema_test_${randomUUID().replaceAll('-', '')}`;
+    const apply = async (suffix: string) => {
+        const file = readdirSync(migrationDir).find(name => name.endsWith(suffix));
+        if (!file) throw new Error(`Missing migration ${suffix}`);
+        await pool.query(readFileSync(new URL(file, migrationDir), 'utf8'));
+    };
+    beforeAll(async () => {
+        if (!socket || !/^\/(?:private\/)?tmp\/compact-energy-pg-[A-Za-z0-9-]+$/.test(socket)
+            || (statSync(socket).mode & 0o777) !== 0o700) throw new Error('Unsafe integration socket');
+        admin = new Pool({ host: socket, port: 55439, database: 'postgres', user: process.env.USER });
+        await admin.query(`CREATE DATABASE ${database}`);
+        pool = new Pool({ host: socket, port: 55439, database, user: process.env.USER, max: 5 });
+        await pool.query(`DO $$ BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon; END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated; END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role BYPASSRLS; END IF;
+            END $$;
+            CREATE TABLE "Site" (id text PRIMARY KEY, timezone text NOT NULL);
+            CREATE TABLE "Tariff" (id int PRIMARY KEY, site_id text, name text, updated timestamptz, is_current boolean NOT NULL DEFAULT true);
+            CREATE TABLE "TariffSeason" (id int PRIMARY KEY, tariff_id int, name text, from_month int, from_day int,
+                to_month int, to_day int, buy_rate float8, sell_rate float8);
+            CREATE TABLE "TariffSchedule" (id int PRIMARY KEY, season_id int, name text, buy_rate float8, sell_rate float8,
+                from_day_of_week int, to_day_of_week int, from_hour int, to_hour int, from_minute int, to_minute int);
+            CREATE TABLE "LoadTag" (end_time timestamptz);
+            CREATE TABLE "EnergyData" (site_id text, timestamp timestamptz, tariff_id int, tariff_schedule_id int,
+                load_power float8, solar_power float8, grid_power float8, battery_power float8, battery_soc float8,
+                PRIMARY KEY (site_id,timestamp));
+            INSERT INTO "Site" VALUES ('site','America/Chicago');`);
+        for (const migration of ['20260524_120000_tariff_versioning.sql', '20261007093013_compact_energy_history.sql',
+            '20261007094607_compact_energy_day_metadata.sql', '20261007122207_compact_energy_scalar_reads.sql',
+            '20261007132054_compact_energy_latest_projection.sql', '20261007134255_compact_energy_payload_integrity.sql',
+            '20261007144600_compact_energy_trim_recovery.sql', '20261007190945_history_archive_job.sql',
+            '20261024180000_history_archive_all_sites.sql', '20261024190000_day_record_v2_schema.sql',
+            '20261025120000_day_record_empty_days.sql', '20261025131043_day_record_empty_status.sql',
+            '20261027120000_drop_energy_data.sql', '20261027180001_drop_legacy_day_record_state.sql']) {
+            await apply(migration);
+        }
+        await apply('_history_archive_r2.sql');
+    });
+    afterAll(async () => {
+        await pool?.end();
+        if (admin) { try { await admin.query(`DROP DATABASE IF EXISTS ${database}`); } finally { await admin.end(); } }
+    });
+    it('migration applies twice', async () => {
+        await apply('_history_archive_r2.sql');
+        await apply('_history_archive_r2.sql');
+    });
+    beforeEach(async () => {
+        await pool.query('TRUNCATE "EnergyDayArchive", "ArchiveObjectTombstone" CASCADE');
+    });
+
+    let n = 0;
+    type Row = { payload?: Buffer | null; pointer?: [string, string, number, number] | null; payloadChecksum?: string | null; day?: number };
+    const insertDay = async (db: { query: Pool['query'] }, row: Row) => {
+        const day = new Date(Date.UTC(2026, 0, 1) + (row.day ?? n++) * dayMs);
+        const pointer = row.pointer === undefined ? null : row.pointer;
+        await db.query(`INSERT INTO "EnergyDayArchive"
+            (site_id,day_start,day_end,revision,format_version,codec,axis,checksum,payload,sample_count,expected_slots,
+             attribution_complete,metadata_version,status,fetched_at,payload_checksum,attribution,metadata_checksum,first_timestamp,last_timestamp,max_interior_gap_ms,
+             archive_bucket,archive_object,archive_offset,archive_length)
+            VALUES ('site',$1,$2,$3,2,'gzip','grid',$4,$5,288,288,true,3,'complete',now(),$6,'{"timelineRevision":"r","segments":[]}'::jsonb,$11,$1,$1,0,$7,$8,$9,$10)`,
+        [day, new Date(+day + dayMs), randomUUID(), 'a'.repeat(64), row.payload === undefined ? null : row.payload,
+            row.payloadChecksum === undefined ? 'b'.repeat(64) : row.payloadChecksum,
+            pointer?.[0] ?? null, pointer?.[1] ?? null, pointer?.[2] ?? null, pointer?.[3] ?? null, 'c'.repeat(64)]);
+        return day;
+    };
+    const tombstones = async () => (await pool.query(
+        'SELECT bucket,object_key,delete_now FROM "ArchiveObjectTombstone" ORDER BY bucket,object_key')).rows;
+
+    it('rejects a non-empty day with no payload and no pointer', async () => {
+        await expect(insertDay(pool, {})).rejects.toThrow(/EnergyDayArchive_empty_record_check/);
+    });
+    it('accepts a non-empty day with a pointer and null payload', async () => {
+        await insertDay(pool, { pointer: ['b', 'k', 0, 10] });
+        expect((await pool.query('SELECT 1 FROM "EnergyDayArchive"')).rowCount).toBe(1);
+    });
+    it('rejects a pointer without a payload checksum', async () => {
+        await expect(insertDay(pool, { pointer: ['b', 'k', 0, 10], payloadChecksum: null }))
+            .rejects.toThrow(/EnergyDayArchive_empty_record_check/);
+    });
+    it('rejects a partial pointer', async () => {
+        await expect(insertDay(pool, { payload: Buffer.from('x'), pointer: ['b', 'k', null as unknown as number, 10] }))
+            .rejects.toThrow(/EnergyDayArchive_archive_pointer_check/);
+    });
+    it('tombstones an object when its last row is deleted', async () => {
+        const d1 = await insertDay(pool, { pointer: ['b', 'k', 0, 10] });
+        const d2 = await insertDay(pool, { pointer: ['b', 'k', 10, 10] });
+        await pool.query('DELETE FROM "EnergyDayArchive" WHERE day_start=$1', [d1]);
+        expect(await tombstones()).toEqual([]);
+        await pool.query('DELETE FROM "EnergyDayArchive" WHERE day_start=$1', [d2]);
+        expect(await tombstones()).toEqual([{ bucket: 'b', object_key: 'k', delete_now: false }]);
+    });
+    it('re-pointing tombstones the old object', async () => {
+        const d = await insertDay(pool, { pointer: ['b', 'old', 0, 10] });
+        await pool.query(`UPDATE "EnergyDayArchive" SET archive_object='new' WHERE day_start=$1`, [d]);
+        expect(await tombstones()).toEqual([{ bucket: 'b', object_key: 'old', delete_now: false }]);
+    });
+    it('re-referencing an object clears its tombstone', async () => {
+        const d = await insertDay(pool, { pointer: ['b', 'k', 0, 10] });
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            await client.query('DELETE FROM "EnergyDayArchive" WHERE day_start=$1', [d]);
+            await insertDay(client, { pointer: ['b', 'k', 0, 10] });
+            await client.query('COMMIT');
+        } finally { client.release(); }
+        expect(await tombstones()).toEqual([]);
+    });
+    const deleteWithFlag = async (day: Date) => {
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            await client.query(`SET LOCAL pwusage.archive_delete_now='on'`);
+            await client.query('DELETE FROM "EnergyDayArchive" WHERE day_start=$1', [day]);
+            await client.query('COMMIT');
+        } finally { client.release(); }
+    };
+    it('marks delete_now when the session flag is on', async () => {
+        const d = await insertDay(pool, { pointer: ['b', 'k', 0, 10] });
+        await deleteWithFlag(d);
+        expect(await tombstones()).toEqual([{ bucket: 'b', object_key: 'k', delete_now: true }]);
+    });
+    it('ORs delete_now into an existing tombstone and keeps its earlier unreferenced_at', async () => {
+        const d = await insertDay(pool, { pointer: ['b', 'k', 0, 10] });
+        await pool.query(`INSERT INTO "ArchiveObjectTombstone"(bucket,object_key,unreferenced_at)
+            VALUES ('b','k', now() - interval '1 hour')`);
+        await deleteWithFlag(d);
+        const rows = (await pool.query(
+            `SELECT delete_now, unreferenced_at < now() - interval '30 minutes' AS old FROM "ArchiveObjectTombstone"`)).rows;
+        expect(rows).toEqual([{ delete_now: true, old: true }]);
+    });
+});

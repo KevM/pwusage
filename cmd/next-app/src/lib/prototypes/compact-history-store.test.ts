@@ -74,6 +74,9 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             if (!migration) throw new Error(`Missing migration ${suffix}`);
             await pool.query(readFileSync(new URL(migration, migrationDir), 'utf8'));
         }
+        const archiveR2 = migrations.find(file => file.endsWith('_history_archive_r2.sql'));
+        if (!archiveR2) throw new Error('Missing migration _history_archive_r2.sql');
+        for (let run = 0; run < 2; run++) await pool.query(readFileSync(new URL(archiveR2, migrationDir), 'utf8'));
         store = new CompactHistoryStore(pool,15000,async client=>{await client.query('SELECT 1');});
     });
     beforeEach(async () => {
