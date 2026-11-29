@@ -1,6 +1,6 @@
 /**
- * Measures R2 read latency for one archive object (rollout step 2). Hand-run; loads nothing
- * from .env: export R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_HISTORY_BUCKET.
+ * Measures R2 read latency for one archive object (rollout step 2). Hand-run; loads .env.local /
+ * .env first for R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_HISTORY_BUCKET.
  * Prints p50/p95 in milliseconds for:
  *   day    one day's ranged GET (the first index entry)
  *   month  one month's range (the first ~31 index entries in one GET; a month object reads whole)
@@ -8,6 +8,7 @@
  *
  *   npx tsx scripts/measure-archive-latency.ts --key <objectKey> [--runs 20]
  */
+import './bootstrap-env';
 import { FOOTER_BYTES, parseFooter, parseIndex } from '../src/lib/history-archive/archive-object';
 import { objectStoreFromEnv } from '../src/lib/history-archive/config';
 import type { ArchiveObjectStore } from '../src/lib/history-archive/object-store';

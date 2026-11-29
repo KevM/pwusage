@@ -1,10 +1,12 @@
 /**
  * Manual history archive pass (same work as /api/cron/archive-history, 10-minute budget).
- * Ignores HISTORY_ARCHIVE_ENABLED; uses HISTORY_ARCHIVE_KEY_PREFIX. Loads nothing from .env:
- * export DATABASE_URL, R2_* and HISTORY_ARCHIVE_KEY_PREFIX first. Prints the summary as JSON.
+ * Ignores HISTORY_ARCHIVE_ENABLED; uses HISTORY_ARCHIVE_KEY_PREFIX. Loads .env.local / .env first
+ * (already exported variables win): DATABASE_URL, R2_* and HISTORY_ARCHIVE_KEY_PREFIX.
+ * Prints the summary as JSON.
  *
  *   npx tsx scripts/archive-history.ts [--site <id>]... [--rollup]
  */
+import './bootstrap-env';
 import { pool } from '../src/lib/db';
 import { assertBucketMatchesDatabase } from '../src/lib/history-archive/bucket-guard';
 import { archiveKeyPrefix, objectStoreFromEnv } from '../src/lib/history-archive/config';

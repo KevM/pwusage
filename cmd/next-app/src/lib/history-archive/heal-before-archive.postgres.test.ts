@@ -96,7 +96,7 @@ describe.skipIf(!socket)('heal before archiving on private local PostgreSQL', { 
     const result = (over: Partial<EnsureDataResult> = {}): EnsureDataResult =>
         ({ complete: true, rows: [], processedWindows: 0, totalWindows: 0, changedDays: [], ...over });
     /** Fake importer: `fill` lists day offsets it writes as full days. */
-    const makeDeps = (opts: { token?: boolean; fill?: number[]; complete?: boolean; processed?: number } = {}) => {
+    const makeDeps = (opts: { token?: boolean; fill?: number[]; complete?: boolean; processed?: number; answered?: (days: DateWindow[]) => DateWindow[] } = {}) => {
         const calls: DateWindow[][] = [];
         const deps: HealDeps = {
             pool,
@@ -107,7 +107,8 @@ describe.skipIf(!socket)('heal before archiving on private local PostgreSQL', { 
                     const d = dayAt(jan, n);
                     if (days.some(w => +w.start === +d)) await store().writeDay('site', d, samplesFor(d, 1), fetched, writeNow);
                 }
-                return result({ complete: opts.complete ?? true, processedWindows: opts.processed ?? days.length, totalWindows: days.length });
+                const answeredWindows = opts.answered ? opts.answered(days) : days.slice(0, opts.processed ?? days.length);
+                return result({ complete: opts.complete ?? true, processedWindows: answeredWindows.length, totalWindows: days.length, answeredWindows });
             },
         };
         return { deps, calls };
@@ -176,6 +177,14 @@ describe.skipIf(!socket)('heal before archiving on private local PostgreSQL', { 
         const { deps } = makeDeps({ complete: false, processed: 1 });
         expect(await heal(deps)).toBe('budget');
         expect(await attempts()).toEqual([{ day: '2026-01-11', reason: 'tesla_missing' }]);
+    });
+
+    it('leaves a failed request retryable when a later day is answered', async () => {
+        await seed([10, 11, 12]);
+        // The first target's request fails, the second is answered with nothing, the third is never reached.
+        const { deps } = makeDeps({ complete: false, answered: days => [days[1]] });
+        expect(await heal(deps)).toBe('budget');
+        expect(await attempts()).toEqual([{ day: '2026-01-12', reason: 'tesla_missing' }]);
     });
 
     it('skips days already attempted', async () => {

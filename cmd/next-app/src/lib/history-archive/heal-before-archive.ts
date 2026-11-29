@@ -93,8 +93,9 @@ async function healDays(
   }
   const res = await deps.refetch(client, siteId, days, opts.maxTimeMs);
   if (!res.complete) {
-    // Days the run reached and Tesla still could not fill are not retried forever; the rest wait.
-    await recordStillMissing(deps.pool, siteId, days.slice(0, res.processedWindows), opts.now);
+    // Only days Tesla actually answered can be recorded as missing; a failed request or a day
+    // the budget never reached stays eligible for the next run.
+    await recordStillMissing(deps.pool, siteId, res.answeredWindows ?? [], opts.now);
     return 'budget';
   }
   await recordStillMissing(deps.pool, siteId, days, opts.now);
