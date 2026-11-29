@@ -11,6 +11,8 @@ struct LoadProfilesSheet: View {
     @State var isChoosingTemplate = false
     @State var pendingDeletion: LoadProfile?
     @State var validationMessage: String?
+    /// True while an awaited create or duplicate is in flight, so a second tap can't submit it again.
+    @State var isSaving = false
 
     var body: some View {
         NavigationStack {
@@ -56,6 +58,7 @@ struct LoadProfilesSheet: View {
             .sheet(item: $draft) { value in
                 ProfileEditorSheet(
                     draft: value,
+                    isSaving: isSaving,
                     onCancel: { draft = nil },
                     onSave: save
                 )
@@ -123,6 +126,7 @@ struct LoadProfilesSheet: View {
             Menu {
                 Button("Edit") { draft = ProfileDraft(profile: profile) }
                 Button("Duplicate") { duplicate(profile) }
+                    .disabled(isSaving)
                 Button("Delete", role: .destructive) { pendingDeletion = profile }
             } label: {
                 Image(systemName: "ellipsis")
@@ -141,7 +145,10 @@ struct LoadProfilesSheet: View {
                 : "Energy and duration must be greater than zero. Check the car charge settings too."
             return
         }
+        guard !isSaving else { return }
+        isSaving = true
         Task {
+            defer { isSaving = false }
             do {
                 let savedID: String
                 if let id = draft.id {
@@ -165,7 +172,10 @@ struct LoadProfilesSheet: View {
     }
 
     func duplicate(_ profile: LoadProfile) {
+        guard !isSaving else { return }
+        isSaving = true
         Task {
+            defer { isSaving = false }
             do {
                 try await store.duplicateProfile(id: profile.id)
             } catch {
@@ -175,13 +185,13 @@ struct LoadProfilesSheet: View {
     }
 
     /// Surfaces the store's own reason for the failure, so a new `LoadProfileError`
-    /// case explains itself instead of falling back to a generic string.
+    /// case explains itself; a failed request gets the server's reason or the connection line.
     func message(for error: Error) -> String {
         if let loadProfileError = error as? LoadProfileError,
            let description = loadProfileError.errorDescription {
             return description
         }
-        return "Check the job settings and try again."
+        return LoadProfileStore.message(for: error)
     }
 
     func profileSummary(_ profile: LoadProfile) -> String {

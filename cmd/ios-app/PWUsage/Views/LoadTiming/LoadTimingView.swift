@@ -68,50 +68,7 @@ struct LoadTimingView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if coordinator.bill.isUnavailable {
-                    AvailabilityBanner(message: "Smart Shift could not be refreshed. Showing saved data.",
-                                       symbol: "clock.badge.exclamationmark")
-                }
-                if let response {
-                    let timingForDisplay = timing ?? LoadTiming(
-                        hasTariff: false,
-                        hasCycleData: false,
-                        activeIsCheapest: false,
-                        periods: [],
-                        pricingPeriods: [],
-                        tariffTimeline: [],
-                        nextCheaper: nil,
-                        nextCheaperPhrase: nil,
-                        nextStartPhraseByKey: [:]
-                    )
-                    let state = smartShiftState(now: Date(), timing: timingForDisplay, response: response)
-                    if Self.waitsForFreshObservations(
-                        unavailableReason: state.evaluation?.result.unavailableReason,
-                        refreshSettled: coordinator.refreshSettled,
-                        billUnavailable: coordinator.bill.isUnavailable
-                    ) {
-                        loadingCard
-                    } else {
-                        jobCard(state)
-                            // Reading the counter re-runs this pass after a scheduled refresh so the task re-arms.
-                            .onChange(of: staleRefreshes) { _, _ in }
-                            .task(id: SmartShiftPresentation.nextRefresh(
-                                comparison: state.evaluation?.result.comparison, now: state.now)) {
-                                    guard let refresh = SmartShiftPresentation.nextRefresh(
-                                        comparison: state.evaluation?.result.comparison, now: state.now) else { return }
-                                    // A second past the boundary, so the next pass sees it as passed.
-                                    let delay = max(0, refresh.timeIntervalSinceNow) + 1
-                                    do { try await Task.sleep(for: .seconds(delay)) } catch { return }
-                                    staleRefreshes &+= 1
-                            }
-                        SolarLocationInvitationCard(coordinator: coordinator)
-                        metadata(response, usesSolar: state.evaluation?.projection == .forecast)
-                    }
-                } else if coordinator.bill.isUnavailable {
-                    noResponseJobCard
-                } else {
-                    loadingCard
-                }
+                screenContent
             }
             .padding(20)
             .coordinateSpace(name: Self.scrollContentSpace)
@@ -129,6 +86,7 @@ struct LoadTimingView: View {
         .refreshable {
             await coordinator.loadTimingDetailRefreshed()
             await coordinator.refreshBatteryHold()
+            await profileStore.refresh()
         }
         .background { SectionTheme.loadTiming.screenBackground }
         .navigationTitle("Smart Shift")
@@ -174,6 +132,10 @@ struct LoadTimingView: View {
             }
         }
         .task { await coordinator.loadTimingDetailAppeared() }
+        .task(id: isSelected) {
+            if isSelected { await profileStore.refreshIfStale() }
+        }
+        .jobsErrorAlert(profileStore)
         .onDisappear { coordinator.solarSurfaceDisappeared() }
         .task(id: "\(coordinator.selectedSiteID):\(coordinator.isForeground)") {
             await refreshBatteryHoldWhileVisible()
@@ -209,6 +171,7 @@ struct LoadTimingView: View {
                     .onChange(of: verdict.title, initial: true) { _, title in barRecommendation = title }
                     .onDisappear { barRecommendation = nil }
                 jobRows(hint: state.hint)
+                SmartShiftJobsOfflineNote(store: profileStore)
             case .blocked(let message):
                 // A car at its target is "blocked" (nothing to charge); its charge must stay editable.
                 carSummaryRow
@@ -222,6 +185,7 @@ struct LoadTimingView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 jobRows(hint: nil)
+                SmartShiftJobsOfflineNote(store: profileStore)
             case .loading:
                 SmartShiftCheckingSolarRow()
                     .frame(maxWidth: .infinity, minHeight: 120, alignment: .leading)

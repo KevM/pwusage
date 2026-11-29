@@ -53,6 +53,7 @@ struct CarQuickEditSheet: View {
                 }
             }
         }
+        .jobsErrorAlert(store)
         .presentationDetents([.height(340), .large])
         .presentationBackgroundInteraction(.disabled)
         .presentationDragIndicator(.visible)

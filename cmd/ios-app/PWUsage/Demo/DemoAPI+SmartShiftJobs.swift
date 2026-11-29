@@ -32,24 +32,24 @@ extension DemoAPI {
         default:
             snapshot = snapshot.applying(request)
         }
-        demoJobs = snapshot.profiles.enumerated().map { index, profile in
-            SiteJob(
-                id: profile.id, name: profile.name, kind: profile.kind, energyKwh: profile.energyKwh,
-                durationHours: profile.durationHours, carSettings: profile.carSettings, size: profile.size,
-                actionVerb: profile.actionVerb, symbol: profile.symbol, sortOrder: index,
-                isSelected: profile.id == snapshot.selectedProfileID,
-                isLastEv: profile.id == snapshot.lastEVProfileID)
-        }
+        demoJobs = Self.siteJobs(
+            snapshot.profiles, selectedID: snapshot.selectedProfileID, lastEVID: snapshot.lastEVProfileID)
         return SiteJobsResult(jobs: demoJobs, job: touched.flatMap { id in demoJobs.first { $0.id == id } })
     }
 
     static func starterJobs() -> [SiteJob] {
-        return LoadProfileDefaults.defaultProfiles.enumerated().map { index, profile in
+        let profiles = LoadProfileDefaults.defaultProfiles
+        return siteJobs(profiles, selectedID: profiles.first?.id, lastEVID: nil)
+    }
+
+    /// The list as the server sends it: in order, with the selection and last car marked.
+    private static func siteJobs(_ profiles: [LoadProfile], selectedID: String?, lastEVID: String?) -> [SiteJob] {
+        profiles.enumerated().map { index, profile in
             SiteJob(
                 id: profile.id, name: profile.name, kind: profile.kind, energyKwh: profile.energyKwh,
                 durationHours: profile.durationHours, carSettings: profile.carSettings, size: profile.size,
                 actionVerb: profile.actionVerb, symbol: profile.symbol, sortOrder: index,
-                isSelected: index == 0, isLastEv: false)
+                isSelected: profile.id == selectedID, isLastEv: profile.id == lastEVID)
         }
     }
 

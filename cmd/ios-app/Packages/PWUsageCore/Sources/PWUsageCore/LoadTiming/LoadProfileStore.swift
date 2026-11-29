@@ -234,7 +234,8 @@ public final class LoadProfileStore: ObservableObject {
         if needsRefetch { await refresh() }
     }
 
-    private static func message(for error: any Error) -> String {
+    /// Readable text for a failed write: the server's own reason when it gave one, else the generic line.
+    public static func message(for error: any Error) -> String {
         if case let .requestRejected(_, message?) = error as? PWUsageAPIError { return message }
         return saveFailureMessage
     }

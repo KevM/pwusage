@@ -47,12 +47,15 @@ import PWUsageCore
         }
 
         @Test("Smart Shift jobs are saved in the model's defaults, not standard defaults")
-        func jobsUseModelDefaults() throws {
+        func jobsUseModelDefaults() async throws {
             let key = SiteJobsCache.key(siteID: "demo")
             let before = UserDefaults.standard.data(forKey: key)
             let model = ScreenshotLaunch.makeModel()
             let store = model.makeLoadProfileStore(siteID: "demo")
-            #expect(store.siteID == "demo")
+            await store.refresh()
+            #expect(store.loadState == .loaded)
+            #expect(!store.profiles.isEmpty)
+            #expect(model.userDefaults.data(forKey: key) != nil)
             #expect(UserDefaults.standard.data(forKey: key) == before)
         }
 
