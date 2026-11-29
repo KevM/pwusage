@@ -1,7 +1,9 @@
 # Savings
 
 The Savings and Payback calculations: the savings report against a fixed comparison plan, scenario
-flows, rate growth, and the payback projection for system costs.
+flows, rate growth, and the payback projection for system costs. All six scenario
+costs use the intervals covered by both rate plans. The Wasm bridge runs the same
+calculator and can supply a measured solar aging rate for Payback.
 
 **App side**
 

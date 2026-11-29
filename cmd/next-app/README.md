@@ -59,8 +59,8 @@ end-to-end page time with the same home and billing dates. Wasm's first use in
 a process and a Vercel function cold start are distinct measurements.
 
 CI builds the shared `PWUsageCore` Wasm binary (`wasm/pwusage-core.wasm`,
-bridging Bill Pricing, Solar Layout Detection, Solar Forecasting, and Smart
-Shift) once with Swift 6.4.3 against `FoundationEssentials`, optimizes it with
+bridging Bill Pricing, Solar Layout Detection, Solar Forecasting, Smart Shift,
+Solar Health, Savings, and Payback) with Swift 6.4.3, optimizes it with
 `wasm-opt -Os`, and transfers it to the web test, build, and preview jobs as a
 short-lived workflow artifact. On the Estimated Bill tab, the preview starts
 warming Wasm concurrently with the page's database reads. The preview upload
@@ -131,3 +131,11 @@ Open [http://localhost:5173](http://localhost:5173) with your browser to see the
 ```bash 
 ngrok http 5173
 ```
+
+
+Solar Health and Savings replay tests use the same JSON fixtures as the native
+PWUsageCore tests. The Savings bridge uses the mobile history route's five-minute
+slot rounding and the effective-dated tariff timeline. The Solar Health bridge
+accepts the shared layout, history samples and historical precipitation flags.
+See [Harrison parity evidence](../../task.md#harrison-matched-input-replay) for
+the initial Dev comparison.

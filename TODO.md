@@ -33,6 +33,11 @@ The old conditional timeline and unchanged flow reads used 21,925 and 2,558 byte
 - [ ] Confirm the beta build with the shadow reporter removed is in use before merging the
   server route removal.
 
+## Server Solar Health, Savings, and Payback
+
+- [ ] Publish authenticated site snapshots from scheduled refreshes, with revision invalidation and historical weather caching. Measure warm snapshot reads and provider budgets. See the [parity evidence and remaining work](task.md#harrison-matched-input-replay).
+- [ ] Add web results and verify the iOS cutover on the shared solar setup, including offline relaunch and device checks.
+
 ## Fixed comparison plans follow-ups (2026-11-22, branch `claude/fixed-comparison-rate-plans-59321e`)
 
 Spec: [docs/superpowers/specs/2026-11-22-fixed-comparison-in-rate-plans-design.md](docs/superpowers/specs/2026-11-22-fixed-comparison-in-rate-plans-design.md).

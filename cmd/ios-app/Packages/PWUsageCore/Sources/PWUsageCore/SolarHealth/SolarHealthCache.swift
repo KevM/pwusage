@@ -58,3 +58,48 @@ public struct SolarHealthCache: Sendable {
     private static let floatStrategyDecoding = JSONDecoder.NonConformingFloatDecodingStrategy.convertFromString(
         positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
 }
+
+extension SolarHealthReference {
+    /// Identifies the reference in the cache: any change to a face, a date or the source changes it.
+    var key: String {
+        let text = ([source.rawValue] + steps.map { step in
+            let from = step.from == .distantPast ? "start" : String(Int(step.from.timeIntervalSince1970))
+            let planes = step.planes.map { plane in
+                [plane.azimuth, plane.tilt, plane.effectiveKw].map { String(format: "%.3f", $0) }.joined(separator: ",")
+            }
+            return "\(from)>" + planes.joined(separator: ";")
+        }).joined(separator: "|")
+        return SHA256.hash(data: Data(text.utf8)).prefix(10).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+extension SolarHealthPass.Context {
+    public init(
+        scope: SolarForecastSiteScope, cache: SolarHealthCache, now: Date, snowDays: Set<String> = []
+    ) {
+        self.init(now: now, snowDays: snowDays, cache: SolarHealthPass.YearCache(
+            key: Self.cacheKey,
+            read: { cache.year($0, scope: scope) },
+            store: { try cache.store($0, scope: scope) }
+        ))
+    }
+
+    private static func cacheKey(
+        place: SolarHealthYearFit.Place, slice: [(timestamp: Date, solarWh: Double)]
+    ) -> String {
+        var hasher = SHA256()
+        let header = [
+            place.reference.key, "detector\(SolarLayoutDetector.version)", "pass\(SolarHealthPass.version)",
+            String(format: "%.3f,%.3f", place.latitude, place.longitude), place.timeZone.identifier,
+            String(slice.count)
+        ].joined(separator: "|")
+        hasher.update(data: Data(header.utf8))
+        for sample in slice {
+            var timeBits = sample.timestamp.timeIntervalSince1970.bitPattern.littleEndian
+            var energyBits = sample.solarWh.bitPattern.littleEndian
+            withUnsafeBytes(of: &timeBits) { hasher.update(bufferPointer: $0) }
+            withUnsafeBytes(of: &energyBits) { hasher.update(bufferPointer: $0) }
+        }
+        return hasher.finalize().prefix(10).map { String(format: "%02x", $0) }.joined()
+    }
+}

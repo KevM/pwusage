@@ -1,0 +1,66 @@
+{
+  "timestamps": [
+    1748710800,
+    1780246800
+  ],
+  "solarWh": [
+    300,
+    600
+  ],
+  "latitude": 43.4,
+  "longitude": -87.9,
+  "timeZone": "America/Chicago",
+  "now": 1780272000,
+  "manual": {
+    "systems": [
+      {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "faces": [
+          {
+            "id": "00000000-0000-4000-8000-000000000002",
+            "panelCount": 10,
+            "panelWatts": 400,
+            "azimuthDegrees": 180,
+            "tiltDegrees": 25
+          }
+        ]
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "installDate": 1767247200,
+        "faces": [
+          {
+            "id": "00000000-0000-4000-8000-000000000004",
+            "panelCount": 10,
+            "panelWatts": 400,
+            "azimuthDegrees": 180,
+            "tiltDegrees": 25
+          }
+        ]
+      }
+    ]
+  },
+  "detected": {
+    "status": "detected",
+    "confidence": "medium",
+    "reasons": [],
+    "planes": [
+      {
+        "azimuth": 180,
+        "tilt": 25,
+        "dcKwp": 4,
+        "effectiveKw": 3.4,
+        "azimuthRange90": [
+          165,
+          195
+        ],
+        "tiltRange90": [
+          20,
+          30
+        ]
+      }
+    ],
+    "historyDays": 35,
+    "clearDays": 8
+  }
+}

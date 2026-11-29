@@ -54,6 +54,61 @@ struct SavingsCalculatorTests {
         #expect(abs((report.lifetime.solar + report.lifetime.powerwallAndRatePlan) - report.lifetime.total) < 1e-9)
     }
 
+    private struct WasmFixture: Decodable {
+        let days: [EnergyFlowDay]
+        let timeline: SiteTariffsTimelineResponse
+        let billingDay: Int
+        let now: Date
+        let expected: ScenarioCosts
+        let measuredAgingPercentPerYear: Double?
+    }
+
+    @Test("Each scenario is priced on both rate plans over the same slots")
+    func pricesBothRatePlans() throws {
+        let url = try #require(Bundle.module.url(
+            forResource: "savings-wasm", withExtension: "json", subdirectory: "Fixtures"
+        ))
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        let fixture = try decoder.decode(WasmFixture.self, from: Data(contentsOf: url))
+        let actual = try #require(RatePeriodResolver(timeline: fixture.timeline))
+        let reference = try #require(RatePeriodResolver(referenceOf: fixture.timeline))
+        let systemCosts = try #require(fixture.timeline.systemCosts)
+        let report = SavingsCalculator.compute(
+            scenarios: SavingsScenarioFlows.build(days: fixture.days, battery: fixture.timeline.battery),
+            actual: actual,
+            reference: reference,
+            billingDay: fixture.billingDay,
+            now: fixture.now,
+            starts: .make(
+                solarDay: systemCosts.solar?.installDate ?? systemCosts.siteInstalled,
+                powerwallDay: nil,
+                timeZone: actual.siteTimeZone
+            )
+        )
+
+        let costs = report.lifetime.costs
+        let expected = fixture.expected
+        #expect(abs(costs.noSolarActual - expected.noSolarActual) < 1e-9)
+        #expect(abs(costs.solarAloneActual - expected.solarAloneActual) < 1e-9)
+        #expect(abs(costs.recorded - expected.recorded) < 1e-9)
+        #expect(abs(costs.noSolar - expected.noSolar) < 1e-9)
+        #expect(abs(costs.solarAlone - expected.solarAlone) < 1e-9)
+        #expect(abs(costs.batteryFixed - expected.batteryFixed) < 1e-9)
+        #expect(report.lifetime.daysWithData == 1)
+        #expect(report.lifetime.gap(.noData)?.days == 2)
+        let payback = try #require(PaybackCalculator.compute(
+            report: report, costs: systemCosts, measuredAgingPercentPerYear: fixture.measuredAgingPercentPerYear,
+            timeZone: actual.siteTimeZone, now: fixture.now
+        ))
+        let solar = try #require(payback.components.first)
+        #expect(solar.netCost == 72)
+        #expect(abs(solar.paidToDate - 0.15) < 1e-9)
+        #expect(solar.breakEven == .needsFullYear(countedDays: 1))
+        #expect(payback.assumptions.solarDeclineMeasured)
+        #expect(payback.assumptions.solarDecline == 0.008)
+    }
+
     @Test("Netting stays inside each billing cycle")
     func nettingStaysInsideEachCycle() throws {
         // Cycle 1 (May): net export 10 kWh -> credit -0.30 (at sellRate 0.03)

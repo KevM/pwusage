@@ -1,6 +1,6 @@
 import Foundation
 
-public enum SystemComponent: String, Sendable {
+public enum SystemComponent: String, Codable, Sendable {
     case solar
     case powerwall
 
@@ -13,7 +13,7 @@ public enum SystemComponent: String, Sendable {
     }
 }
 
-public enum BreakEven: Equatable, Sendable {
+public enum BreakEven: Codable, Equatable, Sendable {
     /// Site-local first of the month in which the cumulative savings first reached the net cost.
     case paidOff(month: Date)
     /// Site-local first of the month in which the projection first reaches the net cost.
@@ -23,7 +23,7 @@ public enum BreakEven: Equatable, Sendable {
     case noCost
 }
 
-public struct ComponentPayback: Equatable, Sendable {
+public struct ComponentPayback: Codable, Equatable, Sendable {
     public let component: SystemComponent
     public let netCost: Double
     public let paidToDate: Double
@@ -40,7 +40,7 @@ public struct ComponentPayback: Equatable, Sendable {
     }
 }
 
-public struct PaybackAssumptions: Equatable, Sendable {
+public struct PaybackAssumptions: Codable, Equatable, Sendable {
     public let rateGrowth: RateGrowth
     public let solarDecline: Double
     public let solarDeclineMeasured: Bool
@@ -60,7 +60,7 @@ public struct PaybackAssumptions: Equatable, Sendable {
     }
 }
 
-public struct PaybackResult: Equatable, Sendable {
+public struct PaybackResult: Codable, Equatable, Sendable {
     public let components: [ComponentPayback]
     /// Both components together. Nil unless both have a stream.
     /// Its `component` is not meaningful; read only its numbers and `since`.
@@ -119,12 +119,8 @@ public enum PaybackCalculator {
         }
     }
 
-    /// The yearly solar output decline as a fraction. Uses the Panel Health measurement when it has a
-    /// confidence; otherwise the typical rate. Improving output counts as no decline.
-    static func solarDecline(_ change: SolarHealthReport.ChangeOverTime?) -> (rate: Double, measured: Bool) {
-        guard let change, change.agingConfidence != nil, let perYear = change.agingPercentPerYear else {
-            return (defaultSolarDecline, false)
-        }
+    static func solarDecline(measuredAgingPercentPerYear: Double?) -> (rate: Double, measured: Bool) {
+        guard let perYear = measuredAgingPercentPerYear else { return (defaultSolarDecline, false) }
         let percent = min(max(-perYear, 0), maximumSolarDeclinePercent)
         return (percent / 100, true)
     }
@@ -134,7 +130,7 @@ public enum PaybackCalculator {
     public static func compute(
         report: SavingsReport,
         costs: SystemCostsDTO,
-        change: SolarHealthReport.ChangeOverTime?,
+        measuredAgingPercentPerYear: Double?,
         timeZone: TimeZone,
         now: Date
     ) -> PaybackResult? {
@@ -142,7 +138,7 @@ public enum PaybackCalculator {
         let streams = streams(report: report, costs: costs, calendar: calendar, now: now)
         guard !streams.isEmpty else { return nil }
 
-        let decline = solarDecline(change)
+        let decline = solarDecline(measuredAgingPercentPerYear: measuredAgingPercentPerYear)
         let assumptions = PaybackAssumptions(
             rateGrowth: report.rateGrowth,
             solarDecline: decline.rate,
@@ -278,7 +274,7 @@ public enum PaybackCalculator {
 }
 
 /// The savings clock of one component: its start day, the net cost it must recover and its age.
-struct PaybackStream: Equatable, Sendable {
+struct PaybackStream: Codable, Equatable, Sendable {
     let component: SystemComponent
     let netCost: Double
     /// YYYY-MM-DD the component's savings start.
