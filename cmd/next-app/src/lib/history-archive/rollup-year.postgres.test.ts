@@ -133,6 +133,39 @@ describe.skipIf(!socket)('roll a year up on private local PostgreSQL', { timeout
         expect((await tombstones()).length).toBe(10);
     });
 
+    it('rolls a year up again after a month was repacked into a month object', async () => {
+        const o = new MemoryObjectStore('test-bucket');
+        const store = new CompactHistoryStore(pool, 15000, undefined, o);
+        const all = months(2025);
+        for (const c of all) { await writeMonth(store, c); await archiveMonth({ store, objects: o, prefix: '' }, c); }
+        const yearArgs = { siteId: 'site', timezone: tz, year: 2025 };
+        await rollUpYear({ store, objects: o, prefix: '' }, yearArgs);
+        await pool.query('TRUNCATE "ArchiveObjectTombstone"');
+        const reader = new CompactHistoryReader(store, tz);
+        const yearStart = all[0].monthStart, yearEnd = all[11].monthEnd;
+        expect(await find('2026-06-01T12:00:00Z')).toEqual([]);
+
+        // A refetch rewrites one March day inline; the next month archive repacks all of March.
+        const march = all[2];
+        const d = addDaysInSiteTimezone(march.monthStart, 14, tz);
+        expect((await store.writeDay('site', d, samplesFor(d, 99), new Date('2026-04-10T12:00:00Z'), writeNow)).status).toBe('written');
+        await archiveMonth({ store, objects: o, prefix: '' }, march);
+        const before = await reader.getRawEnergyData('site', yearStart, yearEnd);
+        expect(await find('2026-06-01T12:00:00Z')).toEqual([yearArgs]);
+
+        const result = await rollUpYear({ store, objects: o, prefix: '' }, yearArgs);
+        expect(result.key).toMatch(/^v1\/site\/2025\.[0-9a-f]{8}\.bin$/);
+        expect(result.skipped).toBe(0);
+        const rows = (await pool.query('SELECT DISTINCT archive_object,payload FROM "EnergyDayArchive"')).rows;
+        expect(rows).toEqual([{ archive_object: result.key, payload: null }]);
+        const tombstoned = (await tombstones()).map(t => t.object_key);
+        expect(tombstoned).toHaveLength(2);
+        expect(tombstoned).toContain('v1/site/2025.bin');
+        expect(tombstoned.find(k => k !== 'v1/site/2025.bin')).toMatch(/^v1\/site\/2025-03(\.[0-9a-f]{8})?\.bin$/);
+        expect(await reader.getRawEnergyData('site', yearStart, yearEnd)).toEqual(before);
+        expect(await find('2026-06-01T12:00:00Z')).toEqual([]);
+    });
+
     it('is not a candidate while any day of the year still has a Postgres payload', async () => {
         const o = new MemoryObjectStore('test-bucket');
         const store = new CompactHistoryStore(pool, 15000, undefined, o);

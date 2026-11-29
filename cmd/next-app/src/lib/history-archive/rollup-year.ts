@@ -14,12 +14,14 @@ export interface RollupCandidate {
 
 const DAY_MS = 86_400_000;
 
-// Last path segment of a month key (`YYYY-MM.bin` / `YYYY-MM.<rev>.bin`); see monthKey in archive-object.ts.
-const MONTH_KEY_RE = '(^|/)[0-9]{4}-[0-9]{2}(\\.[0-9a-f]{8})?\\.bin$';
+// Last path segment of a year key (`YYYY.bin` / `YYYY.<rev>.bin`); see yearKey in archive-object.ts.
+const YEAR_KEY_RE = '(^|/)[0-9]{4}(\\.[0-9a-f]{8})?\\.bin$';
 
 /**
- * Site-local years whose non-empty days all point at month objects (none inline, none already in a
- * year object) and that ended on or before the site midnight DAY_GAP_HEAL_DAYS ago, oldest first.
+ * Site-local years that ended on or before the site midnight DAY_GAP_HEAL_DAYS ago, whose non-empty
+ * days are all archived (a pointer, no Postgres payload) and not yet consolidated: at least one day
+ * points at a month object, or the days span more than one year object (a refetch repack can leave
+ * a mix). A year held by exactly one year object is not a candidate. Oldest first.
  * A site's first year may start mid-year. One query, no payload bytes read.
  */
 export async function findRollupCandidates(
@@ -31,20 +33,21 @@ export async function findRollupCandidates(
     `WITH years AS (
        SELECT a.site_id, s.timezone,
               date_trunc('year', a.day_start AT TIME ZONE s.timezone) AS local_year,
-              count(*) FILTER (WHERE a.payload IS NULL AND a.archive_object ~ $5) AS in_months,
-              count(*) FILTER (WHERE a.payload IS NOT NULL OR a.archive_object IS NULL OR a.archive_object !~ $5) AS other
+              count(*) FILTER (WHERE a.payload IS NULL AND a.archive_object IS NOT NULL AND a.archive_object !~ $5) AS not_in_year,
+              count(DISTINCT a.archive_object) FILTER (WHERE a.payload IS NULL AND a.archive_object ~ $5) AS year_objects,
+              count(*) FILTER (WHERE a.payload IS NOT NULL OR a.archive_object IS NULL) AS inline
        FROM "EnergyDayArchive" a JOIN "Site" s ON s.id = a.site_id
        WHERE a.status IS DISTINCT FROM 'empty' AND a.payload_checksum IS NOT NULL
          AND ($2::text[] IS NULL OR a.site_id = ANY($2::text[]))
        GROUP BY a.site_id, s.timezone, local_year
      )
      SELECT site_id, timezone, extract(year FROM local_year)::int AS year FROM years
-     WHERE in_months > 0 AND other = 0
+     WHERE inline = 0 AND (not_in_year > 0 OR year_objects > 1)
        AND (local_year + interval '1 year') AT TIME ZONE timezone
            <= date_trunc('day', ($1::timestamptz - make_interval(secs => $3::double precision)) AT TIME ZONE timezone) AT TIME ZONE timezone
      ORDER BY local_year, site_id
      LIMIT $4`,
-    [now, opts.siteIds, DAY_GAP_HEAL_DAYS * DAY_MS / 1000, opts.limit, MONTH_KEY_RE],
+    [now, opts.siteIds, DAY_GAP_HEAL_DAYS * DAY_MS / 1000, opts.limit, YEAR_KEY_RE],
   );
   return rows.map(r => ({ siteId: r.site_id, timezone: r.timezone, year: r.year }));
 }
