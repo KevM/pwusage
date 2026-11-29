@@ -71,14 +71,16 @@ Settled day records move to Cloudflare R2 (`EnergyDayArchive.archive_bucket`,
 runs after **Prune Dev Copy**:
 
 1. Copies every distinct `archive_object` the copied rows reference in the prod
-   bucket into `pwusage-history-dev` (skipping keys already there). Prod is only
-   read, with a read-only key.
+   bucket into `pwusage-history-dev` (skipping keys already there; a key that
+   exists with a different size than prod fails the step, never overwritten).
+   Prod is only read, with a read-only key.
 2. Rewrites those rows' `archive_bucket` to the dev bucket. A prod object that a
    row references but that is missing fails the step before any row changes.
 3. Sweeps the dev bucket: deletes every key no Dev row references, `dev/` keys
    (written by beta between copies) included. The rows were just replaced, so
-   anything else is stale. Beta writes during a copy can be swept; the next
-   archive pass re-creates them.
+   anything else is stale. An object swept after its pointers were attached
+   leaves rows with no bytes behind (reads of those days fail), so Dev archive
+   passes are hand-run only and must not overlap a CI copy.
 
 The script refuses to run when the two buckets are the same, and the step runs
 `assert-dev-database.sql` first (the script also re-checks the dev marker). Any

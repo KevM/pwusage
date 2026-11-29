@@ -558,6 +558,10 @@ and re-checks references in SQL first, so a bad repoint or a restored database b
 bytes inside that window. Account deletion and orphan purge set `pwusage.archive_delete_now = 'on'`
 (transaction-local) so their tombstones are `delete_now`: the person asked for the data to go, and the
 delay would hold it for three more months. Those callers sweep right after commit, best effort.
+They also delete every object under the deleted site's key prefix, since an orphan from a failed archive
+run has no tombstone. Every archive pass first checks that the bucket matches the database (a dev-marked
+database only ever gets the dev bucket and `dev/` prefix, and the dev bucket is never used with a prod
+database), so a misconfigured environment cannot sweep or write the wrong bucket.
 
 Why one bucket per environment, and a Dev copy that carries objects: Prod and Dev have separate
 buckets and credentials (the Dev copy's CI token can only read Prod's bucket), so a Dev bug or sweep can

@@ -24,17 +24,22 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   are skipped. A failure after the put tombstones the new object and leaves Postgres untouched;
   `ArchiveBusyError` means the site writer lock was held.
 - `rollup-year.ts` — `findRollupCandidates` (one query: site-local years that ended before the 14-day
-  window whose non-empty days all point at month objects, none inline; a first partial year counts) and
+  window whose non-empty days are all archived and not yet in one year object: some point at a month object, or they span several year objects; a first partial year counts) and
   `rollUpYear` (reads the year via `readMonthForArchive`, packs one `YYYY.bin` object, then the same
   put/verify/attach as `archiveMonth`, shared as `putVerifyAttach` in `archive-month.ts`). The trigger
-  tombstones the month objects once unreferenced.
+  tombstones the superseded objects once unreferenced.
 - `sweep-tombstones.ts` — `sweepTombstones` deletes objects in this bucket that no row references:
   `delete_now` tombstones at once, others after `TOMBSTONE_DELAY_DAYS` (90). References are re-checked in
   SQL before each delete (a referenced object only loses its tombstone); the object is deleted before its
   tombstone row so a crash retries. `post-delete-sweep.ts` (`sweepAfterDeletion`) is the best-effort
   post-commit call from account deletion and `purgeOrphanedSites`, which set
-  `pwusage.archive_delete_now = 'on'` (transaction-local) before deleting the archive rows; it skips when
-  R2 is unconfigured and logs, never throws, on failure.
+  `pwusage.archive_delete_now = 'on'` (transaction-local) before deleting the archive rows; it also lists
+  and deletes every object under each deleted site's `v1/{siteId}/` prefix (`purgeSiteObjects`), tombstoned
+  or not. It skips when R2 is unconfigured and logs, never throws, on failure.
+- `bucket-guard.ts` — `assertBucketMatchesDatabase`, called before any work by the cron route and
+  `scripts/archive-history.ts`: a dev-marked database (`pwusage_env.environment`) needs the dev bucket
+  (`R2_DEV_BUCKET`, default `pwusage-history-dev`) and the `dev/` prefix; an unmarked database must not use
+  the dev bucket.
 - `payload-resolver.ts` — `resolveArchivedPayloads` turns pointer columns (`POINTER_COLUMNS_SQL`) back
   into payload bytes: inline rows pass through, archived rows are read by ranged GET (adjacent ranges
   in one object within 4 KiB coalesce into one request) and checked against `payload_checksum`.
@@ -44,7 +49,7 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   real Tesla client and importer.
 - `run-archive-pass.ts` — `runArchivePass`, the one entry point for the cron and the manual script.
   Order per pass: sweep tombstones, re-auth refetches, archive months (limit 20), then year roll-ups
-  (limit 5) when enabled. Stops at its time budget; a failing candidate is logged and skipped.
+  (limit 5) when enabled. Stops at its time budget (a year roll-up needs 25 s left); a failing candidate is logged and skipped.
 
 Outside this folder:
 
@@ -52,7 +57,7 @@ Outside this folder:
   `stopped: 'disabled'` unless `HISTORY_ARCHIVE_ENABLED` is on and R2 is configured. 40 s budget, 50 s
   hard I/O deadline (Hobby 60 s cap).
 - `db-migrations/20261129100000_history_archive_r2.sql` — pointer columns on `EnergyDayArchive`,
-  `ArchiveHealAttempt`, `ArchiveTombstone` and the triggers that write tombstones.
+  `ArchiveHealAttempt`, `ArchiveObjectTombstone` and the triggers that write tombstones.
 - `db-migrations/20261129100500_archive_history_cron.sql` — the pg_cron schedule for the route.
 - `scripts/archive-history.ts` — manual archive pass (`--site`, `--rollup`), ignores the enabled flag.
 - `scripts/measure-archive-latency.ts` — p50/p95 of a day, a month and a whole-object read for one key.
