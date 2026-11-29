@@ -108,6 +108,18 @@ struct PWUsageAppModelTests {
         #expect(defaults.string(forKey: PWUsageAppModel.selectedTabDefaultsKey) == nil)
     }
 
+    @Test("Signing out forgets every home's saved Jobs")
+    func signOutClearsJobsCaches() async throws {
+        let defaults = makeDefaults()
+        let cache = SiteJobsCache(userDefaults: defaults)
+        cache.save([], siteID: "site-1", at: Date())
+        let model = try makeModel(api: ApplicationAPISpy(sites: [Self.site("site-1")]), userDefaults: defaults)
+        await model.bootstrap()
+        #expect(cache.load(siteID: "site-1") != nil)
+        await model.signOut()
+        #expect(cache.load(siteID: "site-1") == nil)
+    }
+
     @Test("Dismissing the launcher alert discards the pending request")
     func cancellingControlRequestStopsLaterNavigation() async throws {
         let api = ApplicationAPISpy(sites: [Self.site("site-1"), Self.site("site-2")])

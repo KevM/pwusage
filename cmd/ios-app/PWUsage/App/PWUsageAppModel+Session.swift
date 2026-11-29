@@ -1,4 +1,5 @@
 import Combine
+import PWUsageCore
 import SwiftUI
 
 extension PWUsageAppModel {
@@ -82,6 +83,7 @@ extension PWUsageAppModel {
         sessionVerified = false
         cache?.clear()
         controlSiteStore?.clear()
+        SiteJobsCache(userDefaults: userDefaults).removeAll()
         coordinatorAuthSubscription = nil
         coordinator?.authenticationInvalidated()
         coordinator?.scenePhaseChanged(isActive: false)
