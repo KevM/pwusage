@@ -70,6 +70,10 @@ public struct ServerSolarLayoutRow: Decodable, Equatable, Sendable {
 /// The owner's manual description of the installation, as the server stores it.
 public struct ServerManualLayout: Codable, Equatable, Sendable {
     public let systems: [ServerManualSystem]
+
+    public init(systems: [ServerManualSystem]) {
+        self.systems = systems
+    }
 }
 
 /// One installation in a manual layout. Top-level rather than nested, to stay within the
@@ -81,6 +85,18 @@ public struct ServerManualSystem: Codable, Equatable, Sendable {
     public let installYear: Int?
     public let inverterAcKw: Double?
     public let faces: [ServerManualFace]
+
+    public init(
+        id: String?, label: String?, installMonth: Int?, installYear: Int?,
+        inverterAcKw: Double?, faces: [ServerManualFace]
+    ) {
+        self.id = id
+        self.label = label
+        self.installMonth = installMonth
+        self.installYear = installYear
+        self.inverterAcKw = inverterAcKw
+        self.faces = faces
+    }
 }
 
 /// One face of a manual system.
@@ -91,6 +107,18 @@ public struct ServerManualFace: Codable, Equatable, Sendable {
     public let panelWatts: Double
     public let azimuthDegrees: Double?
     public let tiltDegrees: Double?
+
+    public init(
+        id: String?, label: String?, panelCount: Int, panelWatts: Double,
+        azimuthDegrees: Double?, tiltDegrees: Double?
+    ) {
+        self.id = id
+        self.label = label
+        self.panelCount = panelCount
+        self.panelWatts = panelWatts
+        self.azimuthDegrees = azimuthDegrees
+        self.tiltDegrees = tiltDegrees
+    }
 }
 
 /// Onboarding progress for the site's history download and layout search.

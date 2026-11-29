@@ -7,6 +7,11 @@ checkpoint rules (`SiteHistoryCheckpoints`).
 `ServerSolarSystem.swift` holds the wire types for the server's solar setup body and its write
 response (`ServerSolarSystem`, `ServerSolarImport`), decoded with `MobileContractDecoder.make()`.
 
+`ServerSolarLayoutMapping.swift` maps the server row to `SolarLayoutRecord` and the manual layout
+both ways (`ManualSolarLayout(server:siteID:calendar:)`, `ServerManualLayout(_:calendar:)`). Server
+rows without an id get a deterministic UUID (SHA-256 of site, position and content); outgoing ids
+are lowercased. `ManualSolarLayout.serverLimitIssue` mirrors `validateManualSolarLayout`.
+
 **App side**
 
 - `PWUsage/State/Solar/`: the record store, detection runner, CloudKit sync and serializer, history
