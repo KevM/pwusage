@@ -12,7 +12,7 @@ import {
   validateCoordinates,
   validateLocationSource,
 } from '@/lib/solar-layout-repo';
-import { buildSolarSystemPresentation } from '@/lib/solar-system-presentation';
+import { loadSolarSystemBody } from '@/lib/solar-system-body';
 import { TariffTimelineRepo } from '@/lib/tariff-timeline-repo';
 
 export const dynamic = 'force-dynamic';
@@ -76,21 +76,9 @@ export function PUT(req: NextRequest, context: { params: Promise<{ id: string }>
       if (!onboarding && typeof onboardingRepo.ensureActive === 'function') {
         onboarding = await onboardingRepo.ensureActive(siteId, formatSiteDate(new Date(), site.timezone));
       }
-      const [userRetryAfter, storedHistory] = await Promise.all([
-        onboardingRepo.getUserHistoryRetryAfter(site.token_owner_id ?? site.user_id),
-        typeof onboardingRepo.getStoredHistorySummary === 'function'
-          ? onboardingRepo.getStoredHistorySummary(siteId, site.timezone)
-          : Promise.resolve(null),
-      ]);
-      const presentation = buildSolarSystemPresentation({
-        onboarding,
-        solarLayout,
-        storedHistory,
-        userRetryAfter,
-        timeZone: site.timezone,
-      });
+      const body = await loadSolarSystemBody(site, { solarLayout, onboarding });
 
-      return json({ solarLayout, onboarding, storedHistory, presentation }, 200);
+      return json(body, 200);
     } catch (error) {
       if (error instanceof SolarLayoutValidationError) {
         return json({ error: error.message }, 400);
@@ -116,25 +104,7 @@ export function DELETE(req: NextRequest, context: { params: Promise<{ id: string
       return json({ error: 'Site not found' }, 404);
     }
 
-    const layoutRepo = new SolarLayoutRepo();
-    const onboardingRepo = new HistoryOnboardingRepo();
-    const [solarLayout, onboarding, userRetryAfter, storedHistory] = await Promise.all([
-      layoutRepo.clearLocation(siteId),
-      onboardingRepo.getBySiteId(siteId),
-      onboardingRepo.getUserHistoryRetryAfter(site.token_owner_id ?? site.user_id),
-      typeof onboardingRepo.getStoredHistorySummary === 'function'
-        ? onboardingRepo.getStoredHistorySummary(siteId, site.timezone)
-        : Promise.resolve(null),
-    ]);
-
-    const presentation = buildSolarSystemPresentation({
-      onboarding,
-      solarLayout,
-      storedHistory,
-      userRetryAfter,
-      timeZone: site.timezone,
-    });
-
-    return json({ solarLayout, onboarding, storedHistory, presentation }, 200);
+    const solarLayout = await new SolarLayoutRepo().clearLocation(siteId);
+    return json(await loadSolarSystemBody(site, { solarLayout }), 200);
   })(req);
 }

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   reactivateForLocationChange: vi.fn(),
   getBySiteId: vi.fn(),
   getUserHistoryRetryAfter: vi.fn(),
+  getStoredHistorySummary: vi.fn(),
   setSiteRateCountry: vi.fn(),
 }));
 
@@ -45,6 +46,7 @@ vi.mock('@/lib/history-onboarding-repo', () => ({
     reactivateForLocationChange = mocks.reactivateForLocationChange;
     getBySiteId = mocks.getBySiteId;
     getUserHistoryRetryAfter = mocks.getUserHistoryRetryAfter;
+    getStoredHistorySummary = mocks.getStoredHistorySummary;
   },
 }));
 vi.mock('@/lib/tariff-timeline-repo', () => ({
@@ -87,6 +89,7 @@ describe('/api/site/[id]/solar-layout/location', () => {
     mocks.reactivateForLocationChange.mockResolvedValue(false);
     mocks.getBySiteId.mockResolvedValue(null);
     mocks.getUserHistoryRetryAfter.mockResolvedValue(null);
+    mocks.getStoredHistorySummary.mockResolvedValue(null);
   });
 
   it('rejects non-JSON Content-Type on PUT', async () => {

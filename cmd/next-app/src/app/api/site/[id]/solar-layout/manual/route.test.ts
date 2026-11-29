@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   setManualLayout: vi.fn(),
   getBySiteId: vi.fn(),
   getUserHistoryRetryAfter: vi.fn(),
+  getStoredHistorySummary: vi.fn(),
 }));
 
 vi.mock('@/lib/auth-checks', () => ({ verifySiteAccess: mocks.verifySiteAccess }));
@@ -30,6 +31,7 @@ vi.mock('@/lib/history-onboarding-repo', () => ({
   HistoryOnboardingRepo: class {
     getBySiteId = mocks.getBySiteId;
     getUserHistoryRetryAfter = mocks.getUserHistoryRetryAfter;
+    getStoredHistorySummary = mocks.getStoredHistorySummary;
   },
 }));
 
@@ -62,6 +64,7 @@ describe('/api/site/[id]/solar-layout/manual', () => {
     });
     mocks.getBySiteId.mockResolvedValue(null);
     mocks.getUserHistoryRetryAfter.mockResolvedValue(null);
+    mocks.getStoredHistorySummary.mockResolvedValue(null);
   });
 
   it('rejects invalid manual layout with 400', async () => {
