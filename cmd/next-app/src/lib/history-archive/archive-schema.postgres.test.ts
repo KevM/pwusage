@@ -132,13 +132,31 @@ describe.skipIf(!socket)('history archive R2 schema on private local PostgreSQL'
         await deleteWithFlag(d);
         expect(await tombstones()).toEqual([{ bucket: 'b', object_key: 'k', delete_now: true }]);
     });
-    it('ORs delete_now into an existing tombstone and keeps its earlier unreferenced_at', async () => {
+    it('ORs delete_now into an existing tombstone and restarts its unreferenced_at', async () => {
         const d = await insertDay(pool, { pointer: ['b', 'k', 0, 10] });
         await pool.query(`INSERT INTO "ArchiveObjectTombstone"(bucket,object_key,unreferenced_at)
             VALUES ('b','k', now() - interval '1 hour')`);
         await deleteWithFlag(d);
         const rows = (await pool.query(
             `SELECT delete_now, unreferenced_at < now() - interval '30 minutes' AS old FROM "ArchiveObjectTombstone"`)).rows;
-        expect(rows).toEqual([{ delete_now: true, old: true }]);
+        expect(rows).toEqual([{ delete_now: true, old: false }]);
+    });
+    it('writes one tombstone when two rows on one object are deleted in one statement', async () => {
+        await insertDay(pool, { pointer: ['b', 'k', 0, 10] });
+        await insertDay(pool, { pointer: ['b', 'k', 10, 10] });
+        await pool.query('DELETE FROM "EnergyDayArchive"');
+        expect(await tombstones()).toEqual([{ bucket: 'b', object_key: 'k', delete_now: false }]);
+    });
+    it('writes one tombstone when two rows are re-pointed away from one object in one statement', async () => {
+        await insertDay(pool, { pointer: ['b', 'old', 0, 10] });
+        await insertDay(pool, { pointer: ['b', 'old', 10, 10] });
+        await pool.query(`UPDATE "EnergyDayArchive" SET archive_object='new'`);
+        expect(await tombstones()).toEqual([{ bucket: 'b', object_key: 'old', delete_now: false }]);
+    });
+    it('keeps the old object when only some rows are re-pointed', async () => {
+        const d = await insertDay(pool, { pointer: ['b', 'old', 0, 10] });
+        await insertDay(pool, { pointer: ['b', 'old', 10, 10] });
+        await pool.query(`UPDATE "EnergyDayArchive" SET archive_object='new' WHERE day_start=$1`, [d]);
+        expect(await tombstones()).toEqual([]);
     });
 });

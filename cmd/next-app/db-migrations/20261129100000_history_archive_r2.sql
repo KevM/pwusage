@@ -1,3 +1,6 @@
+-- Fail fast instead of queueing behind a long transaction while the constraints are replaced.
+SET lock_timeout = '5s';
+
 -- Settled day-record payloads may live in Cloudflare R2: the row keeps a pointer
 -- (bucket, object, offset, length) instead of the payload bytes.
 ALTER TABLE "EnergyDayArchive"
@@ -71,7 +74,8 @@ BEGIN
             VALUES (OLD.archive_bucket, OLD.archive_object,
                     coalesce(current_setting('pwusage.archive_delete_now', true), '') = 'on')
             ON CONFLICT (bucket, object_key) DO UPDATE
-                SET delete_now = "ArchiveObjectTombstone".delete_now OR EXCLUDED.delete_now;
+                SET delete_now = "ArchiveObjectTombstone".delete_now OR EXCLUDED.delete_now,
+                    unreferenced_at = now();
         END IF;
     END IF;
     IF TG_OP IN ('INSERT', 'UPDATE') AND NEW.archive_object IS NOT NULL
@@ -89,3 +93,5 @@ DROP TRIGGER IF EXISTS track_archive_object_refs ON "EnergyDayArchive";
 CREATE TRIGGER track_archive_object_refs
     AFTER INSERT OR DELETE OR UPDATE OF archive_object, archive_bucket ON "EnergyDayArchive"
     FOR EACH ROW EXECUTE FUNCTION public.track_archive_object_refs();
+
+RESET lock_timeout;
