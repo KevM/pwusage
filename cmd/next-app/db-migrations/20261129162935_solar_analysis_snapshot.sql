@@ -1,7 +1,7 @@
 -- Migration: solar_analysis_snapshot
 -- Created at: 2026-11-29T22:29:35.383Z
 
-CREATE TABLE "SolarAnalysisSnapshot" (
+CREATE TABLE IF NOT EXISTS "SolarAnalysisSnapshot" (
   site_id TEXT PRIMARY KEY REFERENCES "Site"(id) ON DELETE CASCADE,
   requested_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   next_check_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -15,7 +15,7 @@ ALTER TABLE "SolarAnalysisSnapshot" ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON "SolarAnalysisSnapshot" FROM PUBLIC, anon, authenticated;
 GRANT ALL ON "SolarAnalysisSnapshot" TO service_role;
 
-CREATE INDEX solar_analysis_due_idx ON "SolarAnalysisSnapshot" (next_check_at);
+CREATE INDEX IF NOT EXISTS solar_analysis_due_idx ON "SolarAnalysisSnapshot" (next_check_at);
 
 DO $$
 BEGIN
