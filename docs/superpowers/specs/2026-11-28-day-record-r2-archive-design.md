@@ -126,6 +126,10 @@ Each object holds one site's period:
 - A small trailing index (JSON or fixed binary) lists, for each day, its day start, offset, length
   and checksum. Readers don't need it, because offsets are stored in Postgres. It's there so the
   file can be checked or rebuilt on its own, and for option B later.
+- The index is stored inside the same object, after the day bytes, not as a separate file. The
+  object ends with a fixed-size footer (magic bytes, format version, index offset and length), so
+  a reader that has no Postgres offsets can fetch the last few bytes, then the index, then any day.
+  The index is not compressed: a year's index is about 15–25 KB, and it's rarely read.
 
 No compression on top. Each day is already compressed (brotli or gzip), and compressed data
 barely compresses again. Compressing the whole file would also break ranged reads, because you
