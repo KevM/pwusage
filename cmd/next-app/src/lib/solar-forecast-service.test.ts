@@ -77,6 +77,10 @@ function makeCacheRow(
   };
 }
 
+function withDemand(cache: SolarForecastCacheRow, lastForecastRequestedAt: Date | null = null) {
+  return { cache, lastForecastRequestedAt };
+}
+
 describe('solar-forecast-service', () => {
   it('caps a manual layout only when every system has an inverter rating', () => {
     const face = { panelCount: 20, panelWatts: 400, azimuthDegrees: 180, tiltDegrees: 20 };
@@ -108,21 +112,24 @@ describe('solar-forecast-service', () => {
     expect(computeForecastConfiguration(site, lowConf)).toBeNull();
   });
 
-  it('returns fresh (<3h) cache hit with attribution and no network/refresh, and throttles demand touches to 1/hour', async () => {
-    const layoutRow = makeLayoutRow({ lastForecastRequestedAt: new Date('2026-11-28T11:30:00Z') });
+  it('serves a fresh cache from one joined read without reading the layout, and throttles demand touches to 1/hour', async () => {
+    const layoutRow = makeLayoutRow();
     const config = computeForecastConfiguration(site, layoutRow)!;
     const cached = makeCacheRow(config, { fetchedAt: new Date('2026-11-28T11:00:00Z') });
     const scheduleBackground = vi.fn();
     const reserveSlot = vi.fn();
     const touchForecastDemand = vi.fn().mockResolvedValue(undefined);
+    const getBySiteId = vi.fn();
 
     const result = await getSolarForecastForSite(site, {
       now: new Date('2026-11-28T12:00:00Z'),
       scheduleBackground,
       deps: {
-        layoutRepo: { getBySiteId: vi.fn().mockResolvedValue(layoutRow) },
+        layoutRepo: { getBySiteId },
         forecastRepo: {
-          getCache: vi.fn().mockResolvedValue(cached),
+          getCacheWithDemand: vi
+            .fn()
+            .mockResolvedValue(withDemand(cached, new Date('2026-11-28T11:30:00Z'))),
           reserveOpenMeteoSlot: reserveSlot,
           touchForecastDemand,
         } as unknown as SolarForecastServiceDeps['forecastRepo'],
@@ -135,6 +142,7 @@ describe('solar-forecast-service', () => {
       fetchedAtSec: Math.floor(cached.fetchedAt.getTime() / 1000),
       attribution: OPEN_METEO_ATTRIBUTION,
     });
+    expect(getBySiteId).not.toHaveBeenCalled();
     expect(scheduleBackground).not.toHaveBeenCalled();
     expect(reserveSlot).not.toHaveBeenCalled();
     expect(touchForecastDemand).not.toHaveBeenCalled();
@@ -144,14 +152,95 @@ describe('solar-forecast-service', () => {
       now: new Date('2026-11-28T12:00:00Z'),
       scheduleBackground,
       deps: {
-        layoutRepo: { getBySiteId: vi.fn().mockResolvedValue(makeLayoutRow({ lastForecastRequestedAt: null })) },
+        layoutRepo: { getBySiteId },
         forecastRepo: {
-          getCache: vi.fn().mockResolvedValue(cached),
+          getCacheWithDemand: vi.fn().mockResolvedValue(withDemand(cached, null)),
           touchForecastDemand,
         } as unknown as SolarForecastServiceDeps['forecastRepo'],
       },
     });
+    expect(touchForecastDemand).toHaveBeenCalledTimes(1);
     expect(touchForecastDemand).toHaveBeenCalledWith('site-1', new Date('2026-11-28T12:00:00Z'));
+    expect(getBySiteId).not.toHaveBeenCalled();
+  });
+
+  it('does not check cacheRevision on the fast path (invalidation happens on layout writes)', async () => {
+    const layoutRow = makeLayoutRow();
+    const config = computeForecastConfiguration(site, layoutRow)!;
+    const cached = makeCacheRow(config, { cacheRevision: 'some-other-revision' });
+    const getBySiteId = vi.fn();
+    const result = await getSolarForecastForSite(site, {
+      now: new Date('2026-11-28T12:00:00Z'),
+      deps: {
+        layoutRepo: { getBySiteId },
+        forecastRepo: {
+          getCacheWithDemand: vi.fn().mockResolvedValue(withDemand(cached, new Date('2026-11-28T11:59:00Z'))),
+        } as unknown as SolarForecastServiceDeps['forecastRepo'],
+      },
+    });
+    expect(result.status).toBe('ready');
+    expect(getBySiteId).not.toHaveBeenCalled();
+  });
+
+  it('reads the layout and throttles the touch from it when the cache is missing', async () => {
+    const layoutRow = makeLayoutRow({ lastForecastRequestedAt: new Date('2026-11-28T11:45:00Z') });
+    const getBySiteId = vi.fn().mockResolvedValue(layoutRow);
+    const touchForecastDemand = vi.fn().mockResolvedValue(undefined);
+    const scheduleBackground = vi.fn();
+    const result = await getSolarForecastForSite(site, {
+      now: new Date('2026-11-28T12:00:00Z'),
+      scheduleBackground,
+      deps: {
+        layoutRepo: { getBySiteId },
+        forecastRepo: {
+          getCacheWithDemand: vi.fn().mockResolvedValue(null),
+          touchForecastDemand,
+        } as unknown as SolarForecastServiceDeps['forecastRepo'],
+      },
+    });
+    expect(result).toEqual({ status: 'none' });
+    expect(getBySiteId).toHaveBeenCalledTimes(1);
+    expect(scheduleBackground).toHaveBeenCalledTimes(1);
+    expect(touchForecastDemand).not.toHaveBeenCalled();
+  });
+
+  it('returns none without a cache or a usable layout config (e.g. location cleared)', async () => {
+    const getBySiteId = vi.fn().mockResolvedValue(makeLayoutRow({ latitude: null, longitude: null }));
+    const scheduleBackground = vi.fn();
+    const result = await getSolarForecastForSite(site, {
+      now: new Date('2026-11-28T12:00:00Z'),
+      scheduleBackground,
+      deps: {
+        layoutRepo: { getBySiteId },
+        forecastRepo: {
+          getCacheWithDemand: vi.fn().mockResolvedValue(null),
+        } as unknown as SolarForecastServiceDeps['forecastRepo'],
+      },
+    });
+    expect(result).toEqual({ status: 'none' });
+    expect(scheduleBackground).not.toHaveBeenCalled();
+  });
+
+  it('still rejects a stale-but-not-fresh cache whose revision no longer matches the layout (belt and braces)', async () => {
+    const layoutRow = makeLayoutRow();
+    const config = computeForecastConfiguration(site, layoutRow)!;
+    const cached = makeCacheRow(config, {
+      cacheRevision: 'old@1',
+      fetchedAt: new Date('2026-11-28T08:00:00Z'),
+    });
+    const scheduleBackground = vi.fn();
+    const result = await getSolarForecastForSite(site, {
+      now: new Date('2026-11-28T12:00:00Z'),
+      scheduleBackground,
+      deps: {
+        layoutRepo: { getBySiteId: vi.fn().mockResolvedValue(layoutRow) },
+        forecastRepo: {
+          getCacheWithDemand: vi.fn().mockResolvedValue(withDemand(cached)),
+        } as unknown as SolarForecastServiceDeps['forecastRepo'],
+      },
+    });
+    expect(result).toEqual({ status: 'none' });
+    expect(scheduleBackground).toHaveBeenCalledTimes(1);
   });
 
   it('treats post-midnight coverage gap as needing refresh even if fetched <3h ago', async () => {
@@ -173,7 +262,7 @@ describe('solar-forecast-service', () => {
       deps: {
         layoutRepo: { getBySiteId: vi.fn().mockResolvedValue(layoutRow) },
         forecastRepo: {
-          getCache: vi.fn().mockResolvedValue(cached),
+          getCacheWithDemand: vi.fn().mockResolvedValue(withDemand(cached)),
         } as unknown as SolarForecastServiceDeps['forecastRepo'],
       },
     });
@@ -194,7 +283,7 @@ describe('solar-forecast-service', () => {
       deps: {
         layoutRepo: { getBySiteId: vi.fn().mockResolvedValue(layoutRow) },
         forecastRepo: {
-          getCache: vi.fn().mockResolvedValue(cached),
+          getCacheWithDemand: vi.fn().mockResolvedValue(withDemand(cached)),
         } as unknown as SolarForecastServiceDeps['forecastRepo'],
       },
     });
@@ -216,7 +305,7 @@ describe('solar-forecast-service', () => {
       deps: {
         layoutRepo: { getBySiteId: vi.fn().mockResolvedValue(layoutRow) },
         forecastRepo: {
-          getCache: vi.fn().mockResolvedValue(expired),
+          getCacheWithDemand: vi.fn().mockResolvedValue(withDemand(expired)),
           acquireRefreshLease: vi.fn().mockResolvedValue(true),
           releaseRefreshLease: releaseLease,
           reserveOpenMeteoSlot: vi.fn().mockResolvedValue({ granted: true }),
@@ -293,5 +382,43 @@ describe('solar-forecast-service', () => {
     expect(forecastMock).toHaveBeenCalledTimes(1);
     expect(r1.status).toBe('ready');
     expect(r2.status).toBe('ready');
+  });
+
+  it('passes the layout updatedAt to upsertCache and returns none when the guarded write is rejected', async () => {
+    const layoutRow = makeLayoutRow({ updatedAt: new Date('2026-11-20T01:02:03.456Z') });
+    const now = new Date('2026-11-28T12:00:00Z');
+    const upsertCache = vi.fn().mockResolvedValue(null);
+    const deps: SolarForecastServiceDeps = {
+      layoutRepo: { getBySiteId: vi.fn().mockResolvedValue(layoutRow) },
+      forecastRepo: {
+        acquireRefreshLease: vi.fn().mockResolvedValue(true),
+        releaseRefreshLease: vi.fn().mockResolvedValue(undefined),
+        reserveOpenMeteoSlot: vi.fn().mockResolvedValue({ granted: true }),
+        upsertHistoryCohorts: vi.fn().mockResolvedValue(undefined),
+        readHistoryCohorts: vi.fn().mockResolvedValue({ sameDayPastForecast: [], dayAheadPastForecast: [] }),
+        upsertCache,
+      } as unknown as SolarForecastServiceDeps['forecastRepo'],
+      openMeteoClient: {
+        forecast: vi.fn().mockResolvedValue({
+          utc_offset_seconds: 0,
+          hourly_units: {},
+          hourly: { time: [1795867200], shortwave_radiation: [500], direct_normal_irradiance: [600], diffuse_radiation: [100] },
+        }),
+      } as unknown as SolarForecastServiceDeps['openMeteoClient'],
+      readActuals: vi.fn().mockResolvedValue([]),
+      computeForecastWasm: vi.fn().mockResolvedValue([{ periodStart: 1795867200, periodEnd: 1795870800, powerKw: 3.2 }]),
+      correctForecastWasm: vi.fn().mockResolvedValue({
+        sameDay: { hourFactors: {}, fallbackFactor: 1, samples: 0 },
+        dayAhead: { hourFactors: {}, fallbackFactor: 1, samples: 0 },
+        intervals: [{ periodStart: 1795867200, periodEnd: 1795870800, powerKw: 3.0 }],
+      }),
+    };
+
+    const result = await refreshSolarForecastForSite(site, now, deps);
+
+    expect(upsertCache).toHaveBeenCalledWith(
+      expect.objectContaining({ layoutUpdatedAt: new Date('2026-11-20T01:02:03.456Z') }),
+    );
+    expect(result).toEqual({ status: 'none' });
   });
 });
