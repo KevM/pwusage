@@ -60,9 +60,16 @@ Shift) once with Swift 6.4.3 against `FoundationEssentials`, optimizes it with
 short-lived workflow artifact. On the Estimated Bill tab, the preview starts
 warming Wasm concurrently with the page's database reads. The preview upload
 includes the generated binary. To run the Wasm integration tests locally,
-install Swift 6.4.3 and its matching full Wasm SDK (and optionally Binaryen for
-`wasm-opt`), then run `bash scripts/build-pwusage-core-wasm.sh` from this
-directory.
+install the Swift release pinned in `.swift-version` and its matching full Wasm
+SDK (and optionally Binaryen for `wasm-opt`), then run
+`bash scripts/build-pwusage-core-wasm.sh`. With
+[swiftly](https://www.swift.org/install/), `swiftly install` in this directory
+installs the pinned release and the script uses it automatically. Without
+swiftly on macOS, the script falls back to a matching toolchain in
+`~/Library/Developer/Toolchains`, because Xcode's own `swift` is a different
+release that the Wasm SDK rejects. The SDK install command is in the
+`build-pwusage-core-wasm` job of `.github/workflows/ci.yml`. When you bump the
+release, update `.swift-version`, the CI container tag and the SDK URL together.
 
 ## Site Settings
 
