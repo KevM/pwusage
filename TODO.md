@@ -65,7 +65,7 @@ Payback, System Costs and the Powerwall install date (spec and plan are local to
 
 Design: [Web editor](docs/plans/2026-11-17-rate-plan-selection-design.md#web-editor-2026-11-29).
 
-- [ ] **Live Dev check of the web editor:** sign in to a Dev-backed deploy (beta) as the Harrison owner, backfill a public plan across two plans and a gap, apply, watch repricing finish, and compare the bill before and after. Then Restore Original Tesla Rate Plan for the same dates.
+- [ ] **Live Dev check of the web editor in a browser:** the server flow was verified on Dev on 2026-11-29 (Harrison: Option A from Nov 1, 2025 ongoing, replacing two plans, reprice of 45 days, bill $53.85/$80.63 → $30.83/$65.48, then reverted to the original plans and bill). Still to do: click through the same flow signed in on the beta preview deploy.
 - [ ] **Web Sync to Tesla live write:** only with the owner's go-ahead for that write, on Harrison; it shares the iOS live check under Sync to Tesla follow-ups.
 - [ ] **Date-only edits and deletes on the web:** like iOS, the reviewed editor can't shorten a plan; the web has no Edit Dates or Delete yet.
 
