@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { Temporal } from '@js-temporal/polyfill';
 import { verifySiteAccess } from '@/lib/auth-checks';
 import { formatSiteDate, parseSiteLocalDateToMidnight } from '@/lib/date-utils';
+import { flowSlots } from '@/lib/energy-flow-slots';
 import { Importer, planMissingWindows } from '@/lib/importer';
 import type { EnergyHistoryDay } from '@/lib/prototypes/compact-history-store';
 import { withRequestContext } from '@/lib/request-context';
@@ -20,7 +21,6 @@ const PAGE_DAYS = 92;
 /** A fill asks for at most this many complete site-local days; Tesla imports stay capped by FILL_BUDGET. */
 const MAX_FILL_DAYS = 92;
 const FILL_BUDGET = { maxWindows: 3, maxTimeMs: 15000 };
-const SLOT_MS = 300000;
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 
@@ -48,36 +48,6 @@ function parseInstant(value: string): Date | null {
     if (!INSTANT_PATTERN.test(value)) return null;
     const ms = Date.parse(value);
     return Number.isNaN(ms) ? null : new Date(ms);
-}
-
-const round1 = (value: number): number => Math.round(value * 10) / 10;
-const round2 = (value: number): number => Math.round(value * 100) / 100;
-
-/** One slot per 5 minutes from the day start; slots without a sample on the grid stay null. */
-function flowSlots(day: EnergyHistoryDay): {
-    solarWh: (number | null)[];
-    loadWh: (number | null)[];
-    gridWh: (number | null)[];
-    batteryWh: (number | null)[];
-    batterySoc: (number | null)[];
-} {
-    const empty = (): (number | null)[] => Array<number | null>(day.expectedSlots).fill(null);
-    const solarWh = empty();
-    const loadWh = empty();
-    const gridWh = empty();
-    const batteryWh = empty();
-    const batterySoc = empty();
-    for (const sample of day.samples) {
-        const offset = +sample.timestamp - +day.dayStart;
-        if (offset < 0 || offset % SLOT_MS !== 0 || offset / SLOT_MS >= day.expectedSlots) continue;
-        const slot = offset / SLOT_MS;
-        solarWh[slot] = round1(sample.solarWh);
-        loadWh[slot] = round2(sample.loadWh);
-        gridWh[slot] = round2(sample.gridWh);
-        batteryWh[slot] = round2(sample.batteryWh);
-        batterySoc[slot] = sample.batterySoc === null ? null : round1(sample.batterySoc);
-    }
-    return { solarWh, loadWh, gridWh, batteryWh, batterySoc };
 }
 
 function dayJson(day: EnergyHistoryDay, timeZone: string) {

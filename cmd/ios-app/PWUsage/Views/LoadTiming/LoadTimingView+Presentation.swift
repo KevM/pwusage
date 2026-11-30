@@ -27,6 +27,76 @@ extension LoadTimingView {
         unavailableReason == .staleBalance && !refreshSettled && !billUnavailable
     }
 
+    /// Jobs that haven't loaded skip the evaluation: there is nothing to evaluate until the list arrives.
+    @ViewBuilder
+    var screenContent: some View {
+        if SmartShiftJobsNotice.from(profileStore.loadState) == .unavailable {
+            jobsUnavailableView
+        } else if profileStore.loadState == .loading {
+            loadingCard
+        } else {
+            if coordinator.bill.isUnavailable {
+                AvailabilityBanner(message: "Smart Shift could not be refreshed. Showing saved data.",
+                                   symbol: "clock.badge.exclamationmark")
+            }
+            if let response {
+                let timingForDisplay = timing ?? LoadTiming(
+                    hasTariff: false,
+                    hasCycleData: false,
+                    activeIsCheapest: false,
+                    periods: [],
+                    pricingPeriods: [],
+                    tariffTimeline: [],
+                    nextCheaper: nil,
+                    nextCheaperPhrase: nil,
+                    nextStartPhraseByKey: [:]
+                )
+                let state = smartShiftState(now: Date(), timing: timingForDisplay, response: response)
+                if Self.waitsForFreshObservations(
+                    unavailableReason: state.evaluation?.result.unavailableReason,
+                    refreshSettled: coordinator.refreshSettled,
+                    billUnavailable: coordinator.bill.isUnavailable
+                ) {
+                    loadingCard
+                } else {
+                    jobCard(state)
+                        // Reading the counter re-runs this pass after a scheduled refresh so the task re-arms.
+                        .onChange(of: staleRefreshes) { _, _ in }
+                        .task(id: SmartShiftPresentation.nextRefresh(
+                            comparison: state.evaluation?.result.comparison, now: state.now)) {
+                                guard let refresh = SmartShiftPresentation.nextRefresh(
+                                    comparison: state.evaluation?.result.comparison, now: state.now) else { return }
+                                // A second past the boundary, so the next pass sees it as passed.
+                                let delay = max(0, refresh.timeIntervalSinceNow) + 1
+                                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                                staleRefreshes &+= 1
+                        }
+                    SolarLocationInvitationCard(coordinator: coordinator)
+                    metadata(response, usesSolar: state.evaluation?.projection == .forecast)
+                }
+            } else if coordinator.bill.isUnavailable {
+                noResponseJobCard
+            } else {
+                loadingCard
+            }
+        }
+    }
+
+    var jobsUnavailableView: some View {
+        EmptyStateScreen(
+            symbol: "wifi.exclamationmark", title: SmartShiftJobsNotice.unavailableTitle,
+            message: SmartShiftJobsNotice.unavailableDetail, actionTitle: "Retry",
+            isBusy: isRetrying,
+            action: {
+                guard !isRetrying else { return }
+                isRetrying = true
+                Task {
+                    await profileStore.refresh()
+                    isRetrying = false
+                }
+            })
+    }
+
     var loadingCard: some View {
         HStack(spacing: 12) {
             ProgressView()

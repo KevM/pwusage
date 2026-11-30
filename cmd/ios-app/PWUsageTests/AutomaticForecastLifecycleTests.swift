@@ -39,8 +39,8 @@ struct AutomaticForecastLifecycleTests {
         harness.coordinator.scenePhaseChanged(isActive: true)
         await harness.coordinator.loadTimingDetailAppeared()
         await harness.coordinator.loadTimingDetailAppeared()
-        // A record exists, so no history sync is due and nothing else reaches the network.
-        #expect(harness.api.historyFetches.isEmpty)
+        // A record exists, so no forecast history sync is due.
+        #expect(harness.api.forecastHistoryFetches.isEmpty)
         #expect(try await harness.records.record(scope: SolarForecastSiteScope(
             accountScopeID: "account-a", siteID: "site-a"))?.result == nil)
     }

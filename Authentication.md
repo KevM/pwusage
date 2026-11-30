@@ -624,8 +624,8 @@ cookies being shared between `ASWebAuthenticationSession` and the app's
    handling (`httpShouldHandleCookies = false`) and returns the cookie to
    `MobileAuthService`, which stores it only while that sign-in attempt still owns
    the sign-in (see below). Later requests send it to existing APIs such as
-   `/api/site-live-data` and `/api/mobile/bill-summary`; those routes continue to
-   call `verifySiteAccess`.
+   `/api/site-live-data`, `/api/mobile/bill-summary` and `/api/site/[id]/jobs`; those
+   routes continue to call `verifySiteAccess`.
 
 Native sign-in ownership of the cookie (`MobileAuthService`): the ownership check
 and the store run together on the main actor with no suspension between them. A
@@ -699,10 +699,13 @@ same database, so an error means it is struggling and more queries would make it
 exception is a missing `GrantRateLimit` table (`42P01`, deploy ahead of its migration), which lets
 the request through. Both are logged as `grant_rate_limit.error`.
 
-`POST /api/oauth/grants` (`{ siteId, name }`, same-origin, body capped at
-16 KB) creates a token;
+`POST /api/oauth/grants` (`{ siteId, name }`, body capped at 16 KB) creates a token;
 `GET /api/oauth/grants?siteId=` lists the home's connections, and
-`DELETE /api/oauth/grants/[id]` revokes one. Creation:
+`DELETE /api/oauth/grants/[id]` revokes one. The web Connections page and the iOS app's
+**Settings → Connections** screen share these routes with the `site_auth` cookie. The two writes use
+the same origin check as sign-out-everywhere (`isCrossOriginRequest`): a supplied `Origin` must match
+and `Sec-Fetch-Site: cross-site` is rejected, but a missing `Origin` (the app's URLSession) is allowed.
+Creation:
 
 - Requires membership of the home. Admin access to the home isn't enough,
   because the token would never authenticate.

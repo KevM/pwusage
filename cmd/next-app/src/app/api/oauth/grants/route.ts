@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthorizedSiteIds, getCurrentSession, getCurrentUser, verifySiteAccess } from '@/lib/auth-checks';
 import { readBoundedRequestText } from '@/lib/oauth/bounded-body';
-import { isSameOriginPost } from '@/lib/oauth/csrf';
 import {
     createIntegrationToken,
     listUserOAuthGrantsForSite,
     MAX_ACTIVE_INTEGRATION_TOKENS_PER_SITE,
 } from '@/lib/oauth/oauth-repo';
 import { observeRoute } from '@/lib/observability';
+import { isCrossOriginRequest } from '@/lib/request-security';
 
 const PRIVATE = { 'Cache-Control': 'private, no-store' };
 
@@ -26,9 +26,12 @@ export const GET = observeRoute('/api/oauth/grants', async (request: NextRequest
     return NextResponse.json({ grants }, { status: 200, headers: PRIVATE });
 });
 
-/** Creates an integration token for one home. The raw token is in this response only. */
+/**
+ * Creates an integration token for one home. The raw token is in this response only.
+ * Shared by the web settings page and the iOS app, which sends no Origin header.
+ */
 export const POST = observeRoute('/api/oauth/grants', async (request: NextRequest): Promise<Response> => {
-    if (!isSameOriginPost(request)) {
+    if (isCrossOriginRequest(request)) {
         return NextResponse.json({ error: 'Cross-origin request rejected' }, { status: 403, headers: PRIVATE });
     }
     // Bound to the version this session was validated at, like OAuth consent.

@@ -4,7 +4,7 @@
     import Foundation
 #endif
 
-public struct EnergyFlowDay: Equatable, Sendable {
+public struct EnergyFlowDay: Decodable, Equatable, Sendable {
     public let day: String
     public let dayStart: Date
     public let solarWh: [Float?]

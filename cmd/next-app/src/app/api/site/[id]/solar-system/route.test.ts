@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import type { SiteSolarLayoutRow } from '@/lib/solar-layout-repo';
+import { OpenMeteoClient } from '@/lib/open-meteo-client';
+import { SolarForecastRepo } from '@/lib/solar-forecast-repo';
 
 const mocks = vi.hoisted(() => ({
   access: vi.fn(),
@@ -76,6 +78,26 @@ it('returns an ETag', async () => {
   expect(res.status).toBe(200);
   expect(res.headers.get('ETag')).toMatch(/^W\/"[0-9a-f]{32}"$/);
   expect(res.headers.get('Cache-Control')).toBe('private, no-cache');
+});
+
+it('reads shared setup on iOS without registering forecast demand', async () => {
+  const demand = vi.spyOn(SolarForecastRepo.prototype, 'touchForecastDemand').mockResolvedValue(undefined);
+  const budget = vi.spyOn(SolarForecastRepo.prototype, 'reserveOpenMeteoSlot').mockResolvedValue({ granted: false, reason: 'exhausted' });
+  const weather = vi.spyOn(OpenMeteoClient.prototype, 'forecast').mockRejectedValue(new Error('Unexpected provider call'));
+  try {
+    const first = await get('', { cookie: 'site_auth=fixture' });
+    expect(first.status).toBe(200);
+    const etag = first.headers.get('ETag') as string;
+    const second = await get('', { 'if-none-match': etag, cookie: 'site_auth=fixture' });
+    expect(second.status).toBe(304);
+    expect(demand).not.toHaveBeenCalled();
+    expect(budget).not.toHaveBeenCalled();
+    expect(weather).not.toHaveBeenCalled();
+  } finally {
+    demand.mockRestore();
+    budget.mockRestore();
+    weather.mockRestore();
+  }
 });
 
 it('304 when If-None-Match matches', async () => {

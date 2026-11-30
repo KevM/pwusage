@@ -123,10 +123,8 @@ extension DashboardCoordinator {
         location: SolarHomeLocation,
         manual: Bool
     ) -> SolarForecastRequest {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
         let start = now()
-        let end = calendar.date(byAdding: .day, value: 2, to: calendar.startOfDay(for: start)) ?? start
+        let end = SiteTimeZone(timeZone).startOfDay(addingDays: 2, to: start)
         return SolarForecastRequest(
             scope: scope, siteTimeZone: timeZone, window: DateInterval(start: start, end: max(start, end)),
             manual: manual, layout: layout, location: location, automaticOnly: true

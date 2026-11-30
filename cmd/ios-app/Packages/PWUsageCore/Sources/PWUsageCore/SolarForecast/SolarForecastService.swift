@@ -90,6 +90,7 @@ public actor SolarForecastService: SolarForecastServing {
         }
         guard started == generation, !Task.isCancelled else { return .init(outcome: .cancelled) }
         guard let batch = candidate,
+              batch.cacheRevision == configuration.cacheRevision,
               batch.fingerprint == configuration.fingerprint,
               batch.isUsable(for: request, descriptor: provider.descriptor, now: clock.now()) else {
             return .init(providerID: provider.descriptor.id, outcome: result.outcome, diagnostic: result.diagnostic
@@ -126,7 +127,9 @@ public actor SolarForecastService: SolarForecastServing {
         actuals: [MobileSolarActualsHour]
     ) async -> ([SolarForecastInterval], SolarForecastCorrectionSummary) {
         let now = clock.now()
-        let from = now.addingTimeInterval(-SolarForecastHistory.retention)
+        let from = SiteTimeZone(siteTimeZone).startOfDay(
+            addingDays: -SolarForecastCorrection.trainingDays, to: now
+        )
         var factors: [SolarForecastTrainingCohort: SolarForecastCorrection] = [:]
         for cohort in SolarForecastTrainingCohort.allCases {
             let past = await history.pastForecast(

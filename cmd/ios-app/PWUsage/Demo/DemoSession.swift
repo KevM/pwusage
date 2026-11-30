@@ -61,9 +61,8 @@ enum DemoSession {
                     forecastService: forecastService,
                     history: solar.history, records: solar.setup, solarSetup: solar.setup,
                     ratePlanTimelines: solar.ratePlanTimelines,
-                    runner: runner,
+                    runner: runner
                     // The bill stays the demo's scripted one; flow history still syncs for savings.
-                    billPricingMode: .shadow
                 )
             },
             cache: cache,

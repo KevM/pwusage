@@ -16,7 +16,11 @@ final class AutomaticForecastAPISpy: MobileDashboardDataAPI, MobileLoadPlanningD
 
     var historyError: Error?
     var holdHistory = false
+    private static let savingsCycleStart = "2027-01-01"
     private(set) var historyFetches: [HistoryFetch] = []
+    var forecastHistoryFetches: [HistoryFetch] {
+        historyFetches.filter { $0.from != Self.savingsCycleStart }
+    }
     private var historyContinuations: [CheckedContinuation<Void, Never>] = []
 
     func fetchLive(siteID: String, refresh: Bool) async throws -> MobileLiveResponse {
@@ -25,8 +29,8 @@ final class AutomaticForecastAPISpy: MobileDashboardDataAPI, MobileLoadPlanningD
 
     func fetchBill(siteID: String) async throws -> MobileBillResponse {
         let json = #"{"version":1,"site":{"id":"\#(siteID)","name":"Home","timezone":"UTC"},"#
-            + #""currentBill":{"estimatedCost":1,"currency":"USD","cycleStart":"2026-01-01T00:00:00Z","#
-            + #""cycleEnd":"2030-01-01T00:00:00Z","periods":[]},"#
+            + #""currentBill":{"estimatedCost":1,"currency":"USD","cycleStart":"\#(Self.savingsCycleStart)T00:00:00Z","#
+            + #""cycleEnd":"2027-02-01T00:00:00Z","periods":[]},"#
             + #""sources":{"calculatedAt":"2027-01-15T08:00:00Z","energyDataThrough":"2027-01-15T07:55:00Z"}}"#
         return try MobileContractDecoder.make().decode(MobileBillResponse.self, from: Data(json.utf8))
     }
@@ -186,8 +190,7 @@ final class AutomaticForecastHarness {
         coordinator = DashboardCoordinator(
             siteID: siteID, api: api, planningAPI: api, accountScopeID: "account-a",
             now: { clock.now() }, timerInterval: nil, forecastService: service,
-            history: historyStore, records: solarSetup, solarSetup: solarSetup, runner: runner,
-            billPricingMode: .server
+            history: historyStore, records: solarSetup, solarSetup: solarSetup, runner: runner
         )
         if seedDetected {
             let scope = SolarForecastSiteScope(accountScopeID: "account-a", siteID: siteID)

@@ -37,6 +37,9 @@ public struct SolarLayoutRecord: Codable, Equatable, Sendable {
     public func response(historyEnabled: Bool) -> MobileSolarLayoutResponse {
         guard historyEnabled else { return .disabled }
         guard let location else { return .enabled(location: nil, layout: nil, reason: .needsLocation) }
+        if let manual = manualLayout?.forecastLayout(detected: result, manualSetAt: manualSetAt) {
+            return .enabled(location: location, layout: manual, reason: nil)
+        }
         guard let result, let detectedAt, detectorVersion == SolarLayoutDetector.version,
               solarLocationsShareCoordinates(resultLocation, location) else {
             return .enabled(location: location, layout: nil, reason: .pending)

@@ -22,7 +22,7 @@ public enum SolarHealthFindingKind: String, Codable, Equatable, Sendable {
 }
 
 /// One plain-language health observation backed by clear-day evidence.
-public struct SolarHealthFinding: Identifiable, Equatable, Sendable {
+public struct SolarHealthFinding: Identifiable, Codable, Equatable, Sendable {
     public let id: String
     public let kind: SolarHealthFindingKind
     public let title: String
@@ -85,7 +85,7 @@ public struct SolarHealthShadingEntry: Equatable, Sendable {
     }
 }
 
-public struct SolarHealthYearEntry: Identifiable, Equatable, Sendable {
+public struct SolarHealthYearEntry: Identifiable, Codable, Equatable, Sendable {
     public var id: Int { year }
     public let year: Int
     public let factor: Double
@@ -98,7 +98,7 @@ public struct SolarHealthYearEntry: Identifiable, Equatable, Sendable {
     }
 }
 
-public struct SolarHealthMonthEntry: Identifiable, Equatable, Sendable {
+public struct SolarHealthMonthEntry: Identifiable, Codable, Equatable, Sendable {
     public var id: String { "\(year)-\(month)" }
     public let year: Int
     public let month: Int
@@ -115,7 +115,7 @@ public struct SolarHealthMonthEntry: Identifiable, Equatable, Sendable {
 
 /// Classified health report for a site, derived from `SolarHealthResult`.
 public struct SolarHealthReport: Equatable, Sendable {
-    public struct PotentialVsActual: Equatable, Sendable {
+    public struct PotentialVsActual: Codable, Equatable, Sendable {
         public let day: String
         public let expectedKwh: Double
         public let actualKwh: Double
@@ -168,7 +168,7 @@ public struct SolarHealthReport: Equatable, Sendable {
         }
     }
 
-    public struct ChangeOverTime: Equatable, Sendable {
+    public struct ChangeOverTime: Codable, Equatable, Sendable {
         public let years: [SolarHealthYearEntry]
         public let months: [SolarHealthMonthEntry]
         public let agingPercentPerYear: Double?

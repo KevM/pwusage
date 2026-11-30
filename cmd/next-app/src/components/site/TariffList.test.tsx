@@ -134,8 +134,8 @@ describe('TariffList v2 timeline', () => {
     const html = renderTimeline();
 
     expect(html).toContain('Active today');
-    expect(html).toContain('Custom');
-    expect(html).toContain('Synced from Tesla');
+    expect(html).toContain('Entered by you');
+    expect(html).toContain('From Tesla');
     expect(html).toContain('Edited by you');
     expect(html).toContain('Edited by bob@example.com');
     expect(html).toContain('·');
@@ -191,9 +191,10 @@ describe('TariffList v2 timeline', () => {
     expect(failedHtml).toContain('Retry');
   });
 
-  it('mentions iOS editor support and contains zero forbidden tariff or TOU terms', () => {
+  it('edits on the web instead of sending owners to iOS, with zero forbidden tariff or TOU terms', () => {
     const html = renderTimeline();
-    expect(html).toContain('PWUsage iOS app');
+    expect(html).not.toContain('iOS');
+    expect(html).toContain('Change Plan');
     expect(html.toLowerCase()).not.toContain('tariff');
     expect(html).not.toMatch(/\bTOU\b/i);
 

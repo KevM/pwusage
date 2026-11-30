@@ -163,6 +163,9 @@ extension DashboardCoordinator {
 
     func publishLayoutStatus(_ response: MobileSolarLayoutResponse, siteID: String, operation: Int) {
         guard operation == forecastGeneration, siteID == selectedSiteID else { return }
+        if let previous = solarLayoutStatus, previous != response {
+            clearAutomaticPublication()
+        }
         solarLayoutStatus = response
     }
 }

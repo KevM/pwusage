@@ -46,3 +46,102 @@ Branch: codex/shared-site-membership
 - [ ] Phases 4–5: product and iOS states, merge tool, rollout and documentation.
 
 U2: The owner confirmed on 2026-11-08 that invited accounts can change the reserve with their own Tesla grant. This session did not rerun the beta script.
+
+# Server Solar Health, Savings, and Payback
+
+## Baseline and observed gaps
+
+The worktree starts at origin/main commit b6708e1c. Shared solar setup landed in #478 and server-only Bill pricing landed in #479 and #480. The latter cutover still leaves Savings flow synchronization on iOS.
+
+| Feature | Inputs to match |
+| --- | --- |
+| Solar Health | Chronological solar samples, site location and time zone, the shared manual layout and detected geometry, and the historical weather day exclusions. The manual health reference is stepped at array install dates. Detected geometry uses the site's best qualifying year. Compare the baseline score, findings, and annual fit outputs, including withheld results. |
+| Savings | Five-minute energy flows, actual and fixed comparison tariff timelines including effective dates and holidays, site time zone and billing day, battery metadata, and component install dates. Compare the same reporting instant and include coverage, estimated days and grouped gaps. |
+| Payback | The Savings cycle history and rate growth, System Costs and component start dates, and Solar Health aging evidence where available. Compare component and combined estimates and the displayed assumptions. |
+
+`SavingsCalculator` currently prices four paths. It prices recorded flows on both timelines, and Solar only and No Solar on the fixed comparison timeline. The six-cell table requires two additional actual-plan totals. Preserve the existing four paths and their coverage semantics in the native parity comparison, and explicitly test the coverage used by the added cells.
+
+The shared billing and forecast reactor already provides a JSON bridge pattern. A Swift 6.4.3 reactor probe under Node WASI resolved Chicago offsets to -21600 seconds in January and -18000 in July, matching native Swift. The Solar Health pass still uses CryptoKit fingerprints and a file-backed cache. Extract or inject the year cache boundary while keeping reference and per-year invalidation semantics. The reactor probe did not exercise those dependencies or either calculation.
+
+## Server and parity work
+
+- [ ] Establish fixtures consumed by both native Swift and the production Wasm ABI. Cover manual expansion, detected geometry, missing snow/weather data, short solar history, effective-rate changes, flow gaps, pending repricing, and measured versus default Payback assumptions.
+- [ ] Compare the iOS and server input manifests before comparing result values. Use a frozen computation instant and site-local windows. For Harrison, record coverage boundaries, history and weather request counts, layout/install revisions, tariff revisions, repricing state and costs availability.
+- [ ] Reuse the shared solar setup, archived day reads and tariff timeline repository. Keep the signed-in site membership check on snapshot reads. Refresh in background and publish compact result envelopes with input revision, computation time, and coverage or missing prerequisites.
+- [ ] Track input revisions for history writes/backfill, repricing, layout and location, component install dates and costs, provider history, and model version. Verify that a refresh started before a newer input revision cannot overwrite the newer snapshot. Measure cold computation, warm reads, response and database bytes, weather archive requests, and forecast request counts.
+
+## Delivery gates
+
+- [ ] Verify Harrison calculation parity on marked Dev. The worktree's `cmd/next-app/.env.dev` passed the Dev marker check on 2026-11-29. A read-only archive query found 675 complete day records from 2025-01-23 through 2026-11-28 and one open record for 2026-11-29. Archive status establishes the available date range. Verify tariff, weather, and component-install coverage before interpreting yearly or lifetime results.
+- [ ] Add the Solar Health panel to Solar System and scenario/Payback results to Bill and Solar System. Reuse the System Costs route where cost editing is needed.
+- [ ] Once parity is established, use authenticated snapshots in iOS, retaining the last usable account/site result and its original timestamp across offline launch. Keep demo fixture-only. Trace the remaining history callers before deleting Savings or Health fetches. Keep automatic solar forecast on device.
+- [ ] Verify web lint, typecheck, tests and build. Verify iOS lint, core and app tests, and Periphery. Update the feature READMEs and TODO.md as implementation lands.
+
+
+## Harrison matched-input replay
+
+Both runtimes received the same archive-derived JSON, frozen at
+2026-11-29 22:10:14 UTC. The Dev marker passed. The site uses America/Chicago
+and billing day 11. The archive returned 676 rows, including the open current
+day. The timeline returned five actual periods and nine fixed comparison
+periods. Repricing was idle. Both System Costs entries had install dates.
+
+| Lifetime scenario | Site rate plan | Fixed comparison plan |
+| --- | ---: | ---: |
+| No Solar | $4,985.28 | $5,099.07 |
+| Solar only | $514.63 | $947.29 |
+| Solar + Powerwall | $524.14 | $1,042.73 |
+
+Native and Wasm matched all six lifetime totals, 676 counted days, zero
+estimated days and no reported gaps. Both projected March 2036 for Solar and
+October 2054 for Powerwall with 3% typical rate growth, 0.5% typical yearly
+solar decline and 3% Powerwall fade. With the Solar Health aging result
+included, the calculator capped yearly solar decline at 2%. The full cycle,
+year, lifetime, and Payback responses matched, including break-even months
+of September 2036 for Solar, October 2054 for Powerwall and April 2038
+combined. The shared fixture exercises the insufficient-history Payback
+caveat.
+
+Solar Health used the shared manual layout and detected geometry, 194,586
+archive samples and one ERA5 archive request covering 2025-01-23 through
+2026-11-22. The response supplied 321 rain and 83 snow days. Both runtimes
+returned a 97.69% non-provisional score across five compared months, 14
+classified findings (11 met the display threshold), and the same yearly
+trend within 1e-10 relative or absolute tolerance. The annual factors were
+1.07050 over 48 clear days in 2025 and 1.06931 over 43 clear days in 2026.
+Initial aging was -2.52% per year. The probe made zero forecast requests.
+
+| Local measurement | Savings and Payback | Solar Health |
+| --- | ---: | ---: |
+| Input preparation including database reads | 2.24 s | 1.32 s |
+| Cold Wasm call | 0.90 s | 4.15 s |
+| Repeat Wasm computation in the same process | 0.74 s | 3.50 s |
+| JSON sent to Wasm | 3,207,040 bytes | 2,691,970 bytes |
+| Result JSON | 1,817 bytes | 5,462 bytes |
+
+The compressed row payloads totalled 1,350,361 Postgres bytes per full archive
+read and zero object archive bytes. This excludes row metadata, tariffs and
+protocol overhead. Solar input preparation includes approximately 0.58 seconds
+in the weather assembly step. Repeat computation measures the warm reactor only.
+A cached API read and web request timing require the snapshot service.
+
+These were matched server inputs. A phone's local history coverage, unsynced
+layouts, and accumulated weather cache can differ. Verify production input
+assembly and pending repricing behavior before the iOS cutover.
+
+
+## Harrison snapshot probe
+
+The worktree ran the snapshot worker on verified Harrison Dev in a rolled-back
+transaction using a temporary snapshot table. The 676 archived days produced
+a 7,502-byte snapshot. Cold refresh took 9.99 seconds and the warm repository
+read plus demand check took 116 ms. The warm path transferred the compact
+result and did not scan history or request weather. The cold path fetched one
+ERA5 archive range through 2026-11-22 and made zero forecast requests. The last
+measured full archive payload was approximately 1.35 MB before request,
+row and protocol overhead. The unchanged revision preserved the original
+computation timestamp, and the stale lease could not write.
+
+A disposable Postgres migration check verified RLS and service-role grants.
+The hosted cron, Vercel warm route timing, and scheduling lag under concurrent
+site demand still need deployment verification.

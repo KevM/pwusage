@@ -5,6 +5,8 @@ import { logEvent } from './observability';
 
 export type PWUsageCoreJsonExport =
     | 'bill_outlook_evaluate'
+    | 'savings_evaluate'
+    | 'solar_health_evaluate'
     | 'solar_layout_detect'
     | 'solar_layout_readiness'
     | 'solar_layout_classify_days'
@@ -20,6 +22,8 @@ export type PWUsageCoreExports = WebAssembly.Exports & {
     pw_allocate: (bytes: number) => number;
     pw_free: (pointer: number) => void;
     bill_price: (input: number, inputBytes: number, output: number, outputCount: number) => number;
+    solar_health_evaluate: (input: number, inputBytes: number, outPtr: number, outBytes: number) => number;
+    savings_evaluate: (input: number, inputBytes: number, outPtr: number, outBytes: number) => number;
     bill_outlook_evaluate: (input: number, inputBytes: number, outPtr: number, outBytes: number) => number;
     solar_layout_detect: (input: number, inputBytes: number, outPtr: number, outBytes: number) => number;
     solar_layout_readiness: (input: number, inputBytes: number, outPtr: number, outBytes: number) => number;

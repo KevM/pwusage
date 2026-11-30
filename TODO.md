@@ -6,6 +6,39 @@ Cross-session work that didn't fit the current focus. Pull from this list when p
 
 When starting fresh work in this repo, check this file. If a session begins something here, leave a short note (date + branch/PR) under the item so the next session knows it's in flight. Once landed, delete the item.
 
+## iOS: server-synced Smart Shift Jobs follow-ups (2026-11-28)
+
+Spec: [docs/superpowers/specs/2026-11-28-ios-jobs-server-sync-design.md](docs/superpowers/specs/2026-11-28-ios-jobs-server-sync-design.md).
+
+- [ ] **Per-user selection:** the selected Job stays per home, shared by everyone on it. Add a per-user selection only if households complain.
+- [ ] **Offline write queue:** edits made with no connection roll back with an alert rather than queueing. Add an offline write queue only if people ask for it.
+
+## Server bill cutover (2026-11-29)
+
+Harrison's **Bill so far** matched the web on the pre-cutover iOS build. **Energy through
+10:35 a.m.** survived a force-quit and offline relaunch. The 30-day Axiom window had no
+preview-pricing comparisons or mobile shadow mismatch reports. The cutover uses the existing
+TypeScript bill endpoint. The Harrison Dev route and web pricing path both returned
+$39.47 with identical rate-period totals. A warm bill revalidation returned 304 with
+1,454 bytes of PostgreSQL protocol traffic. A cold full response used 23,847 bytes.
+The old conditional timeline and unchanged flow reads used 21,925 and 2,558 bytes.
+
+- [ ] Reduce egress on unchanged Bill refreshes with Savings timeline revalidation. The Harrison
+  Dev trace measured 23,379 PostgreSQL protocol bytes for the conditional bill and timeline
+  reads together, compared with 22,745 bytes for the old conditional timeline and unchanged
+  flow reads. This sample assumes the phone already has current flows.
+- [ ] Repeat Harrison's Bill, Home, widget and offline relaunch checks on the server-only build.
+- [ ] Compare the inputs to the cycle-end forecasts. Harrison showed 502.4 kWh off-peak and
+  52.6 kWh on-peak on iOS, compared with 497.2 and 49.8 kWh on the web.
+- [ ] Confirm the beta build with the shadow reporter removed is in use before merging the
+  server route removal.
+
+## Server Solar Health, Savings, and Payback
+
+- [ ] Verify scheduled refresh and cached reads once the snapshot migration and cron route deploy together. The [Dev snapshot probe](task.md#harrison-snapshot-probe) covers the worker and stored read.
+- [ ] Verify the web panels and System Costs editing on deployed Harrison Dev.
+- [ ] Verify the iOS cutover on the shared solar setup, including offline relaunch and device checks.
+
 ## Fixed comparison plans follow-ups (2026-11-22, branch `claude/fixed-comparison-rate-plans-59321e`)
 
 Spec: [docs/superpowers/specs/2026-11-22-fixed-comparison-in-rate-plans-design.md](docs/superpowers/specs/2026-11-22-fixed-comparison-in-rate-plans-design.md).
@@ -17,7 +50,6 @@ Spec: [docs/superpowers/specs/2026-11-22-fixed-comparison-in-rate-plans-design.m
 
 Spec: [docs/superpowers/specs/2026-11-19-sync-rate-plan-to-tesla-design.md](docs/superpowers/specs/2026-11-19-sync-rate-plan-to-tesla-design.md). Probe notes: [docs/tesla-tou-write-probe.md](docs/tesla-tou-write-probe.md).
 
-- [ ] **Web UI for Sync to Tesla:** add it alongside the web rate-plan editor, under [Web: rate plan backfill and overrides](#web-rate-plan-backfill-and-overrides-2026-11-17). The spec leaves web out of this phase.
 - [ ] **Live check on a Dev-linked site (Harrison), before release:** not yet done. The local Dev environment could not be confirmed as the Dev database (no dev marker), so no write was made. Send a one-rate change, expect "confirmed" and the banner cleared, then Restore Original Tesla Rate Plan, sync again, and confirm with the probe's read-only run that Tesla holds the original.
 - [ ] **Settle unconfirmed sends without a person:** PWUsage has no scheduled tariff import, so an unconfirmed send settles only when the app pulls Tesla's plan (opening the rate plan screen, or Check Tesla). Consider a light scheduled check if unconfirmed sends linger.
 
@@ -35,9 +67,13 @@ Payback, System Costs and the Powerwall install date (spec and plan are local to
 - [ ] **Battery capacity from the gateway:** replace the fixed 3% a year fade and 30% floor with the usable capacity from the gateway reading once it exists (spec §7.3).
 - [ ] **Web payback:** the web savings view needs the scenario port before a Payback section can ship there.
 
-## Web: rate plan backfill and overrides (2026-11-17)
+## Web rate plan editor follow-ups (2026-11-29, branch `feat/web-rate-plan-editor`)
 
-- [ ] **Add a responsive web rate-plan editor for non-iOS users:** the web currently shows the timeline and sync/repricing controls but sends historical edits to iOS. Add gap backfill and persistent Change Plan actions for actual and fixed comparison plans, public utility plan selection for US sites, manual entry, and Restore Original Tesla Rate Plan. Require explicitly chosen effective dates with no default, allow backdating, and show before/after plan names, usage rates, and production rates for every affected interval before applying. Include separate bill verification, clear source labels, and repricing progress. Use the same authenticated preview/commit, public-plan browsing, country eligibility, and timeline APIs planned for iOS; keep validation, selection precedence, verification, restoration, and repricing on the server. Support explicit site-country selection when no country is known. Extend the [design](docs/plans/2026-11-17-rate-plan-selection-design.md) and [implementation plan](docs/plans/2026-11-17-rate-plan-selection-implementation.md) with web UI tasks. The design merged in [PR #392](https://github.com/KevM/pwusage/pull/392); the shared APIs and the iOS flow are on branch `feat/rate-plan-selection`.
+Design: [Web editor](docs/plans/2026-11-17-rate-plan-selection-design.md#web-editor-2026-11-29).
+
+- [ ] **Live Dev check of the web editor in a browser:** the server flow was verified on Dev on 2026-11-29 (Harrison: Option A from Nov 1, 2025 ongoing, replacing two plans, reprice of 45 days, bill $53.85/$80.63 → $30.83/$65.48, then reverted to the original plans and bill). Still to do: click through the same flow signed in on the beta preview deploy.
+- [ ] **Web Sync to Tesla live write:** only with the owner's go-ahead for that write, on Harrison; it shares the iOS live check under Sync to Tesla follow-ups.
+- [ ] **Date-only edits and deletes on the web:** like iOS, the reviewed editor can't shorten a plan; the web has no Edit Dates or Delete yet.
 
 ## iOS: Solar Health follow-ups from the degradation backtest (2026-11-13)
 
@@ -114,8 +150,9 @@ Smart Shift now projects rate-period banks to the bill date from 7 days of Solca
 
 The server is again the one place for a site's home location, layout and onboarding; see the [server solar setup spec](docs/superpowers/specs/2026-11-28-server-solar-setup-design.md). Solar history is available to every user with access to their site. See the [spec](docs/superpowers/specs/2026-10-27-auto-solar-forecast-design.md) and the [on-device plan](docs/superpowers/plans/2026-10-30-on-device-solar-layout.md).
 
-- [x] **Server solar setup (b), iOS read/write and upload:** wire types and mapping, the server layout cache, writes through the routes, upload ledger, reveal ack, server-driven progress, iCloud sync stopped except one-time read, copy and demo fixtures.
+- [x] **Server solar setup (b), iOS read/write and upload:** wire types and mapping, the server layout cache, writes through the routes, upload ledger, reveal ack, server-driven progress, iCloud sync stopped except one-time read, copy and demo fixtures. Also fixed the onboarding check after a detection to judge the row it kept, so a kept medium layout keeps improving toward high.
 - [ ] **Server solar setup, parked:** an imported row's `attempted_at`/`detected_at` describe the upload time, and a step already running can race the import's reactivation (only sites that already have rows).
+- [ ] **Verify forecasts after the item 2 upgrade:** once iOS reads and imports shared setup, upgrade a signed-in phone with a saved layout and confirm the first on-device forecast. Change the layout through the web and confirm that the next iOS lookup drops the previous batch. The [forecast parity notes](docs/plans/2026-11-29-ios-web-solar-forecast-parity.md) cover matched inputs and the verified request paths (2026-11-29, `fix/ios-web-solar-forecast-parity`).
 - [ ] **Server solar setup (c), remove on-device detection and onboarding:** the spec's section 6 deletions, Periphery clean. Follow-ups from (b):
   - Seed the user-started older-history walk (`SiteDeepHistory`) from the server's stored history instead of local onboarding progress (it now starts from today and overlaps server onboarding).
   - Delete the now-dead unsynced markers in `SolarLayoutRecordStore` and the serializer's upload helpers.

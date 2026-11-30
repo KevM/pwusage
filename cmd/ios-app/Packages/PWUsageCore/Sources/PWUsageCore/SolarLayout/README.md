@@ -17,6 +17,8 @@ both ways (`ManualSolarLayout(server:siteID:calendar:)`, `ServerManualLayout(_:c
 rows without an id get a deterministic UUID (SHA-256 of site, position and content); outgoing ids
 are lowercased. `ManualSolarLayout.serverLimitIssue` mirrors `validateManualSolarLayout`.
 
+The record also selects the layout for forecasting, preferring saved manual geometry when present.
+
 **App side**
 
 - The server owns each site's solar setup. `PWUsage/State/Solar/` holds `ServerSolarLayoutRecords`

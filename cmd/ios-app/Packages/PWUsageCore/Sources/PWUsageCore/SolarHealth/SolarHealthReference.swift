@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// One plane of the health reference: what a healthy array of this size should produce.
@@ -85,18 +84,6 @@ public struct SolarHealthReference: Equatable, Sendable {
     /// Index of the step in force on `date`, nil before the first.
     func stepIndex(on date: Date) -> Int? {
         steps.lastIndex { $0.from <= date }
-    }
-
-    /// Identifies the reference in the cache: any change to a face, a date or the source changes it.
-    var key: String {
-        let text = ([source.rawValue] + steps.map { step in
-            let from = step.from == .distantPast ? "start" : String(Int(step.from.timeIntervalSince1970))
-            let planes = step.planes.map { plane in
-                [plane.azimuth, plane.tilt, plane.effectiveKw].map { String(format: "%.3f", $0) }.joined(separator: ",")
-            }
-            return "\(from)>" + planes.joined(separator: ";")
-        }).joined(separator: "|")
-        return SHA256.hash(data: Data(text.utf8)).prefix(10).map { String(format: "%02x", $0) }.joined()
     }
 
     /// Every distinct plane across the steps.

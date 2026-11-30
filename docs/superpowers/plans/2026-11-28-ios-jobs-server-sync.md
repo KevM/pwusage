@@ -19,8 +19,8 @@
 - Job name cap: **120** characters (matches `MAXIMUM_JOB_NAME_LENGTH`). Car capacity cap: **200 kWh**.
 - Cache key: `pwusage.jobsCache.v1.<siteID>`.
 - Copy follows `docs/voice-and-terms.md`. Exact strings:
-  - offline note: `Showing saved Jobs. Changes need a connection.`
-  - no-cache failure: `Can't load your Jobs`, button `Retry`
+  - offline note: `Showing saved jobs. Changes need a connection.`
+  - no-cache failure: `Can't load your jobs`, button `Retry`
   - generic write failure: `Couldn't save. Check your connection and try again.`
 - TDD: write the failing test first. Web gates: `npm run lint`, `npm run typecheck`, `npm test -- --run`, `npm run build` (in `cmd/next-app`). iOS gates: `./cmd/ios-app/lint.sh` clean, zero compiler warnings (fix old ones you see), `./cmd/ios-app/run-core-tests.sh`, `./cmd/ios-app/run-tests.sh` (use `--quick` while iterating; prefix `PWUSAGE_TEST_TIMEOUT_SECONDS=<≈2× usual>`).
 - Demo mode never touches the network.
@@ -373,8 +373,8 @@ func makeLoadProfileStore(siteID: String) -> LoadProfileStore   // transport = a
 // Views/LoadTiming — pure mapping, unit-tested
 enum SmartShiftJobsNotice: Equatable {
     case none
-    case offline                       // "Showing saved Jobs. Changes need a connection."
-    case unavailable                   // "Can't load your Jobs" + Retry
+    case offline                       // "Showing saved jobs. Changes need a connection."
+    case unavailable                   // "Can't load your jobs" + Retry
     static func from(_ state: JobsLoadState) -> SmartShiftJobsNotice   // .showingCached→.offline, .failed→.unavailable, else .none
 }
 ```
@@ -389,7 +389,7 @@ If `api` isn't a `SmartShiftJobsTransport`, that's a programming error. Make `PW
     - `.task(id: isSelected)`: when selected, `await profileStore.refreshIfStale()`.
     - `.refreshable` on the existing scroll container calls `await profileStore.refresh()`.
     - Show the `offline` note under the Job selector, as secondary text.
-    - For `.unavailable`, show the `EmptyStateScreen` primitive with title `Can't load your Jobs` and a `Retry` button that calls `refresh()`, and skip evaluation.
+    - For `.unavailable`, show the `EmptyStateScreen` primitive with title `Can't load your jobs` and a `Retry` button that calls `refresh()`, and skip evaluation.
     - For `.loading`, show the existing `LoadingCard`.
     - An `.alert` bound to `profileStore.lastError` (OK clears it).
     - `selectJob` keeps `try?`.

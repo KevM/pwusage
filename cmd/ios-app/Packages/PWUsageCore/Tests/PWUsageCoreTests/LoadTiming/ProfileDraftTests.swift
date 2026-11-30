@@ -74,6 +74,16 @@ struct ProfileDraftTests {
         }
     }
 
+    @Test("The name cap counts UTF-16 units of the trimmed name, like the server")
+    func nameCapCountsUTF16Units() {
+        var draft = ProfileDraft.newCustom()
+        draft.name = String(repeating: "\u{1F600}", count: 61)
+        #expect(draft.name.count == 61)
+        #expect(!draft.isValid)
+        draft.name = "  " + String(repeating: "\u{1F600}", count: 60) + "  "
+        #expect(draft.isValid)
+    }
+
     @Test("Renaming a car is an unsaved change")
     func changingCarNameIsAnUnsavedChange() {
         let original = ProfileDraft(profile: car)
@@ -144,5 +154,17 @@ struct ProfileDraftTests {
         #expect(exact.durationHours == 4)
         #expect(exact.energyStepKwh == 0.5)
         #expect(exact.hasUnsavedChanges(from: draft))
+    }
+}
+
+@Suite("Job name cap")
+struct ProfileDraftNameCapTests {
+    @Test("A name longer than 120 characters is invalid, and 120 is the limit")
+    func nameLongerThan120IsInvalid() {
+        var draft = ProfileDraft.newCustom()
+        draft.name = String(repeating: "a", count: LoadProfile.maximumNameLength + 1)
+        #expect(!draft.isValid)
+        draft.name = String(repeating: "a", count: LoadProfile.maximumNameLength)
+        #expect(draft.isValid)
     }
 }

@@ -100,7 +100,22 @@ struct SolarForecastHistoryTests {
         #expect(past.count == 25)
     }
 
-    @Test("Recording is idempotent per fetch, entries expire after 15 days and survive relaunch")
+    @Test("Day-ahead history retains the fetch for the earliest eligible site-local training day")
+    func retainsEarliestDayAheadFetch() async {
+        let (history, _) = Self.history(now: Self.hour("2026-11-15 20:00:00"))
+        let firstTrainingHour = Self.hour("2026-11-01 12:00:00")
+        await history.record(
+            identity: Self.identity, intervals: Fixture.intervals(from: firstTrainingHour, hours: 1, powerKw: 2),
+            fetchedAt: Self.hour("2026-10-31 08:00:00")
+        )
+        let past = await history.pastForecast(
+            identity: Self.identity, cohort: .dayAhead, from: firstTrainingHour,
+            to: firstTrainingHour.addingTimeInterval(3600), siteTimeZone: Fixture.chicago
+        )
+        #expect(past[firstTrainingHour] == 2000)
+    }
+
+    @Test("Recording is idempotent per fetch, entries expire after the training window and survive relaunch")
     func dedupeExpiryPersistence() async {
         let file = InMemorySolarFile<[SolarForecastHistoryEntry]>()
         let (history, clock) = Self.history(now: Self.hour("2026-10-28 12:00:00"), file: file)
@@ -119,7 +134,7 @@ struct SolarForecastHistoryTests {
             identity: Self.identity, cohort: .sameDay, from: nine, to: nine.addingTimeInterval(3600),
             siteTimeZone: Fixture.chicago
         )[nine] == 1000)
-        clock.advance(by: 16 * 86400)
+        clock.advance(by: 18 * 86400)
         #expect(await reloaded.pastForecast(
             identity: Self.identity, cohort: .sameDay, from: nine, to: nine.addingTimeInterval(3600),
             siteTimeZone: Fixture.chicago

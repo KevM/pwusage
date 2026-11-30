@@ -29,6 +29,8 @@ vi.mock('@/lib/energy-repo', async (importOriginal) => {
 });
 
 import { GET } from './route';
+import { OpenMeteoClient } from '@/lib/open-meteo-client';
+import { SolarForecastRepo } from '@/lib/solar-forecast-repo';
 import type { Tariff, TariffSeason, TariffSchedule } from '@/lib/db';
 import { calculate } from '@/lib/test-support/bill-fixture';
 import { getCurrentCycleStart, getNextCycleStart } from '@/lib/billing-cycle';
@@ -104,6 +106,26 @@ describe('mobile bill summary route', () => {
         expect(outlookMock).toHaveBeenCalledTimes(1);
         expect(latestMock).toHaveBeenCalledTimes(1);
         expect(currencyMock).not.toHaveBeenCalled();
+    });
+
+    it('opens and revalidates the mobile outlook without registering forecast demand', async () => {
+        const demand = vi.spyOn(SolarForecastRepo.prototype, 'touchForecastDemand').mockResolvedValue(undefined);
+        const budget = vi.spyOn(SolarForecastRepo.prototype, 'reserveOpenMeteoSlot').mockResolvedValue({ granted: false, reason: 'exhausted' });
+        const weather = vi.spyOn(OpenMeteoClient.prototype, 'forecast').mockRejectedValue(new Error('Unexpected provider call'));
+        try {
+            outlookMock.mockResolvedValue({ usage: [], outlook: null });
+            const response = await GET(new Request(conditionalURL));
+            expect(response.status).toBe(200);
+            const { revision } = await response.json();
+            expect((await GET(new Request(conditionalURL + revision))).status).toBe(304);
+            expect(demand).not.toHaveBeenCalled();
+            expect(budget).not.toHaveBeenCalled();
+            expect(weather).not.toHaveBeenCalled();
+        } finally {
+            demand.mockRestore();
+            budget.mockRestore();
+            weather.mockRestore();
+        }
     });
 
     it('recalculates after a same-timestamp correction or configuration change', async () => {

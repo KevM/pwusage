@@ -1,3 +1,4 @@
+import { SolarAnalysisPanels } from '@/components/site/solar-analysis/SolarAnalysisPanels';
 import type { Metadata } from 'next';
 import { requiresTeslaReconnect } from '@/lib/tesla-refresh-outcome';
 import { getSiteConnectionTokens } from '@/lib/tesla-client-factory';
@@ -250,6 +251,9 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         tabContent = (
             <EstimatedBillView
                 outlookModel={outlookModel}
+                savingsSlot={isCurrentPeriod ? (
+                    <SolarAnalysisPanels key={site.id} siteId={site.id} timeZone={site.timezone} surface="bill" />
+                ) : null}
                 billNavSlot={
                     <BillDateNav
                         siteId={id}

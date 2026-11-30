@@ -5,7 +5,8 @@ import PWUsageCore
 /// nothing stored. The battery hold is simulated so the one interactive action
 /// behaves like the real one, and ends with the demo.
 @MainActor
-final class DemoAPI: PWUsageApplicationAPI, MobileBatteryHoldDataAPI, MobileTariffDataAPI, MobileSolarHistoryDataAPI {
+final class DemoAPI: PWUsageApplicationAPI, SmartShiftJobsTransport, MobileBatteryHoldDataAPI, MobileTariffDataAPI,
+    MobileSolarHistoryDataAPI {
     /// How long one source instant serves before the next fetch moves it up to
     /// the clock. Long enough that a refresh's fetches agree, short enough that
     /// a long session stays inside the balance freshness windows.
@@ -21,6 +22,7 @@ final class DemoAPI: PWUsageApplicationAPI, MobileBatteryHoldDataAPI, MobileTari
     var demoTimeline: SiteTariffsTimelineResponse?
     var nextPeriodID = 100
     var billingDayOverride: Int?
+    var demoJobs = DemoAPI.starterJobs()
 
     init(now: @escaping () -> Date = Date.init) {
         self.now = now

@@ -156,8 +156,6 @@ targets:
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/SmartShiftFixtures.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/ManualSolarLayoutFixtures.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/TariffTimelineFixture.swift
-      - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Fixtures/BillPricing/single-plan-cycle.json
-        buildPhase: resources
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Fixtures/server-solar-system.json
         buildPhase: resources
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Fixtures/server-solar-import.json
@@ -204,7 +202,8 @@ schemes:
     run:
       debugEnabled: false
     test:
-      # Pin the test host to en_US: new simulators default to en-001, which formats USD as "US$0.10".
+      # Tests compare formatted money and dates, so they run in US English whatever the simulator's
+      # own region is. A fresh simulator has none and formats USD as "US$".
       language: en
       region: US
       environmentVariables:

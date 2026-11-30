@@ -59,8 +59,8 @@ end-to-end page time with the same home and billing dates. Wasm's first use in
 a process and a Vercel function cold start are distinct measurements.
 
 CI builds the shared `PWUsageCore` Wasm binary (`wasm/pwusage-core.wasm`,
-bridging Bill Pricing, Solar Layout Detection, Solar Forecasting, and Smart
-Shift) once with Swift 6.4.3 against `FoundationEssentials`, optimizes it with
+bridging Bill Pricing, Solar Layout Detection, Solar Forecasting, Smart Shift,
+Solar Health, Savings, and Payback) with Swift 6.4.3, optimizes it with
 `wasm-opt -Os`, and transfers it to the web test, build, and preview jobs as a
 short-lived workflow artifact. On the Estimated Bill tab, the preview starts
 warming Wasm concurrently with the page's database reads. The preview upload
@@ -131,3 +131,41 @@ Open [http://localhost:5173](http://localhost:5173) with your browser to see the
 ```bash 
 ngrok http 5173
 ```
+
+
+Solar Health and Savings replay tests use the same JSON fixtures as the native
+PWUsageCore tests. The Savings bridge uses the mobile history route's five-minute
+slot rounding and the effective-dated tariff timeline. The Solar Health bridge
+accepts the shared layout, history samples and historical precipitation flags.
+See [Harrison parity evidence](../../task.md#harrison-matched-input-replay) for
+the initial Dev comparison.
+
+
+## Solar analysis snapshots
+
+`GET /api/site/[id]/solar-analysis` authorizes the site member and returns the
+last stored Solar Health, Savings and Payback result, or a null snapshot while
+the first refresh is pending. The response carries the original computation
+time, history span, weather coverage, and missing prerequisites. A read renews
+site demand at most once an hour. Interactive requests never load archive
+payloads or call Open-Meteo.
+
+The `solar-analysis-trigger` database schedule calls the authenticated cron
+every ten minutes when a requested site is due. Each invocation claims one
+site with a bounded lease. The worker checks the archive revisions and status,
+site-local day, site billing settings, rate plans, repricing status, battery
+metadata, System Costs, and location and layout. Model changes bump
+`MODEL_VERSION`. The worker compares the inputs again before publishing and
+rejects a write from an expired or replaced lease. An unchanged revision
+preserves the original result and computation time.
+
+Settled history reads reuse the archive cache. Historical precipitation covers
+the model's dates through seven days ago and extends by one missing range per
+refresh. Weather failures retain the matching cached range and retry after
+15 minutes. This worker makes no operational forecast requests.
+
+On the web, Solar System shows Panel Health, lifetime Savings, Payback, and
+System Costs. The current Bill shows the billing cycle scenario comparison.
+Both views read the stored snapshot and show its computation time. The System
+Costs editor loads the existing site costs on demand and saves through the
+site System Costs API.

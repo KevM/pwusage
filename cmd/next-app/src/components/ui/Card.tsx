@@ -34,11 +34,12 @@ export function CardHeader({ className = '', action, children, density = 'defaul
 
     if (action) {
         return (
-            <div className={`flex flex-row items-start justify-between ${headerPaddingClass} border-b border-gray-100 dark:border-slate-800/60 gap-4 ${className}`} {...props}>
-                <div className={`flex flex-col ${headerSpacingClass} flex-1 min-w-0`}>
+            <div className={`flex flex-row flex-wrap items-start justify-between ${headerPaddingClass} border-b border-gray-100 dark:border-slate-800/60 gap-4 ${className}`} {...props}>
+                {/* On a narrow screen the action wraps below the title rather than squeezing it. */}
+                <div className={`flex flex-col ${headerSpacingClass} flex-1 min-w-[min(100%,12rem)]`}>
                     {children}
                 </div>
-                <div className="shrink-0 z-10 flex items-center justify-end">
+                <div className="max-w-full z-10 flex flex-wrap items-center justify-end">
                     {action}
                 </div>
             </div>

@@ -21,8 +21,9 @@ struct LoadTimingView: View {
     @State var isCarSheetPresented = false
     @State var isJobPickerPresented = false
     @State var isSolarForecastSheetPresented = false
+    /// True while Retry's fetch runs, so the button can't start a second one.
+    @State var isRetrying = false
     @State var detailsSnapshot: SmartShiftDetailsSnapshot?
-    @State var exploredProfileID: String?
     /// Bumped when the comparison goes stale on its own (see `nextRefresh`), to run a body pass.
     @State var staleRefreshes = 0
     /// False once the verdict headline scrolls away, which moves it into the bar under the title.
@@ -36,13 +37,12 @@ struct LoadTimingView: View {
     /// body pass only has it built once, like the `StateObject` it feeds.
     init(
         coordinator: DashboardCoordinator, site: MobileSite, isSelected: Bool = true,
-        profileStore: @autoclosure @escaping () -> LoadProfileStore? = nil, initialExploredProfileID: String? = nil
+        profileStore: @autoclosure @escaping () -> LoadProfileStore
     ) {
         self.coordinator = coordinator
         self.site = site
         self.isSelected = isSelected
-        _profileStore = StateObject(wrappedValue: profileStore() ?? LoadProfileStore())
-        _exploredProfileID = State(initialValue: initialExploredProfileID)
+        _profileStore = StateObject(wrappedValue: profileStore())
     }
 
     var response: MobileBillResponse? { coordinator.bill.response }
@@ -50,14 +50,14 @@ struct LoadTimingView: View {
     var currencyCode: String { response?.currentBill.currency ?? "USD" }
     var timeZone: String { response?.site.timezone ?? "UTC" }
 
-    /// The Job on screen: one picked here, else the last one viewed.
-    static func initialJobID(store: LoadProfileStore) -> String? {
+    /// The Job on screen: the home's selected Job, else the first. It reads the store alone, so a pick
+    /// that rolls back, or one made by someone else on the home, reaches the card.
+    static func shownJobID(store: LoadProfileStore) -> String? {
         store.selectedProfileID.flatMap { store.profile(id: $0) }?.id ?? store.profiles.first?.id
     }
 
     var selectedProfile: LoadProfile? {
-        exploredProfileID.flatMap { profileStore.profile(id: $0) }
-            ?? Self.initialJobID(store: profileStore).flatMap { profileStore.profile(id: $0) }
+        Self.shownJobID(store: profileStore).flatMap { profileStore.profile(id: $0) }
     }
 
     /// The comparison is a multi-candidate search over the horizon, so it is
@@ -68,50 +68,7 @@ struct LoadTimingView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if coordinator.bill.isUnavailable {
-                    AvailabilityBanner(message: "Smart Shift could not be refreshed. Showing saved data.",
-                                       symbol: "clock.badge.exclamationmark")
-                }
-                if let response {
-                    let timingForDisplay = timing ?? LoadTiming(
-                        hasTariff: false,
-                        hasCycleData: false,
-                        activeIsCheapest: false,
-                        periods: [],
-                        pricingPeriods: [],
-                        tariffTimeline: [],
-                        nextCheaper: nil,
-                        nextCheaperPhrase: nil,
-                        nextStartPhraseByKey: [:]
-                    )
-                    let state = smartShiftState(now: Date(), timing: timingForDisplay, response: response)
-                    if Self.waitsForFreshObservations(
-                        unavailableReason: state.evaluation?.result.unavailableReason,
-                        refreshSettled: coordinator.refreshSettled,
-                        billUnavailable: coordinator.bill.isUnavailable
-                    ) {
-                        loadingCard
-                    } else {
-                        jobCard(state)
-                            // Reading the counter re-runs this pass after a scheduled refresh so the task re-arms.
-                            .onChange(of: staleRefreshes) { _, _ in }
-                            .task(id: SmartShiftPresentation.nextRefresh(
-                                comparison: state.evaluation?.result.comparison, now: state.now)) {
-                                    guard let refresh = SmartShiftPresentation.nextRefresh(
-                                        comparison: state.evaluation?.result.comparison, now: state.now) else { return }
-                                    // A second past the boundary, so the next pass sees it as passed.
-                                    let delay = max(0, refresh.timeIntervalSinceNow) + 1
-                                    do { try await Task.sleep(for: .seconds(delay)) } catch { return }
-                                    staleRefreshes &+= 1
-                            }
-                        SolarLocationInvitationCard(coordinator: coordinator)
-                        metadata(response, usesSolar: state.evaluation?.projection == .forecast)
-                    }
-                } else if coordinator.bill.isUnavailable {
-                    noResponseJobCard
-                } else {
-                    loadingCard
-                }
+                screenContent
             }
             .padding(20)
             .coordinateSpace(name: Self.scrollContentSpace)
@@ -129,6 +86,7 @@ struct LoadTimingView: View {
         .refreshable {
             await coordinator.loadTimingDetailRefreshed()
             await coordinator.refreshBatteryHold()
+            await profileStore.refresh()
         }
         .background { SectionTheme.loadTiming.screenBackground }
         .navigationTitle("Smart Shift")
@@ -168,12 +126,11 @@ struct LoadTimingView: View {
         .sheet(item: $detailsSnapshot) { snapshot in
             SmartShiftDetailsView(snapshot: snapshot, solarForecast: { await coordinator.solarForecastDiagnostics() })
         }
-        .onChange(of: profileStore.profiles) { _, profiles in
-            if let exploredProfileID, !profiles.contains(where: { $0.id == exploredProfileID }) {
-                self.exploredProfileID = nil
-            }
-        }
         .task { await coordinator.loadTimingDetailAppeared() }
+        .task(id: isSelected) {
+            if isSelected { await profileStore.refreshIfStale() }
+        }
+        .jobsErrorAlert(profileStore, isSuppressed: isPresentingSheet)
         .onDisappear { coordinator.solarSurfaceDisappeared() }
         .task(id: "\(coordinator.selectedSiteID):\(coordinator.isForeground)") {
             await refreshBatteryHoldWhileVisible()
@@ -182,7 +139,15 @@ struct LoadTimingView: View {
             guard isForeground else { return }
             // TabView retains this observer after switching to another tab.
             Task { await coordinator.loadTimingDetailForegrounded(isSelected: isSelected) }
+            if isSelected { Task { await profileStore.refreshIfStale() } }
         }
+    }
+
+    /// True while any sheet this screen presents is up. An alert can't show over one, so a failed write
+    /// waits (the store keeps its message) and appears when the last sheet closes.
+    var isPresentingSheet: Bool {
+        isProfileSheetPresented || isCarSheetPresented || isJobPickerPresented
+            || isSolarForecastSheetPresented || detailsSnapshot != nil
     }
 
     func refreshBatteryHoldWhileVisible() async {
@@ -209,6 +174,7 @@ struct LoadTimingView: View {
                     .onChange(of: verdict.title, initial: true) { _, title in barRecommendation = title }
                     .onDisappear { barRecommendation = nil }
                 jobRows(hint: state.hint)
+                SmartShiftJobsOfflineNote(store: profileStore)
             case .blocked(let message):
                 // A car at its target is "blocked" (nothing to charge); its charge must stay editable.
                 carSummaryRow
@@ -222,6 +188,7 @@ struct LoadTimingView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 jobRows(hint: nil)
+                SmartShiftJobsOfflineNote(store: profileStore)
             case .loading:
                 SmartShiftCheckingSolarRow()
                     .frame(maxWidth: .infinity, minHeight: 120, alignment: .leading)
@@ -298,7 +265,6 @@ struct LoadTimingView: View {
     }
 
     func selectJob(_ id: String) {
-        exploredProfileID = id
         try? profileStore.selectProfile(id: id)
     }
 

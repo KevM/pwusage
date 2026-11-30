@@ -24,8 +24,8 @@ protocol MobileAuthAPI: Sendable {
     @MainActor func clearSiteAuthCookie()
 }
 
-final class PWUsageAPI: MobileAuthAPI, MobileBillShadowAPI, Sendable {
-    private let origin: URL
+final class PWUsageAPI: MobileAuthAPI, Sendable {
+    let origin: URL
     /// Not private so tests can pin the session policy the default initializer builds.
     let session: URLSession
 
@@ -137,16 +137,6 @@ final class PWUsageAPI: MobileAuthAPI, MobileBillShadowAPI, Sendable {
         do {
             return try JSONDecoder().decode(MobileBillingDay.self, from: data)
         } catch { throw PWUsageAPIError.invalidResponse }
-    }
-
-    func reportBillShadow(_ report: BillShadowReport) async throws {
-        var request = URLRequest(url: try makeURL(path: "/api/mobile/bill-shadow"))
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        request.httpBody = try encoder.encode(report)
-        _ = try await perform(request)
     }
 
     func sendBatteryHoldCommand(siteID: String, command: BatteryHoldCommand) async throws -> BatteryHoldCommandResult {

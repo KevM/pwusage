@@ -10,6 +10,8 @@ import type { SiteTariffsTimelineResponse } from '@/lib/tariff-contract';
 import { BatterySaverQuickLink } from './BatterySaverQuickLink';
 import { BillingSettings } from './BillingSettings';
 import { Connections } from './Connections';
+import { SolarAnalysisPanels } from './solar-analysis/SolarAnalysisPanels';
+import { SystemCostsEditor } from './solar-analysis/SystemCostsEditor';
 import { SolarSystemCard } from './solar/SolarSystemCard';
 import { TrmnlSettings } from './TrmnlSettings';
 
@@ -66,7 +68,11 @@ function SettingsPanel({ site, section, installations, memberEmails, tariffTimel
         case 'billing':
             return <BillingSettings key={site.id} siteId={site.id} billingDay={site.billing_start_day || 1} tariffTimeline={tariffTimeline ?? null} />;
         case 'solar-system':
-            return <SolarSystemCard key={site.id} siteId={site.id} />;
+            return <div key={site.id} className="space-y-4">
+                <SolarSystemCard siteId={site.id} />
+                <SolarAnalysisPanels siteId={site.id} timeZone={site.timezone} surface="solar" />
+                <SystemCostsEditor siteId={site.id} />
+            </div>;
         case 'display':
             return <DisplaySettings site={site} />;
         case 'people':

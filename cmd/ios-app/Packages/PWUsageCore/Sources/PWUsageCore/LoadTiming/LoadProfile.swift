@@ -76,6 +76,8 @@ public struct LoadProfile: Codable, Equatable, Identifiable, Sendable {
     /// typos are rejected. It is not a forecast-horizon bound: the estimator
     /// searches to the end of tomorrow and can chart a run that finishes later.
     public static let maximumCarCapacityKwh = 200.0
+    /// Longest job name, counted in UTF-16 units after trimming. Matches `MAXIMUM_JOB_NAME_LENGTH` on the web.
+    public static let maximumNameLength = 120
 
     public let id: String
     public var name: String
@@ -108,7 +110,7 @@ public struct LoadProfile: Codable, Equatable, Identifiable, Sendable {
 }
 
 /// Everything needed to add a job; the store assigns the id.
-public struct NewProfile {
+public struct NewProfile: Equatable, Sendable {
     public var name: String
     public var kind: LoadProfileKind
     public var energyKwh: Double
@@ -133,7 +135,7 @@ public struct NewProfile {
 }
 
 /// An edit to a saved job. A nil name, car settings, size or verb leaves that field as it is.
-public struct ProfileEdit {
+public struct ProfileEdit: Equatable, Sendable {
     public var name: String?
     public var energyKwh: Double
     public var durationHours: Double

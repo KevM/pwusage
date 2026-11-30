@@ -4,283 +4,260 @@ import Testing
 
 @Suite("Load Profile Store Tests")
 struct LoadProfileStoreTests {
-    @Test("Seeds built-in profiles and the removable Custom example")
+    @Test("Loads the server's Jobs on refresh")
     @MainActor
-    func seedsDefaults() {
-        let store = ProfileStoreFixture().store
-        #expect(store.profiles.map(\.id) ==
+    func loadsFromServer() async {
+        let fixture = await JobsStoreFixture(loaded: false)
+        #expect(fixture.store.loadState == .loading)
+        #expect(fixture.store.profiles.isEmpty)
+        await fixture.store.refresh()
+        #expect(fixture.store.profiles.map(\.id) ==
             ["car", "dishwasher", "washer", "dryer", "washer-dryer-combo", "custom-example"])
-        #expect(store.profile(id: "car")?.carSettings?.capacityKwh == 60)
-        #expect(store.profile(id: "car")?.carSettings?.initialStateOfCharge == 20)
-        #expect(store.profile(id: "car")?.carSettings?.targetStateOfCharge == 80)
-        #expect(store.profile(id: "car")?.carSettings?.chargingLevel == .level2)
-        #expect(store.profile(id: "dishwasher")?.energyKwh == 5)
-        #expect(store.profile(id: "washer-dryer-combo")?.energyKwh == 8)
-        #expect(store.profile(id: "custom-example")?.energyKwh == 20)
+        #expect(fixture.store.loadState == .loaded)
+        #expect(fixture.store.selectedProfileID == "car")
+        #expect(fixture.store.lastEVProfileID == "car")
+        #expect(fixture.store.profile(id: "car")?.carSettings?.capacityKwh == 60)
+        #expect(fixture.store.profile(id: "dishwasher")?.energyKwh == 5)
+        #expect(fixture.store.profiles.map(\.name) ==
+            ["Charge the car", "Wash the dishes", "Wash the laundry", "Dry the laundry",
+             "Wash and dry the laundry", "Bake bread"])
+    }
+
+    @Test("Shows the cached list first, then the server's")
+    @MainActor
+    func showsCacheThenServer() async {
+        let cached = SiteJob.starters().filter { $0.id == "dishwasher" }
+        let fixture = await JobsStoreFixture(cached: cached, loaded: false)
+        #expect(fixture.store.profiles.map(\.id) == ["dishwasher"])
+        #expect(fixture.store.loadState == .loaded)
+        await fixture.store.refresh()
+        #expect(fixture.store.profiles.count == 6)
+    }
+
+    @Test("refreshIfStale fetches at most once a minute")
+    @MainActor
+    func refreshIfStaleThrottles() async {
+        let clock = TestClock()
+        let fixture = await JobsStoreFixture(loaded: false, now: { clock.now })
+        await fixture.store.refreshIfStale()
+        #expect(await fixture.transport.fetchCount == 1)
+        clock.advance(by: 30)
+        await fixture.store.refreshIfStale()
+        #expect(await fixture.transport.fetchCount == 1)
+        clock.advance(by: 31)
+        await fixture.store.refreshIfStale()
+        #expect(await fixture.transport.fetchCount == 2)
+    }
+
+    @Test("A fresh cache counts as a recent fetch")
+    @MainActor
+    func freshCacheSkipsRefreshIfStale() async {
+        let fixture = await JobsStoreFixture(cached: SiteJob.starters(), loaded: false)
+        await fixture.store.refreshIfStale()
+        #expect(await fixture.transport.fetchCount == 0)
+    }
+
+    @Test("A failed fetch keeps the cached list on screen")
+    @MainActor
+    func fetchFailureWithCacheShowsCached() async {
+        let cached = SiteJob.starters().filter { $0.id == "dishwasher" }
+        let fixture = await JobsStoreFixture(cached: cached, loaded: false)
+        await fixture.transport.failFetches(with: URLError(.notConnectedToInternet))
+        await fixture.store.refresh()
+        #expect(fixture.store.loadState == .showingCached)
+        #expect(fixture.store.profiles.map(\.id) == ["dishwasher"])
+    }
+
+    @Test("A failed fetch with nothing cached is a failure")
+    @MainActor
+    func fetchFailureWithoutCacheFails() async {
+        let fixture = await JobsStoreFixture(loaded: false)
+        await fixture.transport.failFetches(with: URLError(.notConnectedToInternet))
+        await fixture.store.refresh()
+        #expect(fixture.store.loadState == .failed)
+        #expect(fixture.store.profiles.isEmpty)
+    }
+
+    @Test("An empty server list is loaded, not failed")
+    @MainActor
+    func emptyServerListIsLoadedNotFailed() async {
+        let fixture = await JobsStoreFixture(server: [])
+        #expect(fixture.store.loadState == .loaded)
+        #expect(fixture.store.profiles.isEmpty)
+        #expect(fixture.store.selectedProfileID == nil)
     }
 
     @Test("Creates, renames, edits, and deletes custom loads")
     @MainActor
-    func managesCustomLoads() throws {
-        let store = ProfileStoreFixture().store
-        let created = try store.createCustomProfile(name: "Pool pump", energyKwh: 4, durationHours: 2)
+    func managesCustomLoads() async throws {
+        let fixture = await JobsStoreFixture()
+        let created = try await fixture.store.addProfile(
+            NewProfile(name: "Pool pump", kind: .custom, energyKwh: 4, durationHours: 2))
         #expect(UUID(uuidString: created.id) != nil)
-        let edited = try store.editProfile(id: created.id, name: "Pool pump (summer)", energyKwh: 5, durationHours: 3)
+        #expect(fixture.store.profile(id: created.id) == created)
+        try fixture.store.editProfile(id: created.id, edit: ProfileEdit(
+            name: "Pool pump (summer)", energyKwh: 5, durationHours: 3))
+        let edited = try #require(fixture.store.profile(id: created.id))
         #expect(edited.name == "Pool pump (summer)")
         #expect(edited.energyKwh == 5)
         #expect(edited.durationHours == 3)
-        try store.deleteProfile(id: created.id)
-        #expect(store.profile(id: created.id) == nil)
+        try fixture.store.deleteProfile(id: created.id)
+        #expect(fixture.store.profile(id: created.id) == nil)
+        await fixture.store.waitUntilIdle()
+        #expect(await fixture.transport.jobs.contains { $0.id == created.id } == false)
     }
 
     @Test("Edits starter jobs like any other job")
     @MainActor
-    func editsStarterJobs() throws {
-        let store = ProfileStoreFixture().store
-        _ = try store.editProfile(id: "dishwasher", name: "Dishwasher", energyKwh: 6, durationHours: 4)
-        #expect(store.profile(id: "dishwasher")?.energyKwh == 6)
+    func editsStarterJobs() async throws {
+        let fixture = await JobsStoreFixture()
+        try fixture.store.editProfile(id: "dishwasher", edit: ProfileEdit(
+            name: "Dishwasher", energyKwh: 6, durationHours: 4))
+        #expect(fixture.store.profile(id: "dishwasher")?.energyKwh == 6)
+        await fixture.store.waitUntilIdle()
+        #expect(await fixture.transport.jobs.first { $0.id == "dishwasher" }?.energyKwh == 6)
     }
 
     @Test("Deletes any job, starter or custom")
     @MainActor
-    func deletesAnyJob() throws {
-        let store = ProfileStoreFixture().store
-        try store.deleteProfile(id: "car")
-        try store.deleteProfile(id: "dishwasher")
-        #expect(store.profile(id: "car") == nil)
-        #expect(store.profile(id: "dishwasher") == nil)
-        #expect(throws: LoadProfileError.profileNotFound) { try store.deleteProfile(id: "car") }
+    func deletesAnyJob() async throws {
+        let fixture = await JobsStoreFixture()
+        try fixture.store.deleteProfile(id: "car")
+        try fixture.store.deleteProfile(id: "dishwasher")
+        #expect(fixture.store.profile(id: "car") == nil)
+        #expect(fixture.store.profile(id: "dishwasher") == nil)
+        #expect(throws: LoadProfileError.profileNotFound) { try fixture.store.deleteProfile(id: "car") }
     }
 
-    @Test("Deleting every job reopens empty instead of reseeding")
+    @Test("Deleting every job leaves an empty list")
     @MainActor
-    func deletingAllJobsPersistsEmpty() throws {
-        let fixture = ProfileStoreFixture()
+    func deletingAllJobsLeavesEmpty() async throws {
+        let fixture = await JobsStoreFixture()
         for profile in fixture.store.profiles { try fixture.store.deleteProfile(id: profile.id) }
         #expect(fixture.store.selectedProfileID == nil)
-        let restored = LoadProfileStore(userDefaults: fixture.defaults)
-        #expect(restored.profiles.isEmpty)
-        #expect(restored.selectedProfileID == nil)
+        await fixture.store.waitUntilIdle()
+        #expect(fixture.store.profiles.isEmpty)
+        #expect(await fixture.transport.jobs.isEmpty)
+        #expect(fixture.store.loadState == .loaded)
     }
 
     @Test("Deleting the selected job selects the first remaining one")
     @MainActor
-    func deletingSelectedJobSelectsFirstRemaining() throws {
-        let store = ProfileStoreFixture().store
+    func deletingSelectedJobSelectsFirstRemaining() async throws {
+        let fixture = await JobsStoreFixture()
+        let store = fixture.store
         try store.selectProfile(id: "washer")
         try store.deleteProfile(id: "washer")
         #expect(store.selectedProfileID == "car")
         try store.selectProfile(id: "dryer")
         try store.deleteProfile(id: "car")
         #expect(store.selectedProfileID == "dryer")
+        await store.waitUntilIdle()
+        #expect(store.selectedProfileID == "dryer")
     }
 
-    @Test("A saved selection that no longer exists is ignored")
+    @Test("Selecting the selected job sends nothing")
     @MainActor
-    func staleSavedSelectionIsIgnored() throws {
-        let fixture = ProfileStoreFixture()
-        try fixture.store.selectProfile(id: "washer")
-        let data = try #require(fixture.defaults.data(forKey: LoadProfileStore.storageKey))
-        var payload = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        payload["selectedProfileID"] = "gone"
-        fixture.defaults.set(try JSONSerialization.data(withJSONObject: payload), forKey: LoadProfileStore.storageKey)
-        #expect(LoadProfileStore(userDefaults: fixture.defaults).selectedProfileID == "car")
-
-        payload["profiles"] = [[String: Any]]()
-        fixture.defaults.set(try JSONSerialization.data(withJSONObject: payload), forKey: LoadProfileStore.storageKey)
-        #expect(LoadProfileStore(userDefaults: fixture.defaults).selectedProfileID == nil)
-    }
-
-    @Test("A version 2 payload keeps every job and edit and makes them all deletable")
-    @MainActor
-    func versionTwoPayloadKeepsEveryJobAndEdit() throws {
-        let defaults = ProfileStoreFixture.emptyDefaults()
-        let poolPumpID = UUID().uuidString
-        var profiles = VersionOneCollection.builtIns.map { profile -> LoadProfile in
-            var renamed = profile
-            if profile.id == "dishwasher" { renamed.energyKwh = 7 }
-            return renamed
-        }
-        profiles.append(LoadProfile(id: poolPumpID, name: "Pool pump", kind: .custom, energyKwh: 4,
-                                    durationHours: 2, carSettings: nil))
-        let saved = VersionOneCollection(version: 2, profiles: profiles, selectedProfileID: poolPumpID)
-        defaults.set(try JSONEncoder().encode(saved), forKey: LoadProfileStore.storageKey)
-
-        let store = LoadProfileStore(userDefaults: defaults)
-
-        #expect(store.profiles.map(\.id) == profiles.map(\.id))
-        #expect(store.profile(id: "dishwasher")?.energyKwh == 7)
-        #expect(store.selectedProfileID == poolPumpID)
-        for profile in profiles { try store.deleteProfile(id: profile.id) }
-        #expect(store.profiles.isEmpty)
-    }
-
-    @Test("Persists selection and profile changes across store instances")
-    @MainActor
-    func persistsSelectionAndEdits() throws {
-        let fixture = ProfileStoreFixture()
-        let store = fixture.store
-        let created = try store.createCustomProfile(name: "Oven", energyKwh: 3, durationHours: 1)
-        try store.selectProfile(id: created.id)
-        let restored = LoadProfileStore(userDefaults: fixture.defaults)
-        #expect(restored.selectedProfileID == created.id)
-        #expect(restored.profile(id: created.id) == created)
+    func selectingTheSelectedJobIsANoOp() async throws {
+        let fixture = await JobsStoreFixture()
+        try fixture.store.selectProfile(id: "car")
+        await fixture.store.waitUntilIdle()
+        #expect(await fixture.transport.sentRequests.isEmpty)
     }
 
     @Test("Reorders built-in and custom profiles together without changing selection")
     @MainActor
-    func reordersAllProfilesAcrossKinds() throws {
-        let fixture = ProfileStoreFixture()
+    func reordersAllProfilesAcrossKinds() async throws {
+        let fixture = await JobsStoreFixture()
         let store = fixture.store
-        let custom = try store.createCustomProfile(name: "Pool pump", energyKwh: 4, durationHours: 2)
         try store.selectProfile(id: "washer")
-        let customIndex = try #require(store.profiles.firstIndex(where: { $0.id == custom.id }))
+        let customIndex = try #require(store.profiles.firstIndex { $0.id == "custom-example" })
 
         store.moveProfiles(fromOffsets: IndexSet(integer: customIndex), toOffset: 0)
 
-        #expect(store.profiles.first?.id == custom.id)
+        #expect(store.profiles.first?.id == "custom-example")
         #expect(store.selectedProfileID == "washer")
-        let restored = LoadProfileStore(userDefaults: fixture.defaults)
-        #expect(restored.profiles.map(\.id) == store.profiles.map(\.id))
-        #expect(restored.selectedProfileID == "washer")
+        await store.waitUntilIdle()
+        #expect(await fixture.transport.jobs.map(\.id) == store.profiles.map(\.id))
+        #expect(store.selectedProfileID == "washer")
     }
 
-    @Test("Clamps an earlier Car capacity without losing other saved profiles")
+    @Test("Rejects malformed values before anything is sent")
     @MainActor
-    func preservesProfilesWhenOlderCarCapacityExceedsHorizon() throws {
-        let fixture = ProfileStoreFixture()
-        let custom = try fixture.store.createCustomProfile(name: "Pool pump", energyKwh: 4, durationHours: 2)
-        try fixture.store.selectProfile(id: custom.id)
-        let data = try #require(fixture.defaults.data(forKey: LoadProfileStore.storageKey))
-        var payload = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        var profiles = try #require(payload["profiles"] as? [[String: Any]])
-        let carIndex = try #require(profiles.firstIndex(where: { $0["id"] as? String == "car" }))
-        var car = profiles[carIndex]
-        var settings = try #require(car["carSettings"] as? [String: Any])
-        settings["capacityKwh"] = 250.0
-        car["carSettings"] = settings
-        profiles[carIndex] = car
-        payload["profiles"] = profiles
-        fixture.defaults.set(try JSONSerialization.data(withJSONObject: payload), forKey: LoadProfileStore.storageKey)
-
-        let restored = LoadProfileStore(userDefaults: fixture.defaults)
-        #expect(restored.profile(id: "car")?.carSettings?.capacityKwh == LoadProfile.maximumCarCapacityKwh)
-        #expect(restored.profile(id: custom.id) != nil)
-        #expect(restored.selectedProfileID == custom.id)
-    }
-
-    @Test("Keeps the removable Custom example deleted after reopening")
-    @MainActor
-    func deletionOfCustomExampleSurvivesReinitialization() throws {
-        let fixture = ProfileStoreFixture()
-        try fixture.store.deleteProfile(id: "custom-example")
-        let restored = LoadProfileStore(userDefaults: fixture.defaults)
-        #expect(restored.profile(id: "custom-example") == nil)
-    }
-
-    @Test("Rejects malformed values and recovers malformed saved data")
-    @MainActor
-    func validatesAndRecovers() throws {
-        let fixture = ProfileStoreFixture()
-        fixture.defaults.set(Data("not-json".utf8), forKey: LoadProfileStore.storageKey)
-        let store = LoadProfileStore(userDefaults: fixture.defaults)
-        #expect(store.profile(id: "dishwasher")?.energyKwh == 5)
-        #expect(throws: LoadProfileError.self) {
-            try store.createCustomProfile(name: "  ", energyKwh: 2, durationHours: 1)
+    func validatesLocally() async throws {
+        let fixture = await JobsStoreFixture()
+        let store = fixture.store
+        await #expect(throws: LoadProfileError.self) {
+            try await store.addProfile(NewProfile(name: "  ", kind: .custom, energyKwh: 2, durationHours: 1))
         }
-        #expect(throws: LoadProfileError.self) {
-            try store.createCustomProfile(name: "Bad", energyKwh: .infinity, durationHours: 1)
+        await #expect(throws: LoadProfileError.self) {
+            try await store.addProfile(NewProfile(name: "Bad", kind: .custom, energyKwh: .infinity, durationHours: 1))
         }
-        #expect(throws: LoadProfileError.self) {
-            try store.createCustomProfile(name: "Bad", energyKwh: 2, durationHours: 0)
+        await #expect(throws: LoadProfileError.self) {
+            try await store.addProfile(NewProfile(name: "Bad", kind: .custom, energyKwh: 2, durationHours: 0))
         }
         var invalidCar = try #require(store.profile(id: "car"))
         invalidCar.carSettings?.targetStateOfCharge = -1
         #expect(throws: LoadProfileError.self) {
-            try store.editProfile(id: "car", energyKwh: invalidCar.energyKwh, durationHours: invalidCar.durationHours,
-                                  carSettings: invalidCar.carSettings)
+            try store.editProfile(id: "car", edit: ProfileEdit(
+                energyKwh: invalidCar.energyKwh, durationHours: invalidCar.durationHours,
+                carSettings: invalidCar.carSettings))
         }
         invalidCar.carSettings = CarLoadSettings(capacityKwh: 201, initialStateOfCharge: 0,
                                                  targetStateOfCharge: 100, chargingLevel: .level1)
         #expect(throws: LoadProfileError.self) {
-            try store.editProfile(id: "car", energyKwh: invalidCar.energyKwh, durationHours: invalidCar.durationHours,
-                                  carSettings: invalidCar.carSettings)
+            try store.editProfile(id: "car", edit: ProfileEdit(
+                energyKwh: invalidCar.energyKwh, durationHours: invalidCar.durationHours,
+                carSettings: invalidCar.carSettings))
         }
-    }
-
-    @Test("Trims names and validates SOC ordering and range")
-    @MainActor
-    func trimsNamesAndValidatesCarSettings() throws {
-        let store = ProfileStoreFixture().store
-        let created = try store.createCustomProfile(name: "  Workshop  ", energyKwh: 2, durationHours: 1)
-        #expect(created.name == "Workshop")
-        var car = try #require(store.profile(id: "car"))
-        car.carSettings?.initialStateOfCharge = 81
+        invalidCar.carSettings?.initialStateOfCharge = 81
+        invalidCar.carSettings?.capacityKwh = 60
+        invalidCar.carSettings?.targetStateOfCharge = 80
         #expect(throws: LoadProfileError.self) {
-            try store.editProfile(id: "car", energyKwh: car.energyKwh, durationHours: car.durationHours,
-                                  carSettings: car.carSettings)
+            try store.editProfile(id: "car", edit: ProfileEdit(
+                energyKwh: invalidCar.energyKwh, durationHours: invalidCar.durationHours,
+                carSettings: invalidCar.carSettings))
         }
+        #expect(await fixture.transport.sentRequests.isEmpty)
     }
 
-    @Test("Fresh installs name every Job as a verb phrase")
+    @Test("Trims names when creating")
     @MainActor
-    func freshInstallUsesVerbNames() {
-        let store = ProfileStoreFixture().store
-        #expect(store.profiles.map(\.name) ==
-            ["Charge the car", "Wash the dishes", "Wash the laundry", "Dry the laundry",
-             "Wash and dry the laundry", "Bake bread"])
+    func trimsNames() async throws {
+        let fixture = await JobsStoreFixture()
+        let created = try await fixture.store.addProfile(
+            NewProfile(name: "  Workshop  ", kind: .custom, energyKwh: 2, durationHours: 1))
+        #expect(created.name == "Workshop")
     }
 
-    @Test("Version 1 built-in names migrate to verb phrases without touching custom Jobs or settings")
+    @Test("A name over 120 characters throws synchronously and sends nothing")
     @MainActor
-    func migratesVersionOneBuiltInNames() throws {
-        let defaults = ProfileStoreFixture.emptyDefaults()
-        let poolPumpID = UUID().uuidString
-        let car = CarLoadSettings(capacityKwh: 75, initialStateOfCharge: 30,
-                                  targetStateOfCharge: 90, chargingLevel: .level1)
-        let saved = VersionOneCollection(version: 1, profiles: [
-            LoadProfile(id: "car", name: "Car", kind: .car, energyKwh: 36, durationHours: 4, carSettings: car),
-            LoadProfile(id: "dishwasher", name: "Dishwasher", kind: .appliance, energyKwh: 6, durationHours: 3,
-                        carSettings: nil),
-            LoadProfile(id: "washer", name: "Washer", kind: .appliance, energyKwh: 2, durationHours: 1.5,
-                        carSettings: nil),
-            LoadProfile(id: "dryer", name: "Dryer", kind: .appliance, energyKwh: 3, durationHours: 1, carSettings: nil),
-            LoadProfile(id: "washer-dryer-combo", name: "Washer–Dryer Combo", kind: .appliance,
-                        energyKwh: 8, durationHours: 3, carSettings: nil),
-            LoadProfile(id: poolPumpID, name: "Pool pump", kind: .custom, energyKwh: 4, durationHours: 2,
-                        carSettings: nil)
-        ], selectedProfileID: "dryer")
-        defaults.set(try JSONEncoder().encode(saved), forKey: LoadProfileStore.storageKey)
-
-        let store = LoadProfileStore(userDefaults: defaults)
-
-        #expect(store.profiles.map(\.name) ==
-            ["Charge the car", "Wash the dishes", "Wash the laundry", "Dry the laundry",
-             "Wash and dry the laundry", "Pool pump"])
-        #expect(store.selectedProfileID == "dryer")
-        #expect(store.profile(id: "car")?.carSettings == car)
-        #expect(store.profile(id: "dishwasher")?.energyKwh == 6)
-        #expect(store.profile(id: "dishwasher")?.durationHours == 3)
-        let persisted = try #require(defaults.data(forKey: LoadProfileStore.storageKey))
-        let migrated = try JSONDecoder().decode(VersionOneCollection.self, from: persisted)
-        #expect(migrated.version == LoadProfileStore.schemaVersion)
-    }
-
-    @Test("The seeded Custom example is renamed only while it keeps its seeded name")
-    @MainActor
-    func renamesSeededCustomExampleOnlyWhileUnchanged() throws {
-        for (savedName, expected) in [("Custom", "Bake bread"), ("Hot tub", "Hot tub")] {
-            let defaults = ProfileStoreFixture.emptyDefaults()
-            let saved = VersionOneCollection(version: 1, profiles: VersionOneCollection.builtIns + [
-                LoadProfile(id: "custom-example", name: savedName, kind: .custom, energyKwh: 20,
-                            durationHours: 4, carSettings: nil)
-            ], selectedProfileID: nil)
-            defaults.set(try JSONEncoder().encode(saved), forKey: LoadProfileStore.storageKey)
-
-            let store = LoadProfileStore(userDefaults: defaults)
-
-            #expect(store.profile(id: "custom-example")?.name == expected)
+    func nameOver120Throws() async throws {
+        let fixture = await JobsStoreFixture()
+        let store = fixture.store
+        let tooLong = String(repeating: "a", count: 121)
+        #expect(throws: LoadProfileError.invalidProfile) {
+            try store.editProfile(id: "dishwasher", edit: ProfileEdit(name: tooLong, energyKwh: 5, durationHours: 2))
         }
+        try store.editProfile(id: "dishwasher", edit: ProfileEdit(
+            name: String(repeating: "a", count: 120), energyKwh: 5, durationHours: 2))
+        await store.waitUntilIdle()
+        #expect(await fixture.transport.sentRequests.count == 1)
+    }
+
+    @Test("The name cap counts UTF-16 units, like the server")
+    @MainActor
+    func nameCapCountsUTF16Units() async throws {
+        let fixture = await JobsStoreFixture()
+        let store = fixture.store
+        let emoji = String(repeating: "\u{1F600}", count: 61)
+        #expect(throws: LoadProfileError.invalidProfile) {
+            try store.editProfile(id: "dishwasher", edit: ProfileEdit(name: emoji, energyKwh: 5, durationHours: 2))
+        }
+        await #expect(throws: LoadProfileError.invalidProfile) {
+            try await store.addProfile(NewProfile(name: emoji, kind: .custom, energyKwh: 2, durationHours: 1))
+        }
+        #expect(await fixture.transport.sentRequests.isEmpty)
     }
 
     @Test("Describes every profile failure in user-facing language")
@@ -297,43 +274,44 @@ struct LoadProfileStoreTests {
     }
 }
 
+/// A store over a fake server and a fresh, empty defaults suite.
 @MainActor
-struct ProfileStoreFixture {
+struct JobsStoreFixture {
+    let transport: FakeJobsTransport
     let defaults: UserDefaults
+    let cache: SiteJobsCache
     let store: LoadProfileStore
 
-    init() {
+    /// `cached` is written to the cache before the store reads it; `loaded` runs the first fetch.
+    init(server: [SiteJob] = SiteJob.starters(), cached: [SiteJob]? = nil, loaded: Bool = true,
+         siteID: String = "site-1", chargeSource: any CarChargeSource = ManualCarChargeSource(),
+         now: @escaping @Sendable () -> Date = { Date() }) async {
         let suiteName = "LoadProfileStoreTests.\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName) ?? .standard
         defaults.removePersistentDomain(forName: suiteName)
-        store = LoadProfileStore(userDefaults: defaults)
-    }
-
-    /// A fixture whose defaults hold nothing yet, so a test can seed saved data before the store reads it.
-    static func emptyDefaults() -> UserDefaults {
-        let suiteName = "LoadProfileStoreTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName) ?? .standard
-        defaults.removePersistentDomain(forName: suiteName)
-        return defaults
+        cache = SiteJobsCache(userDefaults: defaults)
+        if let cached { cache.save(cached, siteID: siteID, at: now()) }
+        transport = FakeJobsTransport(jobs: server)
+        store = LoadProfileStore(
+            siteID: siteID, transport: transport, cache: cache, chargeSource: chargeSource, now: now)
+        if loaded { await store.refresh() }
     }
 }
 
-/// The persisted shape written by schema version 1, before Jobs were named as verb phrases.
-struct VersionOneCollection: Codable {
-    let version: Int
-    let profiles: [LoadProfile]
-    let selectedProfileID: String?
+/// A clock a test moves by hand.
+final class TestClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current = Date(timeIntervalSince1970: 1_800_000_000)
 
-    static let builtIns: [LoadProfile] = [
-        LoadProfile(id: "car", name: "Car", kind: .car, energyKwh: 36, durationHours: 4,
-                    carSettings: CarLoadSettings(capacityKwh: 60, initialStateOfCharge: 20,
-                                                 targetStateOfCharge: 80, chargingLevel: .level2)),
-        LoadProfile(id: "dishwasher", name: "Dishwasher", kind: .appliance, energyKwh: 5, durationHours: 2,
-                    carSettings: nil),
-        LoadProfile(id: "washer", name: "Washer", kind: .appliance, energyKwh: 2, durationHours: 1.5,
-                    carSettings: nil),
-        LoadProfile(id: "dryer", name: "Dryer", kind: .appliance, energyKwh: 3, durationHours: 1, carSettings: nil),
-        LoadProfile(id: "washer-dryer-combo", name: "Washer–Dryer Combo", kind: .appliance,
-                    energyKwh: 8, durationHours: 3, carSettings: nil)
-    ]
+    var now: Date {
+        lock.lock()
+        defer { lock.unlock() }
+        return current
+    }
+
+    func advance(by seconds: TimeInterval) {
+        lock.lock()
+        defer { lock.unlock() }
+        current = current.addingTimeInterval(seconds)
+    }
 }

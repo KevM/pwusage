@@ -18,6 +18,31 @@ struct AutomaticForecastCoordinatorTests {
         #expect(harness.coordinator.solarLayoutStatus == AutomaticForecastHarness.detectedResponse)
     }
 
+    @Test("A changed layout drops the published forecast while the new one loads")
+    func layoutChangeClearsOldForecast() async throws {
+        let harness = await AutomaticForecastHarness()
+        let coordinator = harness.coordinator
+        await coordinator.loadTimingDetailAppeared()
+        _ = try #require(coordinator.solarForecastPublication)
+        let scope = try #require(coordinator.solarScope)
+        try await harness.records.setManualLayout(ManualSolarLayoutFixtures.layout(), scope: scope)
+        await harness.automatic.setHold(true)
+        let refresh = Task { await coordinator.loadTimingDetailAppeared() }
+        do {
+            try await eventually { coordinator.solarLayoutStatus != AutomaticForecastHarness.detectedResponse }
+            #expect(coordinator.solarForecastPublication == nil)
+        } catch {
+            refresh.cancel()
+            await harness.automatic.resume()
+            await refresh.value
+            throw error
+        }
+        await harness.automatic.resume()
+        await refresh.value
+        #expect(await harness.automatic.requests.last?.layout?.isManual == true)
+        #expect(coordinator.solarForecastPublication != nil)
+    }
+
     @Test("A persisted sync result overrides stale in-memory history availability", arguments: [true, false])
     func persistedEligibilityWins(persistedEnabled: Bool) async throws {
         let harness = await AutomaticForecastHarness()
@@ -26,11 +51,11 @@ struct AutomaticForecastCoordinatorTests {
             ? .enabled(timeZone: .gmt, days: [], nextFrom: nil) : .disabled
         _ = try await harness.historyStore.sync(scope: scope, api: harness.api, now: harness.api.now)
         harness.coordinator.historyEnabled = !persistedEnabled
-        let fetches = harness.api.historyFetches.count
+        let fetches = harness.api.forecastHistoryFetches.count
 
         await harness.coordinator.loadTimingDetailAppeared()
 
-        #expect(harness.api.historyFetches.count == fetches + (persistedEnabled ? 0 : 1))
+        #expect(harness.api.forecastHistoryFetches.count == fetches + (persistedEnabled ? 0 : 1))
         #expect(harness.coordinator.historyEnabled == persistedEnabled)
         #expect((harness.coordinator.solarLayoutStatus == .disabled) == !persistedEnabled)
         #expect((harness.coordinator.solarForecastSource == .openMeteo) == persistedEnabled)
@@ -128,10 +153,10 @@ struct AutomaticForecastCoordinatorTests {
 
         // The server no longer uses an eligibility role, so a stale cached denial must not wait
         // for its 24-hour TTL or a user-initiated refresh.
-        let initialFetches = harness.api.historyFetches.count
+        let initialFetches = harness.api.forecastHistoryFetches.count
         harness.api.historyResponse = .enabled(timeZone: .gmt, days: [], nextFrom: nil)
         await harness.coordinator.loadTimingDetailAppeared()
-        #expect(harness.api.historyFetches.count > initialFetches)
+        #expect(harness.api.forecastHistoryFetches.count > initialFetches)
         #expect(harness.coordinator.historyEnabled)
         guard case .enabled(_, _, let reason) = harness.coordinator.solarLayoutStatus else {
             Issue.record("Expected enabled status after the stale denial recheck")
@@ -145,7 +170,7 @@ struct AutomaticForecastCoordinatorTests {
         let harness = await AutomaticForecastHarness(seedDetected: false)
         harness.api.holdHistory = true
         let pending = Task { await harness.coordinator.loadTimingDetailAppeared() }
-        try await eventually { harness.api.historyFetches.count == 1 }
+        try await eventually { harness.api.forecastHistoryFetches.count == 1 }
         harness.coordinator.selectSite("site-b")
         harness.api.historyError = PWUsageAPIError.invalidResponse
         harness.api.resumeHistory()

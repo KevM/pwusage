@@ -8,7 +8,8 @@ Wire contracts and value types more than one domain or target uses:
 - `PWUsageAPIError`, which contract validation throws.
 - Tariff timeline and metadata DTOs, energy flow days, Bill Outlook, load timing timeline models, and
   `SiteTimeZone` (DST-aware time zone math shared across Apple and Wasm builds).
-- Today's Energy snapshot and cost (the widget's data), and the TRMNL device and screen contract.
+- Today's Energy snapshot and cost (the widget's data), the TRMNL device and screen contract, and the
+  Connections contract (AI apps and integration tokens from `/api/oauth/grants`).
 
 **App side**
 

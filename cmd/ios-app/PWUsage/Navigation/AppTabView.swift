@@ -168,7 +168,8 @@ struct AppTabView: View {
                      onOpenSmartShift: { model.selectTab(.smartShift) })
         case .smartShift:
             LoadTimingView(coordinator: coordinator, site: site, isSelected: model.selectedTab == .smartShift,
-                           profileStore: model.makeLoadProfileStore())
+                           profileStore: model.loadProfileStore(siteID: site.id))
+                .id(site.id)
         case .settings:
             SettingsView(site: site, coordinator: coordinator,
                          onChooseSite: model.openSitePicker,
@@ -184,8 +185,15 @@ struct AppTabView: View {
                              ? nil : model.historyOnboarding?.deepHistory,
                          solarHealth: coordinator.solarLayoutStatus == .disabled
                              ? nil : (model.historyOnboarding?.solarHealth ?? model.demoSolarHealth),
-                         trmnl: TrmnlSettingsAccess(api: model.api))
+                         trmnl: TrmnlSettingsAccess(api: model.api),
+                         connections: connectionsAccess)
         }
+    }
+
+    /// Nil in the demo, which has no connections to manage.
+    private var connectionsAccess: ConnectionsSettingsAccess? {
+        guard !model.isDemo, let api = model.api as? any MobileConnectionsAPI else { return nil }
+        return ConnectionsSettingsAccess(api: api, onSignedOutEverywhere: { Task { await model.signOut() } })
     }
 
     private func open(_ accessory: RateEstimatesAccessoryKind) {

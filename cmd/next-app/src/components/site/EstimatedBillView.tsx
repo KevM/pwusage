@@ -17,12 +17,14 @@ import type { BillOutlookViewModel } from '@/lib/bill-outlook-service';
 interface EstimatedBillViewProps {
     billSummarySlot: ReactNode;
     billNavSlot: ReactNode;
+    savingsSlot?: ReactNode;
     outlookModel?: BillOutlookViewModel | null;
 }
 
 export function EstimatedBillView({
     billSummarySlot,
     billNavSlot,
+    savingsSlot,
     outlookModel = null,
 }: EstimatedBillViewProps) {
     const showOutlook = Boolean(outlookModel && !outlookModel.isIncompleteAttribution);
@@ -52,6 +54,7 @@ export function EstimatedBillView({
             ) : null}
 
             {billSummarySlot}
+            {savingsSlot}
 
             {showOutlook && outlookModel ? (
                 <footer className="space-y-1 text-xs text-slate-500 dark:text-slate-400">

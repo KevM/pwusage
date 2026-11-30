@@ -40,6 +40,9 @@ final class PWUsageAppModel: ObservableObject {
     let authService: MobileAuthService
     let api: any PWUsageApplicationAPI
     let userDefaults: UserDefaults
+    /// The Jobs store for each site this session opened. Sign-out ends each so late replies can't save again.
+    /// Not published: views reach a store through `loadProfileStore(siteID:)` during body.
+    var jobsStores: [String: LoadProfileStore] = [:]
     let cache: DashboardCache?
     /// Replaced on each external route (widget, Battery Saver control) so every
     /// tab rebuilds its stack, dropping old paths and tab-local modals.
@@ -85,7 +88,6 @@ final class PWUsageAppModel: ObservableObject {
     let solarCloudSync: SolarLayoutCloudSync
     let solarSessionCleanup: SolarSessionCleanup
     let coordinatorFactory: CoordinatorFactory
-    let shadowDedup = BillShadowDedupTracker()
     var coordinatorAuthSubscription: AnyCancellable?
     var sceneIsActive = false
 
@@ -141,7 +143,6 @@ final class PWUsageAppModel: ObservableObject {
         self.solarProgress = solarProgress ?? SolarSetupProgressModel(records: solarSetup, api: isDemo ? nil : api)
         self.demoSolarHealth = isDemo ? demoSolarHealth : nil
         selectedTab = userDefaults.string(forKey: Self.selectedTabDefaultsKey).flatMap(AppTab.init(rawValue:)) ?? .home
-        let billPricingMode = BillPricingMode(configuration: configuration, defaults: userDefaults)
         self.coordinatorFactory = coordinatorFactory ?? Self.makeDefaultCoordinatorFactory(
             DefaultCoordinatorDependencies(
                 api: api,
@@ -150,9 +151,7 @@ final class PWUsageAppModel: ObservableObject {
                 forecastService: forecastService,
                 solarHistory: solarHistory,
                 solarSetup: solarSetup,
-                runner: runner,
-                billPricingMode: billPricingMode,
-                shadowDedup: shadowDedup
+                runner: runner
             )
         )
         var cleanup = sessionCleanup ?? SolarSessionCleanup(

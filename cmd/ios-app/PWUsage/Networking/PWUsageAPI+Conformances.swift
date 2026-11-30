@@ -13,3 +13,5 @@ extension PWUsageAPI: MobileTeslaSyncAPI {}
 extension PWUsageAPI: MobileBatteryHoldDataAPI {}
 extension PWUsageAPI: BatteryHoldActivityAPI {}
 extension PWUsageAPI: MobileTrmnlAPI {}
+extension PWUsageAPI: MobileConnectionsAPI {}
+extension PWUsageAPI: SmartShiftJobsTransport {}

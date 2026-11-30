@@ -34,6 +34,13 @@ extension PWUsageApplicationAPI {
 }
 
 extension PWUsageApplicationAPI {
+    /// Fakes that predate server-side Jobs have no list to fetch or change.
+    func fetchJobs(siteID: String) async throws -> [SiteJob] { [] }
+
+    func send(_ request: SiteJobRequest, siteID: String) async throws -> SiteJobsResult {
+        throw PWUsageAPIError.invalidResponse
+    }
+
     /// Fakes that predate server-side solar setup have no server to read or write it.
     func fetchSolarSystem(siteID: String, etag: String?, acknowledgingReveal: Bool) async throws -> SolarSystemFetch {
         throw PWUsageAPIError.invalidResponse

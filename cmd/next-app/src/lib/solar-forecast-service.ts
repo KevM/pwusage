@@ -217,8 +217,7 @@ export async function getSolarForecastForSite(
 ): Promise<SolarForecastResult> {
   const now = options.now ?? new Date();
   const deps = resolveDeps(options.deps);
-  const todayMidnight = getSiteMidnight(now, site.timezone);
-  const endOfTomorrow = addDaysInSiteTimezone(todayMidnight, 2, site.timezone);
+  const { end: endOfTomorrow } = openMeteoForecastWindow(now, site.timezone);
 
   // Fast path: one joined read. Layout writes delete the cache row
   // (SolarLayoutRepo), so a fresh row is valid for the current layout and the
@@ -297,8 +296,7 @@ export async function refreshSolarForecastForSite(
     const owner = randomUUID();
     const leased = await deps.forecastRepo.acquireRefreshLease(site.id, owner, 30, now);
     if (!leased) {
-      const todayMidnight = getSiteMidnight(now, site.timezone);
-      const endOfTomorrow = addDaysInSiteTimezone(todayMidnight, 2, site.timezone);
+      const { end: endOfTomorrow } = openMeteoForecastWindow(now, site.timezone);
       const cached = await deps.forecastRepo.getCache(site.id);
       if (isCacheUsable(cached, config.cacheRevision, now, endOfTomorrow, MAXIMUM_USABLE_AGE_MS)) {
         return toReadyResult(cached);
@@ -335,8 +333,8 @@ export async function refreshSolarForecastForSite(
 
       const todayMidnight = getSiteMidnight(now, site.timezone);
       const { start: windowStart, end: windowEnd } = openMeteoForecastWindow(now, site.timezone);
-      const windowStartSec = Math.floor(windowStart.getTime() / 1000);
-      const windowEndSec = Math.floor(windowEnd.getTime() / 1000);
+      const windowStartSec = windowStart.getTime() / 1000;
+      const windowEndSec = windowEnd.getTime() / 1000;
 
       const rawIntervals = await deps.computeForecastWasm({
         weather,
@@ -345,13 +343,14 @@ export async function refreshSolarForecastForSite(
         windowStartSec,
         windowEndSec,
         timeZone: site.timezone,
+        retainingAdjacentDays: true,
       });
 
       if (rawIntervals.length === 0) {
         return { status: 'none' };
       }
 
-      const fetchedAtSec = Math.floor(now.getTime() / 1000);
+      const fetchedAtSec = now.getTime() / 1000;
       const rawHours = integrateIntervalsToUtcHours(rawIntervals);
       await deps.forecastRepo.upsertHistoryCohorts(
         site.id,
