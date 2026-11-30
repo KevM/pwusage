@@ -7,6 +7,7 @@ import { pool } from '@/lib/db';
 import { Importer, planMissingWindows } from '@/lib/importer';
 import { CompactHistoryStore } from '@/lib/prototypes/compact-history-store';
 import { withRequestContext } from '@/lib/request-context';
+import { readMobileHistoryRevision } from '@/lib/mobile-history-revision';
 import { readEnergyDaysWithSettledCache } from '@/lib/settled-solar-archive-cache';
 import { SiteRepo } from '@/lib/site-repo';
 import { TeslaRateLimitError } from '@/lib/tesla-client';
@@ -54,14 +55,18 @@ function parseInstant(value: string): Date | null {
     return Number.isNaN(ms) ? null : new Date(ms);
 }
 
-/** Read a fill body: `{ from: 'YYYY-MM-DD', days: 1...92 }`, or null. */
-function parseFill(body: unknown): { from: Temporal.PlainDate; days: number } | null {
+/** Read a fill body: `{ from: 'YYYY-MM-DD', days: 1...92, periodStart?, periodEnd? }`, or null. */
+function parseFill(body: unknown): { from: Temporal.PlainDate; days: number; period: { start: Date; end: Date } | null } | null {
     if (!body || typeof body !== 'object') return null;
-    const { from, days } = body as Record<string, unknown>;
+    const { from, days, periodStart, periodEnd } = body as Record<string, unknown>;
     if (typeof from !== 'string') return null;
     if (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > MAX_FILL_DAYS) return null;
     const day = parseDay(from);
-    return day ? { from: day, days } : null;
+    if (!day) return null;
+    const ps = typeof periodStart === 'string' ? parseInstant(periodStart) : null;
+    const pe = typeof periodEnd === 'string' ? parseInstant(periodEnd) : null;
+    const period = ps && pe && ps < pe ? { start: ps, end: pe } : null;
+    return { from: day, days, period };
 }
 
 /**
@@ -142,6 +147,21 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }): Promise<NextResponse> {
     return withRequestContext(async () => {
         const changedDaysSet = new Set<string>();
+        let revisionTarget: { siteId: string; period: { start: Date; end: Date } } | null = null;
+        const readPeriodRevision = async (): Promise<{ historyRevision?: string }> => {
+            if (!revisionTarget) return {};
+            try {
+                const { revision } = await readMobileHistoryRevision(
+                    revisionTarget.siteId,
+                    revisionTarget.period.start,
+                    revisionTarget.period.end,
+                );
+                return { historyRevision: revision };
+            } catch (error) {
+                console.warn('[site-days] history revision unavailable:', error);
+                return {};
+            }
+        };
         try {
             const { id: siteId } = await params;
             if (!(await verifySiteAccess(siteId))) return json({ error: 'Unauthorized' }, 401);
@@ -149,7 +169,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
             try { body = await request.json(); } catch { return json({ error: 'Invalid JSON' }, 400); }
             const fill = parseFill(body);
             if (!fill) return json({ error: 'Invalid request' }, 400);
-            const { from, days } = fill;
+            const { from, days, period } = fill;
+            if (period) revisionTarget = { siteId, period };
             const repo = new SiteRepo();
             const site = await repo.getSite(siteId);
             if (!site) return json({ error: 'Site not found' }, 404);
@@ -191,6 +212,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
             return json({
                 version: 1, timeZone, status, historyStart: historyStart.toString(),
                 changedDays: Array.from(changedDaysSet),
+                ...await readPeriodRevision(),
                 days: rows.map(day => dayRecordJson(day, timeZone, settledEmptyStarts)),
             });
         } catch (error) {
@@ -199,6 +221,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
                     error: 'Tesla is limiting requests', code: 'TESLA_RATE_LIMITED', retryAt: error.retryAt.toISOString(),
                     retryAfterSource: error.retryAfterSource,
                     changedDays: Array.from(changedDaysSet),
+                    ...await readPeriodRevision(),
                 }, 529, { 'Retry-After': retryAfterSeconds(+error.retryAt) });
             }
             if (isTeslaConnectionRequired(error)) return json({ error: 'Reconnect Tesla to update your data.', code: 'TESLA_CONNECTION_REQUIRED' }, 409);

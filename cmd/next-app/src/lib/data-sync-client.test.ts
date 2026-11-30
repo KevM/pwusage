@@ -153,6 +153,37 @@ describe('runDataSync with POST /api/site/[id]/days', () => {
         expect(onHistoryChanged).toHaveBeenCalledWith(['2026-11-18']);
     });
 
+    it('refreshes when another client updated the rendered period revision even if changedDays is empty', async () => {
+        const knownRevision = { current: 'rev-old' as string | null };
+        const { d, fetchMock, onHistoryChanged } = makeDeps([
+            () => jsonResponse({
+                version: 1,
+                timeZone: 'UTC',
+                status: 'complete',
+                changedDays: [],
+                historyRevision: 'rev-new',
+                days: [dayRecord('2026-09-01', '2026-11-19T17:59:55.000Z')],
+            }),
+        ]);
+        d.period = pastPeriod;
+        d.knownRevision = knownRevision;
+
+        expect(await runDataSync(d, pastPeriod)).toBe(true);
+        expect(fetchMock).toHaveBeenCalledWith(
+            '/api/site/s1/days',
+            expect.objectContaining({
+                body: JSON.stringify({
+                    from: '2026-09-01',
+                    days: 30,
+                    periodStart: pastPeriod.start.toISOString(),
+                    periodEnd: pastPeriod.end.toISOString(),
+                }),
+            }),
+        );
+        expect(onHistoryChanged).toHaveBeenCalledTimes(1);
+        expect(knownRevision.current).toBe('rev-new');
+    });
+
     it('retries partial responses and detects newly appearing days on subsequent attempts', async () => {
         const oldFetchedAt = '2026-09-02T00:00:00.000Z';
         const { d, fetchMock, onHistoryChanged } = makeDeps([

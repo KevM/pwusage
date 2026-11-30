@@ -144,6 +144,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         usage,
         outlook,
         billingStatus,
+        historyRevision,
         activeTariffId,
         activeTouName,
         currencySymbol,
@@ -284,7 +285,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 <AlertDescription>Stored history is still available. Check each reading’s timestamp.</AlertDescription>
                 <Link tabIndex={0} href={`/login?callback=${encodeURIComponent(`/site/${id}`)}`} prefetch={false}>Reconnect Tesla</Link>
             </Alert> : activeTab !== 'settings' && (
-                <DataSyncer siteId={id} siteTimezone={site.timezone} start={start} end={end} viewDate={refDate} />
+                <DataSyncer siteId={id} siteTimezone={site.timezone} start={start} end={end} viewDate={refDate} historyRevision={historyRevision} />
             )}
 
             <SolarOnboardingBanner siteId={id} />

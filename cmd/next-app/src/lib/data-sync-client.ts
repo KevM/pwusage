@@ -26,6 +26,8 @@ export interface DayFillResponse {
     historyStart?: string;
     /** Site-local `YYYY-MM-DD` days rewritten by this request. */
     changedDays?: string[];
+    /** Current stored-history revision for the requested billing period, when supplied. */
+    historyRevision?: string;
     days: DayFillRecord[];
 }
 
@@ -38,7 +40,8 @@ export interface SyncStepResult {
     stopAll: boolean;
     error: boolean;
     historyStart?: string;
-    /** ISO day starts whose stored record changed during this request. */
+    historyRevision?: string;
+    /** Site-local `YYYY-MM-DD` days whose stored record changed during this request. */
     changedDays: string[];
 }
 
@@ -55,6 +58,10 @@ export interface DataSyncDeps {
     onHistoryChanged: (changedDays: string[]) => void;
     sleep?: (ms: number) => Promise<void>;
     now?: () => Date;
+    /** Billing period rendered by the page, for detecting concurrent imports from other tabs/clients. */
+    period?: { start: Date; end: Date };
+    /** Mutable ref holding the rendered period's stored-history revision. */
+    knownRevision?: { current: string | null };
     /** Per-day signature map (`YYYY-MM-DD` -> `status:fetchedAt` or `'missing'`) carried across steps. */
     knownDays?: Map<string, string>;
 }
@@ -68,8 +75,8 @@ export interface DaySlice {
 
 /** Server cap for `POST /api/site/[id]/days`. */
 export const MAX_FILL_DAYS = 92;
-/** Retry limits shared by chunks. */
-export const MAX_SYNC_ATTEMPTS = 15;
+/** Retry limits shared by chunks: 92 days / 3 windows per fill = 31 requests, plus retry headroom. */
+export const MAX_SYNC_ATTEMPTS = 40;
 const MAX_CONSECUTIVE_IDLE = 2;
 const MAX_CONSECUTIVE_BUSY = 3;
 /** Maximum `Retry-After` wait we'll sleep through in a background tab. */
@@ -206,10 +213,15 @@ export async function runSyncStep(deps: DataSyncDeps, slice: DaySlice): Promise<
     onStatus('checking');
 
     try {
+        const requestBody: Record<string, unknown> = { from: slice.from, days: slice.days };
+        if (deps.period) {
+            requestBody.periodStart = deps.period.start.toISOString();
+            requestBody.periodEnd = deps.period.end.toISOString();
+        }
         const res = await deps.fetch(`/api/site/${encodeURIComponent(siteId)}/days`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ from: slice.from, days: slice.days }),
+            body: JSON.stringify(requestBody),
             signal,
         });
 
@@ -229,12 +241,15 @@ export async function runSyncStep(deps: DataSyncDeps, slice: DaySlice): Promise<
         }
 
         if (res.status === 529) {
-            const throttlePayload = payload as { retryAt?: unknown; changedDays?: unknown } | null;
+            const throttlePayload = payload as { retryAt?: unknown; changedDays?: unknown; historyRevision?: unknown } | null;
             const retryAfterMs = parseRetryAfterMs(res, throttlePayload, nowFn().getTime());
             const changedDays = Array.isArray(throttlePayload?.changedDays)
                 ? throttlePayload.changedDays.filter((d): d is string => typeof d === 'string' && d.length > 0)
                 : [];
-            return { ...result, rateLimited: true, retryAfterMs, changedDays };
+            const historyRevision = typeof throttlePayload?.historyRevision === 'string'
+                ? throttlePayload.historyRevision
+                : undefined;
+            return { ...result, rateLimited: true, retryAfterMs, changedDays, historyRevision };
         }
 
         if (!res.ok || !payload || typeof payload !== 'object') {
@@ -245,6 +260,7 @@ export async function runSyncStep(deps: DataSyncDeps, slice: DaySlice): Promise<
         const days = Array.isArray(data.days) ? data.days : [];
         result.changedDays = detectChangedDays(slice, days, knownDays, data.changedDays);
         if (typeof data.historyStart === 'string') result.historyStart = data.historyStart;
+        if (typeof data.historyRevision === 'string') result.historyRevision = data.historyRevision;
 
         if (data.status === 'complete') {
             result.complete = true;
@@ -270,7 +286,16 @@ export async function syncAndNotify(deps: DataSyncDeps, slice: DaySlice): Promis
     const result = await runSyncStep(deps, slice);
     if (!deps.signal.aborted) {
         deps.onIdle();
-        if (result.changedDays.length > 0) deps.onHistoryChanged(result.changedDays);
+        let revisionMoved = false;
+        if (result.historyRevision && deps.knownRevision) {
+            if (deps.knownRevision.current !== null && result.historyRevision !== deps.knownRevision.current) {
+                revisionMoved = true;
+            }
+            deps.knownRevision.current = result.historyRevision;
+        }
+        if (result.changedDays.length > 0 || revisionMoved) {
+            deps.onHistoryChanged(result.changedDays);
+        }
     }
     return result;
 }
