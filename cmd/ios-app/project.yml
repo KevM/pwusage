@@ -204,6 +204,9 @@ schemes:
     run:
       debugEnabled: false
     test:
+      # Pin the test host to en_US: new simulators default to en-001, which formats USD as "US$0.10".
+      language: en
+      region: US
       environmentVariables:
         PWUSAGE_FUZZ_STRESS: "$(PWUSAGE_FUZZ_STRESS)"
         PWUSAGE_FUZZ_SEED: "$(PWUSAGE_FUZZ_SEED)"
@@ -224,6 +227,8 @@ schemes:
       config: DebugOptimized
     test:
       config: DebugOptimized
+      language: en
+      region: US
       environmentVariables:
         PWUSAGE_FUZZ_STRESS: "$(PWUSAGE_FUZZ_STRESS)"
         PWUSAGE_FUZZ_SEED: "$(PWUSAGE_FUZZ_SEED)"
