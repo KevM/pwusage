@@ -165,6 +165,7 @@ final class PWUsageAppModel: ObservableObject {
             configuration: configuration, api: api, forecastCleanup: cleanup
         )
         wireCloudSyncListener(solarCloudSync, runner: runner)
+        observeSolarSetup(solarSetup)
         restoreCachedSession()
     }
 

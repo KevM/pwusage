@@ -119,15 +119,19 @@ extension DashboardCoordinator {
             ?? .enabled(location: nil, layout: nil, reason: .needsLocation)
     }
 
-    func configureRunner() {
-        runner?.onRecordChanged = { [weak self] scope in
+    /// The layout record for `scope` changed (a server body arrived, or on-device detection saved):
+    /// look the layout up again so the forecast follows it.
+    func solarSetupChanged(scope: SolarForecastSiteScope) {
+        guard scope == solarScope, canRequestAccountData, historyEnabled else { return }
+        invalidateSolarLayout()
+        Task { [weak self] in
             guard let self, scope == solarScope, canRequestAccountData, historyEnabled else { return }
-            invalidateSolarLayout()
-            Task { [weak self] in
-                guard let self, scope == solarScope, canRequestAccountData, historyEnabled else { return }
-                await loadTimingDetailAppeared(surface: nil)
-            }
+            await loadTimingDetailAppeared(surface: nil)
         }
+    }
+
+    func configureRunner() {
+        runner?.onRecordChanged = { [weak self] scope in self?.solarSetupChanged(scope: scope) }
         runner?.onHistoryDisabled = { [weak self] scope in
             guard let self, scope == solarScope else { return }
             let needsReload = !isPerformingSolarLayoutLookup

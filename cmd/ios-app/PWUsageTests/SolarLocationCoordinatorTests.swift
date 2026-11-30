@@ -81,6 +81,22 @@ struct SolarLocationCoordinatorTests {
         #expect(harness.coordinator.solarForecastState == .basic)
     }
 
+    @Test("A layout the server finds later reaches the dashboard when the setup changes")
+    func serverLayoutChangeReloadsDashboard() async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false, uploadConfirmed: true)
+        let scope = SolarForecastSiteScope(accountScopeID: "account-a", siteID: "site-a")
+        await harness.setupAPI.setNext(
+            try SolarSetupFixture.fetch(latitude: 43.39, longitude: -87.87, withLayout: false))
+        await harness.coordinator.loadTimingDetailAppeared()
+        #expect(harness.coordinator.solarForecastState == .basic)
+
+        await harness.setupAPI.setNext(try SolarSetupFixture.fetch(latitude: 43.39, longitude: -87.87, manual: false))
+        try await harness.solarSetup.refresh(scope: scope)
+        harness.coordinator.solarSetupChanged(scope: scope)
+
+        try await eventually { harness.coordinator.solarForecastSource == .openMeteo }
+    }
+
     @Test("Refining an estimated location keeps the forecast, then stops offering refinement")
     func refineEstimated() async throws {
         let harness = await AutomaticForecastHarness()

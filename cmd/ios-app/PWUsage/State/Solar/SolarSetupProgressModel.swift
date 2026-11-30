@@ -154,7 +154,9 @@ final class SolarSetupProgressModel {
         await refresh(maxAge: Self.readMaxAge, generation: generation)
         while !Task.isCancelled, isWatching, generation == self.generation {
             await nudgeIfDue(generation)
-            guard system?.presentation.needsWatching == true else { return }
+            // With nothing cached, a failed read is no sign onboarding is over: try again.
+            let unread = system == nil && api != nil
+            guard unread || system?.presentation.needsWatching == true else { return }
             do { try await sleep(Self.watchInterval) } catch { return }
             guard !Task.isCancelled, generation == self.generation else { return }
             await refresh(maxAge: 0, generation: generation)

@@ -84,6 +84,17 @@ extension PWUsageAppModel {
         }
     }
 
+    /// A new server body for the selected site (detection finished, another device saved): the
+    /// dashboard looks its layout up again. Once per app model, which lives as long as the app.
+    func observeSolarSetup(_ records: ServerSolarLayoutRecords) {
+        Task { [weak self] in
+            guard self != nil else { return }
+            await records.addOnChange { [weak self] scope in
+                Task { @MainActor [weak self] in self?.coordinator?.solarSetupChanged(scope: scope) }
+            }
+        }
+    }
+
     /// A callback queued before sign-out must not start account work afterwards.
     func solarLayoutRecordChanged(_ scope: SolarForecastSiteScope, from session: SolarCloudSession) async {
         guard session.isValid, session === solarCloudSession else { return }

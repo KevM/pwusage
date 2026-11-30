@@ -84,6 +84,20 @@ struct SolarSetupProgressModelTests {
         model.stop()
     }
 
+    @Test func aFailedFirstReadWithNothingCachedKeepsTryingWhileWatched() async throws {
+        let api = FakeSolarSetupAPI(next: try loading())
+        await api.setFailsFetch(true)
+        let (model, ticker) = make(api)
+        model.activate(scope: scope)
+        model.setWatching(true)
+        try await eventually { ticker.sleeps.count == 1 }
+        #expect(model.status == nil)
+        await api.setFailsFetch(false)
+        ticker.tick()
+        try await eventually { model.status != nil }
+        model.stop()
+    }
+
     @Test func noLoopWhenNotWatching() async throws {
         let api = FakeSolarSetupAPI(next: try loading())
         let (model, ticker) = make(api)

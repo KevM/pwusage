@@ -12,6 +12,8 @@ actor FakeSolarSetupAPI: SolarSetupAPI {
     var holdsFetch = false
     /// While set, a fetch that carries the reveal acknowledgement fails like an unreachable server.
     var failsAcknowledgement = false
+    /// While set, every fetch fails like an unreachable server.
+    var failsFetch = false
     private(set) var fetchIsParked = false
     private var parked: CheckedContinuation<Void, Never>?
     private(set) var calls: [String] = []
@@ -25,7 +27,7 @@ actor FakeSolarSetupAPI: SolarSetupAPI {
     var importAnswer: Result<SolarSetupImport, any Error> = .failure(PWUsageAPIError.invalidResponse)
     private(set) var imports: [(siteID: String, upload: SolarSetupUpload)] = []
     /// Runs after each import is recorded, before it answers.
-    var afterImport: (@Sendable () -> Void)?
+    var afterImport: (@Sendable () async -> Void)?
 
     init(next: SolarSystemFetch) { self.next = next }
 
@@ -35,6 +37,7 @@ actor FakeSolarSetupAPI: SolarSetupAPI {
             acknowledgements += 1
             if failsAcknowledgement { throw PWUsageAPIError.invalidResponse }
         }
+        if failsFetch { throw URLError(.notConnectedToInternet) }
         lastEtag = etag
         let answer = next
         if holdsFetch {
@@ -62,11 +65,11 @@ actor FakeSolarSetupAPI: SolarSetupAPI {
 
     func importSolarSetup(_ upload: SolarSetupUpload, siteID: String) async throws -> SolarSetupImport {
         imports.append((siteID, upload))
-        afterImport?()
+        await afterImport?()
         return try importAnswer.get()
     }
 
-    func setAfterImport(_ hook: (@Sendable () -> Void)?) { afterImport = hook }
+    func setAfterImport(_ hook: (@Sendable () async -> Void)?) { afterImport = hook }
 
     func setImportAnswer(_ answer: Result<SolarSetupImport, any Error>) { importAnswer = answer }
 
@@ -82,6 +85,7 @@ actor FakeSolarSetupAPI: SolarSetupAPI {
     }
 
     func setFailsAcknowledgement(_ fails: Bool) { failsAcknowledgement = fails }
+    func setFailsFetch(_ fails: Bool) { failsFetch = fails }
     func setNext(_ fetch: SolarSystemFetch) { next = fetch }
     func setWriteNext(_ fetch: SolarSystemFetch?) { writeNext = fetch }
     func holdFetch() { holdsFetch = true }

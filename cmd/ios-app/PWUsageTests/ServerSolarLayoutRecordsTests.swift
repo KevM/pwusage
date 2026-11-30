@@ -193,8 +193,8 @@ struct ServerSolarLayoutRecordsTests {
         #expect(try await stale.refresh(scope: scope) == nil)
     }
 
-    @Test("onChange fires after a write")
-    func onChangeFiresAfterWrite() async throws {
+    @Test("onChange fires when a stored body differs, and not for the same body again")
+    func onChangeFiresOnlyForANewBody() async throws {
         defer { cleanUp() }
         let api = FakeSolarSetupAPI(next: try fetch())
         let records = makeRecords(api: api)
@@ -202,6 +202,9 @@ struct ServerSolarLayoutRecordsTests {
         await records.addOnChange { changes.add($0) }
         try await records.restartOnboarding(scope: scope)
         #expect(changes.all == [scope])
+        try await records.refresh(scope: scope)
+        #expect(changes.all == [scope])
+        await api.setNext(try SolarSetupFixture.fetch(latitude: 40.5, longitude: -100.5))
         try await records.refresh(scope: scope)
         #expect(changes.all == [scope, scope])
     }

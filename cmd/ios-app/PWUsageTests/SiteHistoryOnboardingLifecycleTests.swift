@@ -59,7 +59,9 @@ struct SiteHistoryOnboardingLifecycleTests {
         try await layout.adopt(body, etag: "\"v1\"", scope: scope)
         lifecycle.activate(scope: scope)
         try await eventually { runs.count == 1 }
-        try await layout.adopt(body, etag: "\"v2\"", scope: scope)
+        let moved = try #require(String(bytes: body, encoding: .utf8))
+            .replacingOccurrences(of: "\"latitude\": 37.77", with: "\"latitude\": 37.78")
+        try await layout.adopt(Data(moved.utf8), etag: "\"v2\"", scope: scope)
         try await eventually { runs.count == 2 }
         // Another site's change is not this site's Solar Health.
         try await layout.adopt(

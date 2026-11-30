@@ -56,8 +56,8 @@ actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
         self.api = api
     }
 
-    /// Calls `handler` after every body this instance stores, for any scope. Observers stay for the
-    /// life of the instance, so each caller holds itself weakly.
+    /// Calls `handler` after this instance stores a body that differs from the cached one, for any
+    /// scope. Observers stay for the life of the instance, so each caller holds itself weakly.
     func addOnChange(_ handler: @escaping @Sendable (SolarForecastSiteScope) -> Void) {
         observers.append(handler)
     }
@@ -141,12 +141,19 @@ actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
         try await write(scope) { try await $0.restartOnboarding(siteID: scope.siteID) }
     }
 
-    /// Takes a body the caller already holds, from the one-time import or demo seeding.
-    func adopt(_ data: Data, etag: String?, scope: SolarForecastSiteScope) async throws {
+    /// Orders a write the caller sends itself (the one-time import): take it before the request, so
+    /// a save that starts meanwhile counts as newer.
+    func reserveWrite(scope: SolarForecastSiteScope) -> Int {
+        beginWrite(scope)
+    }
+
+    /// Takes a body the caller already holds, from the one-time import or demo seeding. With a
+    /// `ticket` from `reserveWrite`, a newer write's body is kept instead; returns whether it stored.
+    @discardableResult
+    func adopt(_ data: Data, etag: String?, scope: SolarForecastSiteScope, ticket: Int? = nil) async throws -> Bool {
         guard isActive(scope) else { throw CancellationError() }
         _ = try MobileContractDecoder.make().decode(ServerSolarSystem.self, from: data)
-        let ticket = beginWrite(scope)
-        try await storeWrite(data, etag: etag, scope: scope, ticket: ticket)
+        return try await storeWrite(data, etag: etag, scope: scope, ticket: ticket ?? beginWrite(scope))
     }
 
     func removeAll() async throws {
@@ -175,18 +182,24 @@ actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
     }
 
     /// Stores a write's body unless a write that started after it already stored its own.
-    private func storeWrite(_ data: Data, etag: String?, scope: SolarForecastSiteScope, ticket: Int) async throws {
-        guard ticket > writesStored[scope, default: 0] else { return }
+    @discardableResult
+    private func storeWrite(
+        _ data: Data, etag: String?, scope: SolarForecastSiteScope, ticket: Int
+    ) async throws -> Bool {
+        guard ticket > writesStored[scope, default: 0] else { return false }
         writesStored[scope] = ticket
         try await store(data, etag: etag, scope: scope)
+        return true
     }
 
     private func store(_ data: Data, etag: String?, scope: SolarForecastSiteScope) async throws {
+        let changed = await cache.entry(scope: scope)?.body != data
         try await cache.store(Entry(body: data, etag: etag, fetchedAt: environment.now()), scope: scope)
         // The store suspended: the account may have signed out since the response arrived, and its
         // body must not wait there for the next account.
         guard isActive(scope) else { return try await cache.remove(scope: scope) }
-        for observer in observers { observer(scope) }
+        // Observers reread on a change; the same body again must not start another read.
+        if changed { for observer in observers { observer(scope) } }
     }
 
     /// A response for an account that has since signed out must not land in the next account's cache.

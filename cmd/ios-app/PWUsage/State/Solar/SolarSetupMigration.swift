@@ -70,10 +70,13 @@ actor SolarSetupMigration {
     private func upload(_ record: SolarLayoutRecord?, scope: SolarForecastSiteScope) async -> Bool {
         let body = SolarSetupUpload(record: record, calendar: calendar)
         do {
+            let ticket = await setup.reserveWrite(scope: scope)
             let imported = try await api.importSolarSetup(body, siteID: scope.siteID)
             log(imported.result.rejected, siteID: scope.siteID)
             do {
-                try await setup.adopt(imported.data, etag: imported.etag, scope: scope)
+                let stored = try await setup.adopt(imported.data, etag: imported.etag, scope: scope, ticket: ticket)
+                // A save answered first; the server may have applied the import after it, so ask.
+                if !stored { _ = try? await setup.refresh(scope: scope) }
             } catch is CancellationError {
                 // The account changed meanwhile: nothing may be recorded for it.
                 return false

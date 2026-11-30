@@ -199,6 +199,25 @@ struct SolarSetupMigrationTests {
         #expect(adopted.location?.latitude == 37.77)
     }
 
+    @Test("A save made while the import is in flight is not overwritten by the import's answer")
+    func saveDuringImportWins() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let rig = try rig()
+        await rig.api.setImportAnswer(.success(try importAnswer()))
+        await rig.api.setWriteNext(try SolarSetupFixture.fetch(latitude: 40.5, longitude: -100.5))
+        let setup = rig.setup
+        let site = scope("s1")
+        await rig.api.setAfterImport {
+            try? await setup.setLocation(
+                SolarHomeLocation(latitude: 40.5, longitude: -100.5, source: .device), scope: site)
+        }
+
+        await rig.migration.run(accountScopeID: account, siteIDs: ["s1"])
+
+        #expect(try await rig.setup.record(scope: site)?.location?.latitude == 40.5)
+        #expect(await rig.ledger.isUploaded(site))
+    }
+
     @Test("A response that cannot be kept leaves the site unmarked and the phone's record readable")
     func undecodableBodyLeavesSiteUnmarked() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
