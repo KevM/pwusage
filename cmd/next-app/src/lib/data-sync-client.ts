@@ -24,6 +24,8 @@ export interface DayFillResponse {
     timeZone: string;
     status: 'complete' | 'partial' | 'busy';
     historyStart?: string;
+    /** Site-local `YYYY-MM-DD` days rewritten by this request. */
+    changedDays?: string[];
     days: DayFillRecord[];
 }
 
@@ -72,8 +74,6 @@ const MAX_CONSECUTIVE_IDLE = 2;
 const MAX_CONSECUTIVE_BUSY = 3;
 /** Maximum `Retry-After` wait we'll sleep through in a background tab. */
 const MAX_RETRY_AFTER_MS = 60_000;
-/** Tolerance for clock skew when checking whether a first-seen `fetchedAt` was written by this request. */
-const FETCHED_AT_SKEW_MS = 5_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function parseYmdUtc(ymd: string): number {
@@ -165,10 +165,14 @@ function detectChangedDays(
     slice: DaySlice,
     days: DayFillRecord[],
     knownDays: Map<string, string>,
-    baselineMs: number,
+    serverChangedDays?: string[],
 ): string[] {
     const byDay = new Map(days.map(d => [d.day, d]));
-    const changed: string[] = [];
+    const changed = new Set<string>(
+        Array.isArray(serverChangedDays)
+            ? serverChangedDays.filter((d): d is string => typeof d === 'string' && d.length > 0)
+            : [],
+    );
 
     for (let i = 0; i < slice.days; i++) {
         const ymd = addDaysYmd(slice.from, i);
@@ -176,20 +180,13 @@ function detectChangedDays(
         const nextSig = rec ? `${rec.status}:${rec.fetchedAt ?? ''}` : 'missing';
         const prevSig = knownDays.get(ymd);
 
-        if (prevSig !== undefined) {
-            if (prevSig !== nextSig) {
-                changed.push(rec?.dayStart ?? ymd);
-            }
-        } else if (rec && rec.fetchedAt !== null) {
-            const fetchedMs = Date.parse(rec.fetchedAt);
-            if (Number.isFinite(fetchedMs) && fetchedMs >= baselineMs) {
-                changed.push(rec.dayStart);
-            }
+        if (prevSig !== undefined && prevSig !== nextSig) {
+            changed.add(rec?.day ?? ymd);
         }
         knownDays.set(ymd, nextSig);
     }
 
-    return changed;
+    return Array.from(changed);
 }
 
 /** One `POST /api/site/[id]/days` request for a single `<= 92`-day slice. */
@@ -206,7 +203,6 @@ export async function runSyncStep(deps: DataSyncDeps, slice: DaySlice): Promise<
         changedDays: [],
     };
     const nowFn = deps.now ?? (() => new Date());
-    const requestStartedMs = nowFn().getTime();
     onStatus('checking');
 
     try {
@@ -247,8 +243,7 @@ export async function runSyncStep(deps: DataSyncDeps, slice: DaySlice): Promise<
 
         const data = payload as Partial<DayFillResponse>;
         const days = Array.isArray(data.days) ? data.days : [];
-        const baselineMs = requestStartedMs - FETCHED_AT_SKEW_MS;
-        result.changedDays = detectChangedDays(slice, days, knownDays, baselineMs);
+        result.changedDays = detectChangedDays(slice, days, knownDays, data.changedDays);
         if (typeof data.historyStart === 'string') result.historyStart = data.historyStart;
 
         if (data.status === 'complete') {
@@ -390,9 +385,9 @@ export async function runDataSync(
 }
 
 /**
- * Lightweight hourly refresh for today: calls `GET /api/site-live-data`
- * (default view, which triggers `refreshTodayData` on the server) and emits
- * `onHistoryChanged` only if today's energy timestamp moved.
+ * Lightweight refresh for today: calls `GET /api/site-live-data?view=mobile`
+ * (the view that runs bounded `refreshTodayData` on the server) and emits
+ * `onHistoryChanged` when today's stored history changed or `energyDataThrough` moved.
  */
 export async function refreshTodayViaLiveData(
     deps: Pick<DataSyncDeps, 'siteId' | 'siteTimezone' | 'fetch' | 'signal' | 'onHistoryChanged' | 'now'>,
@@ -400,16 +395,21 @@ export async function refreshTodayViaLiveData(
 ): Promise<boolean> {
     try {
         const res = await deps.fetch(
-            `/api/site-live-data?siteId=${encodeURIComponent(deps.siteId)}`,
+            `/api/site-live-data?siteId=${encodeURIComponent(deps.siteId)}&view=mobile`,
             { signal: deps.signal },
         );
         if (!res.ok || deps.signal.aborted) return false;
         const json = await res.json() as {
-            sourceTimestamps?: { energyTimestamp?: string | null };
+            sources?: { energyDataThrough?: string | null };
+            historyRefresh?: { status?: string };
         };
-        const nextTs = json?.sourceTimestamps?.energyTimestamp ?? null;
-        if (nextTs && nextTs !== lastEnergyTimestamp.current) {
+        const nextTs = json?.sources?.energyDataThrough ?? null;
+        const statusChanged = json?.historyRefresh?.status === 'changed';
+        const timestampMoved = nextTs !== null && nextTs !== lastEnergyTimestamp.current;
+        if (nextTs !== null) {
             lastEnergyTimestamp.current = nextTs;
+        }
+        if (statusChanged || timestampMoved) {
             const today = formatYmdInTimeZone(deps.now?.() ?? new Date(), deps.siteTimezone);
             deps.onHistoryChanged([today]);
             return true;

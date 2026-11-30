@@ -128,35 +128,49 @@ describe('runDataSync with POST /api/site/[id]/days', () => {
         expect(onHistoryChanged).not.toHaveBeenCalled();
     });
 
-    it('newly filled days refresh once as soon as they arrive', async () => {
-        const freshFetchedAt = '2026-11-19T18:00:01.000Z';
+    it('newly filled days refresh once as soon as they arrive, even with client clock skew', async () => {
         const oldFetchedAt = '2026-11-10T00:00:00.000Z';
+        // Server fetchedAt is 10s behind the browser clock; server-reported changedDays still triggers refresh.
+        const serverFetchedAt = '2026-11-19T17:59:50.000Z';
         const { d, onHistoryChanged } = makeDeps([
-            () => jsonResponse({ version: 1, timeZone: 'UTC', status: 'complete', days: [dayRecord('2026-11-18', freshFetchedAt)] }),
-            () => jsonResponse({ version: 1, timeZone: 'UTC', status: 'complete', days: [dayRecord('2026-11-01', oldFetchedAt)] }),
+            () => jsonResponse({
+                version: 1,
+                timeZone: 'UTC',
+                status: 'complete',
+                changedDays: ['2026-11-18'],
+                days: [dayRecord('2026-11-18', serverFetchedAt)],
+            }),
+            () => jsonResponse({
+                version: 1,
+                timeZone: 'UTC',
+                status: 'complete',
+                changedDays: [],
+                days: [dayRecord('2026-11-01', oldFetchedAt)],
+            }),
         ]);
         expect(await runDataSync(d, currentPeriod)).toBe(true);
         expect(onHistoryChanged).toHaveBeenCalledTimes(1);
-        expect(onHistoryChanged).toHaveBeenCalledWith(['2026-11-18T06:00:00.000Z']);
+        expect(onHistoryChanged).toHaveBeenCalledWith(['2026-11-18']);
     });
 
     it('retries partial responses and detects newly appearing days on subsequent attempts', async () => {
         const oldFetchedAt = '2026-09-02T00:00:00.000Z';
         const { d, fetchMock, onHistoryChanged } = makeDeps([
             // Attempt 1: 2026-09-01 already stored (old), 2026-09-02 missing -> no change yet
-            () => jsonResponse({ version: 1, timeZone: 'UTC', status: 'partial', days: [dayRecord('2026-09-01', oldFetchedAt)] }),
+            () => jsonResponse({ version: 1, timeZone: 'UTC', status: 'partial', changedDays: [], days: [dayRecord('2026-09-01', oldFetchedAt)] }),
             // Attempt 2: 2026-09-02 filled -> changed!
             () => jsonResponse({
                 version: 1,
                 timeZone: 'UTC',
                 status: 'complete',
+                changedDays: ['2026-09-02'],
                 days: [dayRecord('2026-09-01', oldFetchedAt), dayRecord('2026-09-02', '2026-11-19T18:00:02.000Z')],
             }),
         ]);
         expect(await runDataSync(d, pastPeriod)).toBe(true);
         expect(fetchMock).toHaveBeenCalledTimes(2);
         expect(onHistoryChanged).toHaveBeenCalledTimes(1);
-        expect(onHistoryChanged).toHaveBeenCalledWith(['2026-09-02T06:00:00.000Z']);
+        expect(onHistoryChanged).toHaveBeenCalledWith(['2026-09-02']);
     });
 
     it('retries busy responses with backoff and stops after consecutive busy answers', async () => {
@@ -175,7 +189,13 @@ describe('runDataSync with POST /api/site/[id]/days', () => {
     it('respects 529 + Retry-After and retries after waiting', async () => {
         const { d, fetchMock, sleep, onHistoryChanged } = makeDeps([
             () => jsonResponse({ code: 'TESLA_RATE_LIMITED' }, 529, { 'Retry-After': '3' }),
-            () => jsonResponse({ version: 1, timeZone: 'UTC', status: 'complete', days: [dayRecord('2026-09-01', '2026-11-19T18:00:05.000Z')] }),
+            () => jsonResponse({
+                version: 1,
+                timeZone: 'UTC',
+                status: 'complete',
+                changedDays: ['2026-09-01'],
+                days: [dayRecord('2026-09-01', '2026-11-19T18:00:05.000Z')],
+            }),
         ]);
         expect(await runDataSync(d, pastPeriod)).toBe(true);
         expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -214,7 +234,13 @@ describe('runDataSync with POST /api/site/[id]/days', () => {
         const { d, fetchMock } = makeDeps(Array.from({ length: MAX_SYNC_ATTEMPTS + 3 }, () =>
             () => {
                 const day = `2026-09-${String(idx++).padStart(2, '0')}`;
-                return jsonResponse({ version: 1, timeZone: 'UTC', status: 'partial', days: [dayRecord(day, '2026-11-19T18:00:01.000Z')] });
+                return jsonResponse({
+                    version: 1,
+                    timeZone: 'UTC',
+                    status: 'partial',
+                    changedDays: [day],
+                    days: [dayRecord(day, '2026-11-19T18:00:01.000Z')],
+                });
             }));
         expect(await runDataSync(d, pastPeriod)).toBe(false);
         expect(fetchMock).toHaveBeenCalledTimes(MAX_SYNC_ATTEMPTS);
@@ -254,24 +280,24 @@ describe('runSyncStep', () => {
 });
 
 describe('refreshTodayViaLiveData', () => {
-    it('calls default /api/site-live-data (not view=card) and notifies only when energyTimestamp moves', async () => {
+    it('calls /api/site-live-data?view=mobile and notifies when energyDataThrough moves or historyRefresh is changed', async () => {
         const lastTs = { current: null as string | null };
         const { d, fetchMock, onHistoryChanged } = makeDeps([
-            () => jsonResponse({ sourceTimestamps: { energyTimestamp: '2026-11-19T17:55:00.000Z' } }),
-            () => jsonResponse({ sourceTimestamps: { energyTimestamp: '2026-11-19T17:55:00.000Z' } }),
-            () => jsonResponse({ sourceTimestamps: { energyTimestamp: '2026-11-19T18:55:00.000Z' } }),
+            () => jsonResponse({ sources: { energyDataThrough: '2026-11-19T17:55:00.000Z' }, historyRefresh: { status: 'current' } }),
+            () => jsonResponse({ sources: { energyDataThrough: '2026-11-19T17:55:00.000Z' }, historyRefresh: { status: 'current' } }),
+            () => jsonResponse({ sources: { energyDataThrough: '2026-11-19T18:55:00.000Z' }, historyRefresh: { status: 'changed' } }),
         ]);
 
         expect(await refreshTodayViaLiveData(d, lastTs)).toBe(true);
-        expect(fetchMock).toHaveBeenNthCalledWith(1, '/api/site-live-data?siteId=s1', expect.anything());
+        expect(fetchMock).toHaveBeenNthCalledWith(1, '/api/site-live-data?siteId=s1&view=mobile', expect.anything());
         expect(onHistoryChanged).toHaveBeenCalledTimes(1);
         expect(onHistoryChanged).toHaveBeenCalledWith(['2026-11-19']);
 
-        // Unchanged timestamp -> no notification
+        // Unchanged timestamp & current status -> no notification
         expect(await refreshTodayViaLiveData(d, lastTs)).toBe(false);
         expect(onHistoryChanged).toHaveBeenCalledTimes(1);
 
-        // Moved timestamp -> notifies again
+        // Moved timestamp / changed status -> notifies again
         expect(await refreshTodayViaLiveData(d, lastTs)).toBe(true);
         expect(onHistoryChanged).toHaveBeenCalledTimes(2);
     });

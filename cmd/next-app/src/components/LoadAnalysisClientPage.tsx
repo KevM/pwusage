@@ -9,7 +9,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import { todayDateStrInTimeZone } from '@/lib/format-utils';
 import { useDeferredCommit } from '@/lib/use-deferred-commit';
-import { HISTORY_CHANGED_EVENT, changedDaysTouchDate, type HistoryChangedDetail } from '@/lib/data-sync-client';
+import { HISTORY_CHANGED_EVENT, addDaysYmd, changedDaysTouchDate, type HistoryChangedDetail } from '@/lib/data-sync-client';
 import { energyToAveragePower } from '@/lib/energy-utils';
 import type { DayEnergyTotals, DayRecordJson } from '@/lib/day-records';
 
@@ -63,6 +63,111 @@ function mapDayRecordToPowerPoints(day: DayRecordJson | undefined): HistoryPower
     return points;
 }
 
+function roundTenths(value: number): number {
+    return Math.round(value * 10) / 10;
+}
+
+function browserDayBoundsMs(date: string): { startMs: number; endMs: number } | null {
+    const parts = date.split('-').map(Number);
+    if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+    const [y, m, d] = parts;
+    return {
+        startMs: new Date(y, m - 1, d, 0, 0, 0, 0).getTime(),
+        endMs: new Date(y, m - 1, d + 1, 0, 0, 0, 0).getTime(),
+    };
+}
+
+function mapDaysToHistoryView(
+    days: DayRecordJson[],
+    date: string,
+    displayMode: 'SITE' | 'BROWSER',
+): { points: HistoryPowerPoint[]; status: DayRecordJson['status'] | null; totals: DayEnergyTotals | null } {
+    if (displayMode === 'SITE') {
+        const day = days.find(d => d.day === date) ?? days[0];
+        return {
+            points: mapDayRecordToPowerPoints(day),
+            status: day?.status ?? null,
+            totals: day?.totals ?? null,
+        };
+    }
+
+    const bounds = browserDayBoundsMs(date);
+    if (!bounds) {
+        return { points: [], status: null, totals: null };
+    }
+
+    const points: HistoryPowerPoint[] = [];
+    let solarWh = 0;
+    let loadWh = 0;
+    let importWh = 0;
+    let exportWh = 0;
+    let chargeWh = 0;
+    let dischargeWh = 0;
+
+    for (const day of days) {
+        const startMs = Date.parse(day.dayStart);
+        if (!Number.isFinite(startMs)) continue;
+        const loadArr = day.loadWh ?? [];
+        const solarArr = day.solarWh ?? [];
+        const gridArr = day.gridWh ?? [];
+        const batteryArr = day.batteryWh ?? [];
+        const socArr = day.batterySoc ?? [];
+        const slotCount = Math.max(loadArr.length, solarArr.length, gridArr.length, batteryArr.length);
+
+        for (let i = 0; i < slotCount; i++) {
+            const slotMs = startMs + i * SLOT_MS;
+            if (slotMs < bounds.startMs || slotMs >= bounds.endMs) continue;
+            const load = loadArr[i] ?? null;
+            const solar = solarArr[i] ?? null;
+            const grid = gridArr[i] ?? null;
+            const battery = batteryArr[i] ?? null;
+            if (load === null && solar === null && grid === null && battery === null) continue;
+            points.push({
+                timestamp: new Date(slotMs).toISOString(),
+                powerWatts: energyToAveragePower(load ?? 0, 5),
+                solarWatts: energyToAveragePower(solar ?? 0, 5),
+                gridWatts: energyToAveragePower(grid ?? 0, 5),
+                batteryWatts: energyToAveragePower(battery ?? 0, 5),
+                batterySoc: socArr[i] ?? null,
+            });
+            solarWh += solar ?? 0;
+            loadWh += load ?? 0;
+            if (grid !== null) {
+                if (grid >= 0) importWh += grid;
+                else exportWh += -grid;
+            }
+            if (battery !== null) {
+                if (battery >= 0) chargeWh += battery;
+                else dischargeWh += -battery;
+            }
+        }
+    }
+
+    points.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+
+    const centerDay = days.find(d => d.day === date) ?? days[0];
+    const hasGapped = days.some(d => d.status === 'gapped');
+    const status: DayRecordJson['status'] | null = hasGapped ? 'gapped' : (centerDay?.status ?? null);
+    const totals: DayEnergyTotals | null = points.length > 0
+        ? {
+            solarWh: roundTenths(solarWh),
+            loadWh: roundTenths(loadWh),
+            importWh: roundTenths(importWh),
+            exportWh: roundTenths(exportWh),
+            chargeWh: roundTenths(chargeWh),
+            dischargeWh: roundTenths(dischargeWh),
+        }
+        : (centerDay?.totals ?? null);
+
+    return { points, status, totals };
+}
+
+function buildDaysUrl(siteId: string, date: string, displayMode: 'SITE' | 'BROWSER'): string {
+    const from = displayMode === 'BROWSER' ? addDaysYmd(date, -1) : date;
+    const to = displayMode === 'BROWSER' ? addDaysYmd(date, 1) : date;
+    return `/api/site/${encodeURIComponent(siteId)}/days?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+}
+
 function emptyMessageForStatus(status: DayRecordJson['status'] | null): string {
     switch (status) {
         case 'empty':
@@ -110,7 +215,7 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
     const [data, setData] = useState<HistoryPowerPoint[]>([]);
     const [dayStatus, setDayStatus] = useState<DayRecordJson['status'] | null>(null);
     const [totals, setTotals] = useState<DayEnergyTotals | null>(null);
-    const requestKey = `${siteId}|${date}`;
+    const requestKey = `${siteId}|${date}|${displayMode}`;
     const loading = loadedKey !== requestKey;
 
     const displayDateStr = React.useMemo(() => {
@@ -145,25 +250,25 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
         if (!siteId) return;
         if (showLoading) setLoadedKey(null);
         try {
-            const url = `/api/site/${encodeURIComponent(siteId)}/days?from=${encodeURIComponent(date)}&to=${encodeURIComponent(date)}`;
+            const url = buildDaysUrl(siteId, date, displayMode);
             const res = await fetch(url);
             if (!res.ok) throw new Error('Failed to fetch day records');
             const json = await res.json() as SiteDaysResponse;
-            const day = json.days?.[0];
-            setData(mapDayRecordToPowerPoints(day));
-            setDayStatus(day?.status ?? null);
-            setTotals(day?.totals ?? null);
+            const view = mapDaysToHistoryView(json.days ?? [], date, displayMode);
+            setData(view.points);
+            setDayStatus(view.status);
+            setTotals(view.totals);
         } catch (err) {
             console.error(err);
         } finally {
-            setLoadedKey(`${siteId}|${date}`);
+            setLoadedKey(`${siteId}|${date}|${displayMode}`);
         }
-    }, [siteId, date]);
+    }, [siteId, date, displayMode]);
 
     useEffect(() => {
         if (!siteId) return;
         let cancelled = false;
-        const url = `/api/site/${encodeURIComponent(siteId)}/days?from=${encodeURIComponent(date)}&to=${encodeURIComponent(date)}`;
+        const url = buildDaysUrl(siteId, date, displayMode);
         fetch(url)
             .then((res) => {
                 if (!res.ok) throw new Error('Failed to fetch day records');
@@ -171,21 +276,21 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
             })
             .then((json) => {
                 if (cancelled) return;
-                const day = json.days?.[0];
-                setData(mapDayRecordToPowerPoints(day));
-                setDayStatus(day?.status ?? null);
-                setTotals(day?.totals ?? null);
-                setLoadedKey(`${siteId}|${date}`);
+                const view = mapDaysToHistoryView(json.days ?? [], date, displayMode);
+                setData(view.points);
+                setDayStatus(view.status);
+                setTotals(view.totals);
+                setLoadedKey(`${siteId}|${date}|${displayMode}`);
             })
             .catch((err) => {
                 if (cancelled) return;
                 console.error(err);
-                setLoadedKey(`${siteId}|${date}`);
+                setLoadedKey(`${siteId}|${date}|${displayMode}`);
             });
         return () => {
             cancelled = true;
         };
-    }, [siteId, date]);
+    }, [siteId, date, displayMode]);
 
     // The page's sync imported days near this one: re-read the chart. History
     // fetches on the client, so a server refresh alone would not update it.

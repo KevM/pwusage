@@ -63,21 +63,26 @@ export function DataSyncer({ siteId, siteTimezone, start, end, viewDate }: DataS
             },
         };
 
-        const fullKey = `${siteId}|${siteTimezone ?? ''}|${startDate.toISOString()}|${endDate.toISOString()}|${hotZone(currentViewDate, new Date()).center.toDateString()}`;
+        const now = new Date();
+        const targetDate = currentViewDate || now;
+        const isToday = targetDate.toDateString() === now.toDateString();
+        const rangeIncludesToday = isToday || endDate.getTime() >= new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+
+        const fullKey = `${siteId}|${siteTimezone ?? ''}|${startDate.toISOString()}|${endDate.toISOString()}|${hotZone(currentViewDate, now).center.toDateString()}`;
         if (lastSyncKey !== fullKey) {
             runDataSync(deps, { start: startDate, end: endDate, viewDate: currentViewDate }).then(fullCompleted => {
                 if (!signal.aborted && fullCompleted) setLastSyncKey(fullKey);
             });
+            if (rangeIncludesToday) {
+                void refreshTodayViaLiveData(deps, lastTodayTimestamp.current);
+            }
         }
 
         // Auto-refresh for current day via lightweight live-data poll
         let intervalId: ReturnType<typeof setInterval> | undefined;
-        const targetDate = currentViewDate || new Date();
-        const isToday = targetDate.toDateString() === new Date().toDateString();
-
         if (isToday) {
             intervalId = setInterval(() => {
-                refreshTodayViaLiveData(deps, lastTodayTimestamp.current);
+                void refreshTodayViaLiveData(deps, lastTodayTimestamp.current);
             }, 60 * 60 * 1000); // 1 hour
         }
 
