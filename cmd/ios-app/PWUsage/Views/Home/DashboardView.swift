@@ -212,6 +212,28 @@ struct DashboardView: View {
                     homeKwh: live.today.homeKwh, solarKwh: live.today.solarKwh,
                     gridNetKwh: live.today.gridNetKwh, batteryNetKwh: live.today.batteryNetKwh
                 ))
+                todayChartPreview
+            }
+        }
+    }
+
+    /// Solar and usage so far today, under the tiles; opens the day screen. Only once readings exist.
+    @ViewBuilder private var todayChartPreview: some View {
+        if let day = coordinator.todayFlowDay, let timeZone = TimeZone(identifier: siteTimeZone) {
+            let model = DayChartModel(
+                day: day, forecast: coordinator.solarForecastPublication?.intervals ?? [],
+                now: coordinator.now(), timeZone: timeZone
+            )
+            if model.hasReadings {
+                NavigationLink {
+                    DayEnergyView(coordinator: coordinator)
+                } label: {
+                    DayEnergyChart(model: model, timeZone: timeZone, compact: true)
+                        .padding(.top, 12)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens today's chart")
+                .accessibilityIdentifier("home.today.chart")
             }
         }
     }

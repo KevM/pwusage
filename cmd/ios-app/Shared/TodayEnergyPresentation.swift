@@ -44,12 +44,12 @@ enum TodayEnergyPresentation {
 
     static func tiles(homeKwh: Double, solarKwh: Double, gridNetKwh: Double, batteryNetKwh: Double,
                       compact: Bool = false, showsStateOfCharge: Bool = false,
-                      stateOfCharge: Double? = nil) -> [MetricTile] {
+                      stateOfCharge: Double? = nil, homeTitle: String = "Home") -> [MetricTile] {
         let chargeDescription = showsStateOfCharge
             ? stateOfCharge.map { "Battery charge \(Int($0.rounded())) percent" } ?? "Battery charge unknown"
             : nil
         return [
-            MetricTile(title: "Home", value: energy(homeKwh), symbol: "house.fill",
+            MetricTile(title: homeTitle, value: energy(homeKwh), symbol: "house.fill",
                        tint: TodayEnergyMetric.home.tint, compact: compact),
             MetricTile(title: "Solar", value: energy(solarKwh), symbol: "sun.max.fill",
                        tint: TodayEnergyMetric.solar.tint, compact: compact),
