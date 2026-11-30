@@ -20,13 +20,43 @@ extension DashboardCoordinator {
         let days = try? await history.flowDays(scope: scope, from: midnight, to: midnight)
         guard generation == siteGeneration, !Task.isCancelled else { return }
         todayFlowDay = days?.first { $0.day == today }
+        // The chart's rate bands need the plan; the saved copy is on disk even before the Bill tab opens.
+        if savingsTimeline == nil, let saved = await savedTimeline(for: scope)?.timeline,
+           generation == siteGeneration, savingsTimeline == nil {
+            savingsTimeline = saved
+        }
+    }
+
+    /// Splits today into rate periods from the rate plan. Runs when the day or the plan changes, not
+    /// on every render, since it resolves the plan for each 5-minute slot.
+    func updateTodayRateBands() {
+        guard let day = todayFlowDay, let timeZone = flowDayTimeZone,
+              let timeline = savingsTimeline, let resolver = RatePeriodResolver(timeline: timeline) else {
+            if !todayRateBands.isEmpty { todayRateBands = [] }
+            return
+        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let dayEnd = calendar.date(byAdding: .day, value: 1, to: day.dayStart) ?? day.dayStart.addingTimeInterval(86400)
+        let bands = DayChartRateBands.bands(from: day.dayStart, to: dayEnd) {
+            resolver.scheduleMatch(at: $0)?.window.touName
+        }
+        if bands != todayRateBands { todayRateBands = bands }
     }
 
     /// The day screen opened: show what the phone holds now, then catch up with the server if behind.
     func dayScreenAppeared() async {
         await refreshTodayFlowDay()
+        loadTodayForecastIfMissing()
         guard let response = bill.response else { return }
         await syncSavingsFlows(for: response, generation: siteGeneration)
+    }
+
+    /// The day charts draw the published solar forecast, which otherwise only loads when Bill or
+    /// Smart Shift appears. Loads it once when missing; the provider caches keep repeat loads cheap.
+    func loadTodayForecastIfMissing() {
+        guard solarForecastPublication == nil, !forecastOperationPending else { return }
+        Task { await loadTimingDetailAppeared(surface: nil) }
     }
 
     /// The published day is yesterday's (or older): the site-local date rolled over while the app ran.

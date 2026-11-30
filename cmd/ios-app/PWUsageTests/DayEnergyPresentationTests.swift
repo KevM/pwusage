@@ -27,21 +27,54 @@ struct DayEnergyPresentationTests {
     }
 
     /// The readout in a fixed locale, with the narrow no-break space before AM/PM made a plain space.
-    private func readout(_ point: DayChartPoint) -> String {
-        DayEnergyPresentation.readout(point: point, timeZone: timeZone, locale: Locale(identifier: "en_US"))
-            .replacingOccurrences(of: "\u{202F}", with: " ")
+    private func readout(_ point: DayChartPoint?, at time: Date? = nil, forecastKw: Double? = nil)
+        -> DayEnergyPresentation.Readout {
+        let selection = DayChartSelection(
+            time: point?.time ?? time ?? .distantPast, point: point, forecastKw: forecastKw
+        )
+        let readout = DayEnergyPresentation.readout(
+            selection: selection, timeZone: timeZone, locale: Locale(identifier: "en_US")
+        )
+        return .init(
+            time: readout.time.replacingOccurrences(of: "\u{202F}", with: " "),
+            values: readout.values, forecast: readout.forecast
+        )
     }
 
-    @Test func readoutListsEverySeries() throws {
+    @Test func readoutListsEverySeriesWithTileArrows() throws {
         let point = try #require(point(slot: 121, solar: 3, load: 2, grid: -0.5, battery: 0.4))
-        #expect(readout(point)
-            == "10:05 AM · Solar 3.0 kW · Home 2.0 kW · Grid −0.5 kW · Battery 0.4 kW")
+        let readout = readout(point)
+        #expect(readout.time == "10:05 AM")
+        // Like the tiles: ↓ grid import or battery discharge, ↑ export or charge (stored battery is + charge).
+        #expect(readout.values.map(\.series) == [.solar, .usage, .grid, .battery])
+        #expect(readout.values.map(\.text) == ["3.0 kW", "2.0 kW", "↑ 0.5 kW", "↑ 0.4 kW"])
+    }
+
+    @Test func readoutArrowsImportAndDischargeDown() throws {
+        let point = try #require(point(slot: 121, solar: 0, load: 4, grid: 1.5, battery: -2.5))
+        #expect(readout(point).values.map(\.text) == ["0.0 kW", "4.0 kW", "↓ 1.5 kW", "↓ 2.5 kW"])
+    }
+
+    @Test func readoutAddsTheForecastOverReadings() throws {
+        let point = try #require(point(slot: 121, solar: 3, load: 2, grid: 0, battery: 0))
+        let readout = readout(point, forecastKw: 2.5)
+        #expect(readout.values.count == 4)
+        #expect(readout.forecast == "2.5 kW")
+    }
+
+    @Test func readoutPastNowShowsOnlyTheForecast() throws {
+        let point = try #require(point(slot: 156, solar: 1, load: 1, grid: 0, battery: 0))
+        let readout = readout(nil, at: point.time, forecastKw: 3)
+        #expect(readout.time == "1:00 PM")
+        #expect(readout.values.isEmpty)
+        #expect(readout.forecast == "3.0 kW")
     }
 
     @Test func readoutShowsMissingValuesAsDash() throws {
         let point = try #require(point(slot: 156, solar: nil, load: 1.5, grid: nil, battery: nil))
-        #expect(readout(point)
-            == "1:00 PM · Solar — · Home 1.5 kW · Grid — · Battery —")
+        let readout = readout(point)
+        #expect(readout.time == "1:00 PM")
+        #expect(readout.values.map(\.text) == ["—", "1.5 kW", "—", "—"])
     }
 
     @Test func accessibilitySummaryNamesTodaysTotals() {

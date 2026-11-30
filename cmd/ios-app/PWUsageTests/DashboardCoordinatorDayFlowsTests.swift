@@ -160,4 +160,25 @@ struct DashboardCoordinatorDayFlowsTests {
 
         try await eventually { fixture.coordinator.todayFlowDay?.day == "2027-01-15" }
     }
+
+    @Test("Today's rate bands come from the rate plan, recomputed when the plan arrives")
+    func rateBands() async throws {
+        let fixture = Fixture()
+        let scope = SolarForecastSiteScope(accountScopeID: "account", siteID: "site-a")
+        try await fixture.history.merge(
+            Self.fill([Self.day("2027-01-15", start: Self.midnight)]), scope: scope
+        )
+        fixture.coordinator.bill.response = try Self.bill(siteID: "site-a")
+        await fixture.coordinator.refreshTodayFlowDay()
+        #expect(fixture.coordinator.todayRateBands.isEmpty, "No rate plan yet")
+
+        fixture.coordinator.savingsTimeline = try MobileContractDecoder.make().decode(
+            SiteTariffsTimelineResponse.self, from: Data(TariffTimelineFixture.json.utf8)
+        )
+
+        let bands = fixture.coordinator.todayRateBands
+        #expect(bands.contains { $0.period == .onPeak })
+        #expect(bands.first?.start == Self.midnight)
+        #expect(bands.last?.end == Self.midnight.addingTimeInterval(86400))
+    }
 }

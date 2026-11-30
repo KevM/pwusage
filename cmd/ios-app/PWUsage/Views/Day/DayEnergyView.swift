@@ -26,7 +26,9 @@ struct DayEnergyView: View {
             VStack(alignment: .leading, spacing: 16) {
                 dateHeader
                 if let model, model.hasReadings {
-                    StatusCard { DayEnergyChart(model: model, timeZone: timeZone) }
+                    StatusCard {
+                        DayEnergyChart(model: model, timeZone: timeZone, rateBands: coordinator.todayRateBands)
+                    }
                     totals(model.totals)
                 } else {
                     EmptyCard(symbol: "chart.xyaxis.line", title: "No energy data yet",

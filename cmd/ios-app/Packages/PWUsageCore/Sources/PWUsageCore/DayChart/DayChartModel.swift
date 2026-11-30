@@ -17,6 +17,21 @@ public struct DayChartForecastPoint: Equatable, Sendable {
     public let powerKw: Double
 }
 
+/// What a drag over the chart picks: the snapped slot time, its readings when the slot has any, and
+/// the solar forecast at that time when one covers it.
+public struct DayChartSelection: Equatable, Sendable {
+    public let time: Date
+    /// Nil past the last reading, where only the forecast exists.
+    public let point: DayChartPoint?
+    public let forecastKw: Double?
+
+    public init(time: Date, point: DayChartPoint?, forecastKw: Double?) {
+        self.time = time
+        self.point = point
+        self.forecastKw = forecastKw
+    }
+}
+
 /// The presentation model behind the day energy chart. Pure: the views render it, nothing here
 /// fetches or formats text.
 public struct DayChartModel: Equatable, Sendable {
@@ -33,6 +48,8 @@ public struct DayChartModel: Equatable, Sendable {
     public let now: Date?
     public let yDomain: ClosedRange<Double>
     public let totals: DayEnergyTotals
+    /// The forecast intervals behind `forecast`, clipped to the day, for looking up a selected time.
+    private let forecastIntervals: [SolarForecastInterval]
 
     public var hasReadings: Bool { !points.isEmpty }
 
@@ -48,6 +65,9 @@ public struct DayChartModel: Equatable, Sendable {
         let axisEnd = isToday
             ? Self.todayAxisEnd(now: now, intervals: intervals, dayStart: dayStart, dayEnd: dayEnd)
             : dayEnd
+        let forecastIntervals = isToday
+            ? intervals.filter { $0.periodStart < min(dayEnd, axisEnd) && $0.periodEnd > dayStart }
+            : []
         let forecast = isToday
             ? Self.forecast(intervals, dayStart: dayStart, dayEnd: dayEnd).filter { $0.time <= axisEnd }
             : []
@@ -55,6 +75,7 @@ public struct DayChartModel: Equatable, Sendable {
         self.dayStart = dayStart
         self.points = points
         self.forecast = forecast
+        self.forecastIntervals = forecastIntervals
         self.now = isToday ? now : nil
         self.totals = DayEnergyTotals.sum(day)
         self.axisEnd = axisEnd
@@ -66,6 +87,20 @@ public struct DayChartModel: Equatable, Sendable {
         let slot = Int((time.timeIntervalSince(dayStart) / Self.slotSeconds + 0.5).rounded(.down))
         guard points.indices.contains(slot) else { return nil }
         return points[slot]
+    }
+
+    /// The selection for a drag at `time`, snapped to the nearest slot and clamped to the axis, so a
+    /// drag past now still reads the forecast.
+    public func selection(at time: Date) -> DayChartSelection {
+        let clamped = min(max(time, dayStart), axisEnd)
+        let slot = Int((clamped.timeIntervalSince(dayStart) / Self.slotSeconds + 0.5).rounded(.down))
+        let snapped = min(dayStart.addingTimeInterval(Double(slot) * Self.slotSeconds), axisEnd)
+        let forecastKw = forecastIntervals
+            .last { $0.periodStart <= snapped && snapped < $0.periodEnd }?
+            .powerKw
+        return DayChartSelection(
+            time: snapped, point: points.indices.contains(slot) ? points[slot] : nil, forecastKw: forecastKw
+        )
     }
 
     private static func points(_ day: EnergyFlowDay, slotCount: Int, dayStart: Date) -> [DayChartPoint] {

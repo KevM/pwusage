@@ -39,13 +39,15 @@ struct DayEnergyChart: View {
     let model: DayChartModel
     let timeZone: TimeZone
     var compact = false
+    /// Rate periods shaded behind the lines, with their names. The Home preview leaves them out.
+    var rateBands: [DayChartRateBand] = []
     @State private var selectedTime: Date?
 
     private var series: [DayChartSeries] { compact ? [.solar, .usage] : DayChartSeries.allCases }
 
-    private var selectedPoint: DayChartPoint? {
+    private var selection: DayChartSelection? {
         guard !compact, let selectedTime else { return nil }
-        return model.point(nearest: selectedTime)
+        return model.selection(at: selectedTime)
     }
 
     /// The preview draws solar, usage and forecast only, so grid and battery swings must not stretch its scale.
@@ -77,18 +79,49 @@ struct DayEnergyChart: View {
     }
 
     @ViewBuilder private var header: some View {
-        if let selectedPoint {
-            Text(DayEnergyPresentation.readout(point: selectedPoint, timeZone: timeZone))
-                .font(.footnote.monospacedDigit())
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(minHeight: 34, alignment: .topLeading)
-        } else {
-            // No legend: the tiles below carry the series colors. Only the forecast has no tile.
-            Text(model.forecast.isEmpty ? "Drag to read values" : "Dotted line: solar forecast · Drag to read values")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(minHeight: 34, alignment: .topLeading)
+        Group {
+            if let selection {
+                readout(DayEnergyPresentation.readout(selection: selection, timeZone: timeZone))
+            }
+        }
+        // Room for the readout even before a drag, so the chart doesn't jump when one starts.
+        .frame(maxWidth: .infinity, minHeight: 40, alignment: .topLeading)
+    }
+
+    private func readout(_ readout: DayEnergyPresentation.Readout) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 12) {
+                Text(readout.time).font(.caption.weight(.semibold))
+                if let forecast = readout.forecast {
+                    HStack(spacing: 4) {
+                        Circle().fill(DayChartSeries.solar.color.opacity(0.5)).frame(width: 6, height: 6)
+                        Text("Forecast").foregroundStyle(.secondary)
+                        Text(forecast)
+                    }
+                    .lineLimit(1)
+                    .fixedSize()
+                }
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { readoutValues(readout.values) }
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 2) {
+                    GridRow { readoutValues(Array(readout.values.prefix(2))) }
+                    GridRow { readoutValues(Array(readout.values.dropFirst(2))) }
+                }
+            }
+        }
+        .font(.caption.monospacedDigit())
+    }
+
+    private func readoutValues(_ values: [DayEnergyReadoutValue]) -> some View {
+        ForEach(values, id: \.series) { value in
+            HStack(spacing: 4) {
+                Circle().fill(value.series.color).frame(width: 6, height: 6)
+                Text(value.series.rawValue).foregroundStyle(.secondary)
+                Text(value.text)
+            }
+            .lineLimit(1)
+            .fixedSize()
         }
     }
 
@@ -120,6 +153,7 @@ struct DayEnergyChart: View {
 
     private var plot: some View {
         Chart {
+            if !compact { rateBandMarks }
             coveredArea
             seriesLines
             forecastLine
@@ -156,6 +190,40 @@ struct DayEnergyChart: View {
         }
     }
 
+    /// Bands clipped to the axis; a band narrower than an hour and a half drops its name.
+    private var visibleRateBands: [DayChartRateBand] {
+        rateBands.compactMap { band in
+            let start = max(band.start, model.dayStart)
+            let end = min(band.end, model.axisEnd)
+            return start < end ? DayChartRateBand(start: start, end: end, period: band.period) : nil
+        }
+    }
+
+    @ChartContentBuilder private var rateBandMarks: some ChartContent {
+        ForEach(visibleRateBands, id: \.start) { (band: DayChartRateBand) in
+            RectangleMark(xStart: .value("Start", band.start), xEnd: .value("End", band.end))
+                .foregroundStyle(Color.primary.opacity(Self.rateShade(band.period)))
+                .annotation(position: .overlay, alignment: .top, spacing: 2) {
+                    if band.end.timeIntervalSince(band.start) >= 5400 {
+                        Text(band.period.displayName)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .opacity(0.8)
+                    }
+                }
+        }
+    }
+
+    /// Pricier periods shade darker, so peak stands out and off-peak stays nearly clear.
+    private static func rateShade(_ period: TariffPeriodName) -> Double {
+        switch period {
+        case .onPeak: 0.08
+        case .partialPeak: 0.05
+        case .offPeak: 0.02
+        case .superOffPeak: 0
+        }
+    }
+
     @ChartContentBuilder private var coveredArea: some ChartContent {
         ForEach(runs(of: { $0.solarCoveredKw }), id: \.offset) { run in
             ForEach(run.element, id: \.time) { sample in
@@ -184,8 +252,8 @@ struct DayEnergyChart: View {
     }
 
     @ChartContentBuilder private var selectionRule: some ChartContent {
-        if let selectedPoint {
-            RuleMark(x: .value("Selected", selectedPoint.time))
+        if let selection {
+            RuleMark(x: .value("Selected", selection.time))
                 .foregroundStyle(.primary.opacity(0.5))
                 .lineStyle(StrokeStyle(lineWidth: 1))
         }
