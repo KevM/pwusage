@@ -83,6 +83,26 @@ How the chart fits into the iOS app, also chosen: **a small preview on Home that
 day screen**, rather than a full chart inline on Home. A chart small enough for Home is too short to
 read precisely, and past days need their own screen anyway.
 
+### Revision after approval (2026-11-29)
+
+While planning, it turned out that most of option 5 already exists:
+
+- **`GET /api/mobile/solar-history` is already a multi-day route for 5-minute readings.** Despite
+  its name, it returns all five series per day as nullable slot arrays (`lib/energy-flow-slots.ts`),
+  with `status` and `fetchedAt`. It reads stored day records only, never Tesla. It pages 92 days at a
+  time with `nextFrom`, and keeps clients current with a `changedSince` watermark.
+- **The phone already stores those readings.** `SolarHistoryStore` syncs them on the device for
+  Savings (current billing cycle, plus older days filled in the background). Each time Home loads,
+  it checks itself against the server's latest reading (`DashboardCoordinator+Savings.swift`).
+  `history.flowDays(scope:from:to:)` returns any stored day.
+
+So, as the owner agreed, this piece **moves that route to `/api/site/[id]/days` and adds what the
+design had on top**: per-day totals, `final`, `missing` days, no parameters meaning today, and an
+optional `to`. **Clients keep syncing with `changedSince`; there are no per-day revisions and no
+`have` parameter.** `fetchedAt` changes on every rewrite, including writes that only change the
+status, so it already does the revision's job. The iOS chart reads the phone's existing store, so it
+needs no new networking.
+
 ## Design
 
 ### Route: `GET /api/site/[id]/days`
@@ -90,131 +110,101 @@ read precisely, and past days need their own screen anyway.
 | Query | Meaning |
 | --- | --- |
 | *(none)* | Today, in the site's time zone. |
-| `from=YYYY-MM-DD` | That site-local day. |
-| `from=…&to=…` | Inclusive site-local range. At most **31 days**. A reversed or too-long range returns 400. |
-| `have=DATE:REV,DATE:REV` | Revisions the client already holds. Days whose revision still matches come back as `notModified` with no readings. |
+| `from=YYYY-MM-DD` | `from` through today. |
+| `from=…&to=…` | Inclusive site-local range. `to` is clamped to today. `to` before `from`, or `to` without `from`, returns 400. |
+| `changedSince=ISO-8601` | Only days whose `fetchedAt` is strictly later (unchanged from today's route). |
 
-Auth uses `verifySiteAccess`, the same `site_auth` cookie both apps already send. The route never
-calls Tesla. It reads only what's stored, so it's fast and costs nothing.
+- **Paging:** at most **92 days** per response, with `nextFrom` (the day after the last one returned)
+  when more remain in the range, otherwise `null`. This is the existing route's paging, and it
+  replaces the earlier 31-day cap.
+- A `from` after today returns no days, without reading anything.
+- **Auth:** `verifySiteAccess(id)`, 401 without access, 404 for an unknown site. The route never
+  calls Tesla. `Cache-Control: private, no-store, max-age=0`.
 
-Response, version 1:
+Response, the existing envelope (version 1) with richer days:
 
 ```jsonc
 {
-  "version": 1,
-  "siteId": "…",
-  "timeZone": "America/Chicago",
-  "intervalMinutes": 5,
+  "version": 1, "enabled": true, "timeZone": "America/Chicago", "nextFrom": null,
   "days": [
     {
-      "date": "2026-11-29",
-      "revision": "…",            // opaque; see "Revisions and finality"
-      "status": "open",           // open | complete | gapped | empty | missing | notModified
-      "final": false,             // true = the server will not rewrite this day on its own
-      "start": "2026-11-29T06:00:00Z",
-      "slots": 288,               // 276/300 on DST days
-      "series": {                 // one value per slot, Wh in that 5-minute interval; null = no reading
-        "solar":   [0, 0, …],
-        "load":    […],
-        "grid":    […],           // + import, − export
-        "battery": […],           // + discharge, − charge
-        "soc":     […]            // percent, may be null
-      },
-      "totals": {                 // from EnergyDaySummary, summed across rate periods
-        "solarWh": 0, "loadWh": 0,
-        "importWh": 0, "exportWh": 0,
-        "chargeWh": 0, "dischargeWh": 0
-      }
+      "day": "2026-11-29", "dayStart": "2026-11-29T06:00:00.000Z",
+      "status": "open",              // open | complete | gapped | empty | missing
+      "final": false,                // the server will not rewrite this day on its own
+      "fetchedAt": "…" | null,
+      "solarWh": [], "loadWh": [], "gridWh": [], "batteryWh": [], "batterySoc": [],  // slot arrays, null = no reading
+      "totals": { "solarWh": 0, "loadWh": 0, "importWh": 0, "exportWh": 0, "chargeWh": 0, "dischargeWh": 0 }
     }
   ]
 }
 ```
 
-- **Values are whole Wh per slot,** placed on a fixed 5-minute grid. Readings that don't land on a
-  slot boundary (archive axis `offsets`) go into the slot they fall in. An empty slot is `null`, so
-  gaps draw as breaks, not as zero.
-- **Sign conventions match the stored `EnergyData` columns.** The builder checks these against
-  `compact-energy.ts` and writes them into the contract file.
-- `notModified` days carry only `date`, `revision` and `status`.
-- `empty` days (nothing recorded, for example before utility permission to operate) carry
-  `revision`, `status` and `slots`, with no series.
-- `missing` days have no archive row at all: never fetched, a failed fetch, a future date, or today
-  before its first write. They carry `date`, `status` and `final: false` only. Rows whose stored
-  status is null are reported as `missing` too.
-
-#### Revisions and finality (builder-check calls, settled by Claude)
-
-- **The route's revision is `md5(stored revision : status : fetched_at)`, not the stored `revision`
-  alone.** Writes that only change the status (open → complete/gapped) keep the stored revision
-  (`compact-history-store.ts:478`), and `readMobileHistoryRevision` folds status in for the same
-  reason.
-- **`final` is decided on the server.** It's true for `complete`/`gapped` days, and for `empty` days
-  only once they're outside the gap-heal window (the same rule as `getSettledEmptyDays`). It's never
-  true for `open` or `missing`. Clients treat `final` days as settled and never treat `empty` as
-  settled on their own.
-- **When the phone checks again:** it sends `have` for every cached day in view, both when the day
-  screen opens and when the Home preview appears with a changed or absent live `historyRevision`. A
-  `have` check that finds nothing changed costs a few bytes per day, so this beats tying freshness to
-  `historyRevision`. That covers only the billing cycle plus 2 days, is sometimes left out, and also
-  changes with bill configuration. Later gap-heal rewrites of old days are picked up the next time
-  that day is viewed.
-- The route sets `Cache-Control: private, no-store`. Caching happens through `have`, not HTTP
-  caches.
+- **Series** are produced exactly as `flowSlots` does today: 276/288/300 slots, values rounded the same
+  way, and off-grid samples dropped. Signs follow the stored columns: grid + import / − export, and
+  battery + charge / − discharge (as `rollupDay` counts them).
+- **`totals`** are computed from the same decoded samples with `rollupDay`'s rules (import = Σ
+  max(grid, 0), export = Σ max(−grid, 0), charge = Σ max(battery, 0), discharge = Σ max(−battery, 0),
+  solar = Σ solar, load = Σ load). They equal the sum of the day's `EnergyDaySummary` rows without an
+  extra query, which is Claude's call. Totals are rounded to 0.1 Wh. `empty` days have zero totals.
+- **`final`**: true for `complete` and `gapped`, and for `empty` only when `getEmptyDays` marks it
+  settled. Never true for `open` or `missing`.
+- **`missing`** days (no stored record, or a record whose status is null) appear only when
+  `changedSince` is absent, one for each date in the returned window that has no record. They carry
+  `day`, `dayStart`, `status`, `final: false`, `fetchedAt: null` and no series or totals. With
+  `changedSince`, a date that's absent means unchanged.
+- The `POST` fill stays at `/api/mobile/solar-history` for now and returns the same day shape.
+  Moving it is part of a later piece.
 
 ### Server code
 
-- **`lib/day-records.ts`** (new, the shared function): `readDayRecords(siteId, timezone, fromDate,
-  toDate, have?)` loads the archive rows and summaries for the range through `CompactHistoryStore`
-  (including R2 payloads via the existing payload resolver), decodes them with `decodeDaySamples`,
-  and builds the response days. It's pure apart from the store, and fully unit-tested.
-- **`lib/day-records-contract.ts`** (new): the response types plus a builder. This is the TypeScript
-  half of the contract.
-- **`app/api/site/[id]/days/route.ts`** (new): parses the query, checks auth, calls
-  `readDayRecords`, and returns JSON, wrapped in `observeRoute` and `withRequestContext` like the
-  other routes.
-- **Web Today chart (inline if small, otherwise a follow-up PR; owner's call 2026-11-29):** `live/page.tsx` and `readLiveTodayHistory` get the chart's readings from
-  `readDayRecords` (today), not from `getBucketedEnergyData`. `TodayEnergyChart` takes the column
-  form and plots 5-minute readings. Billing and totals reads stay as they are in this piece.
+- **`lib/day-records.ts`** (new): the day serializer used by both handlers, plus totals, `final` and
+  missing-day logic. It's pure and unit-tested.
+- **`app/api/site/[id]/days/route.ts`** (new): the `GET` moved from `mobile/solar-history`, along
+  with its tests. `mobile/solar-history` keeps only `POST`.
+- **Web Today chart** (inline, since it's small): the live page already loads today's 5-minute rows
+  for billing (`readLiveTodayHistory` → `getRawEnergyData`, the same day-record reader the route
+  uses). The chart plots those rows, not the 15-minute `getBucketedEnergyData` read, which is then
+  removed. Billing and totals are unchanged.
 
 ### iOS
 
-- **`PWUsageCore/SharedModels/DayRecords.swift`** (new): `Decodable` mirror of the contract, with
-  validation (version, slot count matching the site-local day length, using `SiteLocalDays`, series
-  lengths equal to `slots`). Tests decode fixtures shared with the web tests.
-- **`PWUsageAPI.fetchDays(siteID:from:to:have:)`**.
-- **Day records cache** (app state): it keeps decoded days per site, keyed by date with their
-  revision, stored on disk with the same approach the app uses for solar history. It sends `have`
-  for any cached days, following *Revisions and finality*. A `have` check that finds nothing changed
-  re-downloads nothing, and the app adds no background polling.
-- **Home preview:** a short sparkline-style chart (solar and usage) in the Today card under the
-  tiles, with a chevron. Tapping it opens the day screen for today. The preview hides when there's no
-  data yet.
-- **Day screen** (`Views/Day/`), built with Swift Charts:
-  - Lines for solar, usage, grid and battery, using the same colors as the web energy colors.
-  - The part of usage that solar covered, shaded (min(solar, usage) per slot).
-  - The solar forecast as a dotted line from the on-device forecast (today only), with a "now" rule.
-  - Touch-and-drag readout: time plus kW for each series at that slot.
-  - The day's totals beneath the chart.
-  - A header showing the date, with ‹ › arrows *hidden in this piece* (the screen takes any date, so
-    turning on past days is the next piece).
-- Plotting converts Wh per 5 minutes to average kW (× 12), like the web.
-- The demo mode (`PWUsage/Demo`) gets fixture days so screenshots and previews work.
+- **Contract** (`MobileSolarHistoryDay` in `PWUsageCore`, kept under its current name in this piece):
+  adds `Status.missing`, `final`, and `totals: DayEnergyTotals?`. Series may be absent only on
+  `missing` days, and slot-count validation skips them.
+- **API:** `fetchSolarHistory` calls `/api/site/{id}/days` (same query). Fill is unchanged.
+- **Store:** sync never stores `missing` days, so backfill keeps retrying them, as it does now for
+  absent days.
+- **`DayEnergyTotals.sum(_ day: EnergyFlowDay)`** in `PWUsageCore` applies the server's totals rules
+  to stored slots. The chart shows these, because days stored before this change have no server
+  totals.
+- **Coordinator:** publishes today's `EnergyFlowDay` from the store. It refreshes after every flow
+  sync, on site change, and when the day screen opens (which also runs the existing "behind the
+  server?" sync check).
+- **Home preview:** a short chart (solar and usage) in the Today card under the tiles, with a
+  chevron. Tapping it pushes the day screen. It hides when today has no stored readings.
+- **Day screen** (`Views/Day/`, Swift Charts):
+  - Lines for solar, usage, grid and battery.
+  - Usage covered by solar shaded (min(solar, usage) per slot).
+  - The solar forecast dotted from `solarForecastPublication` (today only), with a "now" rule. The
+    axis runs to the later of now and the last forecast interval with power above 0, otherwise to now.
+  - Touch-and-drag readout.
+  - The day's totals.
+  - Previous/next arrows are built but hidden.
+- kW = Wh per 5 minutes × 12. Gaps (null) break the lines.
+- Demo mode gets a fixture day, so previews and screenshots work.
 
 ## Order of work (separate PRs)
 
-1. **This piece:** the days route, the shared function, and the iOS Home preview plus day screen for
-   today. The web Today chart moves onto it here if that stays small. Otherwise it's 1b.
-2. Past days on iOS: the ‹ › arrows and a date picker.
-3. Delete dead routes (`/api/dashboard-data`, `/api/import`) once their callers are confirmed as
-   zero.
-4. Move web History onto `days` (NILM dropped or optional). Fold `mobile/solar-history` into `days`.
+1. **This piece:** `/api/site/[id]/days` with totals, `final` and `missing`; the web Today chart at
+   5 minutes; the iOS Home preview and day screen for today.
+2. Past days on iOS: turn on the arrows and add a date picker (data is already on the phone).
+3. Delete dead routes (`/api/dashboard-data`, `/api/import`) once their callers are confirmed as zero.
+4. Move web History onto `days` (NILM dropped or optional). Move the fill `POST` beside `days`. Rename
+   `MobileSolarHistory*` and drop `enabled`.
 5. Split `site-live-data` and the remaining `mobile/*` routes into a few shared resources (live
    power, bill, Smart Shift), moving both apps together.
 
 ## Left to the builder
 
-- Exactly which `CompactHistoryStore` read to use, or whether to add a narrow `readDetailRange`.
-- Swift Charts styling details, the preview's height, and accessibility labels (follow existing
-  `BillOutlookChart` conventions).
-- Where the day records cache persists on disk.
-- Fixture format for the shared contract tests.
+- Swift Charts styling, the preview's height, and accessibility labels (follow `BillOutlookChart`).
+- Exact colors (match the web energy colors in spirit, use iOS theming).
