@@ -48,7 +48,11 @@ export async function readSolarSystemRows(
 }
 
 /** Builds the response body from rows already read (and possibly patched in memory). */
-export function composeSolarSystemBody(site: Pick<SiteWithTariffs, 'timezone'>, rows: SolarSystemRows): SolarSystemBody {
+export function composeSolarSystemBody(
+  site: Pick<SiteWithTariffs, 'timezone'>,
+  rows: SolarSystemRows,
+  now?: Date,
+): SolarSystemBody {
   const { onboarding, solarLayout, userRetryAfter, storedHistory } = rows;
   const presentation = buildSolarSystemPresentation({
     onboarding,
@@ -56,6 +60,7 @@ export function composeSolarSystemBody(site: Pick<SiteWithTariffs, 'timezone'>, 
     storedHistory,
     userRetryAfter,
     timeZone: site.timezone,
+    now,
   });
   return { onboarding, solarLayout, storedHistory, presentation };
 }

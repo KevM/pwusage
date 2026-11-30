@@ -4,7 +4,7 @@ import SwiftUI
 
 /// One sheet, three ways to set the home location: the current location once ("I'm at home
 /// now"), an address or ZIP code search, or a pin on a map. Each is rounded to about 1 km and
-/// saved on this device (and the iCloud layout sync) only.
+/// saved with the home, so everyone with access to it sees the same location.
 struct HomeLocationSheet: View {
     @ObservedObject var coordinator: DashboardCoordinator
     let onSaved: (SolarLocationShareResult) -> Void
@@ -80,7 +80,8 @@ struct HomeLocationSheet: View {
                     }
                 } footer: {
                     Text("Searches go to Apple to find matching places. Latitude and longitude are rounded to "
-                        + "two decimals (about 1 km) and saved on this device and in your iCloud. "
+                        + "two decimals (about 1 km) and saved with your home, so everyone with access to it "
+                        + "sees the same location. "
                         + "The app sends the rounded coordinates to Open-Meteo for forecasts and weather history.")
                 }
             }

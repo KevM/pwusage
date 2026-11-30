@@ -31,6 +31,8 @@ enum DemoSession {
         let defaults = UserDefaults(suiteName: suiteName) ?? .standard
         defaults.removePersistentDomain(forName: suiteName)
         defaults.set(AppTab.home.rawValue, forKey: PWUsageAppModel.selectedTabDefaultsKey)
+        // The demo's solar stores are keyed to this account, so the model must use it too.
+        defaults.set(accountScopeID, forKey: PWUsageAppModel.accountScopeDefaultsKey)
         let folder = folder(suiteName: suiteName).appendingPathComponent(UUID().uuidString, isDirectory: true)
         let cache = DashboardCache(fileURL: folder.appendingPathComponent("dashboard.json"))
         cache.storeSites([DemoFixtures.site])
@@ -43,7 +45,7 @@ enum DemoSession {
         )
         let runner = SolarLayoutDetectionRunner(history: solar.history, records: solar.records, api: api)
         let demoSolarHealth: SolarHealthModel? = isDemo
-            ? DemoSolarHealth.makeModel(records: solar.records, defaults: defaults, folder: folder)
+            ? DemoSolarHealth.makeModel(records: solar.setup, defaults: defaults, folder: folder)
             : nil
         demoSolarHealth?.activate(
             scope: SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: DemoFixtures.site.id))
@@ -57,7 +59,7 @@ enum DemoSession {
                     siteID: siteID, api: api, planningAPI: api,
                     accountScopeID: accountScopeID, timerInterval: timerInterval,
                     forecastService: forecastService,
-                    history: solar.history, records: solar.records,
+                    history: solar.history, records: solar.setup, solarSetup: solar.setup,
                     ratePlanTimelines: solar.ratePlanTimelines,
                     runner: runner
                     // The bill stays the demo's scripted one; flow history still syncs for savings.
@@ -68,6 +70,7 @@ enum DemoSession {
             liveActivities: nil,
             solarHistory: solar.history,
             solarRecords: solar.records,
+            solarSetup: solar.setup,
             solarRunner: runner,
             demoSolarHealth: demoSolarHealth,
             solarCloudSync: solar.cloudSync,
@@ -90,6 +93,8 @@ enum DemoSession {
     private struct Solar {
         let history: SolarHistoryStore
         let records: SolarLayoutRecordStore
+        /// The demo's server-shaped setup: seeded from the bundled fixture, with no API to reach.
+        let setup: ServerSolarLayoutRecords
         let cloudSync: SolarLayoutCloudSync
         let ratePlanTimelines: RatePlanTimelineStore
 
@@ -106,11 +111,20 @@ enum DemoSession {
             cloudSync = SolarLayoutCloudSync(
                 store: records, userDefaults: UserDefaults(suiteName: suiteName) ?? .standard,
                 stateURL: folder.appendingPathComponent("sync-engine-state.json"),
-                systemFieldsURL: folder.appendingPathComponent("system-fields.json"),
-                pendingScopesURL: folder.appendingPathComponent("pending-scopes.json"),
                 transport: nil
             )
             Self.seedDemoRecord(in: recordsDir)
+            setup = Self.makeSetup(folder: folder, suiteName: suiteName)
+        }
+
+        /// The bundled `solar-system` body for the sample home, edited in memory: no network.
+        private static func makeSetup(folder: URL, suiteName _: String) -> ServerSolarLayoutRecords {
+            let scope = SolarForecastSiteScope(
+                accountScopeID: DemoSession.accountScopeID, siteID: DemoFixtures.site.id)
+            let api = DemoSolarSetupAPI()
+            return DemoSolarSetup.records(
+                seed: DemoSolarSetupAPI.bundledData(), scope: scope,
+                directory: folder.appendingPathComponent("ServerSolarSystem"), api: api)
         }
 
         private static func seedDemoRecord(in directory: URL) {

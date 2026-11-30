@@ -12,12 +12,9 @@ struct SiteHistoryPresentationTests {
     private let home = SolarHomeLocation(latitude: 43.4, longitude: -87.9, source: .device)
 
     private func progress(
-        _ phase: SiteHistoryOnboardingProgress.Phase = .active, oldest: String = "2026-07-25"
-    ) -> SiteHistoryOnboardingProgress {
-        var progress = SiteHistoryOnboardingProgress(checkedUntil: "2026-11-02")
-        progress.oldestChecked = oldest
-        progress.phase = phase
-        return progress
+        _ phase: SiteHistoryStatus.Onboarding.Phase = .active
+    ) -> SiteHistoryStatus.Onboarding {
+        SiteHistoryStatus.Onboarding(phase: phase, nextAttemptAt: nil)
     }
 
     private static func days(_ count: Int) -> [String] {
@@ -47,13 +44,13 @@ struct SiteHistoryPresentationTests {
         + "main group facing south-southwest, tilted 22 degrees, medium confidence."
 
     private func present(
-        _ progress: SiteHistoryOnboardingProgress?, throttle: Date? = nil, result: DetectedSolarLayout? = nil,
+        _ progress: SiteHistoryStatus.Onboarding?, throttle: Date? = nil, result: DetectedSolarLayout? = nil,
         location: SolarHomeLocation? = nil, stored: Int = 96, clear: Int = 21, passed: Bool = true
     ) -> SiteHistoryPresentation {
         let days = Self.days(stored)
         return SiteHistoryPresentation(
             status: SiteHistoryStatus(
-                scope: scope, progress: progress, throttledUntil: throttle, result: result,
+                scope: scope, onboarding: progress, throttledUntil: throttle, result: result,
                 homeLocation: location ?? home, storedDays: days,
                 ledger: passed ? Self.ledger(days, clear: clear) : nil),
             now: now, timeZone: chicago)
@@ -90,7 +87,7 @@ struct SiteHistoryPresentationTests {
 
     @Test func withoutALocationItAsksForOne() {
         let missing = SiteHistoryPresentation(
-            status: SiteHistoryStatus(scope: scope, progress: progress(.finished(.locationNeeded)),
+            status: SiteHistoryStatus(scope: scope, onboarding: progress(.finished(.locationNeeded)),
                                       throttledUntil: nil, storedDays: Self.days(90)),
             now: now)
         #expect(missing.phase == .needsLocation)

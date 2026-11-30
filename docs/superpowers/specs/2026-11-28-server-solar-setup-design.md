@@ -234,6 +234,17 @@ Each PR: TDD on both sides, web lint/typecheck/test/build, iOS `lint.sh`, zero w
 domain table, `docs/plans/2026-11-02-history-onboarding-design.md` (mark the on-device job superseded)
 and `TODO.md` are updated in the same PRs.
 
+## Decisions made while building (b)
+
+- Install month/year are mapped with the device calendar: iOS has no site time zone, and the editor already normalizes with it.
+- `presentation.teslaRetryAfter` was added so iOS can say "Tesla is limiting requests". "Starts while pwusage is open" became "Starts soon" on both apps.
+- The cache lives in Application Support (excluded from backup), not the app group, because no extension reads it.
+- Until a site's upload is confirmed, readers fall back to the phone's local record when the server cache is empty.
+- The upload ledger marks a site only after the server's copy is kept locally; a 4xx is marked done and followed by a refresh.
+- CKSyncEngine still keeps its database subscription even with automatic sync off; nothing uploads, and PR (d) removes CloudKit.
+- Demo mode uses an in-memory offline solar setup API so demo saves keep working without network.
+- iOS test schemes pin language en / region US (the iOS 27.2 simulator defaults to en_001, which formats USD as "US$").
+
 ## Left to the builder
 
 - Exact Swift type names and file split within the budgets.

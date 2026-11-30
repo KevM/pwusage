@@ -17,11 +17,10 @@ struct SiteHistoryPresentationConfiguredTests {
     }
 
     private func presentation(hasManualLayout: Bool, found: Bool = true) -> SiteHistoryPresentation {
-        var progress = SiteHistoryOnboardingProgress(checkedUntil: "2026-11-02")
-        progress.phase = .finished(.layoutFound)
+        let onboarding = SiteHistoryStatus.Onboarding(phase: .finished(.layoutFound), nextAttemptAt: nil)
         return SiteHistoryPresentation(
             status: SiteHistoryStatus(
-                scope: scope, progress: progress, throttledUntil: nil, result: found ? detected : nil),
+                scope: scope, onboarding: onboarding, throttledUntil: nil, result: found ? detected : nil),
             now: now, hasManualLayout: hasManualLayout)
     }
 

@@ -4,13 +4,28 @@ Solar layout detection: sun position, clear-day selection, plane fitting and sha
 the site's layout record and its merge with another device's record, and the history onboarding
 checkpoint rules (`SiteHistoryCheckpoints`).
 
+`ServerSolarSystem.swift` holds the wire types for the server's solar setup body and its write
+response (`ServerSolarSystem`, `ServerSolarImport`), decoded with `MobileContractDecoder.make()`.
+
+`SolarSetupUpload.swift` is the body the phone sends once to `POST …/solar-layout/import`
+(`SolarSetupUpload(record:calendar:)`). It leaves out an estimated location, a cleared manual layout
+and a result without a result location, and encodes with `SolarSetupUpload.makeEncoder()` (ISO 8601
+with fractional seconds). Nothing else is filtered on the phone; the server decides what to keep.
+
+`ServerSolarLayoutMapping.swift` maps the server row to `SolarLayoutRecord` and the manual layout
+both ways (`ManualSolarLayout(server:siteID:calendar:)`, `ServerManualLayout(_:calendar:)`). Server
+rows without an id get a deterministic UUID (SHA-256 of site, position and content); outgoing ids
+are lowercased. `ManualSolarLayout.serverLimitIssue` mirrors `validateManualSolarLayout`.
+
 The record also selects the layout for forecasting, preferring saved manual geometry when present.
 
 **App side**
 
-- `PWUsage/State/Solar/`: the record store, detection runner, CloudKit sync and serializer, history
-  store, and `SiteHistoryOnboarding` (which reads stored progress and forwards to
-  `SiteHistoryCheckpoints`).
+- The server owns each site's solar setup. `PWUsage/State/Solar/` holds `ServerSolarLayoutRecords`
+  and its cache (reads and writes through the routes), `SolarSetupUploadLedger` and
+  `SolarSetupMigration` (the one-time upload of the phone's own record), `SolarSetupProgressModel`
+  (server-driven onboarding status), and the legacy record store, detection runner, CloudKit sync and
+  history store that (c) and (d) remove. See the iOS README's "Solar setup cache".
 - `PWUsage/State/Home/DashboardCoordinator+SolarLayout.swift` and `PWUsage/Views/Solar/`.
 
 **Tests:** `Tests/PWUsageCoreTests/SolarLayout/`, with fixtures in `Fixtures/SolarLayout/` (year

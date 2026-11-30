@@ -40,4 +40,29 @@ extension PWUsageApplicationAPI {
     func send(_ request: SiteJobRequest, siteID: String) async throws -> SiteJobsResult {
         throw PWUsageAPIError.invalidResponse
     }
+
+    /// Fakes that predate server-side solar setup have no server to read or write it.
+    func fetchSolarSystem(siteID: String, etag: String?, acknowledgingReveal: Bool) async throws -> SolarSystemFetch {
+        throw PWUsageAPIError.invalidResponse
+    }
+
+    func saveLocation(_ location: SolarHomeLocation, siteID: String) async throws -> SolarSystemFetch {
+        throw PWUsageAPIError.invalidResponse
+    }
+
+    func clearLocation(siteID: String) async throws -> SolarSystemFetch { throw PWUsageAPIError.invalidResponse }
+
+    func saveManualLayout(_ layout: ServerManualLayout, siteID: String) async throws -> SolarSystemFetch {
+        throw PWUsageAPIError.invalidResponse
+    }
+
+    func clearManualLayout(siteID: String) async throws -> SolarSystemFetch { throw PWUsageAPIError.invalidResponse }
+
+    func importSolarSetup(
+        _ upload: SolarSetupUpload, siteID: String
+    ) async throws -> SolarSetupImport { throw PWUsageAPIError.invalidResponse }
+
+    func nudgeOnboarding(siteID: String) async throws -> SolarSetupNudge { .accepted }
+
+    func restartOnboarding(siteID: String) async throws -> SolarSystemFetch { throw PWUsageAPIError.invalidResponse }
 }

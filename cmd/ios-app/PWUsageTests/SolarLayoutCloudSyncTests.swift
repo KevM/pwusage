@@ -75,25 +75,6 @@ struct SolarLayoutCloudSyncTests {
         #expect(parsed.record.location == locA)
     }
 
-    @Test("Offline record changes are persisted, retained across restarts, and cleared by sign-out")
-    @MainActor
-    func offlineRecordChangesRetained() async throws {
-        let harness = try SolarCloudLifecycleHarness()
-        defer { harness.removeFiles() }
-        let session = harness.sync.issueSession(accountScopeID: "acc-1")
-        #expect(await harness.sync.activate(session) == .active)
-        let scope1 = SolarForecastSiteScope(accountScopeID: "acc-1", siteID: "site-1")
-        let scope2 = SolarForecastSiteScope(accountScopeID: "acc-1", siteID: "site-2")
-        try await harness.records.setLocation(locA, scope: scope1)
-        try await harness.records.setLocation(locB, scope: scope2)
-        try await eventually { (try? harness.persistedPendingScopes()) == [scope1, scope2] }
-
-        let restarted = try SolarCloudLifecycleHarness(folder: harness.folder)
-        #expect(await restarted.sync.pendingUploadScopes == [scope1, scope2])
-        try await restarted.sessionCleanup().signOut()
-        #expect(!FileManager.default.fileExists(atPath: harness.pendingURL.path))
-    }
-
     @Test("Stopping the engine during account lookup leaves it detached")
     @MainActor
     func stopInvalidatesInFlightStart() async throws {
@@ -161,9 +142,9 @@ struct SolarLayoutCloudSyncTests {
         #expect(completed?.result?.status == .detected)
     }
 
-    @Test("Selected-site remote updates start detection", arguments: [false, true])
+    @Test("Selected-site remote updates start no on-device detection", arguments: [false, true])
     @MainActor
-    func selectedRemoteRecordStartsDetection(hasCoordinator: Bool) async throws {
+    func selectedRemoteRecordStartsNoDetection(hasCoordinator: Bool) async throws {
         let harness = await AutomaticForecastHarness(seedDetected: false)
         try await harness.setPending()
         let model = try cloudSyncModel(harness: harness)
@@ -177,7 +158,7 @@ struct SolarLayoutCloudSyncTests {
         await model.solarLayoutRecordChanged(scope, from: session)
 
         let record = try await harness.records.record(scope: scope)
-        #expect(record?.result?.status == .detected)
+        #expect(record?.result == nil)
     }
 
     @Test("A cloud callback queued before sign-out starts no detection afterwards")
@@ -354,8 +335,6 @@ struct SolarLayoutCloudSyncTests {
             store: records,
             userDefaults: try #require(UserDefaults(suiteName: "CloudSyncState.\(folder.lastPathComponent)")),
             stateURL: folder.appendingPathComponent("state.json"),
-            systemFieldsURL: folder.appendingPathComponent("fields.json"),
-            pendingScopesURL: folder.appendingPathComponent("pending.json"),
             transport: transport
         )
     }

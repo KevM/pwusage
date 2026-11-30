@@ -64,22 +64,21 @@ struct HomeLocationSearchTests {
         #expect(!SolarLocationSource.estimated.isExact)
     }
 
-    @Test func savingAChosenLocationStoresItForThisSiteOnly() async throws {
+    @Test func savingAChosenLocationSendsItRoundedToTheServer() async throws {
         let harness = await AutomaticForecastHarness(seedDetected: false)
-        try await harness.setNeedsLocation()
+        let url = try #require(Bundle(for: SolarFixtureAnchor.self)
+            .url(forResource: "server-solar-system", withExtension: "json"))
+        let data = try Data(contentsOf: url)
+        let system = try MobileContractDecoder.make().decode(ServerSolarSystem.self, from: data)
+        await harness.setupAPI.setWriteNext(.body(system, data: data, etag: "\"v1\""))
         await harness.coordinator.loadTimingDetailAppeared()
-        let accountScopeID = try #require(harness.coordinator.accountScopeID)
-        let other = SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: "site-b")
-        let before = try await harness.records.record(scope: other)
 
         let chosen = SolarHomeLocation(latitude: 43.04123, longitude: -87.90987, source: .searched)
         let result = await harness.coordinator.saveHomeLocation(chosen, confirmedSiteID: "site-a")
 
         #expect(result == .shared)
-        let scope = SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: "site-a")
-        #expect(try await harness.records.record(scope: scope)?.location
+        #expect(await harness.setupAPI.lastLocation
             == SolarHomeLocation(latitude: 43.04, longitude: -87.91, source: .searched))
-        #expect(try await harness.records.record(scope: other) == before)
     }
 
     @Test func savingForASiteNoLongerSelectedDoesNothing() async throws {

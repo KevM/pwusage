@@ -76,6 +76,8 @@ export interface SolarSystemPresentation {
   hasManualLayout: boolean;
   hasUsableLayout: boolean;
   revealOwed: boolean;
+  /** ISO time the account's Tesla history requests resume, or null. */
+  teslaRetryAfter: string | null;
   effectiveLayout: EffectiveSolarLayout | null;
   wedgeAzimuthRange90: [number, number] | null;
 }
@@ -328,7 +330,7 @@ export function buildSolarSystemPresentation(params: {
   switch (phase) {
     case 'loading':
       rowValue = 'Loading';
-      statusLine = !onboarding && !countsText ? 'Starts while pwusage is open' : countsText;
+      statusLine = !onboarding && !countsText ? 'Starts soon' : countsText;
       break;
     case 'waiting': {
       const until = waitingUntil ?? now;
@@ -440,6 +442,7 @@ export function buildSolarSystemPresentation(params: {
     hasManualLayout,
     hasUsableLayout: Boolean(effectiveLayout),
     revealOwed,
+    teslaRetryAfter: userRetryAfter ? userRetryAfter.toISOString() : null,
     effectiveLayout,
     wedgeAzimuthRange90,
   };

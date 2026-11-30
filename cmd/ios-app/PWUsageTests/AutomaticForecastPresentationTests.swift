@@ -74,19 +74,6 @@ struct AutomaticForecastPresentationTests {
         #expect(!harness.coordinator.solarSurfaceVisible)
     }
 
-    @Test("A background detection does not create a new visible Smart Shift surface")
-    func internalRefreshPreservesSurfaces() async throws {
-        let harness = await AutomaticForecastHarness(seedDetected: false)
-        try await harness.setPending()
-        harness.coordinator.scenePhaseChanged(isActive: true)
-        await harness.coordinator.billOutlookAppeared()
-        try await eventually {
-            harness.coordinator.solarLayoutStatus == AutomaticForecastHarness.detectedResponse
-        }
-        harness.coordinator.solarSurfaceDisappeared(.bill)
-        #expect(!harness.coordinator.solarSurfaceVisible)
-    }
-
     @Test("Open-Meteo attribution links to the weather data source")
     func weatherSourceLink() {
         let descriptor = OpenMeteoProvider().descriptor

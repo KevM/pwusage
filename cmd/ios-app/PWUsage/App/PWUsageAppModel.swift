@@ -62,14 +62,24 @@ final class PWUsageAppModel: ObservableObject {
     var isBatteryHoldNavigationLoading: Bool { pendingBatteryHoldSiteID != nil && siteRequestCount > 0 }
     let forecastService: (any SolarForecastServing)?
     let solarHistory: SolarHistoryStore
+    /// The phone's own record store: still feeds on-device detection and iCloud until they go.
     let solarRecords: SolarLayoutRecordStore
+    /// Every reader and writer of a site's solar setup goes through the server adapter.
+    let solarSetup: ServerSolarLayoutRecords
     let solarRunner: SolarLayoutDetectionRunner?
-    /// Backfills the selected site's history until a layout can be detected. Absent in the demo.
+    /// Older history and Solar Health for the selected site. Absent in the demo.
     let historyOnboarding: SiteHistoryOnboardingLifecycle?
+    /// The server's onboarding progress and reveal for the selected site; the demo's is offline.
+    let solarProgress: SolarSetupProgressModel
+    /// What is on screen watching onboarding progress. See `setWatchingSolarSetup`.
+    var solarSetupWatchers: Set<SolarSetupWatcher> = []
     /// Simulated health model for Demo Mode so house shading, soiling and aging can be previewed.
     let demoSolarHealth: SolarHealthModel?
     var solarCloudSession: SolarCloudSession?
     var solarCloudStartup: Task<Void, Never>?
+    /// Sends each site's solar setup to the server once. Absent in the demo, which never uploads.
+    let solarMigration: SolarSetupMigration?
+    var solarMigrationTask: Task<Void, Never>?
     private var solarCloudRecordsWaitID: UUID?
     /// While iCloud starts (at most a few seconds), a site without a home location may only be
     /// waiting for its record: signing in again gives the phone a new account scope, and iCloud
@@ -100,14 +110,20 @@ final class PWUsageAppModel: ObservableObject {
         liveActivities: BatteryHoldActivityCoordinator? = nil,
         solarHistory: SolarHistoryStore = .shared,
         solarRecords: SolarLayoutRecordStore = .shared,
+        solarSetup: ServerSolarLayoutRecords = .shared,
         solarRunner: SolarLayoutDetectionRunner? = nil,
         historyOnboarding: SiteHistoryOnboardingLifecycle? = nil,
+        solarProgress: SolarSetupProgressModel? = nil,
         demoSolarHealth: SolarHealthModel? = nil,
         solarCloudSync: SolarLayoutCloudSync = .shared,
+        solarUploadLedger: SolarSetupUploadLedger = .shared,
         sessionCleanup: SolarSessionCleanup? = nil,
         isDemo: Bool = false
     ) {
         self.isDemo = isDemo
+        solarMigration = isDemo ? nil : SolarSetupMigration(
+            api: api, records: solarRecords, cloud: solarCloudSync, setup: solarSetup, ledger: solarUploadLedger
+        )
         self.controlSiteStore = controlSiteStore
         self.liveActivities = liveActivities
         self.api = api
@@ -116,12 +132,15 @@ final class PWUsageAppModel: ObservableObject {
         self.forecastService = forecastService
         self.solarHistory = solarHistory
         self.solarRecords = solarRecords
+        self.solarSetup = solarSetup
         self.solarCloudSync = solarCloudSync
         let runner = solarRunner ?? (forecastService != nil ? SolarLayoutDetectionRunner(
             history: solarHistory, records: solarRecords, api: api
         ) : nil)
         self.solarRunner = runner
         self.historyOnboarding = isDemo ? nil : historyOnboarding
+        // The demo reads its offline setup and never nudges anything.
+        self.solarProgress = solarProgress ?? SolarSetupProgressModel(records: solarSetup, api: isDemo ? nil : api)
         self.demoSolarHealth = isDemo ? demoSolarHealth : nil
         selectedTab = userDefaults.string(forKey: Self.selectedTabDefaultsKey).flatMap(AppTab.init(rawValue:)) ?? .home
         self.coordinatorFactory = coordinatorFactory ?? Self.makeDefaultCoordinatorFactory(
@@ -131,14 +150,14 @@ final class PWUsageAppModel: ObservableObject {
                 cadenceNow: cadenceNow,
                 forecastService: forecastService,
                 solarHistory: solarHistory,
-                solarRecords: solarRecords,
+                solarSetup: solarSetup,
                 runner: runner
             )
         )
         var cleanup = sessionCleanup ?? SolarSessionCleanup(
             service: forecastService,
-            historyStore: solarHistory, layoutRecordStore: solarRecords,
-            cloudSync: solarCloudSync
+            historyStore: solarHistory, layoutRecordStore: solarRecords, serverRecords: solarSetup,
+            cloudSync: solarCloudSync, uploadLedger: solarUploadLedger
         )
         cleanup.cloudSync = solarCloudSync
         solarSessionCleanup = cleanup
@@ -146,6 +165,7 @@ final class PWUsageAppModel: ObservableObject {
             configuration: configuration, api: api, forecastCleanup: cleanup
         )
         wireCloudSyncListener(solarCloudSync, runner: runner)
+        observeSolarSetup(solarSetup)
         restoreCachedSession()
     }
 
@@ -203,6 +223,11 @@ final class PWUsageAppModel: ObservableObject {
             // account lookup failure), foregrounding an authorized session retries it.
             // A running engine makes this a no-op.
             startSolarCloudSync()
+            // A one-time solar import that failed (offline, server error) goes again; sites the
+            // ledger has marked send nothing.
+            if let accountScopeID, !sites.isEmpty {
+                startSolarMigration(accountScopeID: accountScopeID, siteIDs: sites.map(\.id))
+            }
             if selectedSiteNeedsBillingDay { Task { await refreshBillingDays() } }
         } else if isActive, hasBootstrapAttempted, coordinator != nil, siteRequestCount == 0 {
             Task { await reloadSitesAfterSignIn() }
@@ -353,35 +378,4 @@ final class PWUsageAppModel: ObservableObject {
 
     /// How long a missing location waits for iCloud to bring one (adjustable for tests).
     var solarCloudRecordsWait: TimeInterval = 5
-
-    private func wireCloudSyncListener(
-        _ cloudSync: SolarLayoutCloudSync, runner: SolarLayoutDetectionRunner?
-    ) {
-        guard runner != nil else { return }
-        Task { [weak self] in
-            await cloudSync.setOnRemoteRecordApplied { [weak self] scope, session in
-                Task { @MainActor [weak self] in
-                    await self?.solarLayoutRecordChanged(scope, from: session)
-                }
-            }
-        }
-    }
-
-    /// A callback queued before sign-out must not start account work afterwards.
-    func solarLayoutRecordChanged(_ scope: SolarForecastSiteScope, from session: SolarCloudSession) async {
-        guard session.isValid, session === solarCloudSession else { return }
-        let activeScope = coordinator?.solarScope
-            ?? BackgroundSolarLayoutDetection.defaultScope(userDefaults: userDefaults)
-        guard scope == activeScope else { return }
-        await historyOnboarding?.resumeAfterLocationChange(scope: scope)
-        await historyOnboarding?.refreshStatus()
-        // Session or selection may have changed while the stores were read.
-        guard session.isValid, session === solarCloudSession else { return }
-        let currentScope = coordinator?.solarScope
-            ?? BackgroundSolarLayoutDetection.defaultScope(userDefaults: userDefaults)
-        guard scope == currentScope else { return }
-        updateHistoryOnboarding()
-        solarRunner?.onRecordChanged?(scope)
-        _ = await solarRunner?.runIfDue(scope: scope)
-    }
 }

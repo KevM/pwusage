@@ -31,17 +31,15 @@ struct SiteDeepHistoryBackgroundTests {
         let engine = SiteDeepHistory(
             environment: environment, store: deepStore, onboarding: onboardingStore, now: clock)
         return SiteHistoryOnboardingLifecycle(
-            onboarding: SiteHistoryOnboarding(environment: environment, store: onboardingStore, now: clock),
-            store: onboardingStore, ledgers: SiteHistoryDayLedgerStore(directory: directory),
             deepHistory: SiteDeepHistoryModel(deepHistory: engine, store: deepStore, now: clock),
-            isHistoryEnabled: { _ in true }, scheduleBackground: { _ in }, now: clock)
+            isHistoryEnabled: { _ in true }, scheduleBackground: { _ in })
     }
 
     private func started(_ oldest: String = "2026-10-30") -> SiteDeepHistoryProgress {
         SiteDeepHistoryProgress(oldestChecked: oldest)
     }
 
-    @Test func aBackgroundRunWalksOlderHistoryAfterOnboardingWhenTheUserStartedIt() async throws {
+    @Test func aBackgroundRunWalksOlderHistoryWhenTheUserStartedIt() async throws {
         let environment = FakeOnboardingEnvironment()
         let lifecycle = try await make(environment, deep: started())
         _ = await lifecycle.runInBackground(scope: scope, maxSlices: 2)

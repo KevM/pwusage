@@ -24,6 +24,7 @@ import {
   type SiteHistoryFinishReason,
   type SolarLayoutSample,
 } from './solar-layout-wasm';
+import { isUsableDetectedResult } from './solar-system-presentation';
 import { isTeslaAuthError, TeslaRateLimitError } from './tesla-client';
 import { createTeslaClientForSite } from './tesla-client-factory';
 import { isTeslaConnectionRequired, TeslaRefreshBackoffError } from './tesla-refresh-outcome';
@@ -629,6 +630,9 @@ async function executeClaimedStep(params: {
           checkpointAzimuthRange90 = largest.azimuthRange90;
         }
 
+        // A save never downgrades a usable result, so judge the row it kept.
+        const keptResult = layout?.result ?? null;
+        const kept = isUsableDetectedResult(keptResult) ? keptResult : null;
         const postEval = await deps.evaluateCheckpoint({
           checkedDays,
           sortedCheckedDays: checkedDays,
@@ -637,12 +641,15 @@ async function executeClaimedStep(params: {
           clearDays: classified.clearDays,
           producingDays: classified.producingDays,
           hasLocation: true,
-          layoutConfidence:
-            detectOut.forecastLayout?.confidence === 'high' ||
-            detectOut.forecastLayout?.confidence === 'medium'
+          layoutConfidence: kept
+            ? kept.confidence === 'high'
+              ? 'high'
+              : 'medium'
+            : detectOut.forecastLayout?.confidence === 'high' ||
+                detectOut.forecastLayout?.confidence === 'medium'
               ? detectOut.forecastLayout.confidence
               : null,
-          lastDetectionResult: detectOut.result,
+          lastDetectionResult: kept ?? detectOut.result,
           atBound,
           recentDays: RECENT_DAYS,
           initialCheckpointDays: INITIAL_CHECKPOINT_DAYS,

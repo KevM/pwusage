@@ -109,7 +109,9 @@ final class DashboardCoordinator: ObservableObject {
     let accountScopeID: String?
     let forecastService: (any SolarForecastServing)?
     let history: SolarHistoryStore
-    let records: SolarLayoutRecordStore
+    let records: any SolarLayoutRecordSource
+    /// Where the solar setup is written. Nil in previews that only read.
+    let solarSetup: ServerSolarLayoutRecords?
     let ratePlanTimelines: RatePlanTimelineStore
     let savingsModel: SavingsModel
     let runner: SolarLayoutDetectionRunner?
@@ -193,7 +195,8 @@ final class DashboardCoordinator: ObservableObject {
         cache: DashboardCache? = nil,
         forecastService: (any SolarForecastServing)? = nil,
         history: SolarHistoryStore = .shared,
-        records: SolarLayoutRecordStore = .shared,
+        records: any SolarLayoutRecordSource = ServerSolarLayoutRecords.shared,
+        solarSetup: ServerSolarLayoutRecords? = .shared,
         ratePlanTimelines: RatePlanTimelineStore = .shared,
         runner: SolarLayoutDetectionRunner? = nil
     ) {
@@ -208,37 +211,13 @@ final class DashboardCoordinator: ObservableObject {
         self.forecastService = forecastService
         self.history = history
         self.records = records
+        self.solarSetup = solarSetup
         self.ratePlanTimelines = ratePlanTimelines
         self.savingsModel = SavingsModel(store: history)
         self.runner = runner
         configureRunner()
         if sessionVerified { cache?.selectWidgetSite(selectedSiteID) }
         restoreCachedReadings()
-    }
-
-    private func configureRunner() {
-        runner?.onRecordChanged = { [weak self] scope in
-            guard let self, scope == solarScope, canRequestAccountData, historyEnabled else { return }
-            invalidateSolarLayout()
-            Task { [weak self] in
-                guard let self, scope == solarScope, canRequestAccountData, historyEnabled else { return }
-                await loadTimingDetailAppeared(surface: nil)
-            }
-        }
-        runner?.onHistoryDisabled = { [weak self] scope in
-            guard let self, scope == solarScope else { return }
-            let needsReload = !isPerformingSolarLayoutLookup
-                && solarLayoutStatus != nil
-                && solarLayoutStatus != .disabled
-            historyEnabled = false
-            publishLayoutStatus(.disabled, siteID: scope.siteID, operation: forecastGeneration)
-            if needsReload {
-                Task { [weak self] in
-                    guard let self, scope == solarScope else { return }
-                    await loadTimingDetailAppeared(surface: nil)
-                }
-            }
-        }
     }
 
     /// Stops the polling timer. That cancel is the only one with any effect: the

@@ -12,13 +12,15 @@ struct SettingsView: View {
     /// Set in the demo, where it replaces Sign Out. Nothing is lost by leaving,
     /// so it asks no confirmation.
     var onExitDemo: (() -> Void)?
-    /// The site's history status, outside the demo; nil otherwise.
+    /// The site's onboarding status from the server; nil without solar history.
     var siteHistory: SiteHistoryStatus?
     var siteHistoryDebug: SiteHistoryDebugActions?
     var onLocationSaved: () -> Void = {}
     /// Saves the site's billing day.
     var onSaveBillingDay: (Int) async throws -> Void = { _ in }
     var onRevealSeen: () -> Void = {}
+    /// Solar System appeared (`true`) or went away (`false`).
+    var onWatchingSolarSystem: (Bool) -> Void = { _ in }
     /// The user-started load of older solar history; nil in the demo and without available history.
     var deepHistory: SiteDeepHistoryModel?
     /// On-device solar health model; nil in the demo and without available history.
@@ -132,7 +134,8 @@ struct SettingsView: View {
                 SolarSystemView(
                     coordinator: coordinator, site: site, status: siteHistory, debugActions: siteHistoryDebug,
                     startsAtLocation: startsAtLocation, onLocationSaved: onLocationSaved,
-                    onRevealSeen: onRevealSeen, deepHistory: deepHistory, solarHealth: solarHealth)
+                    onRevealSeen: onRevealSeen, onWatchingChanged: onWatchingSolarSystem,
+                    deepHistory: deepHistory, solarHealth: solarHealth)
             case .billingDay:
                 BillingDaySettingsView(site: site, save: onSaveBillingDay)
                     .id(site.id)

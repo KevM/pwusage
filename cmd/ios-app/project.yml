@@ -156,6 +156,10 @@ targets:
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/SmartShiftFixtures.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/ManualSolarLayoutFixtures.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/TariffTimelineFixture.swift
+      - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Fixtures/server-solar-system.json
+        buildPhase: resources
+      - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Fixtures/server-solar-import.json
+        buildPhase: resources
     info:
       path: PWUsageTests/Info.plist
     settings:

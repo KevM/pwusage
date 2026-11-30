@@ -43,6 +43,7 @@ extension PWUsageAppModel {
         cache?.storeSites(availableSites)
         sessionVerified = true
         startSolarCloudSync()
+        startSolarMigration(accountScopeID: accountScopeID, siteIDs: availableSites.map(\.id))
         controlSiteStore?.save(availableSites.map { BatteryHoldControlSite(id: $0.id, name: $0.name) })
         liveActivities?.sitesAuthorized(availableSites)
         guard !availableSites.isEmpty else {
@@ -83,21 +84,6 @@ extension PWUsageAppModel {
         updateHistoryOnboarding()
     }
 
-    /// The selected site's history status, never another site's or account's.
-    var siteHistoryStatus: SiteHistoryStatus? {
-        guard let status = historyOnboarding?.status, status.scope.siteID == selectedSiteID,
-              status.scope.accountScopeID == accountScopeID else { return nil }
-        return Self.visibleHistoryStatus(status, awaitingCloudRecords: awaitsSolarCloudRecords)
-    }
-
-    /// Nothing to show yet for a site without a location while iCloud may still bring one, so
-    /// the banner never asks for a location the user already gave.
-    static func visibleHistoryStatus(
-        _ status: SiteHistoryStatus, awaitingCloudRecords: Bool
-    ) -> SiteHistoryStatus? {
-        awaitingCloudRecords && status.location == .none ? nil : status
-    }
-
     /// From the banner; `focusingLocation` opens straight into the home location step.
     func openSolarSystem(focusingLocation: Bool = false) {
         selectTab(.settings)
@@ -108,35 +94,6 @@ extension PWUsageAppModel {
     var isShowingSolarSystem: Bool {
         guard selectedTab == .settings, case .solarSystem? = settingsPath.last else { return false }
         return true
-    }
-
-    /// The found system has been seen on the Solar System screen.
-    func solarSystemRevealSeen() {
-        guard let historyOnboarding, let accountScopeID, let selectedSiteID else { return }
-        let scope = SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: selectedSiteID)
-        Task { await historyOnboarding.acknowledgeReveal(scope: scope) }
-    }
-
-    /// A corrected location can unblock detection without discarding imported history.
-    func homeLocationSaved() {
-        guard sessionVerified, let historyOnboarding, let accountScopeID, let selectedSiteID else { return }
-        let scope = SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: selectedSiteID)
-        Task {
-            await historyOnboarding.resumeAfterLocationChange(scope: scope)
-            updateHistoryOnboarding()
-        }
-    }
-
-    /// Onboarding runs for the selected site of a verified, foreground session, and nowhere else.
-    func updateHistoryOnboarding() {
-        guard let historyOnboarding else { return }
-        guard sceneIsActive, sessionVerified, screenState == .signedIn,
-              let accountScopeID, let selectedSiteID else {
-            Task { await historyOnboarding.deactivate() }
-            return
-        }
-        let scope = SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: selectedSiteID)
-        historyOnboarding.activate(scope: scope)
     }
 
     /// Waits only for local cleanup of a previous session, never for iCloud. A failed
@@ -152,6 +109,20 @@ extension PWUsageAppModel {
         }
         if generation == siteInstallGeneration {
             signInMessage = "Could not clear local solar forecast data. Try again."
+        }
+    }
+
+    /// Sends every site's solar setup to the server once, after iCloud's one read has had its chance.
+    /// Runs for each authorized site list and each foreground; only the newest run goes on, and
+    /// sign-out cancels it between sites.
+    func startSolarMigration(accountScopeID: String, siteIDs: [String]) {
+        guard let solarMigration else { return }
+        // The superseded run stops between sites; the new one starts only once it has.
+        let superseded = solarMigrationTask
+        superseded?.cancel()
+        solarMigrationTask = Task {
+            await superseded?.value
+            await solarMigration.run(accountScopeID: accountScopeID, siteIDs: siteIDs)
         }
     }
 
@@ -198,7 +169,7 @@ extension PWUsageAppModel {
         let cadenceNow: () -> ContinuousClock.Instant
         let forecastService: (any SolarForecastServing)?
         let solarHistory: SolarHistoryStore
-        let solarRecords: SolarLayoutRecordStore
+        let solarSetup: ServerSolarLayoutRecords
         let runner: SolarLayoutDetectionRunner?
     }
 
@@ -215,7 +186,8 @@ extension PWUsageAppModel {
                 cadenceNow: deps.cadenceNow,
                 forecastService: deps.forecastService,
                 history: deps.solarHistory,
-                records: deps.solarRecords,
+                records: deps.solarSetup,
+                solarSetup: deps.solarSetup,
                 runner: deps.runner
             )
         }

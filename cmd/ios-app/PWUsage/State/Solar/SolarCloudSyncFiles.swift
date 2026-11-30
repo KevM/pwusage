@@ -9,12 +9,11 @@ struct SolarCloudSyncFiles {
     let fileManager: FileManager
     let userDefaults: UserDefaults
     let stateURL: URL
-    let systemFieldsURL: URL
-    let pendingScopesURL: URL
 
-    var hasSavedZone: Bool {
-        get { userDefaults.bool(forKey: Self.zoneSavedKey) }
-        nonmutating set { userDefaults.set(newValue, forKey: Self.zoneSavedKey) }
+    /// Files an earlier build wrote for its uploads; only ever removed now.
+    private var legacyURLs: [URL] {
+        let folder = stateURL.deletingLastPathComponent()
+        return ["system-fields.json", "pending-scopes.json"].map { folder.appendingPathComponent($0) }
     }
 
     func loadState() -> CKSyncEngine.State.Serialization? {
@@ -25,27 +24,11 @@ struct SolarCloudSyncFiles {
         try write(serialization, to: stateURL)
     }
 
-    func loadSystemFields() -> [String: Data] {
-        decode([String: Data].self, from: systemFieldsURL) ?? [:]
-    }
-
-    func saveSystemFields(_ fields: [String: Data]) throws {
-        try write(fields, to: systemFieldsURL)
-    }
-
-    func loadPendingScopes() -> Set<SolarForecastSiteScope> {
-        Set(decode([SolarForecastSiteScope].self, from: pendingScopesURL) ?? [])
-    }
-
-    func savePendingScopes(_ scopes: Set<SolarForecastSiteScope>) throws {
-        try write(Array(scopes), to: pendingScopesURL)
-    }
-
     /// Every file is removed even if an earlier removal fails; the first error is reported.
     func removeAll() throws {
         userDefaults.removeObject(forKey: Self.zoneSavedKey)
         var firstError: (any Error)?
-        for url in [stateURL, systemFieldsURL, pendingScopesURL] {
+        for url in [stateURL] + legacyURLs {
             do {
                 try fileManager.removeItem(at: url)
             } catch let error as CocoaError where error.code == .fileNoSuchFile {

@@ -151,12 +151,11 @@ struct SolarSystemRevealTests {
     // MARK: - Status and presentation
 
     private func status(
-        result: DetectedSolarLayout?, owed: Bool, phase: SiteHistoryOnboardingProgress.Phase = .active
+        result: DetectedSolarLayout?, owed: Bool, phase: SiteHistoryStatus.Onboarding.Phase = .active
     ) -> SiteHistoryStatus {
-        var progress = SiteHistoryOnboardingProgress(checkedUntil: "2026-11-02")
-        progress.phase = phase
-        return SiteHistoryStatus(
-            scope: scope, progress: progress, throttledUntil: nil, result: result, homeLocation: home,
+        SiteHistoryStatus(
+            scope: scope, onboarding: .init(phase: phase, nextAttemptAt: nil), throttledUntil: nil,
+            result: result, homeLocation: home,
             storedDays: ["2026-11-01"], isRevealOwed: owed)
     }
 
@@ -198,42 +197,6 @@ struct SolarSystemRevealTests {
         let loading = status(result: nil, owed: false)
         let presentation = SiteHistoryPresentation(status: loading, now: now)
         #expect(SolarSystemBannerModel(presentation: presentation, status: loading).mode == .loading)
-    }
-
-    // MARK: - The lifecycle
-
-    private func lifecycle(_ environment: FakeOnboardingEnvironment) -> SiteHistoryOnboardingLifecycle {
-        let store = SiteHistoryOnboardingStore(directory: folder)
-        return SiteHistoryOnboardingLifecycle(
-            onboarding: SiteHistoryOnboarding(environment: environment, store: store),
-            store: store, ledgers: SiteHistoryDayLedgerStore(directory: folder),
-            isHistoryEnabled: { _ in true }, scheduleBackground: { _ in })
-    }
-
-    @Test func theStatusCarriesAnOwedRevealAndAcknowledgingClearsIt() async throws {
-        let environment = FakeOnboardingEnvironment()
-        environment.storedResult = result()
-        environment.isRevealOwed = true
-        let lifecycle = lifecycle(environment)
-        lifecycle.activate(scope: scope)
-        await lifecycle.foregroundTask?.value
-        await lifecycle.refreshStatus()
-        #expect(lifecycle.status?.isRevealOwed == true)
-
-        await lifecycle.acknowledgeReveal(scope: scope)
-        #expect(environment.isRevealOwed == false)
-        #expect(lifecycle.status?.isRevealOwed == false)
-        lifecycle.stop()
-    }
-
-    @Test func forgettingASiteForgetsItsOwedReveal() async throws {
-        let environment = FakeOnboardingEnvironment()
-        environment.storedResult = result()
-        environment.isRevealOwed = true
-        let lifecycle = lifecycle(environment)
-        await lifecycle.forget(scope: scope)
-        #expect(environment.isRevealOwed == false)
-        lifecycle.stop()
     }
 
     #if DEBUG

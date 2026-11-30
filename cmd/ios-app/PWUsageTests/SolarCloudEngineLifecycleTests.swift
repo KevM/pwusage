@@ -59,7 +59,6 @@ struct SolarCloudEngineLifecycleTests {
             #expect(await harness.records.hasEngine == false)
             #expect(try await harness.freshRecord(scope) == nil)
             #expect(!FileManager.default.fileExists(atPath: harness.recordsFolder.path))
-            #expect(!FileManager.default.fileExists(atPath: harness.pendingURL.path))
             if boundary == .fetch {
                 let engine = try #require(transport.engines.first)
                 try await eventually { engine.counts.cancels == 1 }
@@ -107,42 +106,6 @@ struct SolarCloudEngineLifecycleTests {
             .lifecycleRemote, scope: scope, from: harness.sync, engine: newToken
         )
         #expect(try await harness.freshRecord(scope)?.location == .lifecycleHome)
-    }
-
-    enum Supersession: CaseIterable, Sendable { case engineRestart, signOut }
-
-    @Test("An outgoing record read resumed after its engine is superseded returns nothing",
-          arguments: Supersession.allCases)
-    func supersededOutgoingReadReturnsNil(_ supersession: Supersession) async throws {
-        let transport = FakeSolarCloudTransport()
-        let harness = try SolarCloudLifecycleHarness(transport: transport.transport)
-        defer { harness.removeFiles() }
-        let session = harness.sync.issueSession(accountScopeID: account)
-        await harness.sync.start(session: session)
-        try await harness.records.setLocation(.lifecycleHome, scope: scope)
-        let oldToken = try #require(await harness.sync.currentEngineToken)
-        let recordID = SolarLayoutCloudRecordSerializer.recordID(for: scope)
-        let gate = LifecycleGate()
-        await harness.records.setOnUploadRead { await gate.pass() }
-        let read = Task { await harness.sync.makeRecord(for: recordID, token: oldToken) }
-        try await eventually { gate.isHolding }
-
-        switch supersession {
-        case .engineRestart:
-            await harness.sync.stopEngine()
-            await harness.sync.start(session: session)
-        case .signOut:
-            session.revoke()
-            try await harness.sessionCleanup().signOut()
-        }
-        gate.release()
-
-        #expect(await read.value == nil)
-        if supersession == .engineRestart {
-            let current = try #require(await harness.sync.currentEngineToken)
-            let record = try #require(await harness.sync.makeRecord(for: recordID, token: current))
-            #expect(SolarLayoutCloudRecordSerializer.parseRecord(record)?.record.location == .lifecycleHome)
-        }
     }
 
     @Test("Concurrent starts and stops coalesce without orphaned attachments", arguments: [false, true])
@@ -199,7 +162,7 @@ struct SolarCloudEngineLifecycleTests {
         #expect(engine.delegate != nil)
     }
 
-    @Test("Work started while handling an engine event reaches the engine outside the callback")
+    @Test("Fetching after an iCloud sign-in leaves the delegate callback, and nothing is sent")
     func engineCallsLeaveTheDelegateCallback() async throws {
         let transport = FakeSolarCloudTransport()
         let harness = try SolarCloudLifecycleHarness(transport: transport.transport)
@@ -214,12 +177,73 @@ struct SolarCloudEngineLifecycleTests {
             await harness.sync.recordChanged(scope, session: session)
         }
 
-        try await eventually { engine.counts.fetches == 2 && engine.counts.sends == 1 }
+        try await eventually { engine.counts.fetches == 2 }
         #expect(engine.counts.callbackViolations == 0)
     }
 
-    @Test("Unavailable iCloud leaves the session offline with pending work for a later start")
-    func unavailableCloudKeepsPendingWork() async throws {
+    @Test("The initial fetch wait returns at once without a transport")
+    func initialFetchWaitWithoutTransport() async throws {
+        let harness = try SolarCloudLifecycleHarness()
+        defer { harness.removeFiles() }
+        await harness.sync.awaitInitialFetch()
+    }
+
+    @Test("The initial fetch wait ends when the fetch finishes, and returns at once afterwards")
+    func initialFetchWaitEndsWithTheFetch() async throws {
+        let gate = LifecycleGate()
+        let transport = FakeSolarCloudTransport(fetchGate: gate)
+        let harness = try SolarCloudLifecycleHarness(transport: transport.transport)
+        defer { harness.removeFiles() }
+        let session = harness.sync.issueSession(accountScopeID: account)
+        let starting = Task { await harness.sync.start(session: session) }
+        try await eventually { gate.isHolding }
+        let probe = CompletionProbe()
+        let waiting = Task {
+            await harness.sync.awaitInitialFetch()
+            probe.complete()
+        }
+        try await staysTrue { !probe.isComplete }
+
+        gate.release()
+        await waiting.value
+        await starting.value
+
+        await harness.sync.awaitInitialFetch()
+    }
+
+    @Test("The initial fetch wait ends when the account has no iCloud")
+    func initialFetchWaitEndsWithoutAccount() async throws {
+        let transport = FakeSolarCloudTransport()
+        transport.setStatus(.noAccount)
+        let harness = try SolarCloudLifecycleHarness(transport: transport.transport)
+        defer { harness.removeFiles() }
+        let session = harness.sync.issueSession(accountScopeID: account)
+        let waiting = Task { await harness.sync.awaitInitialFetch() }
+        await harness.sync.start(session: session)
+        await waiting.value
+    }
+
+    @Test("A fetch that never completes cannot hold the wait past its bound")
+    func initialFetchWaitIsBounded() async throws {
+        let gate = LifecycleGate()
+        let transport = FakeSolarCloudTransport(fetchGate: gate)
+        let harness = try SolarCloudLifecycleHarness(
+            transport: transport.transport, initialFetchTimeout: .milliseconds(50)
+        )
+        defer { harness.removeFiles() }
+        let session = harness.sync.issueSession(accountScopeID: account)
+        let starting = Task { await harness.sync.start(session: session) }
+        try await eventually { gate.isHolding }
+
+        await harness.sync.awaitInitialFetch()
+
+        #expect(gate.isHolding)
+        gate.release()
+        await starting.value
+    }
+
+    @Test("Unavailable iCloud leaves the session offline, and a later start attaches an engine")
+    func unavailableCloudStaysOffline() async throws {
         let transport = FakeSolarCloudTransport()
         transport.setStatus(.noAccount)
         let harness = try SolarCloudLifecycleHarness(transport: transport.transport)
@@ -227,7 +251,6 @@ struct SolarCloudEngineLifecycleTests {
         let session = harness.sync.issueSession(accountScopeID: account)
         await harness.sync.start(session: session)
         try await harness.records.setLocation(.lifecycleHome, scope: scope)
-        try await eventually { (try? harness.persistedPendingScopes()) == [scope] }
 
         #expect(await harness.sync.isStarted == false)
         #expect(await harness.records.hasEngine == false)
@@ -236,13 +259,9 @@ struct SolarCloudEngineLifecycleTests {
 
         transport.setStatus(.available)
         await harness.sync.start(session: session)
-        await harness.sync.stopEngine()
-        await harness.sync.start(session: session)
 
-        let recordID = SolarLayoutCloudRecordSerializer.recordID(for: scope)
-        #expect(transport.engines.count == 2)
-        #expect(transport.engines.allSatisfy { $0.pendingSaves.contains(recordID) })
-        #expect(await harness.sync.pendingUploadScopes == [scope])
+        #expect(transport.engines.count == 1)
+        #expect(await harness.sync.isStarted)
         #expect(await harness.records.isWritable)
     }
 }

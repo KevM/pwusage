@@ -19,7 +19,7 @@ enum DemoSolarHealth {
 
     @MainActor
     static func makeModel(
-        records: SolarLayoutRecordStore,
+        records: any SolarLayoutRecordSource,
         defaults: UserDefaults,
         folder: URL
     ) -> SolarHealthModel {

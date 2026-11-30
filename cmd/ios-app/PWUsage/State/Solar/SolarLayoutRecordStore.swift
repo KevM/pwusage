@@ -13,7 +13,6 @@ actor SolarLayoutRecordStore {
     private var unsynced: [SolarForecastSiteScope: UUID]?
     private var owedReveals: SolarLayoutOwedReveals
     private var onBindingChange: (@Sendable () async -> Void)?
-    private var onUploadRead: (@Sendable () async -> Void)?
 
     /// Who may write account layout records. Checked in the same actor turn as each
     /// write, with no suspension between the check and the synchronous disk commit.
@@ -58,11 +57,6 @@ actor SolarLayoutRecordStore {
     /// below therefore follows the suspension.
     func setOnBindingChange(_ handler: (@Sendable () async -> Void)?) {
         onBindingChange = handler
-    }
-
-    /// Test seam: runs, possibly suspending, before an outgoing upload reads a record.
-    func setOnUploadRead(_ handler: (@Sendable () async -> Void)?) {
-        onUploadRead = handler
     }
 
     func bind(_ session: SolarCloudSession, to sync: any SolarLayoutSyncing) async {
@@ -198,13 +192,6 @@ actor SolarLayoutRecordStore {
         guard case .session(let session, let sync) = authority, sync === source, session.isCurrent(token)
         else { throw CancellationError() }
         return try applyRemoteRecord(remote, scope: scope)
-    }
-
-    func recordForUpload(scope: SolarForecastSiteScope) async throws -> SolarLayoutRecord? {
-        if let handler = onUploadRead {
-            await handler()
-        }
-        return try record(scope: scope)
     }
 
     @discardableResult

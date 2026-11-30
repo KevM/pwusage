@@ -2,7 +2,7 @@ import Foundation
 import PWUsageCore
 
 /// What the Solar System screen, its Settings row and the banner say about finding a site's
-/// solar system. Counts are the phone's stored days and the latest clear-day pass; there is no
+/// solar system. Counts are the server's stored days and its latest clear-day pass; there is no
 /// checked-days count and no denominator, since the search can extend.
 struct SiteHistoryPresentation: Equatable {
     enum Phase: Equatable {
@@ -40,10 +40,10 @@ struct SiteHistoryPresentation: Equatable {
         rowValue = hasManualLayout ? "Configured" : wording.row
         statusLine = wording.line
         action = Self.action(phase, status: status)
-        let isActive = status?.progress?.phase == .active
+        let isActive = status?.onboarding?.phase == .active
         let showsForPhase = switch phase {
         case .loading, .waiting: isActive
-        case .needsLocation: status?.progress != nil
+        case .needsLocation: status?.onboarding != nil
         case .needsReconnect, .foundImproving, .foundFinal, .unavailable: false
         }
         // A found system nobody has seen stays up in any phase, until it is seen.
@@ -55,7 +55,7 @@ struct SiteHistoryPresentation: Equatable {
 
     private static func phase(_ status: SiteHistoryStatus?, now: Date) -> Phase {
         guard let status else { return .loading }
-        let progressPhase = status.progress?.phase
+        let progressPhase = status.onboarding?.phase
         if case .paused? = progressPhase { return .needsReconnect }
         if let layout = status.layout {
             let stillLoading = progressPhase == .active
@@ -65,7 +65,7 @@ struct SiteHistoryPresentation: Equatable {
         if status.location == .none { return .needsLocation }
         switch progressPhase {
         case nil, .active, .finished(.locationNeeded):
-            let waitingUntil = [status.throttledUntil, status.progress?.nextAttemptAt].compactMap(\.self).max()
+            let waitingUntil = [status.throttledUntil, status.onboarding?.nextAttemptAt].compactMap(\.self).max()
             return (waitingUntil ?? .distantPast) > now ? .waiting : .loading
         case .finished, .paused:
             return .unavailable
@@ -76,7 +76,7 @@ struct SiteHistoryPresentation: Equatable {
         switch phase {
         case .needsLocation: return .addLocation
         case .needsReconnect:
-            return status?.progress?.phase == .paused(.reconnectTesla) ? .reconnectTesla : nil
+            return status?.onboarding?.phase == .paused(.reconnectTesla) ? .reconnectTesla : nil
         case .unavailable:
             return status?.location == .estimated ? .useExactLocation : nil
         case .loading, .waiting, .foundImproving, .foundFinal: return nil
@@ -91,16 +91,16 @@ struct SiteHistoryPresentation: Equatable {
         let counts = Self.counts(status)
         switch phase {
         case .loading:
-            return ("Loading", status?.progress == nil && counts.isEmpty ? "Starts while pwusage is open" : counts)
+            return ("Loading", status?.onboarding == nil && counts.isEmpty ? "Starts soon" : counts)
         case .waiting:
-            let until = [status?.throttledUntil, status?.progress?.nextAttemptAt].compactMap(\.self).max() ?? now
+            let until = [status?.throttledUntil, status?.onboarding?.nextAttemptAt].compactMap(\.self).max() ?? now
             let isTesla = (status?.throttledUntil ?? .distantPast) > now
             let prefix = isTesla ? "Tesla is limiting requests. " : ""
             return ("Waiting", prefix + "Continues after \(time(until, now: now, timeZone)).")
         case .needsLocation:
             return ("Needs Location", "Add your location to find your solar system")
         case .needsReconnect:
-            let signIn = status?.progress?.phase == .paused(.signIn)
+            let signIn = status?.onboarding?.phase == .paused(.signIn)
             let line = signIn ? "Sign in again to keep loading history" : "Reconnect Tesla to keep loading history"
             return ("Paused", line)
         case .foundImproving:
@@ -108,11 +108,11 @@ struct SiteHistoryPresentation: Equatable {
         case .foundFinal:
             return ("Found", "")
         case .unavailable:
-            return unavailable(status?.progress?.phase)
+            return unavailable(status?.onboarding?.phase)
         }
     }
 
-    private static func unavailable(_ phase: SiteHistoryOnboardingProgress.Phase?) -> (row: String, line: String) {
+    private static func unavailable(_ phase: SiteHistoryStatus.Onboarding.Phase?) -> (row: String, line: String) {
         switch phase {
         case .finished(.historyUnavailable): ("Unavailable", "History isn’t available for this site yet")
         case .finished(.noSolarProduction): ("Not Found", "No solar production found")

@@ -38,8 +38,12 @@ struct ManualLayoutEditor: View {
                 }
                 Section {
                     Button("Add Another System") { draft.systems.append(newSystem()) }
+                        .disabled(!draft.canAddSystem)
                 } footer: {
                     Text("A separate install, such as panels added later, with its own age and panels.")
+                }
+                if let issue = draft.normalized().serverLimitIssue {
+                    Section { Text(issue).foregroundStyle(.red) }
                 }
                 if hasEntered { removeSection }
                 if didFailToSave {
@@ -70,9 +74,9 @@ struct ManualLayoutEditor: View {
 
     @ViewBuilder private var primaryButton: some View {
         if detected?.status == .detected {
-            Button("Review") { isReviewing = true }.disabled(!draft.isValid)
+            Button("Review") { isReviewing = true }.disabled(!draft.canSave)
         } else {
-            Button("Save") { Task { await save(draft) } }.disabled(!draft.isValid)
+            Button("Save") { Task { await save(draft) } }.disabled(!draft.canSave)
         }
     }
 
@@ -152,6 +156,7 @@ private struct ManualSystemSection: View {
             Text("Faces")
             Spacer()
             Button("Add Face", systemImage: "plus") { system.addFace(detected: detected) }
+                .disabled(!system.canAddFace)
                 .labelStyle(.iconOnly)
                 .textCase(nil)
                 .font(.subheadline.weight(.semibold))

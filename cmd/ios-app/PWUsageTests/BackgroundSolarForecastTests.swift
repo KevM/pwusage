@@ -191,7 +191,15 @@ private struct BackgroundForecastHarness {
         model = PWUsageAppModel(
             configuration: try AppConfiguration(apiOriginString: "https://pwusage.test", allowUnlistedHost: true),
             api: api, userDefaults: defaults, forecastService: service,
-            solarHistory: historyStore, solarRecords: records
+            solarHistory: historyStore, solarRecords: records,
+            solarSetup: ServerSolarLayoutRecords(
+                api: nil, cache: ServerSolarSystemCache(directory: tempDir.appendingPathComponent("ServerSolar")),
+                legacy: records,
+                environment: .init(
+                    isUploadConfirmed: { _ in false }, activeAccountScopeID: { "account-a" },
+                    calendar: .current, now: Date.init
+                )
+            )
         )
     }
 }
