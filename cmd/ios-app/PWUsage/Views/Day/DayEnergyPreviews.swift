@@ -13,7 +13,7 @@
         /// 1:30 PM on the fixture day.
         static let now = dayStart.addingTimeInterval(13.5 * 3600)
 
-        /// A sunny day up to `now`: solar peaks near 5 kW at noon, the battery covers the morning.
+        /// A sunny day up to `now`: solar peaks near 5 kW at noon; the battery discharges early, charges mid-morning.
         static var day: EnergyFlowDay {
             let slots = Int(now.timeIntervalSince(dayStart) / 300)
             func wattHours(_ kilowatts: (Double) -> Double) -> [Float?] {
@@ -21,11 +21,11 @@
             }
             let solar: (Double) -> Double = { hour in max(0, 5 * sin((hour - 7) / 10 * .pi)) }
             let load: (Double) -> Double = { hour in 1 + 0.8 * sin(hour / 3) * sin(hour / 3) }
-            let battery: (Double) -> Double = { hour in hour < 8 ? 0.6 : (hour < 11 ? -1.2 : 0) }
+            let battery: (Double) -> Double = { hour in hour < 8 ? -0.6 : (hour < 11 ? 1.2 : 0) }
             return EnergyFlowDay(
                 day: "2027-01-15", dayStart: dayStart,
                 solarWh: wattHours(solar), loadWh: wattHours(load),
-                gridWh: wattHours { load($0) - solar($0) - battery($0) },
+                gridWh: wattHours { load($0) - solar($0) + battery($0) },
                 batteryWh: wattHours(battery), batterySoc: []
             )
         }

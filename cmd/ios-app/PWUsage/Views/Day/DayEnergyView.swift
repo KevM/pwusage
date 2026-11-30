@@ -66,7 +66,7 @@ struct DayEnergyView: View {
         let tiles = TodayEnergyPresentation.tiles(
             homeKwh: totals.loadWh / 1000, solarKwh: totals.solarWh / 1000,
             gridNetKwh: (totals.importWh - totals.exportWh) / 1000,
-            batteryNetKwh: (totals.dischargeWh - totals.chargeWh) / 1000, homeTitle: "Usage"
+            batteryNetKwh: (totals.dischargeWh - totals.chargeWh) / 1000
         )
         if dynamicTypeSize.isAccessibilitySize {
             VStack(spacing: 10) { ForEach(tiles.indices, id: \.self) { tiles[$0] } }

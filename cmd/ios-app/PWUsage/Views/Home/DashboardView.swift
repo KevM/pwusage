@@ -228,8 +228,15 @@ struct DashboardView: View {
                 NavigationLink {
                     DayEnergyView(coordinator: coordinator)
                 } label: {
-                    DayEnergyChart(model: model, timeZone: timeZone, compact: true)
-                        .padding(.top, 12)
+                    HStack(alignment: .center, spacing: 8) {
+                        DayEnergyChart(model: model, timeZone: timeZone, compact: true)
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
+                    }
+                    .padding(.top, 12)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens today's chart")

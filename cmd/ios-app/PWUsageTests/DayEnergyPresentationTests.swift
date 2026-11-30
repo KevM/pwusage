@@ -35,13 +35,13 @@ struct DayEnergyPresentationTests {
     @Test func readoutListsEverySeries() throws {
         let point = try #require(point(slot: 121, solar: 3, load: 2, grid: -0.5, battery: 0.4))
         #expect(readout(point)
-            == "10:05 AM · Solar 3.0 kW · Usage 2.0 kW · Grid −0.5 kW · Battery 0.4 kW")
+            == "10:05 AM · Solar 3.0 kW · Home 2.0 kW · Grid −0.5 kW · Battery 0.4 kW")
     }
 
     @Test func readoutShowsMissingValuesAsDash() throws {
         let point = try #require(point(slot: 156, solar: nil, load: 1.5, grid: nil, battery: nil))
         #expect(readout(point)
-            == "1:00 PM · Solar — · Usage 1.5 kW · Grid — · Battery —")
+            == "1:00 PM · Solar — · Home 1.5 kW · Grid — · Battery —")
     }
 
     @Test func accessibilitySummaryNamesTodaysTotals() {
@@ -49,6 +49,23 @@ struct DayEnergyPresentationTests {
             solarWh: 18200, loadWh: 24600, importWh: 9000, exportWh: 2600, chargeWh: 0, dischargeWh: 0
         )
         #expect(DayEnergyPresentation.accessibilitySummary(totals: totals)
-            == "Today: Solar 18.2 kWh, Usage 24.6 kWh")
+            == "Today: Solar 18.2 kWh, Home 24.6 kWh")
+    }
+
+    @Test func aMissingSlotSplitsASeriesIntoTwoRuns() {
+        func point(_ slot: Int, _ solar: Double?) -> DayChartPoint? {
+            let day = EnergyFlowDay(
+                day: "2027-01-15", dayStart: Date(timeIntervalSince1970: 1_800_000_000),
+                solarWh: (0 ... slot).map { $0 == slot ? solar.map { Float($0) } : nil },
+                loadWh: Array(repeating: 1, count: slot + 1), gridWh: [], batteryWh: [], batterySoc: []
+            )
+            return DayChartModel(day: day, forecast: [], now: .distantPast, timeZone: .gmt).points.last
+        }
+        let points = [point(0, 1), point(1, 2), point(2, nil), point(3, 4)].compactMap(\.self)
+        let runs = DayChartRuns.split(points) { $0.solarKw }
+        let kilowatts = runs.map { $0.map(\.kilowatts) }
+        let expected: [[Double]] = [[0.012, 0.024], [0.048]]
+        #expect(kilowatts == expected)
+        #expect(DayChartRuns.split(points) { $0.loadKw }.count == 1)
     }
 }

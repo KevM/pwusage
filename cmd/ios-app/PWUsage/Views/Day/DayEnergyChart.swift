@@ -5,7 +5,7 @@ import SwiftUI
 /// The lines the day chart can draw. Colors are the app's data colors (`TodayEnergyMetric.tint`).
 enum DayChartSeries: String, CaseIterable {
     case solar = "Solar"
-    case usage = "Usage"
+    case usage = "Home"
     case grid = "Grid"
     case battery = "Battery"
 
@@ -52,6 +52,10 @@ struct DayEnergyChart: View {
         guard compact else { return model.yDomain }
         let peak = model.points.flatMap { [$0.solarKw, $0.loadKw] }.compactMap(\.self).max() ?? 0
         return 0 ... max(1, peak) * 1.1
+    }
+
+    private func runs(of value: (DayChartPoint) -> Double?) -> [EnumeratedSequence<[[DayChartSample]]>.Element] {
+        Array(DayChartRuns.split(model.points, value: value).enumerated())
     }
 
     private var calendar: Calendar {
@@ -131,10 +135,10 @@ struct DayEnergyChart: View {
         Chart {
             coveredArea
             ForEach(series, id: \.self) { series in
-                ForEach(model.points, id: \.time) { point in
-                    if let value = series.kilowatts(point) {
-                        LineMark(x: .value("Time", point.time), y: .value("kW", value),
-                                 series: .value("Series", series.rawValue))
+                ForEach(runs(of: series.kilowatts), id: \.offset) { run in
+                    ForEach(run.element, id: \.time) { sample in
+                        LineMark(x: .value("Time", sample.time), y: .value("kW", sample.kilowatts),
+                                 series: .value("Series", "\(series.rawValue)-\(run.offset)"))
                             .foregroundStyle(series.color)
                             .lineStyle(series.lineStyle)
                     }
@@ -152,10 +156,10 @@ struct DayEnergyChart: View {
     }
 
     @ChartContentBuilder private var coveredArea: some ChartContent {
-        ForEach(model.points, id: \.time) { point in
-            if let covered = point.solarCoveredKw {
-                AreaMark(x: .value("Time", point.time), y: .value("kW", covered),
-                         series: .value("Series", "Covered"))
+        ForEach(runs(of: { $0.solarCoveredKw }), id: \.offset) { run in
+            ForEach(run.element, id: \.time) { sample in
+                AreaMark(x: .value("Time", sample.time), y: .value("kW", sample.kilowatts),
+                         series: .value("Series", "Covered-\(run.offset)"))
                     .foregroundStyle(DayChartSeries.solar.color.opacity(0.22))
             }
         }
