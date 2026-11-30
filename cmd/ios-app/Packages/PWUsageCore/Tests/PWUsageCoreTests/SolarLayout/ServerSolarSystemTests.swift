@@ -113,4 +113,35 @@ struct ServerSolarSystemTests {
 
         #expect(system.onboarding?.finishReason == .unknown)
     }
+    @Test("An unrecognised phase, status or pause reason decodes as unknown")
+    func unknownPhaseStatusAndPauseReasonDecode() throws {
+        let text = try fixtureText("server-solar-system")
+        let replaced = text
+            .replacingOccurrences(of: "\"status\": \"active\"", with: "\"status\": \"brand_new\"")
+            .replacingOccurrences(of: "\"pauseReason\": null", with: "\"pauseReason\": \"new_pause\"")
+            .replacingOccurrences(of: "\"phase\": \"foundImproving\"", with: "\"phase\": \"brandNew\"")
+        #expect(replaced != text)
+
+        let system = try MobileContractDecoder.make()
+            .decode(ServerSolarSystem.self, from: Data(replaced.utf8))
+
+        #expect(system.presentation.phase == .unknown)
+        #expect(system.onboarding?.status == .unknown)
+        #expect(system.onboarding?.pauseReason == .unknown)
+    }
+
+    @Test("Watching continues while the phase is loading or waiting, even with no onboarding row")
+    func needsWatchingCoversStartingSoon() throws {
+        let text = try fixtureText("server-solar-system")
+        func presentation(phase: String, active: Bool) throws -> ServerSolarPresentation {
+            let edited = text
+                .replacingOccurrences(of: "\"phase\": \"foundImproving\"", with: "\"phase\": \"\(phase)\"")
+                .replacingOccurrences(of: "\"isOnboardingActive\": true", with: "\"isOnboardingActive\": \(active)")
+            return try MobileContractDecoder.make().decode(ServerSolarSystem.self, from: Data(edited.utf8)).presentation
+        }
+        #expect(try presentation(phase: "waiting", active: false).needsWatching)
+        #expect(try presentation(phase: "loading", active: false).needsWatching)
+        #expect(try presentation(phase: "foundFinal", active: false).needsWatching == false)
+        #expect(try presentation(phase: "foundFinal", active: true).needsWatching)
+    }
 }

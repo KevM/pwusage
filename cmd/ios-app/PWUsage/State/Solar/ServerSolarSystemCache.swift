@@ -68,6 +68,11 @@ actor ServerSolarSystemCache {
         return true
     }
 
+    func remove(scope: SolarForecastSiteScope) throws {
+        memory[scope] = nil
+        try? fileManager.removeItem(at: fileURL(scope))
+    }
+
     func removeAll() throws {
         memory.removeAll()
         guard fileManager.fileExists(atPath: directory.path) else { return }

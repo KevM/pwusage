@@ -54,7 +54,7 @@ final class SolarSetupProgressModel {
         let onChange: @Sendable (SolarForecastSiteScope) -> Void = { [weak self] scope in
             Task { @MainActor [weak self] in await self?.recordsChanged(scope) }
         }
-        Task { await records.setOnChange(onChange) }
+        Task { await records.addOnChange(onChange) }
     }
 
     /// Foreground or a site change: show the cached copy, then read it unless it is fresh.
@@ -154,7 +154,7 @@ final class SolarSetupProgressModel {
         await refresh(maxAge: Self.readMaxAge, generation: generation)
         while !Task.isCancelled, isWatching, generation == self.generation {
             await nudgeIfDue(generation)
-            guard system?.presentation.isOnboardingActive == true else { return }
+            guard system?.presentation.needsWatching == true else { return }
             do { try await sleep(Self.watchInterval) } catch { return }
             guard !Task.isCancelled, generation == self.generation else { return }
             await refresh(maxAge: 0, generation: generation)
@@ -196,7 +196,7 @@ final class SolarSetupProgressModel {
         guard generation == self.generation, scope == self.scope else { return }
         self.system = system
         rebuild()
-        if system?.presentation.isOnboardingActive == true { startLoop() }
+        if system?.presentation.needsWatching == true { startLoop() }
     }
 
     private func rebuild() {

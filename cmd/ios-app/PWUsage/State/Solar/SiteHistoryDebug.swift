@@ -117,7 +117,7 @@ struct SiteHistoryDebugActions {
     /// The Debug section at the foot of Site History.
     struct SiteHistoryDebugSection: View {
         let actions: SiteHistoryDebugActions
-        /// When Ignore Existing Layout was turned on, or 0.
+        /// When Ignore Existing Layout was turned on, or 0. It no longer affects anything.
         @AppStorage private var ignoredSince: Double
         @State private var isConfirmingReset = false
         @State private var isResetting = false
@@ -188,8 +188,8 @@ struct SiteHistoryDebugActions {
             } header: {
                 Text("Debug")
             } footer: {
-                Text("Debug builds only. Ignoring the layout makes loading search as if this were a new site, until it "
-                    + "finds one. Replay Reveal plays the reveal here, or owes it to the banner if you leave first.")
+                Text("Debug builds only. Ignoring the layout no longer changes anything: the server finds the "
+                    + "layout now. Replay Reveal plays the reveal here, or owes it to the banner if you leave first.")
             }
         }
     }

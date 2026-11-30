@@ -125,11 +125,25 @@ public struct ServerManualFace: Codable, Equatable, Sendable {
 public struct ServerOnboardingRow: Decodable, Equatable, Sendable {
     public enum Status: String, Decodable, Equatable, Sendable {
         case active, running, paused, finished
+        /// Any value this build does not know yet.
+        case unknown
+
+        public init(from decoder: Decoder) throws {
+            let raw = try decoder.singleValueContainer().decode(String.self)
+            self = Status(rawValue: raw) ?? .unknown
+        }
     }
 
     public enum PauseReason: String, Decodable, Equatable, Sendable {
         case reconnectTesla = "reconnect_tesla"
         case signIn = "sign_in"
+        /// Any value this build does not know yet.
+        case unknown
+
+        public init(from decoder: Decoder) throws {
+            let raw = try decoder.singleValueContainer().decode(String.self)
+            self = PauseReason(rawValue: raw) ?? .unknown
+        }
     }
 
     public enum FinishReason: String, Decodable, Equatable, Sendable {
@@ -168,6 +182,13 @@ public struct ServerStoredHistory: Decodable, Equatable, Sendable {
 public struct ServerSolarPresentation: Decodable, Equatable, Sendable {
     public enum Phase: String, Decodable, Equatable, Sendable {
         case loading, waiting, needsLocation, needsReconnect, foundImproving, foundFinal, unavailable
+        /// Any value this build does not know yet.
+        case unknown
+
+        public init(from decoder: Decoder) throws {
+            let raw = try decoder.singleValueContainer().decode(String.self)
+            self = Phase(rawValue: raw) ?? .unknown
+        }
     }
 
     public struct Day: Decodable, Equatable, Sendable {
@@ -185,4 +206,10 @@ public struct ServerSolarPresentation: Decodable, Equatable, Sendable {
     public let hasManualLayout: Bool
     public let wedgeAzimuthRange90: [Double]?
     public let teslaRetryAfter: Date?
+
+    /// Whether a watcher should keep reading: onboarding is running, or is about to be. "Starts soon"
+    /// has no onboarding row yet, and the nudge is what starts it.
+    public var needsWatching: Bool {
+        isOnboardingActive || phase == .loading || phase == .waiting
+    }
 }

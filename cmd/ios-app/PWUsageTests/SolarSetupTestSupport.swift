@@ -10,6 +10,8 @@ actor FakeSolarSetupAPI: SolarSetupAPI {
     var writeNext: SolarSystemFetch?
     /// While set, a fetch parks after recording its call until `releaseFetch()`.
     var holdsFetch = false
+    /// While set, a fetch that carries the reveal acknowledgement fails like an unreachable server.
+    var failsAcknowledgement = false
     private(set) var fetchIsParked = false
     private var parked: CheckedContinuation<Void, Never>?
     private(set) var calls: [String] = []
@@ -29,7 +31,10 @@ actor FakeSolarSetupAPI: SolarSetupAPI {
 
     func fetchSolarSystem(siteID: String, etag: String?, acknowledgingReveal: Bool) async throws -> SolarSystemFetch {
         calls.append("fetch")
-        if acknowledgingReveal { acknowledgements += 1 }
+        if acknowledgingReveal {
+            acknowledgements += 1
+            if failsAcknowledgement { throw PWUsageAPIError.invalidResponse }
+        }
         lastEtag = etag
         let answer = next
         if holdsFetch {
@@ -76,6 +81,7 @@ actor FakeSolarSetupAPI: SolarSetupAPI {
         calls.append("restart"); return next
     }
 
+    func setFailsAcknowledgement(_ fails: Bool) { failsAcknowledgement = fails }
     func setNext(_ fetch: SolarSystemFetch) { next = fetch }
     func setWriteNext(_ fetch: SolarSystemFetch?) { writeNext = fetch }
     func holdFetch() { holdsFetch = true }

@@ -54,7 +54,6 @@ struct PWUsageApp: App {
             let api = PWUsageAPI(configuration: configuration)
             await ServerSolarLayoutRecords.shared.configure(api: api)
             let detectionRunner = SolarLayoutDetectionRunner(history: .shared, records: .shared, api: api)
-            BackgroundSolarLayoutDetection.configure(runner: detectionRunner)
             let historyOnboarding = SiteHistoryOnboardingLifecycle.live(api: api, runner: detectionRunner)
             BackgroundSiteHistoryOnboarding.configure(lifecycle: historyOnboarding)
             return .ready(

@@ -149,10 +149,11 @@ struct SiteHistoryOnboardingState: Equatable, Sendable {
         self.nextAttemptAt = nextAttemptAt
     }
 
-    /// `running` is a slice in progress: still active.
+    /// `running` is a slice in progress: still active. A status this build does not know is treated as
+    /// active too, so the screens keep following the server rather than claiming it finished.
     init(server row: ServerOnboardingRow) {
         phase = switch row.status {
-        case .active, .running: .active
+        case .active, .running, .unknown: .active
         case .paused: .paused(row.pauseReason ?? .reconnectTesla)
         case .finished: .finished(row.finishReason ?? .unknown)
         }

@@ -1,13 +1,13 @@
 import CloudKit
 import Foundation
 
-/// The CloudKit surface the lifecycle owner drives (read-only: iCloud is never written), so lifecycle tests can suspend
-/// account lookup and fetches without an iCloud account.
+/// The CloudKit surface the lifecycle owner drives (read-only: iCloud is never written), so lifecycle
+/// tests can suspend account lookup and fetches without an iCloud account.
 protocol SolarCloudEngine: AnyObject, Sendable {
     func fetchChanges() async throws
-    /// CloudKit documents cancellation as asynchronous: operations already in flight,
-    /// may still finish after this returns. Callers never
-    /// treat it as transport quiescence; local tokens fence everything it may deliver.
+    /// CloudKit documents cancellation as asynchronous: operations already in flight may still finish
+    /// after this returns. Callers never treat it as transport quiescence; local tokens fence
+    /// everything it may deliver.
     func cancelOperations() async
 }
 

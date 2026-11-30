@@ -9,7 +9,7 @@ protocol BackgroundLayoutDetectingTask: AnyObject {
     func setTaskCompleted(success: Bool)
 }
 
-extension BGProcessingTask: BackgroundLayoutDetectingTask {}
+extension BGTask: BackgroundLayoutDetectingTask {}
 
 @MainActor
 enum BackgroundSolarLayoutDetection {
@@ -61,22 +61,20 @@ enum BackgroundSolarLayoutDetection {
         }
     }
 
+    /// The server finds the layout now, so a launch of this task does nothing and asks for no more.
+    /// The identifier stays registered: iOS may still hold a request from an older build, and an
+    /// unregistered identifier crashes the launch. The detector and this task go away together.
     static func register() {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { task in
-            guard let task = task as? BGProcessingTask else {
-                task.setTaskCompleted(success: false)
-                return
-            }
-            if runner == nil, let api = try? BackgroundSolarForecastRefresh.api() {
-                let detected = SolarLayoutDetectionRunner(history: .shared, records: .shared, api: api)
-                configure(runner: detected)
-            }
-            guard let runner, let dueScope else {
-                task.setTaskCompleted(success: false)
-                return
-            }
-            handleLaunch(task: task, runner: runner, records: runner.records, dueScope: dueScope)
+            retire(task: task)
         }
+    }
+
+    static func retire(
+        task: any BackgroundLayoutDetectingTask, reschedule: (Date?) -> Void = { schedule(nextDue: $0) }
+    ) {
+        reschedule(nil)
+        task.setTaskCompleted(success: true)
     }
 
     @discardableResult

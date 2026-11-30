@@ -33,6 +33,49 @@ struct SiteHistoryOnboardingLifecycleTests {
         #expect(probe.scheduled == [nil])
     }
 
+    @Test func solarHealthReloadsWhenTheServerLayoutChanges() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("lifecycle-layout-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = try #require(Bundle(for: SolarFixtureAnchor.self)
+            .url(forResource: "server-solar-system", withExtension: "json"))
+        let body = try Data(contentsOf: url)
+        let layout = ServerSolarLayoutRecords(
+            api: nil, cache: ServerSolarSystemCache(directory: directory), legacy: nil,
+            environment: .init(
+                isUploadConfirmed: { _ in true }, activeAccountScopeID: { "account-a" },
+                calendar: Calendar(identifier: .gregorian), now: Date.init))
+        let runs = RunCounter()
+        let suite = "lifecycle-health-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let health = SolarHealthModel(
+            records: layout, cache: SolarHealthCache(directory: directory.appendingPathComponent("cache")),
+            defaults: defaults, runner: { _, _, _, _, _ in runs.bump(); return nil })
+        let probe = LifecycleProbe()
+        let lifecycle = SiteHistoryOnboardingLifecycle(
+            solarHealth: health, isHistoryEnabled: { _ in true }, scheduleBackground: { probe.scheduled.append($0) })
+        await lifecycle.observeLayoutChanges(of: layout)
+        try await layout.adopt(body, etag: "\"v1\"", scope: scope)
+        lifecycle.activate(scope: scope)
+        try await eventually { runs.count == 1 }
+        try await layout.adopt(body, etag: "\"v2\"", scope: scope)
+        try await eventually { runs.count == 2 }
+        // Another site's change is not this site's Solar Health.
+        try await layout.adopt(
+            body, etag: "\"v3\"", scope: SolarForecastSiteScope(accountScopeID: "account-a", siteID: "other"))
+        try await staysTrue(for: .milliseconds(150)) { runs.count == 2 }
+    }
+
+    @Test func aRetiredLayoutDetectionLaunchCompletesAndAsksForNoMore() {
+        let task = FakeBackgroundTask()
+        var requests: [Date?] = []
+        BackgroundSolarLayoutDetection.retire(task: task) { requests.append($0) }
+        #expect(task.completedCount == 1)
+        #expect(task.lastSuccess == true)
+        #expect(requests == [nil])
+    }
+
     @Test func aBackgroundOpportunityWithoutAWalkAsksForNothing() async {
         let probe = LifecycleProbe()
         let lifecycle = make(probe)
@@ -81,4 +124,11 @@ struct SiteHistoryOnboardingLifecycleTests {
         #expect(!request.requiresExternalPower)
         #expect(request.earliestBeginDate == start)
     }
+}
+
+private final class RunCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    var count: Int { lock.withLock { value } }
+    func bump() { lock.withLock { value += 1 } }
 }

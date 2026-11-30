@@ -44,6 +44,19 @@ final class SiteHistoryOnboardingLifecycle {
         }
     }
 
+    /// Reruns Solar Health when the server's layout for the selected site changes (a new body arrived).
+    func layoutChanged(scope changed: SolarForecastSiteScope) {
+        guard changed == lastScope else { return }
+        solarHealth?.reload()
+    }
+
+    /// Follows `records` for the life of the app; the lifecycle is held weakly.
+    func observeLayoutChanges(of records: ServerSolarLayoutRecords) async {
+        await records.addOnChange { [weak self] scope in
+            Task { @MainActor [weak self] in self?.layoutChanged(scope: scope) }
+        }
+    }
+
     /// The selected site in the foreground: older history and Solar Health follow it.
     func activate(scope: SolarForecastSiteScope) {
         isForeground = true
@@ -105,18 +118,22 @@ final class SiteHistoryOnboardingLifecycle {
         await deepHistory?.nextOpportunity(scope: scope)
     }
 
-    /// The app's lifecycle over the shared stores, the layout runner and `api`.
+    /// The app's lifecycle over the shared stores, the layout runner and `api`. Solar Health reads the
+    /// server's layout through `layout`; the older-history walk still uses the on-device `records`.
     static func live(
         api: any MobileSolarHistoryFillAPI, runner: SolarLayoutDetectionRunner,
-        history: SolarHistoryStore = .shared, records: SolarLayoutRecordStore = .shared
+        history: SolarHistoryStore = .shared, records: SolarLayoutRecordStore = .shared,
+        layout: ServerSolarLayoutRecords = .shared
     ) -> SiteHistoryOnboardingLifecycle {
         let environment = LiveSiteHistoryOnboardingEnvironment(
             api: api, history: history, records: records, runner: runner)
-        return SiteHistoryOnboardingLifecycle(
+        let lifecycle = SiteHistoryOnboardingLifecycle(
             deepHistory: SiteDeepHistoryModel(deepHistory: SiteDeepHistory(environment: environment)),
-            solarHealth: SolarHealthModel(history: history, records: records),
+            solarHealth: SolarHealthModel(history: history, records: layout),
             isHistoryEnabled: { await environment.isHistoryEnabled(scope: $0) },
             scheduleBackground: { BackgroundSiteHistoryOnboarding.schedule(earliest: $0) }
         )
+        Task { await lifecycle.observeLayoutChanges(of: layout) }
+        return lifecycle
     }
 }

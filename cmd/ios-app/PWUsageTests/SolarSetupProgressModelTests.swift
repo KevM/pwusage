@@ -148,6 +148,24 @@ struct SolarSetupProgressModelTests {
         model.stop()
     }
 
+    @Test func keepsReadingWhileStartingSoonWithNoOnboardingRowYet() async throws {
+        let startingSoon = try ServerProgressFixture.fetch { root in
+            ServerProgressFixture.dropLayout(&root)
+            ServerProgressFixture.set(&root, "presentation", "phase", "waiting")
+            ServerProgressFixture.set(&root, "presentation", "isOnboardingActive", false)
+        }
+        let api = FakeSolarSetupAPI(next: startingSoon)
+        let (model, ticker) = make(api)
+        try await watch(model, ticker, api: api)
+        #expect(await api.count("nudge") == 1)
+        try await tick(ticker) // 30 s: read again, inside the nudge floor
+        #expect(await api.count("fetch") == 2)
+        #expect(await api.count("nudge") == 1)
+        try await tick(ticker) // 60 s: nudged again
+        #expect(await api.count("nudge") == 2)
+        model.stop()
+    }
+
     @Test func noNudgeWhenFound() async throws {
         let api = FakeSolarSetupAPI(next: try ServerProgressFixture.fetch())
         let (model, ticker) = make(api)
@@ -179,6 +197,22 @@ struct SolarSetupProgressModelTests {
         try await tick(ticker)
         #expect(await api.acknowledgements == 1)
         #expect(model.status?.isRevealOwed == false)
+        model.stop()
+    }
+
+    @Test func aFailedRevealAcknowledgementIsRetriedOnTheNextRead() async throws {
+        let api = FakeSolarSetupAPI(next: try ServerProgressFixture.fetch())
+        let (model, ticker) = make(api)
+        try await watch(model, ticker, api: api)
+        await api.setFailsAcknowledgement(true)
+
+        model.acknowledgeReveal()
+        try await eventuallyAsync { await api.acknowledgements == 1 }
+        await api.setFailsAcknowledgement(false)
+        try await tick(ticker) // the next read carries the acknowledgement again
+        #expect(await api.acknowledgements == 2)
+        try await tick(ticker)
+        #expect(await api.acknowledgements == 2)
         model.stop()
     }
 

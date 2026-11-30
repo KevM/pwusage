@@ -35,7 +35,12 @@ actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
     private let cache: ServerSolarSystemCache
     private let legacy: SolarLayoutRecordStore?
     private let environment: Environment
-    private var onChange: (@Sendable (SolarForecastSiteScope) -> Void)?
+    private var observers: [@Sendable (SolarForecastSiteScope) -> Void] = []
+    /// Per scope: writes started, and the newest started write whose body is (or is being) stored. A
+    /// read that began before a later write stored, or an older write answering late, must not
+    /// overwrite the newer body.
+    private var writesStarted: [SolarForecastSiteScope: Int] = [:]
+    private var writesStored: [SolarForecastSiteScope: Int] = [:]
 
     init(
         api: (any SolarSetupAPI)?, cache: ServerSolarSystemCache,
@@ -51,15 +56,21 @@ actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
         self.api = api
     }
 
-    func setOnChange(_ handler: (@Sendable (SolarForecastSiteScope) -> Void)?) {
-        onChange = handler
+    /// Calls `handler` after every body this instance stores, for any scope. Observers stay for the
+    /// life of the instance, so each caller holds itself weakly.
+    func addOnChange(_ handler: @escaping @Sendable (SolarForecastSiteScope) -> Void) {
+        observers.append(handler)
     }
 
     // MARK: - Reads (no network)
 
     func system(scope: SolarForecastSiteScope) async -> ServerSolarSystem? {
         guard let entry = await cache.entry(scope: scope) else { return nil }
-        return try? MobileContractDecoder.make().decode(ServerSolarSystem.self, from: entry.body)
+        return Self.decode(entry)
+    }
+
+    private static func decode(_ entry: Entry) -> ServerSolarSystem? {
+        try? MobileContractDecoder.make().decode(ServerSolarSystem.self, from: entry.body)
     }
 
     func record(scope: SolarForecastSiteScope) async throws -> SolarLayoutRecord? {
@@ -93,8 +104,11 @@ actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
             return await system(scope: scope)
         }
         guard let api else { return await system(scope: scope) }
+        // A body that cannot be decoded is not worth an ETag: a 304 would keep it for ever.
+        let validators = entry.flatMap { Self.decode($0) == nil ? nil : $0.etag }
+        let storedAtStart = writesStored[scope, default: 0]
         let fetch = try await api.fetchSolarSystem(
-            siteID: scope.siteID, etag: entry?.etag, acknowledgingReveal: acknowledgingReveal
+            siteID: scope.siteID, etag: validators, acknowledgingReveal: acknowledgingReveal
         )
         guard isActive(scope) else { return nil }
         guard case .body(let system, let data, let etag) = fetch else {
@@ -102,6 +116,8 @@ actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
             if let entry { try await cache.touch(scope: scope, ifEtag: entry.etag, at: environment.now()) }
             return await self.system(scope: scope)
         }
+        // A write stored a newer body while this read was in flight: keep it.
+        guard writesStored[scope, default: 0] == storedAtStart else { return await self.system(scope: scope) }
         try await store(data, etag: etag, scope: scope)
         return system
     }
@@ -129,10 +145,13 @@ actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
     func adopt(_ data: Data, etag: String?, scope: SolarForecastSiteScope) async throws {
         guard isActive(scope) else { throw CancellationError() }
         _ = try MobileContractDecoder.make().decode(ServerSolarSystem.self, from: data)
-        try await store(data, etag: etag, scope: scope)
+        let ticket = beginWrite(scope)
+        try await storeWrite(data, etag: etag, scope: scope, ticket: ticket)
     }
 
     func removeAll() async throws {
+        writesStarted.removeAll()
+        writesStored.removeAll()
         try await cache.removeAll()
     }
 
@@ -142,16 +161,32 @@ actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
         _ scope: SolarForecastSiteScope, _ send: (any SolarSetupAPI) async throws -> SolarSystemFetch
     ) async throws {
         guard let api else { throw ServerSolarLayoutRecordsError.unavailable }
+        let ticket = beginWrite(scope)
         let fetch = try await send(api)
         guard isActive(scope) else { throw CancellationError() }
         guard case .body(_, let data, let etag) = fetch else { throw PWUsageAPIError.invalidResponse }
+        try await storeWrite(data, etag: etag, scope: scope, ticket: ticket)
+    }
+
+    private func beginWrite(_ scope: SolarForecastSiteScope) -> Int {
+        let ticket = writesStarted[scope, default: 0] + 1
+        writesStarted[scope] = ticket
+        return ticket
+    }
+
+    /// Stores a write's body unless a write that started after it already stored its own.
+    private func storeWrite(_ data: Data, etag: String?, scope: SolarForecastSiteScope, ticket: Int) async throws {
+        guard ticket > writesStored[scope, default: 0] else { return }
+        writesStored[scope] = ticket
         try await store(data, etag: etag, scope: scope)
     }
 
     private func store(_ data: Data, etag: String?, scope: SolarForecastSiteScope) async throws {
         try await cache.store(Entry(body: data, etag: etag, fetchedAt: environment.now()), scope: scope)
-        // The store suspended: the account may have switched since the response arrived.
-        if isActive(scope) { onChange?(scope) }
+        // The store suspended: the account may have signed out since the response arrived, and its
+        // body must not wait there for the next account.
+        guard isActive(scope) else { return try await cache.remove(scope: scope) }
+        for observer in observers { observer(scope) }
     }
 
     /// A response for an account that has since signed out must not land in the next account's cache.
