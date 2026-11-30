@@ -135,3 +135,44 @@ struct DemoFixturesTests {
         }
     }
 }
+
+@Suite("Demo today flow")
+struct DemoTodayFlowTests {
+    private func todayTotals(asOf: Date) throws -> DayEnergyTotals {
+        let days = DemoFixtures.solarHistoryDays(from: "2000-01-01", asOf: asOf, maxDays: 3)
+        let today = try #require(days.last)
+        return try #require(today.totals)
+    }
+
+    /// Early morning, midday and late evening, in the demo's time zone.
+    @Test("The day screen's totals match the Home tiles at any hour",
+          arguments: ["2026-11-03T00:07:00-06:00", "2026-11-03T06:10:00-06:00",
+                      "2026-11-03T13:30:00-06:00", "2026-11-03T23:50:00-06:00"])
+    func totalsMatchTiles(_ when: String) throws {
+        let asOf = try #require(ISO8601DateFormatter().date(from: when))
+        let totals = try todayTotals(asOf: asOf)
+        let live = try DemoFixtures.live(asOf: asOf).today
+        let home: Double = totals.loadWh / 1000
+        let solar: Double = totals.solarWh / 1000
+        let gridNet: Double = (totals.importWh - totals.exportWh) / 1000
+        let batteryNet: Double = (totals.dischargeWh - totals.chargeWh) / 1000
+        #expect(abs(home - live.homeKwh) < 0.1)
+        #expect(abs(solar - live.solarKwh) < 0.1)
+        #expect(abs(gridNet - live.gridNetKwh) < 0.1)
+        #expect(abs(batteryNet - live.batteryNetKwh) < 0.1)
+    }
+
+    @Test("Today's readings stay plausible at any hour",
+          arguments: ["2026-11-03T00:07:00-06:00", "2026-11-03T06:10:00-06:00",
+                      "2026-11-03T13:30:00-06:00", "2026-11-03T23:50:00-06:00"])
+    func slotsArePlausible(_ when: String) throws {
+        let asOf = try #require(ISO8601DateFormatter().date(from: when))
+        let days = DemoFixtures.solarHistoryDays(from: "2000-01-01", asOf: asOf, maxDays: 1)
+        let today = try #require(days.last)
+        for series in [today.solarWh, today.loadWh, today.gridWh, today.batteryWh] {
+            for wattHours in series.compactMap(\.self) {
+                #expect(abs(wattHours) * 12 / 1000 <= 10)
+            }
+        }
+    }
+}

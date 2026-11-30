@@ -168,7 +168,7 @@ actor SolarHistoryStore {
     ) -> Date? {
         var latestFetchedAt = maximumFetchedAt
         var replacements: [Date: SolarHistoryStoredDay] = [:]
-        for day in days {
+        for day in days where day.status != .missing {
             if let fetchedAt = day.fetchedAt {
                 latestFetchedAt = max(latestFetchedAt ?? fetchedAt, fetchedAt)
             }

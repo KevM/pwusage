@@ -51,6 +51,31 @@ describe('TodayEnergyChart', () => {
 		expect(html).toContain('Usage');
 	});
 
+	it('plots one point per 5-minute row', () => {
+		const todayStart = new Date('2026-05-11T00:00:00');
+		const now = new Date('2026-05-11T01:00:00');
+		const rows: EnergyData[] = Array.from({ length: 13 }, (_, i) => ({
+			timestamp: new Date(todayStart.getTime() + i * 5 * 60 * 1000),
+			site_id: 'test-site',
+			tariff_id: 1,
+			tariff_schedule_id: null,
+			load_power: 300,
+			solar_power: 100,
+			grid_power: 200,
+			battery_power: 0,
+			battery_soc: 50,
+		}));
+
+		const html = renderToStaticMarkup(
+			<TodayEnergyChart rows={rows} todayStart={todayStart} now={now} timezone="America/Los_Angeles" />
+		);
+
+		// The solar line is the only path with the 2.5 stroke width.
+		const solar = html.match(/<path d="([^"]*)"[^>]*stroke-width="2.5"/);
+		expect(solar).not.toBeNull();
+		expect(solar![1].match(/[ML]/g)).toHaveLength(13);
+	});
+
 	it('handles no data without crashing', () => {
 		const todayStart = new Date('2026-05-11T00:00:00');
 		const now = new Date('2026-05-11T12:00:00');

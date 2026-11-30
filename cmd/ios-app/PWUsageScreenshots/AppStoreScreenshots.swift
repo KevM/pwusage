@@ -26,7 +26,8 @@ final class AppStoreScreenshots: XCTestCase {
         // Bill and live readings load separately; wait for each placeholder to go.
         XCTAssertTrue(element("home.bill").waitForExistence(timeout: timeout), "Home never finished loading")
         waitFor(label("Battery charge 64 percent"))
-        waitFor(app.staticTexts["15.2 kWh"])
+        // Today's demo totals follow the clock, so wait for its chart rather than a fixed figure.
+        waitFor(element("home.today.chart"))
     }
 
     func testIPhoneShots() throws {

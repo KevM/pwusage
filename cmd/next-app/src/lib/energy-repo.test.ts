@@ -55,7 +55,8 @@ describe('sumTodayRows', () => {
         expect(t.gridNetKwh).toBeCloseTo(0.6);
         expect(t.importKwh).toBeCloseTo(0.6);
         expect(t.exportKwh).toBeCloseTo(0);
-        expect(t.batteryNetKwh).toBeCloseTo(-0.2);
+        // Stored battery is + charge; the net is + discharge, as every Home tile reads it.
+        expect(t.batteryNetKwh).toBeCloseTo(0.2);
     });
 
     it('splits grid into gross import and export by sign of each row', () => {
