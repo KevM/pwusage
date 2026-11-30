@@ -52,22 +52,27 @@ describe('readLiveTodayHistory', () => {
         const reader = countingReader();
         const repo = new EnergyRepo(reader as unknown as EnergyHistoryReader);
 
+        // The live page never runs the 15-minute bucketed read; the chart plots raw rows.
+        vi.spyOn(repo, 'getBucketedEnergyData').mockImplementation(() => {
+            throw new Error('bucketed read must not run on the live page');
+        });
+
         const shared = await readLiveTodayHistory(repo, 'site-1', cycleStart, todayStart, now);
         expect(reader.getRawEnergyData).toHaveBeenCalledTimes(1);
         expect(reader.getBucketedEnergyData).not.toHaveBeenCalled();
+        expect(shared).not.toHaveProperty('todayChartRows');
 
-        // The former page: billing, chart and totals each read today on their own.
+        // The former separate reads: billing and totals each read today on their own.
         reader.getRawEnergyData.mockClear();
-        const [billing, chart, raw] = await Promise.all([
+        const [billing, raw] = await Promise.all([
             repo.getCycleAndTodayTotals('site-1', cycleStart, todayStart, now),
-            repo.getRawEnergyData('site-1', todayStart, now).then(rows => repo.getBucketedEnergyData('site-1', todayStart, now, rows)),
             repo.getRawEnergyData('site-1', todayStart, now),
         ]);
-        expect(reader.getRawEnergyData).toHaveBeenCalledTimes(3);
+        expect(reader.getRawEnergyData).toHaveBeenCalledTimes(2);
         expect(shared.billing.cycle).toEqual(billing.cycle);
         expect(shared.billing.today).toEqual(billing.today);
         expect(shared.billing.today.length).toBeGreaterThan(0);
-        expect(shared.todayChartRows).toEqual(chart);
+        expect(shared.todayRows).toEqual(raw);
         expect(shared.todayTotals).toEqual(sumTodayRows(raw));
     });
 

@@ -10,12 +10,11 @@ import type { EnergySiteLiveStatus } from './tesla-client';
  */
 export const STORED_LIVE_MAX_AGE_MS = 16 * 60 * 1000;
 
-export type LiveTodayRepo = Pick<EnergyRepo, 'getRawEnergyData' | 'getCycleAndTodayTotals' | 'getUsageByTOU' | 'getBucketedEnergyData'>;
+export type LiveTodayRepo = Pick<EnergyRepo, 'getRawEnergyData' | 'getCycleAndTodayTotals' | 'getUsageByTOU'>;
 
 export interface LiveTodayHistory {
     billing: Awaited<ReturnType<typeof readLiveBillingAvailability<UsageData>>>;
     todayRows: EnergyData[];
-    todayChartRows: EnergyData[];
     todayTotals: TodayTotals;
 }
 
@@ -28,14 +27,11 @@ export async function readLiveTodayHistory(
 ): Promise<LiveTodayHistory> {
     const todayRows = await repo.getRawEnergyData(siteId, todayStart, now);
     const shared = { start: todayStart, rows: todayRows };
-    const [billing, todayChartRows] = await Promise.all([
-        readLiveBillingAvailability(
-            () => repo.getCycleAndTodayTotals(siteId, cycleStart, todayStart, now, shared),
-            () => repo.getUsageByTOU(siteId, todayStart, now, todayRows)
-        ),
-        repo.getBucketedEnergyData(siteId, todayStart, now, todayRows),
-    ]);
-    return { billing, todayRows, todayChartRows, todayTotals: sumTodayRows(todayRows) };
+    const billing = await readLiveBillingAvailability(
+        () => repo.getCycleAndTodayTotals(siteId, cycleStart, todayStart, now, shared),
+        () => repo.getUsageByTOU(siteId, todayStart, now, todayRows)
+    );
+    return { billing, todayRows, todayTotals: sumTodayRows(todayRows) };
 }
 
 export interface StoredSiteLiveState {
