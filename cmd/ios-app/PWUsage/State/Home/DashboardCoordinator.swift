@@ -89,7 +89,15 @@ final class DashboardCoordinator: ObservableObject {
     @Published var solarForecastPublication: SolarForecastPublication?
     @Published var solarForecastAttempt: SolarForecastPublicationAttempt?
     @Published var savings: SavingsState = .notReady(.noTimeline)
-    @Published var savingsTimeline: SiteTariffsTimelineResponse?
+    @Published var savingsTimeline: SiteTariffsTimelineResponse? {
+        didSet { if savingsTimeline != oldValue { updateTodayRateBands() } }
+    }
+    /// Today's 5-minute readings from the on-device history store; `nil` until stored or when the series is incomplete.
+    @Published var todayFlowDay: EnergyFlowDay? {
+        didSet { if todayFlowDay?.dayStart != oldValue?.dayStart { updateTodayRateBands() } }
+    }
+    /// Today's rate periods for the day chart's background; empty without a day or a rate plan.
+    @Published var todayRateBands: [DayChartRateBand] = []
 
     var pollingTimerIsActive: Bool { timerTask != nil }
     /// Whichever endpoint supplies Home's power readings owns their availability:
@@ -247,31 +255,6 @@ final class DashboardCoordinator: ObservableObject {
         flowSyncTask?.cancel()
     }
 
-    /// Attach the app-owned snapshot even when a custom coordinator factory is used.
-    /// Saved presentation does not authorize account requests; the app must verify
-    /// site access before enabling polling, detail refreshes, or forecast setup.
-    func restoreLaunchCache(_ cache: DashboardCache?, sessionVerified: Bool = true) {
-        self.sessionVerified = sessionVerified
-        self.cache = cache
-        if sessionVerified { cache?.selectWidgetSite(selectedSiteID) }
-        restoreCachedReadings()
-    }
-
-    func restoreCachedReadings() {
-        if let reading = cache?.snapshot.live[selectedSiteID], reading.response.site.id == selectedSiteID {
-            live.response = reading.response
-            live.lastSuccess = reading.savedAt
-            live.isRestored = true
-        }
-        if let reading = cache?.snapshot.bill[selectedSiteID], reading.response.site.id == selectedSiteID {
-            bill.response = reading.response
-            bill.lastSuccess = reading.savedAt
-            bill.isRestored = true
-        }
-        // Attempts stay nil: every launch/site switch still refreshes immediately.
-        holdStaleReadings(at: now())
-    }
-
     func scenePhaseChanged(isActive: Bool) {
         if isActive {
             sceneIsActive = true
@@ -350,6 +333,7 @@ final class DashboardCoordinator: ObservableObject {
         savingsModel.reset()
         savings = .notReady(.noTimeline)
         savingsTimeline = nil
+        todayFlowDay = nil
     }
 
     func selectSite(_ siteID: String) {
@@ -382,6 +366,8 @@ final class DashboardCoordinator: ObservableObject {
         savingsModel.reset()
         savings = .notReady(.noTimeline)
         savingsTimeline = nil
+        todayFlowDay = nil
+        Task { await refreshTodayFlowDay() }
         guard isForeground, canRequestAccountData else { return }
         Task { await refreshDue() }
         // The destination view is not re-inserted on a site switch, so re-run the

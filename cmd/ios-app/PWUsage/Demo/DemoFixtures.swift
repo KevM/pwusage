@@ -155,7 +155,7 @@ enum DemoFixtures {
                 "periodName": onPeak.name, "buyRate": onPeak.buy, "sellRate": onPeak.sell,
                 "marginalCost": onPeak.buy, "basis": "buy", "balanceKwh": cents(balance),
                 "energyDataThrough": sourceText],
-            "today": ["homeKwh": 21.6, "solarKwh": 15.2, "gridNetKwh": 9.8, "batteryNetKwh": -3.4],
+            "today": todayTiles(asOf: asOf),
             "todayComplete": true,
             "sources": ["liveStatusAt": sourceText, "energyDataThrough": sourceText, "stateOfChargeAt": sourceText]])
     }

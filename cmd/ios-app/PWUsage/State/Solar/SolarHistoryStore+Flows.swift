@@ -65,7 +65,7 @@ extension SolarHistoryStore {
         return Self.dayString(oldest.dayStart, timeZone: zone)
     }
 
-    /// Backfills energy flow series via `GET /api/mobile/solar-history`: current billing cycle
+    /// Backfills energy flow series via `GET /api/site/{id}/days`: current billing cycle
     /// first, then forward from the oldest stored day still missing flows. Once a full read has
     /// covered the cycle, later reads ask only for days changed since the flow watermark.
     func syncFlows(

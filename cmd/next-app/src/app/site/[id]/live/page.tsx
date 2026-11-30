@@ -144,7 +144,7 @@ export default async function SiteLivePage({
     const solarForecast = forecastResult.status === 'ready'
         ? { intervals: forecastResult.intervals, attribution: forecastResult.attribution }
         : null;
-    const { billing, todayChartRows, todayRows: rawEnergyRows, todayTotals } = todayHistory;
+    const { billing, todayRows: rawEnergyRows, todayTotals } = todayHistory;
     const reading = storedLiveReading(site, latestEnergyData, now);
     const liveStatus = reading.liveStatus;
 
@@ -203,7 +203,7 @@ export default async function SiteLivePage({
                     todayPricingUnavailable={billing.todayStatus!=='complete'}
                     cyclePricingUnavailable={billing.cycleStatus!=='complete'}
                     todayTotals={todayTotals}
-                    todayChartRows={todayChartRows}
+                    todayChartRows={rawEnergyRows}
                     todayStart={todayStart}
                     todayEnd={todayEnd}
                     now={now}
