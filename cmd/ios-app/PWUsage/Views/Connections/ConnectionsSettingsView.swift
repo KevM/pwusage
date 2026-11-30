@@ -1,3 +1,4 @@
+import PWUsageCore
 import SwiftUI
 
 /// What Settings needs to open the Connections screen: where to read and save, and what to do once
@@ -23,7 +24,11 @@ struct ConnectionsSettingsView: View {
     /// What was copied last, so its button can say so.
     @State private var copied: CopiedValue?
 
-    private enum CopiedValue { case mcpAddress, token }
+    /// A token is named by its id, so a newer token never shows the last one's "Copied".
+    private enum CopiedValue: Equatable {
+        case mcpAddress
+        case token(id: String)
+    }
 
     var body: some View {
         List {
@@ -95,7 +100,7 @@ struct ConnectionsSettingsView: View {
                 .font(.callout.monospaced())
                 .textSelection(.enabled)
         }
-        Button(copied == .token ? "Copied" : "Copy Token") { copy(token.value, as: .token) }
+        Button(copied == .token(id: token.id) ? "Copied" : "Copy Token") { copy(token.value, as: .token(id: token.id)) }
     }
 
     private var faqSection: some View {

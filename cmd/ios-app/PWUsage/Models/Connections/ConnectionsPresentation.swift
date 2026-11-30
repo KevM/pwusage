@@ -1,4 +1,5 @@
 import Foundation
+import PWUsageCore
 
 /// The Connections screen's copy, matching the web Connections page.
 enum ConnectionsPresentation {

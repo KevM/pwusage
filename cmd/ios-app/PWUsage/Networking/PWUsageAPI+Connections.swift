@@ -6,7 +6,7 @@ extension PWUsageAPI {
         guard !siteID.isEmpty else { throw PWUsageAPIError.invalidResponse }
         let data = try await request(url: makeURL(path: "/api/oauth/grants", siteID: siteID))
         do {
-            return try MobileContractDecoder.make().decode(ConnectionsResponse.self, from: data).grants
+            return try MobileContractDecoder.make().decode(MobileConnectionsResponse.self, from: data).grants
         } catch { throw PWUsageAPIError.invalidResponse }
     }
 
@@ -41,5 +41,4 @@ extension PWUsageAPI {
     }
 }
 
-private struct ConnectionsResponse: Decodable { let grants: [MobileConnection] }
 private struct TokenRequest: Encodable { let siteId: String; let name: String }

@@ -87,6 +87,24 @@ struct ConnectionsSettingsModelTests {
         #expect(model.errorMessage == "Couldn’t revoke this connection.")
     }
 
+    @Test("A refresh that read before a mutation does not undo it")
+    func staleRefreshKeepsMutation() async throws {
+        let api = FakeConnectionsAPI(connections: [app])
+        let model = ConnectionsSettingsModel(siteID: "s", api: api)
+        await model.load()
+        api.holdsFetch = true
+        let refresh = Task { await model.load() }
+        try await eventually { api.heldFetchCount == 1 }
+        model.tokenName = "Script"
+        await model.createToken()
+        await model.revoke(app)
+        api.releaseFetch()
+        await refresh.value
+        #expect(model.tokens.map(\.id) == ["new"])
+        #expect(model.apps.isEmpty)
+        #expect(model.createdToken?.id == "new")
+    }
+
     @Test("Sign out everywhere reports whether the server confirmed it")
     func signOutEverywhere() async {
         let api = FakeConnectionsAPI(connections: [])
@@ -114,6 +132,8 @@ private final class FakeConnectionsAPI: MobileConnectionsAPI, @unchecked Sendabl
     private var storedFailure: (any Error)?
     private var storedCreatedNames: [String] = []
     private var storedRevokedIDs: [String] = []
+    private var storedHoldsFetch = false
+    private var storedHeldFetches: [CheckedContinuation<Void, Never>] = []
     private let connections: [MobileConnection]
 
     init(connections: [MobileConnection]) {
@@ -128,9 +148,31 @@ private final class FakeConnectionsAPI: MobileConnectionsAPI, @unchecked Sendabl
     var createdNames: [String] { lock.withLock { storedCreatedNames } }
     var revokedIDs: [String] { lock.withLock { storedRevokedIDs } }
 
+    /// While true, fetches wait for `releaseFetch()` and then answer with the list as it was.
+    var holdsFetch: Bool {
+        get { lock.withLock { storedHoldsFetch } }
+        set { lock.withLock { storedHoldsFetch = newValue } }
+    }
+
+    var heldFetchCount: Int { lock.withLock { storedHeldFetches.count } }
+
+    func releaseFetch() {
+        let held = lock.withLock {
+            defer { storedHeldFetches = [] }
+            return storedHeldFetches
+        }
+        held.forEach { $0.resume() }
+    }
+
     func fetchConnections(siteID _: String) async throws -> [MobileConnection] {
         if let failure { throw failure }
-        return connections
+        let snapshot = connections
+        if holdsFetch {
+            await withCheckedContinuation { continuation in
+                lock.withLock { storedHeldFetches.append(continuation) }
+            }
+        }
+        return snapshot
     }
 
     func createIntegrationToken(siteID _: String, name: String) async throws -> CreatedIntegrationToken {

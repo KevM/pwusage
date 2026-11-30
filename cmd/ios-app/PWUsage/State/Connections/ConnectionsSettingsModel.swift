@@ -28,6 +28,9 @@ final class ConnectionsSettingsModel {
     private(set) var isSigningOutEverywhere = false
     /// The connection being revoked, so only its button waits.
     private(set) var revokingID: String?
+    /// Counts creates and revokes, so a refresh that read the list before one lands is dropped
+    /// rather than putting back a revoked connection or hiding a new token.
+    private var mutationCount = 0
 
     let origin: URL
     private let siteID: String
@@ -54,8 +57,11 @@ final class ConnectionsSettingsModel {
 
     /// A failure keeps the list already shown; only a first load can fail.
     func load() async {
+        let startedAfter = mutationCount
         do {
-            connections = try await .loaded(api.fetchConnections(siteID: siteID))
+            let fetched = try await api.fetchConnections(siteID: siteID)
+            guard mutationCount == startedAfter else { return }
+            connections = .loaded(fetched)
         } catch {
             guard !Task.isCancelled, case .loading = connections else { return }
             connections = .failed
@@ -70,6 +76,7 @@ final class ConnectionsSettingsModel {
         do {
             let created = try await api.createIntegrationToken(
                 siteID: siteID, name: tokenName.trimmingCharacters(in: .whitespacesAndNewlines))
+            mutationCount += 1
             connections = .loaded([created.grant] + loaded)
             createdToken = CreatedToken(id: created.grant.id, value: created.token)
             tokenName = ""
@@ -85,6 +92,7 @@ final class ConnectionsSettingsModel {
         defer { revokingID = nil }
         do {
             try await api.revokeConnection(id: connection.id)
+            mutationCount += 1
             connections = .loaded(loaded.filter { $0.id != connection.id })
             if createdToken?.id == connection.id { createdToken = nil }
         } catch {
