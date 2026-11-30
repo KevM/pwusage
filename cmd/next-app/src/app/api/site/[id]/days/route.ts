@@ -141,6 +141,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }): Promise<NextResponse> {
     return withRequestContext(async () => {
+        const changedDaysSet = new Set<string>();
         try {
             const { id: siteId } = await params;
             if (!(await verifySiteAccess(siteId))) return json({ error: 'Unauthorized' }, 401);
@@ -166,7 +167,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
             const start = parseSiteLocalDateToMidnight(from.toString(), timeZone);
             const end = parseSiteLocalDateToMidnight(until.toString(), timeZone);
             let status: 'complete' | 'partial' | 'busy' = 'complete';
-            let changedDays: string[] = [];
             if (Temporal.PlainDate.compare(until, historyStart) > 0) {
                 const importFrom = Temporal.PlainDate.compare(from, historyStart) < 0
                     ? parseSiteLocalDateToMidnight(historyStart.toString(), timeZone) : start;
@@ -174,10 +174,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
                 if (missing.length > 0) {
                     const client = await createTeslaClientForSite(siteId, { rateLimit: 'surface' });
                     if (!client) return json({ error: 'Reconnect Tesla to update your data.', code: 'TESLA_CONNECTION_REQUIRED' }, 409);
-                    const result = await new Importer(client).ensureDataForRange(siteId, importFrom, end, undefined, FILL_BUDGET);
+                    const result = await new Importer(client).ensureDataForRange(siteId, importFrom, end, undefined, {
+                        ...FILL_BUDGET,
+                        onDayChanged: dayStart => { changedDaysSet.add(formatSiteDate(dayStart, timeZone)); },
+                    });
                     // A busy lock answers 0 of 0 without completing; an empty plan is 0 of 0 complete.
                     status = result.complete ? 'complete' : result.totalWindows === 0 ? 'busy' : 'partial';
-                    changedDays = (result.changedDays ?? []).map(dayStart => formatSiteDate(dayStart, timeZone));
+                    for (const dayStart of result.changedDays ?? []) {
+                        changedDaysSet.add(formatSiteDate(dayStart, timeZone));
+                    }
                 }
             }
             const rows = await readEnergyDaysWithSettledCache({ siteId, timeZone, from: start, end, changedSince: null, limit: days });
@@ -185,7 +190,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
             const settledEmptyStarts = new Set(states.filter(state => state.settled).map(state => +state.dayStart));
             return json({
                 version: 1, timeZone, status, historyStart: historyStart.toString(),
-                changedDays,
+                changedDays: Array.from(changedDaysSet),
                 days: rows.map(day => dayRecordJson(day, timeZone, settledEmptyStarts)),
             });
         } catch (error) {
@@ -193,6 +198,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
                 return json({
                     error: 'Tesla is limiting requests', code: 'TESLA_RATE_LIMITED', retryAt: error.retryAt.toISOString(),
                     retryAfterSource: error.retryAfterSource,
+                    changedDays: Array.from(changedDaysSet),
                 }, 529, { 'Retry-After': retryAfterSeconds(+error.retryAt) });
             }
             if (isTeslaConnectionRequired(error)) return json({ error: 'Reconnect Tesla to update your data.', code: 'TESLA_CONNECTION_REQUIRED' }, 409);

@@ -229,12 +229,12 @@ export async function runSyncStep(deps: DataSyncDeps, slice: DaySlice): Promise<
         }
 
         if (res.status === 529) {
-            const retryAfterMs = parseRetryAfterMs(
-                res,
-                payload as { retryAt?: unknown } | null,
-                nowFn().getTime(),
-            );
-            return { ...result, rateLimited: true, retryAfterMs };
+            const throttlePayload = payload as { retryAt?: unknown; changedDays?: unknown } | null;
+            const retryAfterMs = parseRetryAfterMs(res, throttlePayload, nowFn().getTime());
+            const changedDays = Array.isArray(throttlePayload?.changedDays)
+                ? throttlePayload.changedDays.filter((d): d is string => typeof d === 'string' && d.length > 0)
+                : [];
+            return { ...result, rateLimited: true, retryAfterMs, changedDays };
         }
 
         if (!res.ok || !payload || typeof payload !== 'object') {

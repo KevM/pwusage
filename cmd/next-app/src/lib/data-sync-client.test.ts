@@ -203,6 +203,20 @@ describe('runDataSync with POST /api/site/[id]/days', () => {
         expect(onHistoryChanged).toHaveBeenCalledTimes(1);
     });
 
+    it('notifies written days on 529 even when Retry-After exceeds cap and sync stops', async () => {
+        const { d, fetchMock, onHistoryChanged } = makeDeps([
+            () => jsonResponse(
+                { code: 'TESLA_RATE_LIMITED', changedDays: ['2026-09-01'] },
+                529,
+                { 'Retry-After': '120' },
+            ),
+        ]);
+        expect(await runDataSync(d, pastPeriod)).toBe(false);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(onHistoryChanged).toHaveBeenCalledTimes(1);
+        expect(onHistoryChanged).toHaveBeenCalledWith(['2026-09-01']);
+    });
+
     it('stops cleanly on 409 TESLA_CONNECTION_REQUIRED without continuing to later chunks', async () => {
         const { d, fetchMock, onHistoryChanged } = makeDeps([
             () => jsonResponse({ error: 'Reconnect Tesla', code: 'TESLA_CONNECTION_REQUIRED' }, 409),
