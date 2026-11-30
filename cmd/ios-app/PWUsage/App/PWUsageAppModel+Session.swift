@@ -3,6 +3,19 @@ import PWUsageCore
 import SwiftUI
 
 extension PWUsageAppModel {
+    func requireAppUpdate(_ requirement: AppUpdateRequirement) {
+        requiredUpdate = requirement
+    }
+
+    func retryAfterUpdateRequired() async {
+        requiredUpdate = nil
+        if screenState == .signedIn, sessionVerified, let coordinator {
+            await coordinator.refreshAll(trigger: .userGesture)
+        } else {
+            await reloadSitesAfterSignIn()
+        }
+    }
+
     func openSitePicker() {
         guard screenState == .signedIn, !sites.isEmpty else { return }
         isSitePickerPresented = true

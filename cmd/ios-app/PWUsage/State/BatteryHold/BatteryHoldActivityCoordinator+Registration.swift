@@ -87,7 +87,7 @@ extension BatteryHoldActivityCoordinator {
     ) async -> RegistrationAttemptOutcome {
         guard expectedGeneration == generation else { return .finished }
         switch error {
-        case .signInRequired:
+        case .signInRequired, .updateRequired:
             return .finished
         case .requestRejected(403, _):
             // Access to this site is gone: clear its private presentation.

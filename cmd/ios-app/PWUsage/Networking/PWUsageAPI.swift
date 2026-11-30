@@ -1,36 +1,23 @@
 import Foundation
+import os
 import PWUsageCore
-
-struct MobileSessionExchange: Codable, Equatable {
-    let attemptId: String
-    let code: String
-    let verifier: String
-    let state: String
-}
-
-/// The `site_auth` cookie a session exchange returned, not yet stored. The exchange
-/// opts out of URLSession's cookie handling, so the cookie reaches the shared jar only
-/// when `MobileAuthService` stores it for the sign-in that still owns it.
-struct MobileSessionCredential: Sendable, Equatable {
-    let cookies: [HTTPCookie]
-}
-
-protocol MobileAuthAPI: Sendable {
-    func exchangeSession(_ exchange: MobileSessionExchange) async throws -> MobileSessionCredential
-    /// Synchronous and on the main actor, so the sign-in ownership check that precedes
-    /// it cannot be overtaken before the cookie lands.
-    @MainActor func store(_ credential: MobileSessionCredential)
-    func logout() async throws
-    @MainActor func clearSiteAuthCookie()
-}
 
 final class PWUsageAPI: MobileAuthAPI, Sendable {
     let origin: URL
     /// Not private so tests can pin the session policy the default initializer builds.
     let session: URLSession
+    let appVersion: String?
+    private let updateRequiredHandler: OSAllocatedUnfairLock<(@Sendable (AppUpdateRequirement) -> Void)?>
 
-    init(configuration: AppConfiguration, session: URLSession? = nil) {
+    init(
+        configuration: AppConfiguration,
+        session: URLSession? = nil,
+        appVersion: String? = SharedWebSession.appVersionHeaderValue(),
+        onUpdateRequired: (@Sendable (AppUpdateRequirement) -> Void)? = nil
+    ) {
         origin = configuration.apiOrigin
+        self.appVersion = appVersion
+        updateRequiredHandler = OSAllocatedUnfairLock(initialState: onUpdateRequired)
         if let session {
             self.session = session
         } else {
@@ -38,6 +25,10 @@ final class PWUsageAPI: MobileAuthAPI, Sendable {
             SharedWebSession.migrateSession(for: origin, from: .shared, to: storage)
             self.session = SharedWebSession.makeSession(cookieStorage: storage)
         }
+    }
+
+    func setUpdateRequiredHandler(_ handler: (@Sendable (AppUpdateRequirement) -> Void)?) {
+        updateRequiredHandler.withLock { $0 = handler }
     }
 
     func fetchSites() async throws -> [MobileSite] {
@@ -324,21 +315,27 @@ final class PWUsageAPI: MobileAuthAPI, Sendable {
     }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        var outgoing = request
+        if let appVersion, !appVersion.isEmpty {
+            outgoing.setValue(appVersion, forHTTPHeaderField: SharedWebSession.appVersionHeaderField)
+        }
         let (data, response): (Data, URLResponse)
         do {
-            (data, response) = try await session.data(for: request)
+            (data, response) = try await session.data(for: outgoing)
         } catch let error as URLError where error.code == .cancelled {
             // The task asking was cancelled (a screen went away or reloaded): callers skip a
             // CancellationError, whereas URLError.cancelled would show as "cancelled".
             throw CancellationError()
         }
         guard let http = response as? HTTPURLResponse else { throw PWUsageAPIError.invalidResponse }
+        if http.statusCode == 426 { throw handleUpdateRequired(data: data) }
         return (data, http)
     }
 
     func check(_ http: HTTPURLResponse, data: Data) throws -> Data {
         guard (200 ..< 300).contains(http.statusCode) else {
             if http.statusCode == 401 { throw PWUsageAPIError.signInRequired }
+            if http.statusCode == 426 { throw handleUpdateRequired(data: data) }
             if (500 ..< 600).contains(http.statusCode) {
                 throw PWUsageAPIError.recoverableServerError(statusCode: http.statusCode)
             }
@@ -347,6 +344,13 @@ final class PWUsageAPI: MobileAuthAPI, Sendable {
             throw PWUsageAPIError.requestRejected(statusCode: http.statusCode, message: message)
         }
         return data
+    }
+
+    private func handleUpdateRequired(data: Data) -> PWUsageAPIError {
+        let requirement = (try? JSONDecoder().decode(AppUpdateRequirement.self, from: data)) ?? .fallback
+        let handler = updateRequiredHandler.withLock { $0 }
+        handler?(requirement)
+        return .updateRequired(requirement)
     }
 
     func makeURL(path: String, siteID: String? = nil, extra: [URLQueryItem] = []) throws -> URL {

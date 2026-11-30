@@ -6,6 +6,7 @@ struct TodayEnergyWidgetRefresh: Sendable {
     let origin: URL
     let session: URLSession
     let store: TodayEnergySnapshotStore
+    var appVersion: String? = SharedWebSession.appVersionHeaderValue()
 
     private struct CachedRefresh: Codable {
         let origin: URL
@@ -62,9 +63,11 @@ struct TodayEnergyWidgetRefresh: Sendable {
     ) async -> TodayEnergySnapshot? {
         do {
             guard let url = requestURL(for: selection) else { return fallback }
-            let (data, response) = try await session.data(
-                for: URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-            )
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+            if let appVersion, !appVersion.isEmpty {
+                request.setValue(appVersion, forHTTPHeaderField: SharedWebSession.appVersionHeaderField)
+            }
+            let (data, response) = try await session.data(for: request)
             return try interpret(data: data, response: response, selection: selection,
                                  fallback: fallback, at: date)
         } catch {
