@@ -8,7 +8,7 @@ import { secondaryDayCoverage } from './site-duplicate-report';
  * Merge a duplicate `Site` row into the real one for the same Powerwall.
  *
  * Deliberately narrow (design spec section 10): the duplicate must hold no history of its own, so
- * nothing needs copying. Anything with archived days, summaries, TRMNL devices, tags or an active
+ * nothing needs copying. Anything with archived days, summaries, TRMNL devices or an active
  * hold is refused and left for a fuller tool. The secondary's members move to the primary keeping
  * their own Tesla ID, then the secondary is deleted.
  *
@@ -74,7 +74,6 @@ async function evaluate(db: Queryable, primaryId: string, secondaryId: string, l
         if (await count(`SELECT count(*) AS n FROM "EnergyDaySummary" WHERE site_id = $1`, [secondaryId])) blockers.push('secondary-has-summaries');
     }
     if (await count(`SELECT count(*) AS n FROM "TrmnlInstallation" WHERE site_id = $1`, [secondaryId])) blockers.push('secondary-has-trmnl-installations');
-    if (await count(`SELECT count(*) AS n FROM "LoadTag" WHERE site_id = $1`, [secondaryId])) blockers.push('secondary-has-tags');
     if (await count(`SELECT count(*) AS n FROM "BatteryHold" WHERE site_id = ANY($1) AND status = 'active'`, [[primaryId, secondaryId]])) blockers.push('active-hold');
     if (primary.hardware && await count(`SELECT count(*) AS n FROM "BatteryHoldStartClaim"
         WHERE claim_key = $1 AND expires_at > clock_timestamp()`, [primary.hardware])) blockers.push('start-claim-held');

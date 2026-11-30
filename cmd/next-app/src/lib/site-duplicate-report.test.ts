@@ -23,7 +23,7 @@ describe('reportSiteDuplicate', () => {
                 { site_id: 'S', days: '10', first_day: '2026-10-20', last_day: '2026-10-29' },
             ],
             '-- day-overlap': [{ identical: '10', differing: '0', only_secondary: '0' }],
-            '-- other-rows': [{ summaries: '30', trmnl: '0', tags: '0' }],
+            '-- other-rows': [{ summaries: '30', trmnl: '0' }],
             '-- day-quality': [{ primary_better: '10', equal: '0', secondary_better: '0' }],
             '-- better-days': [],
         });
@@ -32,7 +32,7 @@ describe('reportSiteDuplicate', () => {
 
         expect(report.sameHome).toBe(true);
         expect(report.primary.days).toBe(45);
-        expect(report.secondary).toMatchObject({ days: 10, summaries: 30, trmnl: 0, tags: 0 });
+        expect(report.secondary).toMatchObject({ days: 10, summaries: 30, trmnl: 0 });
         expect(report.overlap).toEqual({ identical: 10, differing: 0, onlySecondary: 0 });
         expect(report.verdict).toBe('secondary-days-are-duplicates');
     });
@@ -48,7 +48,7 @@ describe('reportSiteDuplicate', () => {
                 { site_id: 'S', days: '3', first_day: '2026-08-01', last_day: '2026-08-03' },
             ],
             '-- day-overlap': [{ identical: '0', differing: '0', only_secondary: '3' }],
-            '-- other-rows': [{ summaries: '3', trmnl: '1', tags: '2' }],
+            '-- other-rows': [{ summaries: '3', trmnl: '1' }],
             '-- day-quality': [{ primary_better: '0', equal: '0', secondary_better: '0' }],
             '-- better-days': [],
         });
@@ -72,7 +72,7 @@ describe('reportSiteDuplicate', () => {
             '-- day-overlap': [{ identical: '0', differing: '4', only_secondary: '0' }],
             '-- day-quality': [{ primary_better: '1', equal: '3', secondary_better: '0' }],
             '-- better-days': [],
-            '-- other-rows': [{ summaries: '4', trmnl: '0', tags: '0' }],
+            '-- other-rows': [{ summaries: '4', trmnl: '0' }],
         });
 
         const report = await reportSiteDuplicate(db, 'P', 'S');
@@ -93,7 +93,7 @@ describe('reportSiteDuplicate', () => {
             '-- day-overlap': [{ identical: '0', differing: '4', only_secondary: '0' }],
             '-- day-quality': [{ primary_better: '0', equal: '3', secondary_better: '1' }],
             '-- better-days': [{ day_start: '2026-10-02 05:00:00+00' }],
-            '-- other-rows': [{ summaries: '4', trmnl: '0', tags: '0' }],
+            '-- other-rows': [{ summaries: '4', trmnl: '0' }],
         });
 
         const report = await reportSiteDuplicate(db, 'P', 'S');
@@ -109,7 +109,7 @@ describe('reportSiteDuplicate', () => {
             ],
             '-- day-totals': [],
             '-- day-overlap': [{ identical: '0', differing: '0', only_secondary: '0' }],
-            '-- other-rows': [{ summaries: '0', trmnl: '0', tags: '0' }],
+            '-- other-rows': [{ summaries: '0', trmnl: '0' }],
             '-- day-quality': [{ primary_better: '0', equal: '0', secondary_better: '0' }],
             '-- better-days': [],
         });

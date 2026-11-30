@@ -33,7 +33,6 @@ describe.skipIf(!socket)('history archive R2 schema on private local PostgreSQL'
                 to_month int, to_day int, buy_rate float8, sell_rate float8);
             CREATE TABLE "TariffSchedule" (id int PRIMARY KEY, season_id int, name text, buy_rate float8, sell_rate float8,
                 from_day_of_week int, to_day_of_week int, from_hour int, to_hour int, from_minute int, to_minute int);
-            CREATE TABLE "LoadTag" (end_time timestamptz);
             CREATE TABLE "EnergyData" (site_id text, timestamp timestamptz, tariff_id int, tariff_schedule_id int,
                 load_power float8, solar_power float8, grid_power float8, battery_power float8, battery_soc float8,
                 PRIMARY KEY (site_id,timestamp));

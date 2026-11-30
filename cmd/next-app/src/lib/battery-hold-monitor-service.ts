@@ -2,15 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { BatteryHoldRepo } from './battery-hold-repo';
 import { createEnergyRepo } from './energy-repo-factory';
 import { SiteRepo } from './site-repo';
-import { adaptTeslaData } from './nilm/tesla-adapter';
 import { noLoadConfirmed, summarizeHoldMonitoring, type BatteryHoldMonitoring, type HoldLiveStatus } from './battery-hold-monitoring';
-import { evaluateHold } from './battery-hold-detection';
+import { evaluateHold, type PowerSample } from './battery-hold-detection';
 import { refreshLiveStatus, refreshTodayData } from './today-refresh';
 import { createSiteTeslaClient, restoreBattery } from './battery-hold-service';
 import { reconcileBatteryHoldActivities } from './battery-hold-activity-repo';
 import { ioSignal, withIoDeadline } from './io-deadline';
 import type { BatteryHold } from './db';
-import type { PowerData } from './nilm/types';
 
 export const MONITOR_SITE_BUDGET_MS = 10000;
 export const MONITOR_HISTORY_BUDGET_MS = 4000;
@@ -52,7 +50,7 @@ async function processHold(hold: BatteryHold): Promise<MonitorResult> {
       if (!current || current.id !== hold.id) return { siteId: hold.site_id, status: 'skipped' };
       hold = current;
       let now = new Date();
-      let samples: PowerData[] = [];
+      let samples: PowerSample[] = [];
       // Both timer and Auto safety deadlines precede any billable history work.
       let decision = evaluateHold(hold, [], now);
       let live: HoldLiveStatus | null = null;
@@ -71,7 +69,10 @@ async function processHold(hold: BatteryHold): Promise<MonitorResult> {
           // Cached site (the today refresh just loaded it); the window can reach into an archived yesterday.
           const site = await new SiteRepo().getSite(hold.site_id);
           const rows = site ? await createEnergyRepo(site.timezone).getRawEnergyData(hold.site_id, new Date(hold.created_at.getTime() - 30 * 60000), now) : [];
-          samples = adaptTeslaData(rows);
+          samples = rows.map(point => ({
+            timestamp: point.timestamp instanceof Date ? point.timestamp.toISOString() : String(point.timestamp),
+            powerWatts: point.load_power * 10,
+          }));
           now = new Date();
           decision = evaluateHold(hold, samples, now);
         }

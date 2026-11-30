@@ -10,41 +10,27 @@ import {
     CartesianGrid,
     Tooltip,
     ResponsiveContainer,
-    ReferenceArea,
-    ReferenceLine
+    ReferenceLine,
 } from 'recharts';
-import { PowerData } from '@/lib/nilm/types';
-import { LoadEvent } from '@/lib/nilm/load-detection';
 import { buildSocCheckpoints } from '@/lib/soc-checkpoints';
 import { energyHex } from '@/lib/energy-colors';
 
+export interface HistoryPowerPoint {
+    timestamp: Date | string;
+    powerWatts: number;
+    solarWatts?: number;
+    batteryWatts?: number;
+    gridWatts?: number;
+    batterySoc?: number | null;
+}
+
 interface NILMChartProps {
-    data: PowerData[];
-    events: LoadEvent[];
-    tariffs?: Record<number, string>;
-    highlightedEvent?: LoadEvent | null;
-    selectedEvent?: LoadEvent | null;
-    onEventClick?: (event: LoadEvent) => void;
+    data: HistoryPowerPoint[];
     isDarkMode?: boolean;
     siteTimezone?: string;
     displayMode?: 'SITE' | 'BROWSER';
+    emptyMessage?: string;
 }
-
-// Helper to format tariff names (e.g., SUPER_OFF_PEAK -> Super Off-Peak)
-const formatTariffName = (name: string | undefined) => {
-    if (!name) return undefined;
-    if (name.startsWith('Rate plan ')) return name; // Don't format "Rate plan 1"
-
-    return name
-        .toLowerCase()
-        .split('_')
-        .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-        .join(' ')
-        .replace('Of ', 'of ')
-        .replace('Ex ', 'ex ')
-        .replace('On Peak', 'On-Peak')
-        .replace('Off Peak', 'Off-Peak');
-};
 
 // Helper to safely parse dates
 const parseDate = (val: string | Date | number) => {
@@ -57,7 +43,6 @@ interface CustomTickProps {
     x?: number;
     y?: number;
     payload?: { value: number };
-    xAxisConfig: { transitionTimes: Set<number> };
     themeColors: { axis: string; text: string };
 }
 
@@ -77,18 +62,13 @@ interface TooltipProps {
     active?: boolean;
     payload?: {
         value: number | string;
-        payload: PowerData & {
-            touName?: string;
-            tariffId?: number;
+        payload: HistoryPowerPoint & {
             batterySoc?: number | null;
             batterySocInterpolated?: number | null;
         };
     }[];
     label?: string | number;
-    events?: (LoadEvent & { index: number; startMs: number; endMs: number })[];
-    tariffs?: Record<number, string>;
     isDarkMode?: boolean;
-
     themeColors?: ThemeColors;
 }
 
@@ -104,41 +84,31 @@ function BatteryGlyph({ level, color, stroke }: { level: number; color: string; 
     );
 }
 
-const TooltipContent = ({ active, payload, label, events, tariffs, isDarkMode = true, themeColors, siteTimezone, displayMode }: TooltipProps & { siteTimezone?: string, displayMode?: string }) => {
+const TooltipContent = ({
+    active,
+    payload,
+    label,
+    isDarkMode = true,
+    themeColors,
+    siteTimezone,
+    displayMode,
+}: TooltipProps & { siteTimezone?: string; displayMode?: string }) => {
     if (active && payload && payload.length) {
         const time = Number(label);
         const options: Intl.DateTimeFormatOptions = {
             hour: '2-digit',
             minute: '2-digit',
-            timeZone: (displayMode === 'SITE' && siteTimezone) ? siteTimezone : undefined
+            timeZone: (displayMode === 'SITE' && siteTimezone) ? siteTimezone : undefined,
         };
         const dateOptions: Intl.DateTimeFormatOptions = {
             weekday: 'short',
             month: 'short',
             day: 'numeric',
             year: 'numeric',
-            timeZone: (displayMode === 'SITE' && siteTimezone) ? siteTimezone : undefined
+            timeZone: (displayMode === 'SITE' && siteTimezone) ? siteTimezone : undefined,
         };
         const timeStr = new Intl.DateTimeFormat([], options).format(time);
         const dateStr = new Intl.DateTimeFormat([], dateOptions).format(time);
-
-        const dataPoint = payload[0].payload;
-
-        // Use pre-calculated touName from backend if available, otherwise fallback
-        const touName = dataPoint.touName;
-        const tariffId = dataPoint.tariffId;
-
-        const rawName = touName || (
-            (tariffs && tariffId !== undefined)
-                ? (tariffs[tariffId] || `Rate plan ${tariffId}`)
-                : undefined
-        );
-
-        const displayName = formatTariffName(rawName);
-        const isPeak = displayName?.toLowerCase().includes('peak') && !displayName?.toLowerCase().includes('off');
-
-        // Find active event
-        const activeEvent = events?.find(e => time >= e.startMs && time <= e.endMs);
 
         const colors = {
             bg: isDarkMode ? 'rgba(17, 24, 39, 1)' : 'rgba(255, 255, 255, 1)',
@@ -146,9 +116,6 @@ const TooltipContent = ({ active, payload, label, events, tariffs, isDarkMode = 
             text: isDarkMode ? '#f3f4f6' : '#111827',
             subText: isDarkMode ? '#d1d5db' : '#374151',
             dateText: isDarkMode ? '#9ca3af' : '#6b7280',
-            loadBg: isDarkMode ? 'rgba(37, 99, 235, 0.1)' : 'rgba(37, 99, 235, 0.05)',
-            loadText: themeColors ? themeColors.load : energyHex('load', isDarkMode),
-            kWVal: isDarkMode ? '#22d3ee' : '#0891b2',
             solar: themeColors ? themeColors.solar : energyHex('solar', isDarkMode),
             battery: themeColors ? themeColors.battery : energyHex('battery', isDarkMode),
             load: themeColors ? themeColors.load : energyHex('load', isDarkMode),
@@ -162,7 +129,7 @@ const TooltipContent = ({ active, payload, label, events, tariffs, isDarkMode = 
                     backgroundColor: colors.bg,
                     border: `1px solid ${colors.border}`,
                     padding: '12px',
-                    color: colors.text
+                    color: colors.text,
                 }}
             >
                 <div className="flex justify-between items-start mb-3 border-b pb-2" style={{ borderColor: colors.border }}>
@@ -170,20 +137,6 @@ const TooltipContent = ({ active, payload, label, events, tariffs, isDarkMode = 
                         <p style={{ color: colors.subText, fontWeight: 500 }}>{timeStr}</p>
                         <p style={{ color: colors.dateText, fontSize: '10px' }}>{dateStr}</p>
                     </div>
-                    {displayName && (
-                        <div className="text-right">
-                            <span
-                                className="block px-2 py-0.5 rounded-full text-[10px] border font-medium"
-                                style={{
-                                    backgroundColor: isPeak ? 'rgba(136, 19, 55, 0.4)' : 'rgba(6, 78, 59, 0.4)',
-                                    borderColor: isPeak ? '#9f1239' : '#065f46',
-                                    color: isPeak ? '#fda4af' : '#6ee7b7'
-                                }}
-                            >
-                                {displayName}
-                            </span>
-                        </div>
-                    )}
                 </div>
 
                 <div className="flex items-center justify-between gap-4 mb-1">
@@ -214,72 +167,47 @@ const TooltipContent = ({ active, payload, label, events, tariffs, isDarkMode = 
                         <span style={{ color: themeColors?.battery ?? colors.battery, fontWeight: 'bold', fontSize: '14px' }}>{payload[0].payload.batterySocInterpolated.toFixed(1)}%</span>
                     </div>
                 )}
-
-                {activeEvent && (
-                    <div className="mt-3 pt-3 border-t -mx-4 px-4 pb-1" style={{ backgroundColor: colors.loadBg, borderColor: colors.border }}>
-                        <div className="flex justify-between items-center mb-2">
-                            <span style={{ color: colors.loadText, fontWeight: 'bold' }}>Job #{activeEvent.index + 1}</span>
-                            <span style={{ fontSize: '10px', color: colors.loadText, borderColor: colors.loadText, borderWidth: '1px', padding: '0 4px', borderRadius: '4px', opacity: 0.7 }}>DETECTED LOAD</span>
-                        </div>
-                        <div className="grid grid-cols-2 gap-x-4 gap-y-1" style={{ color: colors.dateText }}>
-                            <span>Duration</span> <span style={{ color: colors.text, textAlign: 'right' }}>{activeEvent.durationMinutes}m</span>
-                            <span>Energy</span> <span style={{ color: '#4ade80', textAlign: 'right' }}>{activeEvent.kwh} kWh</span>
-                            <span>Avg Pwr</span> <span style={{ color: colors.text, textAlign: 'right' }}>{(activeEvent.averagePower / 1000).toFixed(1)} kW</span>
-                        </div>
-
-                        {activeEvent.tags && activeEvent.tags.length > 0 && (
-                            <div className="mt-3 text-xs flex flex-wrap gap-1">
-                                {activeEvent.tags.map((tag: string) => (
-                                    <span key={tag} className="px-1.5 py-0.5 rounded bg-blue-900/10 text-blue-600 dark:text-blue-200 border border-blue-200 dark:border-blue-800">
-                                        {tag}
-                                    </span>
-                                ))}
-                            </div>
-                        )}
-                    </div>
-                )}
             </div>
         );
     }
     return null;
 };
 
-const CustomTick = ({ x, y, payload, xAxisConfig, themeColors, siteTimezone, displayMode }: CustomTickProps & { siteTimezone?: string, displayMode?: string }) => {
+const CustomTick = ({
+    x,
+    y,
+    payload,
+    themeColors,
+    siteTimezone,
+    displayMode,
+}: CustomTickProps & { siteTimezone?: string; displayMode?: string }) => {
     if (!payload || x === undefined || y === undefined) return null;
     const time = payload.value;
     const tz = (displayMode === 'SITE' && siteTimezone) ? siteTimezone : undefined;
 
-    // We need the hour/minute in the target timezone to determine if it's a major/whole hour
     const fmt = new Intl.DateTimeFormat('en-US', {
         hour: 'numeric',
         minute: 'numeric',
         hour12: false,
-        timeZone: tz
+        timeZone: tz,
     });
     const parts = fmt.formatToParts(time);
     const p: Record<string, string> = {};
-    parts.forEach(part => p[part.type] = part.value);
+    parts.forEach(part => { p[part.type] = part.value; });
 
     const hour = parseInt(p.hour, 10);
     const minute = parseInt(p.minute, 10);
 
-    const isTransition = xAxisConfig.transitionTimes.has(time);
     const isWholeHour = minute === 0;
-    const isMajorHour = isWholeHour && (hour % 4 === 0);
-
-    const isMajor = isTransition || isMajorHour;
+    const isMajor = isWholeHour && (hour % 4 === 0);
     const isMinor = isWholeHour && !isMajor;
 
     const lineHeight = isMajor ? 10 : 5;
     const lineOpacity = isMajor ? 0.6 : 0.2;
 
-    let label = null;
-
-    if (isTransition) {
-        label = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit', timeZone: tz }).format(time).toLowerCase().replace(' ', '');
-    } else if (isMajorHour) {
-        label = new Intl.DateTimeFormat([], { hour: 'numeric', timeZone: tz }).format(time).toLowerCase().replace(' ', '');
-    }
+    const label = isMajor
+        ? new Intl.DateTimeFormat([], { hour: 'numeric', timeZone: tz }).format(time).toLowerCase().replace(' ', '')
+        : null;
 
     if (!isMajor && !isMinor) return null;
 
@@ -293,7 +221,7 @@ const CustomTick = ({ x, y, payload, xAxisConfig, themeColors, siteTimezone, dis
                     textAnchor="middle"
                     fill={themeColors.text}
                     fontSize={10}
-                    fontWeight={isTransition ? "bold" : "normal"}
+                    fontWeight="normal"
                 >
                     {label}
                 </text>
@@ -302,19 +230,23 @@ const CustomTick = ({ x, y, payload, xAxisConfig, themeColors, siteTimezone, dis
     );
 };
 
-export default function NILMChart({ data, events, tariffs, highlightedEvent, selectedEvent, onEventClick, isDarkMode = true, siteTimezone, displayMode }: NILMChartProps) {
-    const [hoverTime, setHoverTime] = React.useState<number | null>(null);
+export default function NILMChart({
+    data,
+    isDarkMode = true,
+    siteTimezone,
+    displayMode,
+    emptyMessage = 'No graph data available to display.',
+}: NILMChartProps) {
     const [isCompactSocView, setIsCompactSocView] = React.useState(false);
     const [visibleSeries, setVisibleSeries] = React.useState({
         load: true,
         solar: true,
         battery: true,
-        grid: true
+        grid: true,
     });
 
     const toggleSeries = (key: keyof typeof visibleSeries) => {
         setVisibleSeries(prev => {
-            // Prevent disabling the last visible series
             if (prev[key] && Object.values(prev).filter(Boolean).length <= 1) {
                 return prev;
             }
@@ -338,31 +270,20 @@ export default function NILMChart({ data, events, tariffs, highlightedEvent, sel
     const sharedChartMargin = { top: 0, right: 10, left: 0, bottom: 0 };
 
     const themeColors = React.useMemo(() => ({
-        gridLines: isDarkMode ? "#374151" : "#e5e7eb",
-        axis: isDarkMode ? "#9CA3AF" : "#6B7280",
-        cursor: isDarkMode ? "#6B7280" : "#9CA3AF",
-        text: isDarkMode ? "#9CA3AF" : "#6B7280",
-        // Energy metric colors live in lib/energy-colors so the live page,
-        // tiles, legends and this chart all agree.
+        gridLines: isDarkMode ? '#374151' : '#e5e7eb',
+        axis: isDarkMode ? '#9CA3AF' : '#6B7280',
+        cursor: isDarkMode ? '#6B7280' : '#9CA3AF',
+        text: isDarkMode ? '#9CA3AF' : '#6B7280',
         solar: energyHex('solar', isDarkMode),
         battery: energyHex('battery', isDarkMode),
-        soc: isDarkMode ? "#86efac" : "#166534",
+        soc: isDarkMode ? '#86efac' : '#166534',
         load: energyHex('load', isDarkMode),
-        gridTrace: energyHex('grid', isDarkMode)
+        gridTrace: energyHex('grid', isDarkMode),
     }), [isDarkMode]);
 
     const getDisplayTime = React.useCallback((val: string | Date | number) => {
         return parseDate(val);
     }, []);
-
-    const processedEvents = React.useMemo(() => {
-        return events.map((e, index) => ({
-            ...e,
-            index,
-            startMs: getDisplayTime(e.startTime).getTime(),
-            endMs: getDisplayTime(e.endTime).getTime()
-        }));
-    }, [events, getDisplayTime]);
 
     const formattedData = React.useMemo(() => {
         const baseRows = data.map(d => {
@@ -371,7 +292,7 @@ export default function NILMChart({ data, events, tariffs, highlightedEvent, sel
                 ...d,
                 time: dt.getTime(),
                 datetime: dt.toLocaleString(),
-                batterySocInterpolated: typeof d.batterySoc === 'number' ? d.batterySoc : null as number | null
+                batterySocInterpolated: typeof d.batterySoc === 'number' ? d.batterySoc : null as number | null,
             };
         });
 
@@ -384,7 +305,6 @@ export default function NILMChart({ data, events, tariffs, highlightedEvent, sel
         const firstKnown = knownIndexes[0];
         const lastKnown = knownIndexes[knownIndexes.length - 1];
 
-        // Extend edge segments with nearest known value so the strip stays continuous.
         for (let i = 0; i < firstKnown; i++) {
             baseRows[i].batterySocInterpolated = baseRows[firstKnown].batterySocInterpolated;
         }
@@ -392,7 +312,6 @@ export default function NILMChart({ data, events, tariffs, highlightedEvent, sel
             baseRows[i].batterySocInterpolated = baseRows[lastKnown].batterySocInterpolated;
         }
 
-        // Fill interior gaps with linear interpolation between known samples.
         for (let k = 0; k < knownIndexes.length - 1; k++) {
             const leftIdx = knownIndexes[k];
             const rightIdx = knownIndexes[k + 1];
@@ -409,7 +328,6 @@ export default function NILMChart({ data, events, tariffs, highlightedEvent, sel
             }
         }
 
-        // Apply a light centered moving average to reduce visual stair-stepping.
         const windowRadius = 2;
         for (let i = 0; i < baseRows.length; i++) {
             let sum = 0;
@@ -428,51 +346,12 @@ export default function NILMChart({ data, events, tariffs, highlightedEvent, sel
         return baseRows;
     }, [data, getDisplayTime]);
 
-    const tariffRegions = React.useMemo(() => {
+    const xAxisTicks = React.useMemo(() => {
         if (!formattedData.length) return [];
-        const regions: { start: number, end: number, name: string }[] = [];
-
-        let currentStart = formattedData[0].time;
-        let currentName = formattedData[0].touName || (formattedData[0].tariffId ? tariffs?.[formattedData[0].tariffId] : 'Unknown');
-
-        for (let i = 1; i < formattedData.length; i++) {
-            const point = formattedData[i];
-            const pointExample = point.touName || (point.tariffId ? tariffs?.[point.tariffId] : 'Unknown');
-
-            if (pointExample !== currentName) {
-                regions.push({
-                    start: currentStart,
-                    end: point.time,
-                    name: currentName || 'Unknown'
-                });
-                currentStart = point.time;
-                currentName = pointExample;
-            }
-        }
-        if (formattedData.length > 0) {
-            const lastPoint = formattedData[formattedData.length - 1];
-            const lastName = lastPoint.touName || (lastPoint.tariffId != null ? tariffs?.[lastPoint.tariffId] : undefined) || 'Unknown';
-            regions.push({
-                start: currentStart,
-                end: lastPoint.time,
-                name: lastName
-            });
-        }
-        return regions;
-    }, [formattedData, tariffs]);
-
-    const xAxisConfig = React.useMemo(() => {
-        if (!formattedData.length) return { ticks: [], transitionTimes: new Set<number>() };
 
         const start = formattedData[0].time;
         const end = formattedData[formattedData.length - 1].time;
         const ticks = new Set<number>();
-        const transitionTimes = new Set<number>();
-
-        tariffRegions.forEach(r => {
-            ticks.add(r.start);
-            transitionTimes.add(r.start);
-        });
 
         const tz = (displayMode === 'SITE' && siteTimezone) ? siteTimezone : undefined;
         const startDate = new Date(start);
@@ -480,7 +359,7 @@ export default function NILMChart({ data, events, tariffs, highlightedEvent, sel
         const fmt = new Intl.DateTimeFormat('en-US', {
             year: 'numeric', month: 'numeric', day: 'numeric',
             hour: 'numeric', minute: 'numeric', second: 'numeric',
-            hour12: false, timeZone: tz
+            hour12: false, timeZone: tz,
         });
         const parts = fmt.formatToParts(startDate);
         const p: Record<string, number> = {};
@@ -495,11 +374,8 @@ export default function NILMChart({ data, events, tariffs, highlightedEvent, sel
             current += 3600 * 1000;
         }
 
-        return {
-            ticks: Array.from(ticks).sort((a, b) => a - b),
-            transitionTimes
-        };
-    }, [formattedData, tariffRegions, displayMode, siteTimezone]);
+        return Array.from(ticks).sort((a, b) => a - b);
+    }, [formattedData, displayMode, siteTimezone]);
 
     const socCheckpoints = React.useMemo(() => {
         if (formattedData.length === 0) return [];
@@ -509,7 +385,7 @@ export default function NILMChart({ data, events, tariffs, highlightedEvent, sel
             hour: 'numeric',
             minute: 'numeric',
             hour12: false,
-            timeZone: tz
+            timeZone: tz,
         });
 
         const samples = formattedData
@@ -523,7 +399,7 @@ export default function NILMChart({ data, events, tariffs, highlightedEvent, sel
                 return {
                     time: row.time,
                     soc: row.batterySocInterpolated,
-                    isAnchor: minute === 0 && hour % 4 === 0
+                    isAnchor: minute === 0 && hour % 4 === 0,
                 };
             })
             .filter((row): row is { time: number; soc: number; isAnchor: boolean } => row !== null);
@@ -538,17 +414,14 @@ export default function NILMChart({ data, events, tariffs, highlightedEvent, sel
             baseAnchorMs: 4 * 60 * 60 * 1000,
             rapidAnchorMs: 2 * 60 * 60 * 1000,
             deltaThreshold: 20,
-            rapidSegmentDeltaThreshold: 20
+            rapidSegmentDeltaThreshold: 20,
         });
     }, [formattedData, displayMode, siteTimezone]);
-
-
-
 
     if (!data || data.length === 0) {
         return (
             <div className="w-full h-[500px] flex items-center justify-center rounded-xl border bg-gray-50 border-gray-200 text-gray-600 dark:bg-gray-900/50 dark:border-gray-800 dark:text-gray-400">
-                No graph data available to display.
+                {emptyMessage}
             </div>
         );
     }
@@ -584,7 +457,7 @@ export default function NILMChart({ data, events, tariffs, highlightedEvent, sel
                             style={{
                                 backgroundColor: visibleSeries[series] ? color : 'transparent',
                                 borderColor: color,
-                                borderWidth: visibleSeries[series] ? 0 : 1
+                                borderWidth: visibleSeries[series] ? 0 : 1,
                             }}
                         />
                         <span className={visibleSeries[series] ? '' : 'line-through'} style={{ color: themeColors.text }}>{label}</span>
@@ -604,22 +477,14 @@ export default function NILMChart({ data, events, tariffs, highlightedEvent, sel
                         data={formattedData}
                         syncId="history-power-and-soc"
                         margin={sharedChartMargin}
-                        onMouseMove={(state) => {
-                            if (state.isTooltipActive && state.activeLabel) {
-                                setHoverTime(Number(state.activeLabel));
-                            } else {
-                                setHoverTime(null);
-                            }
-                        }}
-                        onMouseLeave={() => setHoverTime(null)}
                     >
                         <CartesianGrid strokeDasharray="3 3" stroke={themeColors.gridLines} vertical={false} />
                         <XAxis
                             dataKey="time"
                             type="number"
                             domain={['dataMin', 'dataMax']}
-                            ticks={xAxisConfig.ticks}
-                            tick={<CustomTick xAxisConfig={xAxisConfig} themeColors={themeColors} siteTimezone={siteTimezone} displayMode={displayMode} />}
+                            ticks={xAxisTicks}
+                            tick={<CustomTick themeColors={themeColors} siteTimezone={siteTimezone} displayMode={displayMode} />}
                             interval={0}
                             stroke={themeColors.axis}
                             height={40}
@@ -630,98 +495,8 @@ export default function NILMChart({ data, events, tariffs, highlightedEvent, sel
                             width={sharedYAxisWidth}
                         />
 
-                        {/* Tariff Background Regions - On-peak light gray, off-peak white */}
-                        {tariffRegions.map((region, i) => {
-                            const isOnPeak = region.name?.toLowerCase().includes('peak') && !region.name?.toLowerCase().includes('off');
-                            return (
-                                <ReferenceArea
-                                    key={`tariff-${i}`}
-                                    x1={region.start}
-                                    x2={region.end}
-                                    fill={isOnPeak ? '#e5e7eb' : '#ffffff'}
-                                    fillOpacity={0.55}
-                                />
-                            );
-                        })}
-
-                        {/* Explicit Vertical Transition Lines */}
-                        {tariffRegions.map((region, i) => {
-                            if (i === 0) return null;
-                            return (
-                                <ReferenceLine
-                                    key={`trans-line-${i}`}
-                                    x={region.start}
-                                    stroke={themeColors.axis}
-                                    strokeWidth={2}
-                                    strokeDasharray="5 5"
-                                    strokeOpacity={0.8}
-                                />
-                            );
-                        })}
-
-                        {/* Centered Labels for Tariff Regions */}
-                        {tariffRegions.map((region, i) => {
-                            return (
-                                <ReferenceArea
-                                    key={`label-${i}`}
-                                    x1={region.start}
-                                    x2={region.end}
-                                    fillOpacity={0}
-                                    stroke="none"
-                                    label={{
-                                        value: formatTariffName(region.name),
-                                        position: 'insideTop',
-                                        fill: themeColors.text,
-                                        fontSize: 12,
-                                        fontWeight: 'bold',
-                                        offset: 10
-                                    }}
-                                />
-                            );
-                        })}
-
-                        {/* Active Event Highlight - Style guide slate-blue */}
-                        {processedEvents.map((event, index) => {
-                            // isHighlighted triggers the visual POP (solid stroke, higher opacity)
-                            // Triggered by:
-                            // 1. Mouse hover on chart (time match)
-                            // 2. Mouse hover on table (highlightedEvent prop)
-                            // 3. Selection (selectedEvent prop)
-                            const isHovered = (hoverTime && hoverTime >= event.startMs && hoverTime <= event.endMs) ||
-                                (highlightedEvent && new Date(highlightedEvent.startTime).getTime() === event.startMs);
-
-                            const isSelected = selectedEvent && new Date(selectedEvent.startTime).getTime() === event.startMs;
-
-                            // If selected, we might want a distinct style, but for now we reuse the "Pop" style as requested.
-                            // "When the user clicks the row. The row and the region are highlighted." -> Persistent Highlight.
-                            const active = isHovered || isSelected;
-
-                            return (
-                                <ReferenceArea
-                                    key={index}
-                                    x1={event.startMs}
-                                    x2={event.endMs}
-                                    stroke={active ? '#587989' : 'transparent'}
-                                    strokeWidth={active ? 2 : 0}
-                                    strokeOpacity={1}
-                                    fill="#587989"
-                                    fillOpacity={active ? 0.42 : 0.22}
-                                    onClick={() => onEventClick && onEventClick(event)}
-                                    className="cursor-pointer" // Show pointer to indicate clickable
-                                    label={{
-                                        value: "Job",
-                                        position: 'insideBottom',
-                                        fill: isDarkMode ? '#f8fafc' : '#1e293b',
-                                        fontSize: 12,
-                                        fontWeight: 'bold',
-                                        offset: 5
-                                    }}
-                                />
-                            );
-                        })}
-
                         <Tooltip
-                            content={<TooltipContent events={processedEvents} tariffs={tariffs} isDarkMode={isDarkMode} themeColors={themeColors} siteTimezone={siteTimezone} displayMode={displayMode} />}
+                            content={<TooltipContent isDarkMode={isDarkMode} themeColors={themeColors} siteTimezone={siteTimezone} displayMode={displayMode} />}
                             cursor={{ stroke: themeColors.cursor, strokeWidth: 1, strokeDasharray: '3 3' }}
                             wrapperStyle={{ outline: 'none' }}
                         />
@@ -772,7 +547,6 @@ export default function NILMChart({ data, events, tariffs, highlightedEvent, sel
                             hide={!visibleSeries.grid}
                             isAnimationActive={false}
                         />
-
                     </LineChart>
                 </ResponsiveContainer>
                 {isCompactSocView ? (
@@ -794,7 +568,7 @@ export default function NILMChart({ data, events, tariffs, highlightedEvent, sel
                                         style={{
                                             left: `${((cp.timestamp - socMinTime) / socRange) * 100}%`,
                                             top: '2px',
-                                            transform: xTransform
+                                            transform: xTransform,
                                         }}
                                     >
                                         <div className="flex flex-col items-center gap-0.5">

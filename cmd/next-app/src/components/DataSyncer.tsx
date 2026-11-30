@@ -5,14 +5,15 @@ import { useRouter } from 'next/navigation';
 import {
     HISTORY_CHANGED_EVENT,
     hotZone,
+    refreshTodayViaLiveData,
     runDataSync,
-    syncAndNotify,
     type DataSyncDeps,
     type HistoryChangedDetail,
 } from '@/lib/data-sync-client';
 
 interface DataSyncerProps {
     siteId: string;
+    siteTimezone?: string;
     start: Date;
     end: Date;
     viewDate?: Date; // The date the user is currently looking at
@@ -20,13 +21,14 @@ interface DataSyncerProps {
     historyRevision?: string | null;
 }
 
-export function DataSyncer({ siteId, start, end, viewDate, historyRevision = null }: DataSyncerProps) {
+export function DataSyncer({ siteId, siteTimezone, start, end, viewDate, historyRevision = null }: DataSyncerProps) {
     const router = useRouter();
     const [status, setStatus] = useState<'idle' | 'checking' | 'active'>('idle');
     const [message, setMessage] = useState<string>('');
 
     // Track unique sync requests to prevent duplicates
     const [lastSyncKey, setLastSyncKey] = useState<string | null>(null);
+    const lastTodayTimestamp = useRef<{ current: string | null }>({ current: null });
 
     // Each server render brings the revision it shows; sync compares against it
     // without restarting when it changes.
@@ -52,6 +54,7 @@ export function DataSyncer({ siteId, start, end, viewDate, historyRevision = nul
 
         const deps: DataSyncDeps = {
             siteId,
+            siteTimezone,
             fetch: (input, init) => fetch(input, init),
             signal,
             onStatus: (next, text) => {
@@ -60,11 +63,10 @@ export function DataSyncer({ siteId, start, end, viewDate, historyRevision = nul
             },
             onIdle: () => setStatus('idle'),
             period: tracksRevision ? { start: startDate, end: endDate } : undefined,
-            knownRevision: knownRevision.current,
-            // Only when the shown data is outdated: this request rewrote stored
-            // days, or the rendered bill's revision moved (another tab imported).
-            // The Bill is server-rendered (router.refresh); History fetches its
-            // chart on the client, so it listens for the event instead.
+            knownRevision: tracksRevision ? knownRevision.current : undefined,
+            // Only when stored history actually changed: the Bill is
+            // server-rendered (router.refresh); History fetches its chart on
+            // the client, so it listens for the event instead.
             onHistoryChanged: (changedDays) => {
                 startTransition(() => router.refresh());
                 window.dispatchEvent(new CustomEvent<HistoryChangedDetail>(HISTORY_CHANGED_EVENT, {
@@ -73,24 +75,32 @@ export function DataSyncer({ siteId, start, end, viewDate, historyRevision = nul
             },
         };
 
-        const fullKey = `${siteId}|${startDate.toISOString()}|${endDate.toISOString()}|${hotZone(currentViewDate, new Date()).center.toDateString()}`;
+        const now = new Date();
+        const targetDate = currentViewDate || now;
+        const isToday = targetDate.toDateString() === now.toDateString();
+        const rangeIncludesToday = isToday || endDate.getTime() >= new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+
+        const fullKey = `${siteId}|${siteTimezone ?? ''}|${startDate.toISOString()}|${endDate.toISOString()}|${hotZone(currentViewDate, now).center.toDateString()}`;
         if (lastSyncKey !== fullKey) {
-            runDataSync(deps, { start: startDate, end: endDate, viewDate: currentViewDate }).then(fullCompleted => {
+            // Run today's refresh before past-day fills so they don't compete
+            // for the same per-site import lease.
+            const runInitial = async () => {
+                if (rangeIncludesToday) {
+                    await refreshTodayViaLiveData(deps, lastTodayTimestamp.current);
+                }
+                if (signal.aborted) return false;
+                return runDataSync(deps, { start: startDate, end: endDate, viewDate: currentViewDate });
+            };
+            void runInitial().then(fullCompleted => {
                 if (!signal.aborted && fullCompleted) setLastSyncKey(fullKey);
             });
         }
 
-        // Auto-refresh for current day
-        let intervalId: NodeJS.Timeout | undefined;
-        const targetDate = currentViewDate || new Date();
-        const isToday = targetDate.toDateString() === new Date().toDateString();
-
+        // Auto-refresh for current day via lightweight live-data poll
+        let intervalId: ReturnType<typeof setInterval> | undefined;
         if (isToday) {
             intervalId = setInterval(() => {
-                const { start: hotStart, end: hotEnd } = hotZone(targetDate, new Date());
-                // Never request the future; allow an hour of clock skew.
-                const safeNow = new Date(Date.now() + 60 * 60 * 1000);
-                syncAndNotify(deps, hotStart, hotEnd > safeNow ? safeNow : hotEnd);
+                void refreshTodayViaLiveData(deps, lastTodayTimestamp.current);
             }, 60 * 60 * 1000); // 1 hour
         }
 
@@ -99,7 +109,7 @@ export function DataSyncer({ siteId, start, end, viewDate, historyRevision = nul
             if (intervalId) clearInterval(intervalId);
         };
         // Dependencies are now primitives
-    }, [siteId, startIso, endIso, viewDateIso, lastSyncKey, router, tracksRevision]);
+    }, [siteId, siteTimezone, startIso, endIso, viewDateIso, lastSyncKey, router, tracksRevision]);
 
     if (status === 'idle') return null;
 

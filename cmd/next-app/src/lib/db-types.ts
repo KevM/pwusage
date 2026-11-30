@@ -272,15 +272,6 @@ export interface SiteWithTariffs extends Site {
   fleet_api_base_url?: string | null;
 }
 
-export interface LoadTag {
-  id: number;
-  site_id: string; // references Site(id)
-  start_time: Date;
-  end_time: Date;
-  tag: string;
-  created_at: Date;
-}
-
 export interface BatteryHold {
   started_by_user_id?: string | null;
     restore_attempted_at?: Date | null;

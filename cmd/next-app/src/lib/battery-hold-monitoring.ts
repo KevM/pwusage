@@ -1,6 +1,5 @@
 import type { BatteryHold } from './db';
-import type { PowerData } from './nilm/types';
-import type { RestoreDecision } from './battery-hold-detection';
+import type { PowerSample, RestoreDecision } from './battery-hold-detection';
 import type { EnergySiteLiveStatus } from './tesla-client';
 
 /** The live_status fields a hold check reads: current charge and home load, and when Tesla measured them. */
@@ -85,7 +84,7 @@ export function noLoadConfirmed(monitoring: BatteryHoldMonitoring): boolean {
 }
 
 export function summarizeHoldMonitoring(
-  hold: BatteryHold, power: PowerData[], now: Date, decision: RestoreDecision | null,
+  hold: BatteryHold, power: PowerSample[], now: Date, decision: RestoreDecision | null,
   live?: HoldLiveStatus | null,
 ): BatteryHoldMonitoring {
   const result = baseMonitoring(hold, now, live);

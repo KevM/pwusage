@@ -93,7 +93,6 @@ it('preserves separate tariff groups within one chart bucket', async () => {
 it('preserves web/mobile billing, TRMNL series and analysis when billing dates change', async () => {
     const { aggregateUsage } = await import('../tou-aggregation');
     const { Schedule } = await import('../schedule');
-    const { adaptTeslaData } = await import('../nilm/tesla-adapter');
     const tariffs = [1, 3].map(id => ({ id, site_id: 'site', name: 'Utility', updated: start }));
     const schedules = [2, 4].map((id, index) => ({ id, season_id: id, name: 'ON_PEAK', buy_rate: index ? 0.31 : 0.30, sell_rate: 0.04,
         from_day_of_week: 0, to_day_of_week: 6, from_hour: 0, to_hour: 24, from_minute: 0, to_minute: 0 }));
@@ -112,7 +111,7 @@ it('preserves web/mobile billing, TRMNL series and analysis when billing dates c
         expect(web(summaries)).toEqual(web(reference));
         expect(aggregateUsage(site, summaries, [], schedule, tariffs, schedules)).toEqual(aggregateUsage(site, reference, [], schedule, tariffs, schedules));
         const detail = await repo.getRawEnergyData(site.id, from, until);
-        expect(adaptTeslaData(detail)).toEqual(adaptTeslaData(samples));
+        expect(detail).toEqual(samples);
         expect(aggregateUsage(site, [], detail, schedule, tariffs, schedules)).toEqual(aggregateUsage(site, [], samples, schedule, tariffs, schedules));
     }
 });

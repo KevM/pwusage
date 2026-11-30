@@ -4,10 +4,15 @@ import { verifySiteAccess } from '@/lib/auth-checks';
 import { formatSiteDate, parseSiteLocalDateToMidnight } from '@/lib/date-utils';
 import { dayRecordJson, withMissingDays } from '@/lib/day-records';
 import { pool } from '@/lib/db';
+import { Importer, planMissingWindows } from '@/lib/importer';
 import { CompactHistoryStore } from '@/lib/prototypes/compact-history-store';
 import { withRequestContext } from '@/lib/request-context';
+import { readMobileHistoryRevision } from '@/lib/mobile-history-revision';
 import { readEnergyDaysWithSettledCache } from '@/lib/settled-solar-archive-cache';
 import { SiteRepo } from '@/lib/site-repo';
+import { TeslaRateLimitError } from '@/lib/tesla-client';
+import { createTeslaClientForSite } from '@/lib/tesla-client-factory';
+import { isTeslaConnectionRequired, TeslaRefreshBackoffError } from '@/lib/tesla-refresh-outcome';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -18,11 +23,19 @@ const PRIVATE_NO_STORE = 'private, no-store, max-age=0';
  * this many stored rows: the read asks for one more, which reveals whether a next page exists.
  */
 const PAGE_DAYS = 92;
+/** A fill asks for at most this many complete site-local days; Tesla imports stay capped by FILL_BUDGET. */
+const MAX_FILL_DAYS = 92;
+const FILL_BUDGET = { maxWindows: 3, maxTimeMs: 15000 };
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 
-function json(body: unknown, status = 200): NextResponse {
-    return NextResponse.json(body, { status, headers: { 'Cache-Control': PRIVATE_NO_STORE } });
+function json(body: unknown, status = 200, headers: Record<string, string> = {}): NextResponse {
+    return NextResponse.json(body, { status, headers: { 'Cache-Control': PRIVATE_NO_STORE, ...headers } });
+}
+
+/** Whole seconds until `at`, rounded up so a client never retries early. */
+function retryAfterSeconds(at: number): string {
+    return String(Math.max(Math.ceil((at - Date.now()) / 1000), 0));
 }
 
 /** A real calendar date written as `YYYY-MM-DD`, or null. */
@@ -40,6 +53,20 @@ function parseInstant(value: string): Date | null {
     if (!INSTANT_PATTERN.test(value)) return null;
     const ms = Date.parse(value);
     return Number.isNaN(ms) ? null : new Date(ms);
+}
+
+/** Read a fill body: `{ from: 'YYYY-MM-DD', days: 1...92, periodStart?, periodEnd? }`, or null. */
+function parseFill(body: unknown): { from: Temporal.PlainDate; days: number; period: { start: Date; end: Date } | null } | null {
+    if (!body || typeof body !== 'object') return null;
+    const { from, days, periodStart, periodEnd } = body as Record<string, unknown>;
+    if (typeof from !== 'string') return null;
+    if (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > MAX_FILL_DAYS) return null;
+    const day = parseDay(from);
+    if (!day) return null;
+    const ps = typeof periodStart === 'string' ? parseInstant(periodStart) : null;
+    const pe = typeof periodEnd === 'string' ? parseInstant(periodEnd) : null;
+    const period = ps && pe && ps < pe ? { start: ps, end: pe } : null;
+    return { from: day, days, period };
 }
 
 /**
@@ -103,7 +130,106 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
             return json({ version: 1, enabled: true, timeZone, days: pageDays, nextFrom });
         } catch (error) {
             console.error('[site-days] request failed:', error);
-            return json({ error: 'Failed to fetch solar history' }, 500);
+            return json({ error: 'Failed to fetch day records' }, 500);
+        }
+    });
+}
+
+/**
+ * Fill complete site-local days `[from, from + days)` from Tesla, then return their day records.
+ * Idempotent: stored and settled-empty days are skipped, so a client retries the same slice
+ * until `status` is `complete` (`partial` ran out of budget, `busy` found another import running).
+ * `historyStart` is the first day that can hold data (installation or the backfill boundary);
+ * a slice wholly before it is complete without calling Tesla.
+ * A Tesla throttle stops the fill and answers 529 with Tesla's `Retry-After`; days already
+ * written stay written and are skipped on the retry.
+ */
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }): Promise<NextResponse> {
+    return withRequestContext(async () => {
+        const changedDaysSet = new Set<string>();
+        let revisionTarget: { siteId: string; period: { start: Date; end: Date } } | null = null;
+        const readPeriodRevision = async (): Promise<{ historyRevision?: string }> => {
+            if (!revisionTarget) return {};
+            try {
+                const { revision } = await readMobileHistoryRevision(
+                    revisionTarget.siteId,
+                    revisionTarget.period.start,
+                    revisionTarget.period.end,
+                );
+                return { historyRevision: revision };
+            } catch (error) {
+                console.warn('[site-days] history revision unavailable:', error);
+                return {};
+            }
+        };
+        try {
+            const { id: siteId } = await params;
+            if (!(await verifySiteAccess(siteId))) return json({ error: 'Unauthorized' }, 401);
+            let body: unknown;
+            try { body = await request.json(); } catch { return json({ error: 'Invalid JSON' }, 400); }
+            const fill = parseFill(body);
+            if (!fill) return json({ error: 'Invalid request' }, 400);
+            const { from, days, period } = fill;
+            if (period) revisionTarget = { siteId, period };
+            const repo = new SiteRepo();
+            const site = await repo.getSite(siteId);
+            if (!site) return json({ error: 'Site not found' }, 404);
+            const timeZone = site.timezone;
+
+            const today = Temporal.PlainDate.from(formatSiteDate(new Date(), timeZone));
+            const until = from.add({ days });
+            if (Temporal.PlainDate.compare(until, today) > 0) return json({ error: 'Range must end by today' }, 400);
+
+            const boundary = await repo.getHistoryBackfillFrom(siteId);
+            const installed = Temporal.PlainDate.from(formatSiteDate(site.installed, timeZone));
+            const backfillFrom = boundary ? Temporal.PlainDate.from(formatSiteDate(boundary, timeZone)) : null;
+            const historyStart = backfillFrom && Temporal.PlainDate.compare(backfillFrom, installed) > 0 ? backfillFrom : installed;
+
+            const start = parseSiteLocalDateToMidnight(from.toString(), timeZone);
+            const end = parseSiteLocalDateToMidnight(until.toString(), timeZone);
+            let status: 'complete' | 'partial' | 'busy' = 'complete';
+            if (Temporal.PlainDate.compare(until, historyStart) > 0) {
+                const importFrom = Temporal.PlainDate.compare(from, historyStart) < 0
+                    ? parseSiteLocalDateToMidnight(historyStart.toString(), timeZone) : start;
+                const missing = await planMissingWindows(site, importFrom, end);
+                if (missing.length > 0) {
+                    const client = await createTeslaClientForSite(siteId, { rateLimit: 'surface' });
+                    if (!client) return json({ error: 'Reconnect Tesla to update your data.', code: 'TESLA_CONNECTION_REQUIRED' }, 409);
+                    const result = await new Importer(client).ensureDataForRange(siteId, importFrom, end, undefined, {
+                        ...FILL_BUDGET,
+                        onDayChanged: dayStart => { changedDaysSet.add(formatSiteDate(dayStart, timeZone)); },
+                    });
+                    // A busy lock answers 0 of 0 without completing; an empty plan is 0 of 0 complete.
+                    status = result.complete ? 'complete' : result.totalWindows === 0 ? 'busy' : 'partial';
+                    for (const dayStart of result.changedDays ?? []) {
+                        changedDaysSet.add(formatSiteDate(dayStart, timeZone));
+                    }
+                }
+            }
+            const rows = await readEnergyDaysWithSettledCache({ siteId, timeZone, from: start, end, changedSince: null, limit: days });
+            const states = await new CompactHistoryStore(pool).getEmptyDays(siteId, start, end, new Date());
+            const settledEmptyStarts = new Set(states.filter(state => state.settled).map(state => +state.dayStart));
+            return json({
+                version: 1, timeZone, status, historyStart: historyStart.toString(),
+                changedDays: Array.from(changedDaysSet),
+                ...await readPeriodRevision(),
+                days: rows.map(day => dayRecordJson(day, timeZone, settledEmptyStarts)),
+            });
+        } catch (error) {
+            if (error instanceof TeslaRateLimitError) {
+                return json({
+                    error: 'Tesla is limiting requests', code: 'TESLA_RATE_LIMITED', retryAt: error.retryAt.toISOString(),
+                    retryAfterSource: error.retryAfterSource,
+                    changedDays: Array.from(changedDaysSet),
+                    ...await readPeriodRevision(),
+                }, 529, { 'Retry-After': retryAfterSeconds(+error.retryAt) });
+            }
+            if (isTeslaConnectionRequired(error)) return json({ error: 'Reconnect Tesla to update your data.', code: 'TESLA_CONNECTION_REQUIRED' }, 409);
+            if (error instanceof TeslaRefreshBackoffError) {
+                return json({ error: error.message, code: error.code }, 503, { 'Retry-After': retryAfterSeconds(error.retryAfter) });
+            }
+            console.error('[site-days] fill failed:', error);
+            return json({ error: 'Failed to fill day records' }, 500);
         }
     });
 }
