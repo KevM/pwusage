@@ -88,29 +88,39 @@ struct DayEnergyChart: View {
         .frame(maxWidth: .infinity, minHeight: 40, alignment: .topLeading)
     }
 
+    /// One line when it fits (iPad, landscape); otherwise the time and forecast above the values, which
+    /// fall back to a 2x2 grid.
     private func readout(_ readout: DayEnergyPresentation.Readout) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
-                Text(readout.time).font(.caption.weight(.semibold))
-                if let forecast = readout.forecast {
-                    HStack(spacing: 4) {
-                        Circle().fill(DayChartSeries.solar.color.opacity(0.5)).frame(width: 6, height: 6)
-                        Text("Forecast").foregroundStyle(.secondary)
-                        Text(forecast)
-                    }
-                    .lineLimit(1)
-                    .fixedSize()
-                }
+                readoutHeading(readout)
+                readoutValues(readout.values)
             }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { readoutValues(readout.values) }
-                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 2) {
-                    GridRow { readoutValues(Array(readout.values.prefix(2))) }
-                    GridRow { readoutValues(Array(readout.values.dropFirst(2))) }
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 12) { readoutHeading(readout) }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { readoutValues(readout.values) }
+                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 2) {
+                        GridRow { readoutValues(Array(readout.values.prefix(2))) }
+                        GridRow { readoutValues(Array(readout.values.dropFirst(2))) }
+                    }
                 }
             }
         }
         .font(.caption.monospacedDigit())
+    }
+
+    @ViewBuilder private func readoutHeading(_ readout: DayEnergyPresentation.Readout) -> some View {
+        Text(readout.time).font(.caption.weight(.semibold))
+        if let forecast = readout.forecast {
+            HStack(spacing: 4) {
+                Circle().fill(DayChartSeries.solar.color.opacity(0.5)).frame(width: 6, height: 6)
+                Text("Forecast").foregroundStyle(.secondary)
+                Text(forecast)
+            }
+            .lineLimit(1)
+            .fixedSize()
+        }
     }
 
     private func readoutValues(_ values: [DayEnergyReadoutValue]) -> some View {
