@@ -95,7 +95,6 @@ jobs:
     # The hosted macOS pool can queue longer than the tests themselves; keep the job
     # alive for that wait. run-tests.sh still enforces its own limits: 15 minutes to boot the
     # simulator (in parallel with the build) and 30 for the build and tests together.
-    # A job the pool never picks up is retried by ios-runner-retry.yml.
     timeout-minutes: 60
 
     defaults:
