@@ -340,8 +340,8 @@ struct SolarSystemView: View {
         } header: {
             Text("Home Location")
         } footer: {
-            Text("Used to work out which way your panels face. Stored rounded to about 1 km, on this device "
-                + "and in your iCloud.")
+            Text("Used to work out which way your panels face. Rounded to about 1 km and saved with your home, "
+                + "so everyone with access to it sees the same location.")
         }
     }
 

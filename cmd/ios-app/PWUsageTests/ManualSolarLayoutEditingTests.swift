@@ -119,4 +119,30 @@ struct ManualSolarLayoutEditingTests {
         #expect(normalized.systems.first?.label == nil)
         #expect(normalized.systems.first?.faces.first?.label == "South")
     }
+
+    private func layout(systems: Int, faces: Int) -> ManualSolarLayout {
+        let face = ManualSolarFace(label: nil, panelCount: 4, panelWatts: 400, azimuthDegrees: nil, tiltDegrees: nil)
+        let system = ManualSolarSystem(
+            label: nil, installDate: nil, inverterAcKw: nil, faces: Array(repeating: face, count: faces))
+        return ManualSolarLayout(systems: Array(repeating: system, count: systems))
+    }
+
+    @Test("Save is disabled over the server's limits, and the add buttons stop at 10 systems and 20 faces")
+    func saveDisabledOverServerLimits() {
+        #expect(layout(systems: 10, faces: 20).canSave)
+        #expect(!layout(systems: 11, faces: 1).canSave)
+        #expect(!layout(systems: 1, faces: 21).canSave)
+        #expect(layout(systems: 11, faces: 1).serverLimitIssue != nil)
+        #expect(layout(systems: 9, faces: 1).canAddSystem)
+        #expect(!layout(systems: 10, faces: 1).canAddSystem)
+        #expect(layout(systems: 1, faces: 19).systems[0].canAddFace)
+        #expect(!layout(systems: 1, faces: 20).systems[0].canAddFace)
+    }
+
+    @Test("A layout with an invalid field cannot be saved even within the limits")
+    func invalidFieldBlocksSave() {
+        var over = layout(systems: 1, faces: 1)
+        over.systems[0].faces[0].panelCount = 0
+        #expect(!over.canSave)
+    }
 }

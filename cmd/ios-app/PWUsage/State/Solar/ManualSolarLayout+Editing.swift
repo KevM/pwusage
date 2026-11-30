@@ -10,6 +10,9 @@ extension ManualSolarLayout {
         return ManualSolarLayout(systems: [system])
     }
 
+    /// Whether the layout can be saved: every field is valid and what is saved fits the server's limits.
+    var canSave: Bool { isValid && normalized().serverLimitIssue == nil }
+
     /// Install dates to the start of their month, and blank labels to nil, as saved.
     func normalized(calendar: Calendar = .current) -> ManualSolarLayout {
         ManualSolarLayout(systems: systems.map { system in

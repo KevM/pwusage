@@ -58,6 +58,9 @@ extension ManualSolarLayout {
         return calendar.date(from: DateComponents(year: year, month: month, day: 1))
     }
 
+    /// Whether another system fits the server's limit.
+    public var canAddSystem: Bool { systems.count < ServerManualLimits.maxSystems }
+
     /// Nil when the layout fits the server's limits; otherwise a short reason to show the owner.
     public var serverLimitIssue: String? {
         if systems.isEmpty { return "Add at least one system." }
@@ -69,6 +72,9 @@ extension ManualSolarLayout {
 }
 
 extension ManualSolarSystem {
+    /// Whether another roof face fits the server's limit.
+    public var canAddFace: Bool { faces.count < ServerManualLimits.maxFaces }
+
     var serverLimitIssue: String? {
         if let issue = ServerManualLimits.labelIssue(label) { return issue }
         if let date = installDate {
