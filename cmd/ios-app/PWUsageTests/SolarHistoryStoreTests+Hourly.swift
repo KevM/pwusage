@@ -15,7 +15,7 @@ extension SolarHistoryStoreTests {
         _ = try await store.sync(
             scope: scope,
             api: HistoryAPI(responses: initialResponses(
-                .enabled(timeZone: zone("UTC"), days: [hour], nextFrom: nil))), now: now)
+                SiteDaysResponse(timeZone: zone("UTC"), days: [hour], nextFrom: nil))), now: now)
         let values = try await store.hourlyActuals(scope: scope, now: now)
         let actualHour = try #require(values.first { $0.hourStart == start })
         #expect(actualHour.energyWh == 12)
@@ -42,11 +42,11 @@ extension SolarHistoryStoreTests {
         _ = try await missingStore.sync(
             scope: missingScope,
             api: HistoryAPI(responses: initialResponses(
-                .enabled(timeZone: zone("UTC"), days: [missingDay], nextFrom: nil))), now: now)
+                SiteDaysResponse(timeZone: zone("UTC"), days: [missingDay], nextFrom: nil))), now: now)
         _ = try await negativeStore.sync(
             scope: negativeScope,
             api: HistoryAPI(responses: initialResponses(
-                .enabled(timeZone: zone("UTC"), days: [negativeDay], nextFrom: nil))), now: now)
+                SiteDaysResponse(timeZone: zone("UTC"), days: [negativeDay], nextFrom: nil))), now: now)
         let missingHours = try await missingStore.hourlyActuals(scope: missingScope, now: now)
         let negativeHours = try await negativeStore.hourlyActuals(scope: negativeScope, now: now)
         let missingHour = try #require(missingHours.first { $0.hourStart == start })
@@ -67,7 +67,8 @@ extension SolarHistoryStoreTests {
                              slots: Array(repeating: 0, count: 288))
         _ = try await store.sync(
             scope: scope,
-            api: HistoryAPI(responses: initialResponses(.enabled(timeZone: zone("UTC"), days: [day], nextFrom: nil))),
+            api: HistoryAPI(responses: initialResponses(
+                SiteDaysResponse(timeZone: zone("UTC"), days: [day], nextFrom: nil))),
             now: now)
         let hours = try await store.hourlyActuals(scope: scope, now: now)
         let hour = try #require(hours.first { $0.hourStart == start })
@@ -86,7 +87,7 @@ extension SolarHistoryStoreTests {
         _ = try await store.sync(
             scope: scope,
             api: HistoryAPI(responses: initialResponses(
-                .enabled(timeZone: zone("America/Los_Angeles"), days: [day], nextFrom: nil))), now: now)
+                SiteDaysResponse(timeZone: zone("America/Los_Angeles"), days: [day], nextFrom: nil))), now: now)
         let hours = try await store.hourlyActuals(scope: scope, now: now)
         let firstOne = try #require(hours.first { $0.hourStart == date("2026-11-01T08:00:00Z") })
         let secondOne = try #require(hours.first { $0.hourStart == date("2026-11-01T09:00:00Z") })
@@ -106,7 +107,7 @@ extension SolarHistoryStoreTests {
         _ = try await store.sync(
             scope: scope,
             api: HistoryAPI(responses: initialResponses(
-                .enabled(timeZone: zone("America/Los_Angeles"), days: [day], nextFrom: nil))), now: now)
+                SiteDaysResponse(timeZone: zone("America/Los_Angeles"), days: [day], nextFrom: nil))), now: now)
         let samples = try await store.samples(scope: scope)
         #expect(samples.count == 276)
         #expect(samples[12].timestamp == date("2026-03-08T09:00:00Z"))

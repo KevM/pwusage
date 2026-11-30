@@ -5,8 +5,7 @@ import PWUsageCore
 @MainActor
 final class FakeDeepHistoryEnvironment: SiteDeepHistoryEnvironment {
     enum Answer {
-        case fill(MobileSolarHistoryFill.Status)
-        case disabled
+        case fill(SiteDaysFill.Status)
         case failure(any Error)
     }
 
@@ -24,30 +23,29 @@ final class FakeDeepHistoryEnvironment: SiteDeepHistoryEnvironment {
     var server: ServerSolarSystem?
     var onFill: (() -> Void)?
 
-    func fill(siteID _: String, from: String, days: Int) async throws -> MobileSolarHistoryFillResponse {
+    func fill(siteID _: String, from: String, days: Int) async throws -> SiteDaysFill {
         if let limit, requests.count >= limit { throw CancellationError() }
         requests.append((from, days))
         onFill?()
         if let fillDelay { try await Task.sleep(for: fillDelay) }
         let answer = answers.isEmpty ? defaultAnswer : answers.removeFirst()
         switch answer {
-        case .disabled: return .disabled
         case .failure(let error): throw error
         case .fill(let status):
             let zone = timeZone ?? .gmt
             let list = (0 ..< days)
                 .compactMap { SiteLocalDays.adding($0, to: from, timeZone: zone) }
                 .filter { $0 >= historyStart }
-            return .enabled(MobileSolarHistoryFill(
+            return SiteDaysFill(
                 timeZone: zone, status: status, historyStart: historyStart,
                 days: list.map { day in
-                    MobileSolarHistoryDay(day: day, dayStart: .distantPast, status: .complete, fetchedAt: nil,
-                                          solarWh: [])
-                }))
+                    SiteDayRecord(day: day, dayStart: .distantPast, status: .complete, fetchedAt: nil,
+                                  solarWh: [])
+                })
         }
     }
 
-    func storeDays(_ fill: MobileSolarHistoryFill, scope _: SolarForecastSiteScope) async throws {
+    func storeDays(_ fill: SiteDaysFill, scope _: SolarForecastSiteScope) async throws {
         stored.append(fill.days.map(\.day))
     }
 

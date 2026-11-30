@@ -5,7 +5,7 @@ extension DemoFixtures {
     /// Days of 5-minute flows ending at `asOf`, so savings and the local bill have history to price.
     /// Midday solar covers the load and exports; the evening draws from the grid; the battery rests.
     /// Today holds readings only up to `asOf`, by clock time, the same slots the Home tiles sum.
-    static func solarHistoryDays(from startDay: String, asOf: Date, maxDays: Int = 120) -> [MobileSolarHistoryDay] {
+    static func solarHistoryDays(from startDay: String, asOf: Date, maxDays: Int = 120) -> [SiteDayRecord] {
         let calendar = calendar
         let today = calendar.startOfDay(for: asOf)
         guard let earliest = calendar.date(byAdding: .day, value: -(maxDays - 1), to: today) else { return [] }
@@ -13,7 +13,7 @@ extension DemoFixtures {
         let requested = parts.count == 3
             ? calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) : nil
         var dayStart = max(requested ?? earliest, earliest)
-        var days: [MobileSolarHistoryDay] = []
+        var days: [SiteDayRecord] = []
         while dayStart <= today, let next = calendar.date(byAdding: .day, value: 1, to: dayStart) {
             let slotCount = Int(next.timeIntervalSince(dayStart) / 300)
             var solar: [Double?] = []
@@ -44,7 +44,7 @@ extension DemoFixtures {
                 gridWh: grid.map { $0.map(Float.init) }, batteryWh: battery.map { $0.map(Float.init) },
                 batterySoc: []
             )
-            days.append(MobileSolarHistoryDay(
+            days.append(SiteDayRecord(
                 day: localDateText(dayStart), dayStart: dayStart, status: isToday ? .open : .complete,
                 final: !isToday, fetchedAt: source(asOf), totals: DayEnergyTotals.sum(flow),
                 solarWh: solar, loadWh: load, gridWh: grid, batteryWh: battery,

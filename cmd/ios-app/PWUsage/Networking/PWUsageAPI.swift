@@ -197,11 +197,11 @@ final class PWUsageAPI: MobileAuthAPI, Sendable {
         }
     }
 
-    func fetchSolarHistory(
+    func fetchSiteDays(
         siteID: String,
         from: String,
         changedSince: Date?
-    ) async throws -> MobileSolarHistoryResponse {
+    ) async throws -> SiteDaysResponse {
         var items = [URLQueryItem(name: "from", value: from)]
         if let changedSince {
             let formatter = ISO8601DateFormatter()
@@ -213,26 +213,26 @@ final class PWUsageAPI: MobileAuthAPI, Sendable {
         components?.queryItems = items
         guard let url = components?.url else { throw PWUsageAPIError.invalidResponse }
         let data = try await request(url: url)
-        do { return try MobileContractDecoder.make().decode(MobileSolarHistoryResponse.self, from: data) } catch {
+        do { return try MobileContractDecoder.make().decode(SiteDaysResponse.self, from: data) } catch {
             throw PWUsageAPIError.invalidResponse
         }
     }
 
-    func fillSolarHistory(siteID: String, from: String, days: Int) async throws -> MobileSolarHistoryFillResponse {
-        var request = URLRequest(url: try makeURL(path: "/api/mobile/solar-history"))
+    func fillSiteDays(siteID: String, from: String, days: Int) async throws -> SiteDaysFill {
+        var request = URLRequest(url: try makeSiteURL(siteID: siteID, suffix: "days"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(FillRequest(siteId: siteID, from: from, days: days))
+        request.httpBody = try JSONEncoder().encode(FillRequest(from: from, days: days))
         let (data, http) = try await send(request)
         if let failure = Self.fillFailure(http, data: data, now: Date()) { throw failure }
         let body = try check(http, data: data)
-        do { return try MobileContractDecoder.make().decode(MobileSolarHistoryFillResponse.self, from: body) } catch {
+        do { return try MobileContractDecoder.make().decode(SiteDaysFill.self, from: body) } catch {
             throw PWUsageAPIError.invalidResponse
         }
     }
 
     /// A throttle, token backoff or reconnect, typed with its deadline; nil for any other answer.
-    private static func fillFailure(_ http: HTTPURLResponse, data: Data, now: Date) -> MobileSolarHistoryFillError? {
+    private static func fillFailure(_ http: HTTPURLResponse, data: Data, now: Date) -> SiteDaysFillError? {
         let failure = try? MobileContractDecoder.make().decode(FillFailure.self, from: data)
         let headerWait = http.value(forHTTPHeaderField: "Retry-After").flatMap { value in
             UInt(value.trimmingCharacters(in: .whitespaces)).map { TimeInterval($0) }
@@ -243,10 +243,10 @@ final class PWUsageAPI: MobileAuthAPI, Sendable {
                 return .rateLimited(retryAt: retryAt, isFallback: failure?.retryAfterSource == "fallback")
             }
             return .rateLimited(
-                retryAt: now.addingTimeInterval(headerWait ?? MobileSolarHistoryFillError.fallbackWait),
+                retryAt: now.addingTimeInterval(headerWait ?? SiteDaysFillError.fallbackWait),
                 isFallback: headerWait == nil)
         case (503, "TESLA_REFRESH_BACKOFF"):
-            let wait = headerWait ?? MobileSolarHistoryFillError.fallbackWait
+            let wait = headerWait ?? SiteDaysFillError.fallbackWait
             return .teslaUnavailable(retryAt: now.addingTimeInterval(wait))
         case (409, "TESLA_CONNECTION_REQUIRED"):
             return .teslaReconnectRequired
@@ -358,7 +358,7 @@ final class PWUsageAPI: MobileAuthAPI, Sendable {
     }
 
     private struct BillingDayRequest: Encodable { let siteId: String; let day: Int }
-    private struct FillRequest: Encodable { let siteId: String; let from: String; let days: Int }
+    private struct FillRequest: Encodable { let from: String; let days: Int }
     private struct FillFailure: Decodable { let code: String?; let retryAt: Date?; let retryAfterSource: String? }
     private struct ErrorResponse: Decodable { let error: String?; let code: String? }
 }

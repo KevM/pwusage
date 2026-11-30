@@ -76,7 +76,7 @@ struct SiteDeepHistoryModelTests {
         environment.historyStart = "2025-08-20"
         environment.answers = [
             .fill(.complete),
-            .failure(MobileSolarHistoryFillError.rateLimited(retryAt: retryAt, isFallback: false))
+            .failure(SiteDaysFillError.rateLimited(retryAt: retryAt, isFallback: false))
         ]
         let model = make(environment) { _ in try await Task.sleep(for: .seconds(60)) }
         await model.select(scope: scope)
@@ -91,7 +91,7 @@ struct SiteDeepHistoryModelTests {
     @Test func aReconnectPauseIsShownAndResumesAfterTheReconnect() async {
         let environment = FakeDeepHistoryEnvironment()
         environment.historyStart = "2025-10-20"
-        environment.answers = [.failure(MobileSolarHistoryFillError.teslaReconnectRequired)]
+        environment.answers = [.failure(SiteDaysFillError.teslaReconnectRequired)]
         let model = make(environment)
         await model.select(scope: scope)
         model.start()

@@ -51,7 +51,7 @@ extension DashboardCoordinator {
         generation: Int
     ) async {
         guard flowSyncTask == nil,
-              let solarAPI = api as? any MobileSolarHistoryDataAPI else { return }
+              let solarAPI = api as? any SiteDaysAPI else { return }
         let flowDays = try? await history.flowDays(scope: scope, from: cycle.start, to: cycle.end)
         let oldestMissing = try? await history.oldestDayMissingFlows(scope: scope)
         let localThrough = flowDays.flatMap {

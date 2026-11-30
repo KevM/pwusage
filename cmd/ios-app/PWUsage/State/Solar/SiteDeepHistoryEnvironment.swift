@@ -5,9 +5,9 @@ import PWUsageCore
 /// the site's time zone, and the server's solar setup for where to start.
 @MainActor
 protocol SiteDeepHistoryEnvironment: AnyObject {
-    func fill(siteID: String, from: String, days: Int) async throws -> MobileSolarHistoryFillResponse
+    func fill(siteID: String, from: String, days: Int) async throws -> SiteDaysFill
     /// Keep a fill's returned days in the on-device solar history.
-    func storeDays(_ fill: MobileSolarHistoryFill, scope: SolarForecastSiteScope) async throws
+    func storeDays(_ fill: SiteDaysFill, scope: SolarForecastSiteScope) async throws
     /// The site's time zone, nil while history is unavailable.
     func siteTimeZone(scope: SolarForecastSiteScope) async -> TimeZone?
     /// The server's solar setup for the site, nil when it cannot be read.
@@ -18,21 +18,21 @@ protocol SiteDeepHistoryEnvironment: AnyObject {
 /// solar setup.
 @MainActor
 final class LiveSiteDeepHistoryEnvironment: SiteDeepHistoryEnvironment {
-    private let api: any MobileSolarHistoryFillAPI
+    private let api: any SiteDaysFillAPI
     private let historySync: SolarHistorySync
     private let setup: ServerSolarLayoutRecords
 
-    init(api: any MobileSolarHistoryFillAPI, historySync: SolarHistorySync, setup: ServerSolarLayoutRecords) {
+    init(api: any SiteDaysFillAPI, historySync: SolarHistorySync, setup: ServerSolarLayoutRecords) {
         self.api = api
         self.historySync = historySync
         self.setup = setup
     }
 
-    func fill(siteID: String, from: String, days: Int) async throws -> MobileSolarHistoryFillResponse {
-        try await api.fillSolarHistory(siteID: siteID, from: from, days: days)
+    func fill(siteID: String, from: String, days: Int) async throws -> SiteDaysFill {
+        try await api.fillSiteDays(siteID: siteID, from: from, days: days)
     }
 
-    func storeDays(_ fill: MobileSolarHistoryFill, scope: SolarForecastSiteScope) async throws {
+    func storeDays(_ fill: SiteDaysFill, scope: SolarForecastSiteScope) async throws {
         try await historySync.history.merge(fill, scope: scope)
     }
 

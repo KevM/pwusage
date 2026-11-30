@@ -31,15 +31,11 @@ struct DemoAPITests {
         _ = try await api.fetchTariffTimeline(siteID: DemoFixtures.site.id).validating(siteID: DemoFixtures.site.id)
         let context = try await api.fetchLoadPlanningContext(siteID: DemoFixtures.site.id)
         _ = try context.validating(siteID: DemoFixtures.site.id, now: clock.now)
-        let history = try await api.fetchSolarHistory(siteID: DemoFixtures.site.id, from: "", changedSince: nil)
-        guard case .enabled(let zone, let days, let nextFrom) = history else {
-            Issue.record("Demo solar history must be enabled")
-            return
-        }
-        #expect(zone == DemoFixtures.timeZone)
-        #expect(nextFrom == nil)
-        #expect(!days.isEmpty)
-        #expect(days.last?.status == .open)
+        let history = try await api.fetchSiteDays(siteID: DemoFixtures.site.id, from: "", changedSince: nil)
+        #expect(history.timeZone == DemoFixtures.timeZone)
+        #expect(history.nextFrom == nil)
+        #expect(!history.days.isEmpty)
+        #expect(history.days.last?.status == .open)
     }
 
     /// Minute timelines render with the minute's start, so a source inside the

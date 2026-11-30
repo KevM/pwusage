@@ -17,11 +17,14 @@ actor SolarHistoryStore {
     private typealias StoredDay = SolarHistoryStoredDay
     private typealias Persisted = SolarHistoryPersisted
 
-    private enum PageResult { case disabled, completed(timeZone: TimeZone, maxFetchedAt: Date?) }
+    private struct PageSyncSummary {
+        let timeZone: TimeZone
+        let maxFetchedAt: Date?
+    }
 
     private struct PageSyncContext {
         let scope: SolarForecastSiteScope
-        let api: any MobileSolarHistoryDataAPI
+        let api: any SiteDaysAPI
         let now: Date
         let startingFrom: String
         let generation: Int
@@ -42,7 +45,7 @@ actor SolarHistoryStore {
     /// a sync saves the state it loaded before its pages, so it reapplies these first.
     var activeSyncs: [SolarForecastSiteScope: Int] = [:]
     var syncWaiters: [SolarForecastSiteScope: [SyncWaiter]] = [:]
-    var lateDays: [SolarForecastSiteScope: [MobileSolarHistoryDay]] = [:]
+    var lateDays: [SolarForecastSiteScope: [SiteDayRecord]] = [:]
 
     init(fileManager: FileManager = .default, directory customDirectory: URL? = nil) {
         self.fileManager = fileManager
@@ -52,7 +55,7 @@ actor SolarHistoryStore {
 
     func sync(
         scope: SolarForecastSiteScope,
-        api: any MobileSolarHistoryDataAPI,
+        api: any SiteDaysAPI,
         now: Date = .now
     ) async throws -> SolarHistorySyncResult {
         let token = try await acquireSync(scope: scope)
@@ -73,27 +76,16 @@ actor SolarHistoryStore {
         let pageContext = PageSyncContext(
             scope: scope, api: api, now: now, startingFrom: from,
             generation: token.generation, scopeGeneration: token.scopeGeneration)
-        let pageResult = try await fetchPages(pageContext, state: &state)
+        let summary = try await fetchPages(pageContext, state: &state)
         try validateGeneration(token.generation, scope: scope, scopeGeneration: token.scopeGeneration)
-        guard case .completed(let timeZone, let maxFetchedAt) = pageResult else {
-            state.isEnabled = false
-            state.syncedAt = now
-            state.days.removeAll()
-            state.syncedThrough = nil
-            state.flowsSyncedFrom = nil
-            state.flowsSyncedThrough = nil
-            state.timeZone = nil
-            try save(state, scope: scope)
-            return .disabled
-        }
         state.isEnabled = true
-        state.timeZone = timeZone.identifier
-        if let maxFetchedAt { state.syncedThrough = maxFetchedAt.addingTimeInterval(-300) }
+        state.timeZone = summary.timeZone.identifier
+        if let maxFetchedAt = summary.maxFetchedAt { state.syncedThrough = maxFetchedAt.addingTimeInterval(-300) }
         state.syncedAt = now
         applyLateDays(scope: scope, to: &state)
         try validateGeneration(token.generation, scope: scope, scopeGeneration: token.scopeGeneration)
         try save(state, scope: scope)
-        return .synced(timeZone: timeZone)
+        return .synced(timeZone: summary.timeZone)
     }
 
     func applyLateDays(scope: SolarForecastSiteScope, to state: inout SolarHistoryPersisted) {
@@ -103,7 +95,7 @@ actor SolarHistoryStore {
 
     /// Keep the days a history fill returned. The sync watermark does not move, so the next sync
     /// still reads every day changed since it.
-    func merge(_ fill: MobileSolarHistoryFill, scope: SolarForecastSiteScope) throws {
+    func merge(_ fill: SiteDaysFill, scope: SolarForecastSiteScope) throws {
         var state = try load(scope)
         state.timeZone = state.timeZone ?? fill.timeZone.identifier
         state.isEnabled = true
@@ -112,7 +104,7 @@ actor SolarHistoryStore {
         if activeSyncs[scope] != nil { lateDays[scope, default: []].append(contentsOf: fill.days) }
     }
 
-    private func fetchPages(_ context: PageSyncContext, state: inout Persisted) async throws -> PageResult {
+    private func fetchPages(_ context: PageSyncContext, state: inout Persisted) async throws -> PageSyncSummary {
         let watermark = state.syncedThrough
         var pageFrom = context.startingFrom
         var maxFetchedAt: Date?
@@ -121,9 +113,9 @@ actor SolarHistoryStore {
         var canRetryBoundary = watermark != nil
         syncPages: while true {
             try Task.checkCancellation()
-            let response: MobileSolarHistoryResponse
+            let response: SiteDaysResponse
             do {
-                response = try await context.api.fetchSolarHistory(
+                response = try await context.api.fetchSiteDays(
                     siteID: context.scope.siteID, from: pageFrom, changedSince: watermark)
             } catch PWUsageAPIError.requestRejected(statusCode: 400, message: _) where canRetryBoundary {
                 try validateGeneration(
@@ -137,34 +129,30 @@ actor SolarHistoryStore {
             canRetryBoundary = false
             try validateGeneration(
                 context.generation, scope: context.scope, scopeGeneration: context.scopeGeneration)
-            switch response {
-            case .disabled:
-                return .disabled
-            case .enabled(let siteZone, let days, let nextFrom):
-                resultZone = siteZone
-                var pageDays = days
-                if !checkedLocalStart {
-                    checkedLocalStart = true
-                    let exactStart = Self.dayString(
-                        Self.localDay(daysBefore: 365, now: context.now, timeZone: siteZone), timeZone: siteZone)
-                    if pageFrom > exactStart {
-                        state.days.removeAll()
-                        maxFetchedAt = nil
-                        pageFrom = exactStart
-                        continue syncPages
-                    }
-                    pageDays = Self.droppingBoundaryDays(
-                        days, from: pageFrom, before: exactStart, timeZone: siteZone)
+            let siteZone = response.timeZone
+            resultZone = siteZone
+            var pageDays = response.days
+            if !checkedLocalStart {
+                checkedLocalStart = true
+                let exactStart = Self.dayString(
+                    Self.localDay(daysBefore: 365, now: context.now, timeZone: siteZone), timeZone: siteZone)
+                if pageFrom > exactStart {
+                    state.days.removeAll()
+                    maxFetchedAt = nil
+                    pageFrom = exactStart
+                    continue syncPages
                 }
-                maxFetchedAt = store(days: pageDays, in: &state, maximumFetchedAt: maxFetchedAt)
-                if let nextFrom { pageFrom = nextFrom } else { break syncPages }
+                pageDays = Self.droppingBoundaryDays(
+                    response.days, from: pageFrom, before: exactStart, timeZone: siteZone)
             }
+            maxFetchedAt = store(days: pageDays, in: &state, maximumFetchedAt: maxFetchedAt)
+            if let nextFrom = response.nextFrom { pageFrom = nextFrom } else { break syncPages }
         }
-        return .completed(timeZone: resultZone ?? .gmt, maxFetchedAt: maxFetchedAt)
+        return PageSyncSummary(timeZone: resultZone ?? .gmt, maxFetchedAt: maxFetchedAt)
     }
 
     func store(
-        days: [MobileSolarHistoryDay],
+        days: [SiteDayRecord],
         in state: inout SolarHistoryPersisted,
         maximumFetchedAt: Date?
     ) -> Date? {
