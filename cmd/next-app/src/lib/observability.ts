@@ -7,6 +7,8 @@ type Level = 'info' | 'warn' | 'error';
 type Fields = Record<string, unknown>;
 interface LogScope {
     context: Fields;
+    /** Numbers the handler reports about its response; added to `request.completed` only. */
+    metrics?: Record<string, number>;
     events: Fields[];
     scheduled: boolean;
     count: number;
@@ -152,6 +154,13 @@ export function setLogContext(fields: { siteId: string; grantId?: string } | { s
     }
 }
 
+/** Numeric facts about the response (rows returned, bytes), reported on this request's `request.completed`. */
+export function setRequestMetrics(fields: Record<string, number>): void {
+    const scope = scopes.getStore();
+    if (!scope) return;
+    scope.metrics = { ...scope.metrics, ...fields };
+}
+
 type SessionRejection = 'missing-cookie' | 'invalid-session' | 'expired-session'
     | 'missing-account' | 'inactive-account' | 'revoked-session' | 'site-not-assigned';
 
@@ -203,7 +212,7 @@ export function observeRoute<T extends Request, R extends Response>(
             try {
                 const response = await handler(request);
                 logEvent(response.status >= 500 ? 'error' : response.status >= 400 ? 'warn' : 'info',
-                    'request.completed', { status: response.status, durationMs: Date.now() - start });
+                    'request.completed', { ...scope.metrics, status: response.status, durationMs: Date.now() - start });
                 return response;
             } catch (error) {
                 // Next.js redirects throw a control-flow exception; never log the redirect URL.

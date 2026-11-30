@@ -54,6 +54,10 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
 
 Outside this folder:
 
+- `src/lib/settled-solar-archive-cache.ts` — the main multi-month reader (`readEnergyDaysWithSettledCache`): month
+  slices, settled months through `unstable_cache`, up to 6 months in flight; an archived-day read failure fails the
+  whole read. Pass a `HistoryReadStats` (`src/lib/history-read-stats.ts`) to log cache hits/misses and Postgres,
+  R2 and decode time.
 - `src/app/api/cron/archive-history/route.ts` — bearer-authenticated cron route; returns
   `stopped: 'disabled'` unless `HISTORY_ARCHIVE_ENABLED` is on and R2 is configured. 40 s budget, 50 s
   hard I/O deadline (Hobby 60 s cap).

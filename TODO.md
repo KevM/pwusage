@@ -185,6 +185,8 @@ Results: 7,008 day records from 50 sites archived; `EnergyDayArchive` went from 
 - [ ] **Time a full-year read:** only one-day reads were timed in Prod (and up to three months on Dev, through the store rather than a route). The spec's bar is a cold year no more than about 300 ms slower than before.
 - [ ] **Check the first Dev copy after the rollout:** on the next migration PR, confirm that "Copy Archive Objects to Dev Bucket" in `verify-db` runs and passes. It has not run against archived rows yet.
 - [ ] **Dev copy size:** revisit the Dev copy's 45-day slice from measured dump sizes.
+- [ ] **Confirm the concurrent history read in Prod (`perf/solar-analysis-history-read`):** after deploy, compare `solar-analysis.refresh` `daysReadMs` for Harrison (was ~3.3 s over 37 sequential month reads) and check the new `readCacheHits`/`readCacheMisses`/`readDbMs`/`readR2Ms`/`readDecodeMs` fields, plus `request.completed` for `/api/site/[id]/days` (`days`, `responseBytes`). If misses are common, revisit reading whole R2 objects per archived range instead of month by month.
+- [ ] **Solar analysis compute budget:** for Harrison, `healthMs` (~20 s for the one recomputed year) and `savingsMs` (~10 s) are ~80% of a ~37 s refresh against the 60 s cap; the history read was ~3.3 s. Savings needs every day's flow slots (`makeSavingsWasmInput`), so the read cannot be narrowed to recomputed years until Savings is checkpointed per settled year (or month) the way Solar Health is.
 
 ## DB egress: remaining reduction candidates
 

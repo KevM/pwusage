@@ -1,7 +1,7 @@
 import { after } from 'next/server';
 import { IoDeadlineError, ioFailureDetails } from './io-deadline';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { errorFields, flushLogEvents, logEvent, observeRoute, observePage, logSessionRejection, setLogContext } from './observability';
+import { errorFields, flushLogEvents, logEvent, observeRoute, observePage, logSessionRejection, setLogContext, setRequestMetrics } from './observability';
 
 const mocks = vi.hoisted(() => ({
     callbacks: [] as Array<() => unknown>,
@@ -202,6 +202,19 @@ describe('production observability', () => {
         expect(entries()[0]).toMatchObject({ siteIds: ['a', 'b'], siteId: 'b', siteCount: 2 });
         expect(entries()[1]).toMatchObject({ siteIds: ['a', 'b'], siteCount: 2 });
         expect(entries()[1]).not.toHaveProperty('siteId');
+    });
+
+    it('adds route metrics to request.completed only, ignoring calls outside a request', async () => {
+        setRequestMetrics({ days: 99 });
+        await observeRoute('/days', async () => {
+            setRequestMetrics({ days: 92 });
+            setRequestMetrics({ responseBytes: 1234 });
+            logEvent('info', 'inner');
+            return new Response();
+        })(new Request('https://example.test'));
+        await finishResponse();
+        expect(entries()[0]).not.toHaveProperty('days');
+        expect(entries()[1]).toMatchObject({ event: 'request.completed', route: '/days', status: 200, days: 92, responseBytes: 1234 });
     });
 
     it('uses the only authorized site on single-site sign-in requests', async () => {

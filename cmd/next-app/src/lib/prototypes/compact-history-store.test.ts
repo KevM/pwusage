@@ -16,6 +16,7 @@ import {latestStoredSampleSql} from '../latest-stored-sample-sql';
 import { CompactHistoryReader } from './compact-history-reader';
 import { readMobileHistoryRevision } from '../mobile-history-revision';
 import { MemoryObjectStore } from '../history-archive/memory-object-store';
+import { newHistoryReadStats } from '../history-read-stats';
 import { packArchiveObject } from '../history-archive/archive-object';
 import type { Tariff } from '../db-types';
 import { ArchiveReadError } from '../history-archive/object-store';
@@ -722,6 +723,15 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             expect(await archived.getLatestEnergyData('site',mid)).toEqual(before.energy);
             expect(await archived.getLatestBatterySoc('site',day(1),mid)).toEqual(before.soc);
             expect(await archived.getLatestTimestamp('site',mid)).toEqual(before.ts);
+        });
+        it('reports where an archived read spent its time in the stats it is given',async()=>{
+            await seed();
+            const objects=new MemoryObjectStore('test-bucket');
+            await archive(objects,[day(1)]);
+            const stats=newHistoryReadStats();
+            await storeWith(objects).readEnergyDays('site',day(0),day(3),null,10,stats);
+            expect(stats.r2Days).toBe(1);
+            for(const ms of [stats.dbMs,stats.r2Ms,stats.decodeMs])expect(ms).toBeGreaterThan(0);
         });
         it('never returns an archived day as empty',async()=>{
             await seed();

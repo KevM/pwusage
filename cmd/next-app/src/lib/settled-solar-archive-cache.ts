@@ -4,6 +4,7 @@ import { pool } from './db';
 import { clearHouseholdPatternCacheForSite } from './household-pattern-cache';
 import { CompactHistoryStore, type EnergyHistoryDay, type SolarHistoryDay } from './prototypes/compact-history-store';
 import { DAY_GAP_HEAL_DAYS, type DayRecordStatus } from './prototypes/day-attribution';
+import type { HistoryReadStats } from './history-read-stats';
 
 interface CachedEnergyDay {
   dayStartMs: number;
@@ -23,6 +24,12 @@ interface CachedSolarDay {
 
 const DAY_MS = 86_400_000;
 const MONTH_READ_LIMIT = 40;
+/**
+ * Month slices read at once. Each settled-month cache hit is a network round trip to the data cache,
+ * so a sequential walk over a multi-year history waits ~37 of them back to back. A miss or an unsettled
+ * month is a Postgres query (pool max 5 per instance; extra reads queue there) plus R2 range reads.
+ */
+const MONTH_READ_CONCURRENCY = 6;
 
 export function solarArchiveSiteTag(siteId: string): string {
   return `solar-archive:${siteId}`;
@@ -74,7 +81,10 @@ interface MonthKind<Day, Cached> {
   cacheKey: string;
   siteTag: (siteId: string) => string;
   monthTag: (siteId: string, yyyyMm: string) => string;
-  read: (store: CompactHistoryStore, siteId: string, from: Date, end: Date, changedSince: Date | null, limit: number) => Promise<Day[]>;
+  read: (
+    store: CompactHistoryStore, siteId: string, from: Date, end: Date, changedSince: Date | null, limit: number,
+    stats?: HistoryReadStats,
+  ) => Promise<Day[]>;
   serialize: (days: Day[]) => Cached[];
   deserialize: (rows: Cached[]) => Day[];
 }
@@ -83,7 +93,7 @@ const solarKind: MonthKind<SolarHistoryDay, CachedSolarDay> = {
   cacheKey: 'settled-solar-archive-month',
   siteTag: solarArchiveSiteTag,
   monthTag: solarArchiveMonthTag,
-  read: (store, siteId, from, end, changedSince, limit) => store.readSolarDays(siteId, from, end, changedSince, limit),
+  read: (store, siteId, from, end, changedSince, limit, stats) => store.readSolarDays(siteId, from, end, changedSince, limit, stats),
   serialize: rows =>
     rows.map(row => ({
       dayStartMs: row.dayStart.getTime(),
@@ -106,7 +116,7 @@ const energyKind: MonthKind<EnergyHistoryDay, CachedEnergyDay> = {
   cacheKey: 'settled-energy-archive-month',
   siteTag: energyArchiveSiteTag,
   monthTag: energyArchiveMonthTag,
-  read: (store, siteId, from, end, changedSince, limit) => store.readEnergyDays(siteId, from, end, changedSince, limit),
+  read: (store, siteId, from, end, changedSince, limit, stats) => store.readEnergyDays(siteId, from, end, changedSince, limit, stats),
   serialize: rows =>
     rows.map(row => ({
       dayStartMs: row.dayStart.getTime(),
@@ -155,11 +165,14 @@ async function readSettledMonthCached<Day, Cached>(
   yyyyMm: string,
   fromIso: string,
   endIso: string,
+  stats?: HistoryReadStats,
 ): Promise<Cached[]> {
+  let missed = false;
   const loader = unstable_cache(
     async () => {
+      missed = true;
       const store = new CompactHistoryStore(pool);
-      const rows = await kind.read(store, siteId, new Date(fromIso), new Date(endIso), null, MONTH_READ_LIMIT);
+      const rows = await kind.read(store, siteId, new Date(fromIso), new Date(endIso), null, MONTH_READ_LIMIT, stats);
       return kind.serialize(rows);
     },
     [kind.cacheKey, siteId, yyyyMm, fromIso, endIso],
@@ -168,7 +181,12 @@ async function readSettledMonthCached<Day, Cached>(
       revalidate: 60 * 60 * 24 * 30,
     },
   );
-  return loader();
+  const cached = await loader();
+  if (stats) {
+    if (missed) stats.cacheMisses++;
+    else stats.cacheHits++;
+  }
+  return cached;
 }
 
 export function isNextCacheUnavailableError(error: unknown): boolean {
@@ -176,11 +194,62 @@ export function isNextCacheUnavailableError(error: unknown): boolean {
   return /incrementalCache|staticGenerationAsyncStorage|headers|workUnitAsyncStorage/i.test(error.message);
 }
 
+/** Runs `fn` over `items` with at most `concurrency` in flight; results keep the input order. Rejects on the first failure. */
+export async function mapWithConcurrency<T, R>(items: T[], concurrency: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  let failed = false;
+  const worker = async () => {
+    while (!failed && next < items.length) {
+      const index = next++;
+      try {
+        results[index] = await fn(items[index]);
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
+  return results;
+}
+
+interface MonthSlice {
+  yyyyMm: string;
+  start: Date;
+  end: Date;
+  /** A whole calendar month that ended before the gap-heal window, so it can be cached. */
+  wholeSettled: boolean;
+}
+
+/** The calendar-month slices of `[rangeStart, rangeEnd)` in site-local time, oldest first. */
+function monthSlices(timeZone: string, rangeStart: Date, rangeEnd: Date, settledCutoff: Date): MonthSlice[] {
+  const slices: MonthSlice[] = [];
+  let cursorMonth = formatSiteDate(rangeStart, timeZone).slice(0, 7);
+  const lastMonth = formatSiteDate(addDaysInSiteTimezone(rangeEnd, -1, timeZone), timeZone).slice(0, 7);
+  while (cursorMonth <= lastMonth) {
+    const monthStart = parseSiteLocalDateToMidnight(`${cursorMonth}-01`, timeZone);
+    const nextMonth = nextMonthYyyyMm(cursorMonth);
+    const monthEnd = parseSiteLocalDateToMidnight(`${nextMonth}-01`, timeZone);
+    const start = monthStart > rangeStart ? monthStart : rangeStart;
+    const end = monthEnd < rangeEnd ? monthEnd : rangeEnd;
+    if (start < end) {
+      slices.push({
+        yyyyMm: cursorMonth, start, end,
+        wholeSettled: +start === +monthStart && +end === +monthEnd && +monthEnd <= +settledCutoff,
+      });
+    }
+    cursorMonth = nextMonth;
+  }
+  return slices;
+}
+
 /**
- * Reads days in `[rangeStart, rangeEnd)` month by month. Whole settled past calendar months
- * (older than the gap-heal window) go through `unstable_cache` as full months; every other
- * slice reads straight from Postgres with `changedSince`/`limit` pushed down.
- * The walk ends once `limit` days are collected.
+ * Reads days in `[rangeStart, rangeEnd)` month by month, up to `MONTH_READ_CONCURRENCY` months at once,
+ * and returns them oldest first. Whole settled past calendar months (older than the gap-heal window) go
+ * through `unstable_cache` as full months; every other slice reads straight from Postgres with
+ * `changedSince`/`limit` pushed down. Every month in the range is read; callers trim to `limit`
+ * (their ranges already match their limits). Any month failing (an R2 read included) fails the read.
  */
 async function readMonths<Day, Cached>(
   kind: MonthKind<Day, Cached>,
@@ -193,52 +262,33 @@ async function readMonths<Day, Cached>(
     limit: number;
     now?: Date;
     store?: CompactHistoryStore;
+    stats?: HistoryReadStats;
   },
 ): Promise<Day[]> {
-  const { siteId, timeZone, rangeStart, rangeEnd, changedSince, limit } = params;
+  const { siteId, timeZone, rangeStart, rangeEnd, changedSince, limit, stats } = params;
   if (rangeStart >= rangeEnd) return [];
 
   const now = params.now ?? new Date();
   const store = params.store ?? new CompactHistoryStore(pool);
   const settledCutoff = getSiteMidnight(new Date(now.getTime() - DAY_GAP_HEAL_DAYS * DAY_MS), timeZone);
+  const slices = monthSlices(timeZone, rangeStart, rangeEnd, settledCutoff);
+  if (stats) stats.months += slices.length;
 
-  const results: Day[] = [];
-  let cursorMonth = formatSiteDate(rangeStart, timeZone).slice(0, 7);
-  const lastMonth = formatSiteDate(addDaysInSiteTimezone(rangeEnd, -1, timeZone), timeZone).slice(0, 7);
-
-  while (cursorMonth <= lastMonth && results.length < limit) {
-    const monthStart = parseSiteLocalDateToMidnight(`${cursorMonth}-01`, timeZone);
-    const nextMonth = nextMonthYyyyMm(cursorMonth);
-    const monthEnd = parseSiteLocalDateToMidnight(`${nextMonth}-01`, timeZone);
-    const sliceStart = monthStart > rangeStart ? monthStart : rangeStart;
-    const sliceEnd = monthEnd < rangeEnd ? monthEnd : rangeEnd;
-
-    if (sliceStart < sliceEnd) {
-      const isWholeSettledMonth =
-        sliceStart.getTime() === monthStart.getTime() &&
-        sliceEnd.getTime() === monthEnd.getTime() &&
-        monthEnd.getTime() <= settledCutoff.getTime();
-
-      const readDirect = () => kind.read(store, siteId, sliceStart, sliceEnd, changedSince, Math.min(limit, MONTH_READ_LIMIT));
-      let month: Day[];
-      if (isWholeSettledMonth && !params.store) {
-        try {
-          const cached = await readSettledMonthCached(kind, siteId, cursorMonth, sliceStart.toISOString(), sliceEnd.toISOString());
-          month = kind.deserialize(cached);
-        } catch (error) {
-          if (!isNextCacheUnavailableError(error)) throw error;
-          month = await readDirect();
-        }
-      } else {
-        month = await readDirect();
-      }
-      results.push(...month);
+  const months = await mapWithConcurrency(slices, MONTH_READ_CONCURRENCY, async slice => {
+    const readDirect = () => {
+      if (stats) stats.directReads++;
+      return kind.read(store, siteId, slice.start, slice.end, changedSince, Math.min(limit, MONTH_READ_LIMIT), stats);
+    };
+    if (!slice.wholeSettled || params.store) return readDirect();
+    try {
+      const cached = await readSettledMonthCached(kind, siteId, slice.yyyyMm, slice.start.toISOString(), slice.end.toISOString(), stats);
+      return kind.deserialize(cached);
+    } catch (error) {
+      if (!isNextCacheUnavailableError(error)) throw error;
+      return readDirect();
     }
-
-    cursorMonth = nextMonth;
-  }
-
-  return results;
+  });
+  return months.flat();
 }
 
 /**
@@ -253,6 +303,7 @@ export async function readSolarDaysWithSettledCache(params: {
   endDay: string;
   now?: Date;
   store?: CompactHistoryStore;
+  stats?: HistoryReadStats;
 }): Promise<SolarHistoryDay[]> {
   const { siteId, timeZone, fromDay, endDay } = params;
   if (fromDay >= endDay) return [];
@@ -265,6 +316,7 @@ export async function readSolarDaysWithSettledCache(params: {
     limit: Number.POSITIVE_INFINITY,
     now: params.now,
     store: params.store,
+    stats: params.stats,
   });
 }
 
@@ -282,6 +334,8 @@ export async function readEnergyDaysWithSettledCache(params: {
   limit: number;
   now?: Date;
   store?: CompactHistoryStore;
+  /** Filled with where the read spent its time; for logs. */
+  stats?: HistoryReadStats;
 }): Promise<EnergyHistoryDay[]> {
   const { changedSince, limit } = params;
   if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('Invalid solar history request');
@@ -289,7 +343,11 @@ export async function readEnergyDaysWithSettledCache(params: {
     // Incremental sync: the watermark scan touches only changed rows in SQL. An archived day that was
     // refetched has its payload inline (or its month tag invalidated), so the cached months add nothing.
     const store = params.store ?? new CompactHistoryStore(pool);
-    return store.readEnergyDays(params.siteId, params.from, params.end, changedSince, limit);
+    if (params.stats) {
+      params.stats.months++;
+      params.stats.directReads++;
+    }
+    return store.readEnergyDays(params.siteId, params.from, params.end, changedSince, limit, params.stats);
   }
   const days = await readMonths(energyKind, {
     siteId: params.siteId,
@@ -300,6 +358,7 @@ export async function readEnergyDaysWithSettledCache(params: {
     limit,
     now: params.now,
     store: params.store,
+    stats: params.stats,
   });
   return days.slice(0, limit);
 }
