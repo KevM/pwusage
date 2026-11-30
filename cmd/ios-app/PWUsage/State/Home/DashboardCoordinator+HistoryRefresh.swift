@@ -98,7 +98,7 @@ extension DashboardCoordinator {
         live.isUnavailable = false
         live.freshReadingWait = nil
         teslaConnectionRestored()
-        if isFirstLive { Task { await refreshTodayFlowDay() } }
+        if isFirstLive || todayFlowDayIsFromEarlierDay { Task { await refreshTodayFlowDay() } }
     }
 
     private func historyMayHaveChanged(in response: MobileLiveResponse) -> Bool {

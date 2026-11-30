@@ -134,16 +134,7 @@ struct DayEnergyChart: View {
     private var plot: some View {
         Chart {
             coveredArea
-            ForEach(series, id: \.self) { series in
-                ForEach(runs(of: series.kilowatts), id: \.offset) { run in
-                    ForEach(run.element, id: \.time) { sample in
-                        LineMark(x: .value("Time", sample.time), y: .value("kW", sample.kilowatts),
-                                 series: .value("Series", "\(series.rawValue)-\(run.offset)"))
-                            .foregroundStyle(series.color)
-                            .lineStyle(series.lineStyle)
-                    }
-                }
-            }
+            seriesLines
             if !compact { forecastLine }
             nowRule
             selectionRule
@@ -153,6 +144,30 @@ struct DayEnergyChart: View {
         .chartXSelection(value: compact ? .constant(nil) : $selectedTime)
         .environment(\.timeZone, timeZone)
         .environment(\.calendar, calendar)
+    }
+
+    // Split into small builders: one nested expression timed out the type checker on CI.
+    @ChartContentBuilder private var seriesLines: some ChartContent {
+        ForEach(series, id: \.self) { (line: DayChartSeries) in
+            seriesRuns(line)
+        }
+    }
+
+    @ChartContentBuilder private func seriesRuns(_ line: DayChartSeries) -> some ChartContent {
+        ForEach(runs(of: line.kilowatts), id: \.offset) { (run: EnumeratedSequence<[[DayChartSample]]>.Element) in
+            seriesRun(line, samples: run.element, key: "\(line.rawValue)-\(run.offset)")
+        }
+    }
+
+    @ChartContentBuilder private func seriesRun(
+        _ line: DayChartSeries, samples: [DayChartSample], key: String
+    ) -> some ChartContent {
+        ForEach(samples, id: \.time) { (sample: DayChartSample) in
+            LineMark(x: .value("Time", sample.time), y: .value("kW", sample.kilowatts),
+                     series: .value("Series", key))
+                .foregroundStyle(line.color)
+                .lineStyle(line.lineStyle)
+        }
     }
 
     @ChartContentBuilder private var coveredArea: some ChartContent {

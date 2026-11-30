@@ -6,8 +6,6 @@ import Testing
 @MainActor
 @Suite("Dashboard coordinator today's readings", .serialized)
 struct DashboardCoordinatorDayFlowsTests {
-    /// 2027-01-15T08:00:00Z, the spy's clock.
-    nonisolated private static let now = Date(timeIntervalSince1970: 1_800_000_000)
     nonisolated private static let midnight = Date(timeIntervalSince1970: 1_799_971_200)
 
     @MainActor
@@ -20,9 +18,10 @@ struct DashboardCoordinatorDayFlowsTests {
 
         init(siteID: String = "site-a") {
             history = SolarHistoryStore(directory: folder)
+            let clock = api.clock
             coordinator = DashboardCoordinator(
                 siteID: siteID, api: api, accountScopeID: "account",
-                now: { DashboardCoordinatorDayFlowsTests.now }, timerInterval: nil, history: history
+                now: { clock.now() }, timerInterval: nil, history: history
             )
         }
 
@@ -120,5 +119,29 @@ struct DashboardCoordinatorDayFlowsTests {
         await fixture.coordinator.dayScreenAppeared()
 
         #expect(fixture.coordinator.todayFlowDay?.day == "2027-01-15")
+    }
+
+    @Test("After site-local midnight the published day reads as stale until refreshed")
+    func midnightRollover() async throws {
+        let fixture = Fixture()
+        let scope = SolarForecastSiteScope(accountScopeID: "account", siteID: "site-a")
+        let nextMidnight = Self.midnight.addingTimeInterval(86400)
+        try await fixture.history.merge(
+            Self.fill([
+                Self.day("2027-01-15", start: Self.midnight),
+                Self.day("2027-01-16", start: nextMidnight, solar: 3)
+            ]),
+            scope: scope
+        )
+        fixture.coordinator.bill.response = try Self.bill(siteID: "site-a")
+        await fixture.coordinator.refreshTodayFlowDay()
+        #expect(!fixture.coordinator.todayFlowDayIsFromEarlierDay)
+
+        fixture.api.clock.set(nextMidnight.addingTimeInterval(300))
+
+        #expect(fixture.coordinator.todayFlowDayIsFromEarlierDay)
+        await fixture.coordinator.refreshTodayFlowDay()
+        #expect(fixture.coordinator.todayFlowDay?.day == "2027-01-16")
+        #expect(!fixture.coordinator.todayFlowDayIsFromEarlierDay)
     }
 }

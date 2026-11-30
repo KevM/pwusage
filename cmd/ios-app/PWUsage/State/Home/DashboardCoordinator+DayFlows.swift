@@ -29,6 +29,12 @@ extension DashboardCoordinator {
         await syncSavingsFlows(for: response, generation: siteGeneration)
     }
 
+    /// The published day is yesterday's (or older): the site-local date rolled over while the app ran.
+    var todayFlowDayIsFromEarlierDay: Bool {
+        guard let day = todayFlowDay?.day, let timeZone = flowDayTimeZone else { return false }
+        return day != SolarHistoryStore.dayString(now(), timeZone: timeZone)
+    }
+
     private var flowDayTimeZone: TimeZone? {
         let identifier = live.response?.site.timezone ?? bill.response?.site.timezone
         return identifier.flatMap(TimeZone.init(identifier:))
