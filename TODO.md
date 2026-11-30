@@ -36,7 +36,8 @@ The old conditional timeline and unchanged flow reads used 21,925 and 2,558 byte
 ## Server Solar Health, Savings, and Payback
 
 - [ ] Verify scheduled refresh and cached reads once the snapshot migration and cron route deploy together. The [Dev snapshot probe](task.md#harrison-snapshot-probe) covers the worker and stored read.
-- [ ] Add web results and verify the iOS cutover on the shared solar setup, including offline relaunch and device checks.
+- [ ] Verify the web panels and System Costs editing on deployed Harrison Dev.
+- [ ] Verify the iOS cutover on the shared solar setup, including offline relaunch and device checks.
 
 ## Fixed comparison plans follow-ups (2026-11-22, branch `claude/fixed-comparison-rate-plans-59321e`)
 
