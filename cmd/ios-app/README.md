@@ -74,6 +74,8 @@ The lane queries TestFlight for the latest build of the marketing version and us
 
 Uploads use the **Release production API**, `https://pwusage.fm.rodeo`, and skip beta submission and processing waits. Assign processed builds to internal testers in App Store Connect. External testing requires Apple's beta review and completed test information. Uploading does not publish to the App Store or automatically distribute to external groups. See the [Fastlane TestFlight guide](https://docs.fastlane.tools/getting-started/ios/beta-deployment/).
 
+To hand a CI build to testers, write the What to Test notes to a text file and run `./release-beta.sh NOTES_FILE [RUN_ID] [GROUP]` right after starting the workflow. It waits for the run (default: the latest one) to pass and the build to finish processing, sets the en-US notes, and submits the build to the group (default: Beta, which goes through Apple's beta review). It needs `gh` and `asc` signed in, and it never picks a build uploaded before the run started.
+
 ### App Store screenshots
 
 ```bash

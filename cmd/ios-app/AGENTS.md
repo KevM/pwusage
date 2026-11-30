@@ -200,6 +200,9 @@ The formatter and linter now agree on trailing commas (`.swiftformat` sets
 
 - `asc` (App Store Connect) CLI: [`ASC.md`](../../ASC.md) — read it before App Store / TestFlight
   work.
+- TestFlight releases: start the **iOS Release to TestFlight** workflow, then hand the build to
+  testers with `./release-beta.sh` (notes, group submit). See the README's
+  [TestFlight releases](./README.md#testflight-releases) section.
 - Architecture, folder contract and where code goes: [`ARCHITECTURE.md`](./ARCHITECTURE.md).
 - Core package conventions and domains: [`Packages/PWUsageCore/README.md`](Packages/PWUsageCore/README.md).
 - Open iOS audit findings and their live queue: [`CODE_AUDIT.md`](../../CODE_AUDIT.md) — start at
