@@ -4,7 +4,7 @@ import PWUsageCore
 extension DemoFixtures {
     /// Days of 5-minute flows ending at `asOf`, so savings and the local bill have history to price.
     /// Midday solar covers the load and exports; the evening draws from the grid; the battery rests.
-    /// Today holds readings only up to `asOf`, shaped to match `TodayEnergy`.
+    /// Today holds readings only up to `asOf`, by clock time, the same slots the Home tiles sum.
     static func solarHistoryDays(from startDay: String, asOf: Date, maxDays: Int = 120) -> [MobileSolarHistoryDay] {
         let calendar = calendar
         let today = calendar.startOfDay(for: asOf)
@@ -36,7 +36,7 @@ extension DemoFixtures {
             var battery = solar.map { $0 == nil ? nil : 0.0 }
             if isToday {
                 // Today is the story the Home tiles tell, so the day screen's totals agree with them.
-                applyTodayFlow(solar: &solar, load: &load, grid: &grid, battery: &battery)
+                applyTodayFlow(asOf: asOf, solar: &solar, load: &load, grid: &grid, battery: &battery)
             }
             let flow = EnergyFlowDay(
                 day: localDateText(dayStart), dayStart: dayStart,

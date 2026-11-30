@@ -151,21 +151,28 @@ struct DemoTodayFlowTests {
     func totalsMatchTiles(_ when: String) throws {
         let asOf = try #require(ISO8601DateFormatter().date(from: when))
         let totals = try todayTotals(asOf: asOf)
-        let expected = DemoFixtures.TodayEnergy.self
+        let live = try DemoFixtures.live(asOf: asOf).today
         let home: Double = totals.loadWh / 1000
         let solar: Double = totals.solarWh / 1000
         let gridNet: Double = (totals.importWh - totals.exportWh) / 1000
         let batteryNet: Double = (totals.dischargeWh - totals.chargeWh) / 1000
-        #expect(abs(home - expected.homeKwh) < 0.1)
-        #expect(abs(solar - expected.solarKwh) < 0.1)
-        #expect(abs(gridNet - expected.gridNetKwh) < 0.1)
-        #expect(abs(batteryNet - expected.batteryNetKwh) < 0.1)
+        #expect(abs(home - live.homeKwh) < 0.1)
+        #expect(abs(solar - live.solarKwh) < 0.1)
+        #expect(abs(gridNet - live.gridNetKwh) < 0.1)
+        #expect(abs(batteryNet - live.batteryNetKwh) < 0.1)
     }
 
-    @Test("The live fixture shows the same today figures")
-    func liveTilesUseTheSameFigures() throws {
-        let live = try DemoFixtures.live(asOf: .now)
-        #expect(live.today.homeKwh == DemoFixtures.TodayEnergy.homeKwh)
-        #expect(live.today.batteryNetKwh == DemoFixtures.TodayEnergy.batteryNetKwh)
+    @Test("Today's readings stay plausible at any hour",
+          arguments: ["2026-11-03T00:07:00-06:00", "2026-11-03T06:10:00-06:00",
+                      "2026-11-03T13:30:00-06:00", "2026-11-03T23:50:00-06:00"])
+    func slotsArePlausible(_ when: String) throws {
+        let asOf = try #require(ISO8601DateFormatter().date(from: when))
+        let days = DemoFixtures.solarHistoryDays(from: "2000-01-01", asOf: asOf, maxDays: 1)
+        let today = try #require(days.last)
+        for series in [today.solarWh, today.loadWh, today.gridWh, today.batteryWh] {
+            for wattHours in series.compactMap(\.self) {
+                #expect(abs(wattHours) * 12 / 1000 <= 10)
+            }
+        }
     }
 }
