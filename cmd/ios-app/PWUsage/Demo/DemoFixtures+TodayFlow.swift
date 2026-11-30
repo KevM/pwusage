@@ -23,24 +23,32 @@ extension DemoFixtures {
         var gridWh: Double { loadWh - solarWh + batteryWh }
     }
 
-    /// Today's readings for `slotCount` slots. The whole day's shape is built once at 5-minute resolution
-    /// and folded into the slots, so the totals match `TodayEnergy` whatever the real time of day.
+    /// Today's readings for `slotCount` slots. The day's shape is stretched over the slots, so the totals
+    /// match `TodayEnergy` whatever the real time of day. A handful of slots cannot carry the shape, so
+    /// those fold the full day's 5-minute readings instead.
     static func todayFlowSlots(count slotCount: Int) -> [TodayFlowSlot] {
         guard slotCount > 0 else { return [] }
-        let fullDay = 288
-        let hours = (0 ..< fullDay).map { 24 * (Double($0) + 0.5) / Double(fullDay) }
+        guard slotCount < 24 else { return shapedSlots(count: slotCount) }
+        let fullDay = shapedSlots(count: 288)
+        return (0 ..< slotCount).map { slot in
+            let first = slot * 288 / slotCount
+            let bucket = fullDay[first ..< max((slot + 1) * 288 / slotCount, first + 1)]
+            return TodayFlowSlot(
+                solarWh: bucket.reduce(0) { $0 + $1.solarWh },
+                loadWh: bucket.reduce(0) { $0 + $1.loadWh },
+                batteryWh: bucket.reduce(0) { $0 + $1.batteryWh }
+            )
+        }
+    }
+
+    private static func shapedSlots(count: Int) -> [TodayFlowSlot] {
+        let hours = (0 ..< count).map { 24 * (Double($0) + 0.5) / Double(count) }
         let solar = scaled(hours.map(solarShape), toKwh: TodayEnergy.solarKwh)
         let load = scaled(hours.map(loadShape), toKwh: TodayEnergy.homeKwh)
         let charge = scaled(hours.map(chargeShape), toKwh: TodayEnergy.batteryChargedKwh)
         let discharge = scaled(hours.map(dischargeShape), toKwh: TodayEnergy.batteryDischargedKwh)
-        return (0 ..< slotCount).map { slot in
-            let first = slot * fullDay / slotCount
-            let clamped = (first ..< max((slot + 1) * fullDay / slotCount, first + 1)).clamped(to: 0 ..< fullDay)
-            return TodayFlowSlot(
-                solarWh: clamped.reduce(0) { $0 + solar[$1] },
-                loadWh: clamped.reduce(0) { $0 + load[$1] },
-                batteryWh: clamped.reduce(0) { $0 + charge[$1] - discharge[$1] }
-            )
+        return hours.indices.map {
+            TodayFlowSlot(solarWh: solar[$0], loadWh: load[$0], batteryWh: charge[$0] - discharge[$0])
         }
     }
 
@@ -81,11 +89,11 @@ extension DemoFixtures {
     }
 
     private static func chargeShape(_ hour: Double) -> Double {
-        block(hour, from: 9.5, to: 15.5) * bump(hour, center: 12.5, width: 4)
+        block(hour, from: 9, to: 16) * bump(hour, center: 12.5, width: 3)
     }
 
     private static func dischargeShape(_ hour: Double) -> Double {
-        block(hour, from: 17.5, to: 23.5) * (0.5 + bump(hour, center: 19, width: 2.5))
+        block(hour, from: 17.5, to: 22.5) * (0.3 + bump(hour, center: 19.5, width: 1.5))
     }
 
     private static func bump(_ hour: Double, center: Double, width: Double) -> Double {
