@@ -25,7 +25,7 @@ protocol MobileAuthAPI: Sendable {
 }
 
 final class PWUsageAPI: MobileAuthAPI, Sendable {
-    private let origin: URL
+    let origin: URL
     /// Not private so tests can pin the session policy the default initializer builds.
     let session: URLSession
 

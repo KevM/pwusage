@@ -1,7 +1,7 @@
 import PWUsageCore
 import SwiftUI
 
-/// The Settings tab: site, Rate Plans, Solar System, About, and Sign Out
+/// The Settings tab: site, Rate Plans, Solar System, Trmnl, Connections, About, and Sign Out
 /// (Exit Demo in the demo).
 /// It has no stack of its own; the tab's `NavigationStack` hosts the pushes.
 struct SettingsView: View {
@@ -25,6 +25,8 @@ struct SettingsView: View {
     var solarHealth: SolarHealthModel?
     /// Where the Trmnl screen reads from; nil hides the row (for example in isolated previews).
     var trmnl: TrmnlSettingsAccess?
+    /// Where the Connections screen reads from; nil hides the row (the demo, isolated previews).
+    var connections: ConnectionsSettingsAccess?
 
     @State private var isConfirmingSignOut = false
     /// Loaded when Settings opens, for the row's device count, and handed to the Trmnl screen.
@@ -96,6 +98,12 @@ struct SettingsView: View {
                     }
                     .accessibilityIdentifier("settings.trmnl")
                 }
+                if connections != nil {
+                    NavigationLink(value: SettingsDestination.connections) {
+                        Label(ConnectionsPresentation.title, systemImage: "link")
+                    }
+                    .accessibilityIdentifier("settings.connections")
+                }
                 NavigationLink(value: SettingsDestination.about) {
                     Label("About", systemImage: "info.circle")
                 }
@@ -131,6 +139,11 @@ struct SettingsView: View {
             case .trmnl:
                 if trmnl != nil, let trmnlModel {
                     TrmnlSettingsView(model: trmnlModel)
+                        .id(site.id)
+                }
+            case .connections:
+                if let connections {
+                    ConnectionsSettingsView(siteID: site.id, access: connections)
                         .id(site.id)
                 }
             case .about:
@@ -169,6 +182,7 @@ enum SettingsDestination: Hashable {
     case billingDay
     case solarSystem(SolarSystemDestination = .root())
     case trmnl
+    case connections
     case about
 }
 
