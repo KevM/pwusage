@@ -217,9 +217,9 @@ struct DayEnergyChart: View {
     /// Pricier periods shade darker, so peak stands out and off-peak stays nearly clear.
     private static func rateShade(_ period: TariffPeriodName) -> Double {
         switch period {
-        case .onPeak: 0.08
-        case .partialPeak: 0.05
-        case .offPeak: 0.02
+        case .onPeak: 0.035
+        case .partialPeak: 0.02
+        case .offPeak: 0.008
         case .superOffPeak: 0
         }
     }
