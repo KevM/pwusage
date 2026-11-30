@@ -38,7 +38,7 @@ extension PWUsageAppModel {
         await forecastService?.activateAccountScope(accountScopeID)
         guard generation == siteInstallGeneration else { return }
         // An authorized site list is the sign-in a paused job was waiting for.
-        await historyOnboarding?.resumePaused(accountScopeID: accountScopeID, reason: .signIn)
+        await siteHistory?.resumePaused(accountScopeID: accountScopeID, reason: .signIn)
         guard generation == siteInstallGeneration else { return }
         cache?.storeSites(availableSites)
         sessionVerified = true
@@ -54,7 +54,7 @@ extension PWUsageAppModel {
             coordinator = nil
             selectedSiteID = nil
             screenState = .noSites
-            updateHistoryOnboarding()
+            updateSiteHistory()
             return
         }
 
@@ -81,7 +81,7 @@ extension PWUsageAppModel {
         }
         screenState = .signedIn
         resolveBatteryHoldNavigation()
-        updateHistoryOnboarding()
+        updateSiteHistory()
     }
 
     /// From the banner; `focusingLocation` opens straight into the home location step.
@@ -170,7 +170,7 @@ extension PWUsageAppModel {
         let forecastService: (any SolarForecastServing)?
         let solarHistory: SolarHistoryStore
         let solarSetup: ServerSolarLayoutRecords
-        let runner: SolarLayoutDetectionRunner?
+        let historySync: SolarHistorySync?
     }
 
     static func makeDefaultCoordinatorFactory(
@@ -188,7 +188,7 @@ extension PWUsageAppModel {
                 history: deps.solarHistory,
                 records: deps.solarSetup,
                 solarSetup: deps.solarSetup,
-                runner: deps.runner
+                historySync: deps.historySync
             )
         }
     }

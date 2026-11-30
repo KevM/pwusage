@@ -114,7 +114,8 @@ final class DashboardCoordinator: ObservableObject {
     let solarSetup: ServerSolarLayoutRecords?
     let ratePlanTimelines: RatePlanTimelineStore
     let savingsModel: SavingsModel
-    let runner: SolarLayoutDetectionRunner?
+    /// Brings recent solar history to the phone. Nil where the forecast is off (previews).
+    let historySync: SolarHistorySync?
     var billingDay: Int = 1
     var historyEnabled = true
     var layoutInvalidated = false
@@ -198,7 +199,7 @@ final class DashboardCoordinator: ObservableObject {
         records: any SolarLayoutRecordSource = ServerSolarLayoutRecords.shared,
         solarSetup: ServerSolarLayoutRecords? = .shared,
         ratePlanTimelines: RatePlanTimelineStore = .shared,
-        runner: SolarLayoutDetectionRunner? = nil
+        historySync: SolarHistorySync? = nil
     ) {
         selectedSiteID = siteID
         self.api = api
@@ -214,8 +215,8 @@ final class DashboardCoordinator: ObservableObject {
         self.solarSetup = solarSetup
         self.ratePlanTimelines = ratePlanTimelines
         self.savingsModel = SavingsModel(store: history)
-        self.runner = runner
-        configureRunner()
+        self.historySync = historySync
+        configureHistorySync()
         if sessionVerified { cache?.selectWidgetSite(selectedSiteID) }
         restoreCachedReadings()
     }
@@ -308,7 +309,7 @@ final class DashboardCoordinator: ObservableObject {
         clearSolarLayoutState()
         historyEnabled = true
         layoutInvalidated = false
-        runner?.cancel()
+        historySync?.cancel()
         savingsModel.reset()
         savings = .notReady(.noTimeline)
         savingsTimeline = nil
@@ -323,7 +324,7 @@ final class DashboardCoordinator: ObservableObject {
         siteGeneration += 1
         forecastGeneration += 1
         cancelInFlightRequests()
-        runner?.cancel()
+        historySync?.cancel()
         refreshSettled = false
         batteryHold = BatteryHoldState()
         requiresTeslaReconnect = false

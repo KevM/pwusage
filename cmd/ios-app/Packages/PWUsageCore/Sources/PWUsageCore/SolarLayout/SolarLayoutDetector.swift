@@ -166,6 +166,7 @@ public enum SolarLayoutDetector {
             acClipKw: result.acClipKw, confidence: confidence, detectedAt: detectedAt)
     }
 
+    // periphery:ignore - read by SolarLayoutDetectorTests
     /// `detect`, also returning the stage intermediates for parity testing.
     static func detectWithStages(
         samples: [(timestamp: Date, solarWh: Double)], latitude: Double, longitude: Double,

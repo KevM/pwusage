@@ -12,6 +12,8 @@ actor SolarHistoryStore {
     static let shared = SolarHistoryStore()
     /// How many days back `hourlyActuals` reads.
     static let actualsDays = 14
+    /// How many site-local days back a first sync reads; older days come from the user's load.
+    static let syncedDays = 365
     private typealias StoredDay = SolarHistoryStoredDay
     private typealias Persisted = SolarHistoryPersisted
 
@@ -63,7 +65,7 @@ actor SolarHistoryStore {
         if state.syncedThrough == nil {
             scanStart = state.timeZone == nil
                 ? Self.utcBootstrapDate(now: now)
-                : Self.localDay(daysBefore: 365, now: now, timeZone: zone)
+                : Self.localDay(daysBefore: Self.syncedDays, now: now, timeZone: zone)
         } else {
             scanStart = Self.localDay(daysBefore: 400, now: now, timeZone: zone)
         }

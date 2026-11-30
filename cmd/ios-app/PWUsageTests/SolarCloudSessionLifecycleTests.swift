@@ -3,8 +3,8 @@ import Foundation
 import PWUsageCore
 import Testing
 
-/// Session-level rows of the lifecycle acceptance matrix: local-save notifications,
-/// durable recovery, and the sign-out cleanup barrier.
+/// Session-level rows of the lifecycle acceptance matrix: activation and the sign-out cleanup
+/// barrier. iCloud is read-only, so a local save notifies nothing.
 /// See docs/plans/2026-11-01-solar-cloud-lifecycle-spec.md.
 @MainActor
 @Suite("Solar cloud session lifecycle")
@@ -13,72 +13,6 @@ struct SolarCloudSessionLifecycleTests {
 
     private func scope(_ site: String, account: String = "account-a") -> SolarForecastSiteScope {
         SolarForecastSiteScope(accountScopeID: account, siteID: site)
-    }
-
-    enum Replacement: CaseIterable, Sendable {
-        case none, sameAccount
-        // periphery:ignore - runs through `Replacement.allCases`
-        case otherAccount
-    }
-
-    @Test("A local-save notification released after sign-out recreates nothing", arguments: Replacement.allCases)
-    func notificationAfterSignOutIsRejected(_ replacement: Replacement) async throws {
-        let transport = FakeSolarCloudTransport()
-        let harness = try SolarCloudLifecycleHarness(transport: transport.transport)
-        defer { harness.removeFiles() }
-        let old = harness.sync.issueSession(accountScopeID: account)
-        await harness.sync.start(session: old)
-        let oldEngine = try #require(transport.engines.first)
-        let gate = LifecycleGate()
-        let relay = DelayedSyncRelay(forwardingTo: harness.sync, gate: gate)
-        await harness.records.bind(old, to: relay)
-        let oldScope = scope("site-old")
-        try await harness.records.setLocation(.lifecycleHome, scope: oldScope)
-        try await eventually { gate.isHolding }
-
-        old.revoke()
-        try await harness.sessionCleanup().signOut()
-        var replacementScopes: Set<SolarForecastSiteScope> = []
-        if replacement != .none {
-            let nextAccount = replacement == .sameAccount ? account : "account-b"
-            let next = harness.sync.issueSession(accountScopeID: nextAccount)
-            #expect(await harness.sync.activate(next) == .active)
-            let nextScope = scope("site-new", account: nextAccount)
-            try await harness.records.setLocation(.lifecycleOther, scope: nextScope)
-            replacementScopes = [nextScope]
-        }
-        gate.release()
-        try await eventuallyAsync { await relay.delivered == 1 }
-
-        #expect(try await harness.freshRecord(oldScope) == nil)
-        #expect(oldEngine.counts.fetches == 1)
-        if let nextScope = replacementScopes.first {
-            #expect(try await harness.freshRecord(nextScope)?.location == .lifecycleOther)
-        } else {
-            #expect(!FileManager.default.fileExists(atPath: harness.recordsFolder.path))
-        }
-    }
-
-    @Test("A local save is never sent to iCloud: the engine only ever fetches")
-    func localSaveIsNotUploaded() async throws {
-        let transport = FakeSolarCloudTransport()
-        let harness = try SolarCloudLifecycleHarness(transport: transport.transport)
-        defer { harness.removeFiles() }
-        let session = harness.sync.issueSession(accountScopeID: account)
-        await harness.sync.start(session: session)
-        let engine = try #require(transport.engines.first)
-        let gate = LifecycleGate()
-        let relay = DelayedSyncRelay(forwardingTo: harness.sync, gate: gate)
-        await harness.records.bind(session, to: relay)
-        let saved = scope("site-a")
-        try await harness.records.setLocation(.lifecycleHome, scope: saved)
-        try await eventually { gate.isHolding }
-
-        gate.release()
-        try await eventuallyAsync { await relay.delivered == 1 }
-
-        #expect(engine.counts == FakeSolarCloudEngine.Counts(fetches: 1))
-        #expect(try await harness.freshRecord(saved)?.location == .lifecycleHome)
     }
 
     @Test("Activating the current session again keeps its engine")
@@ -205,38 +139,6 @@ struct SolarCloudSessionLifecycleTests {
         #expect(await harness.records.isWritable)
     }
 
-    @Test("A save landing between reading and acknowledging markers keeps its marker")
-    func acknowledgementKeepsNewerSave() async throws {
-        let harness = try SolarCloudLifecycleHarness()
-        defer { harness.removeFiles() }
-        let session = SolarCloudSession(accountScopeID: account)
-        await harness.records.bind(session, to: NoopSync())
-        let saved = scope("site-a")
-        try await harness.records.setLocation(.lifecycleHome, scope: saved)
-        let read = await harness.records.unsyncedMarkers(for: session)
-
-        try await harness.records.setLocation(.lifecycleOther, scope: saved)
-        await harness.records.acknowledge(read, for: session)
-
-        #expect(await harness.records.unsyncedScopes(for: session) == [saved])
-        await harness.records.acknowledge(await harness.records.unsyncedMarkers(for: session), for: session)
-        #expect(await harness.records.unsyncedScopes(for: session).isEmpty)
-    }
-
-    @Test("An unreadable unsynced-marker file does not block local saves")
-    func corruptMarkerFileDoesNotBlockSaves() async throws {
-        let harness = try SolarCloudLifecycleHarness()
-        defer { harness.removeFiles() }
-        try FileManager.default.createDirectory(at: harness.folder, withIntermediateDirectories: true)
-        try Data("not json".utf8).write(to: harness.unsyncedURL)
-
-        try await harness.records.setLocation(.lifecycleHome, scope: scope("site-a"))
-
-        let session = harness.sync.issueSession(accountScopeID: account)
-        #expect(await harness.sync.activate(session) == .active)
-        #expect(try await harness.freshRecord(scope("site-a"))?.location == .lifecycleHome)
-    }
-
     @Test("Concurrent sign-outs join one cleanup barrier")
     func repeatedEndJoinsOneBarrier() async throws {
         let harness = try SolarCloudLifecycleHarness()
@@ -261,10 +163,6 @@ struct SolarCloudSessionLifecycleTests {
         #expect(probe.count == 1)
         #expect(session.isValid == false)
     }
-}
-
-private actor NoopSync: SolarLayoutSyncing {
-    func recordChanged(_ scope: SolarForecastSiteScope, session: SolarCloudSession) {}
 }
 
 @MainActor

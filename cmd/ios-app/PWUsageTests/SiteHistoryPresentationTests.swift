@@ -23,10 +23,10 @@ struct SiteHistoryPresentationTests {
     }
 
     /// `clear` of the stored days are clear and the rest cloudy.
-    private static func ledger(_ days: [String], clear: Int) -> SiteHistoryDayLedger {
+    private static func dayTypes(_ days: [String], clear: Int) -> [String: SolarDayType] {
         var types: [String: SolarDayType] = [:]
         for (index, day) in days.enumerated() { types[day] = index < clear ? .clear : .cloudy }
-        return SiteHistoryDayLedger(days: types)
+        return types
     }
 
     private static func result(_ confidence: String) -> DetectedSolarLayout {
@@ -52,7 +52,7 @@ struct SiteHistoryPresentationTests {
             status: SiteHistoryStatus(
                 scope: scope, onboarding: progress, throttledUntil: throttle, result: result,
                 homeLocation: location ?? home, storedDays: days,
-                ledger: passed ? Self.ledger(days, clear: clear) : nil),
+                dayTypes: passed ? Self.dayTypes(days, clear: clear) : [:]),
             now: now, timeZone: chicago)
     }
 

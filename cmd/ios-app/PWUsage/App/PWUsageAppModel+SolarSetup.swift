@@ -59,22 +59,21 @@ extension PWUsageAppModel {
 
     /// Older history and Solar Health follow the selected site of a verified, foreground session,
     /// and so does onboarding progress.
-    func updateHistoryOnboarding() {
+    func updateSiteHistory() {
         updateSolarProgress()
-        guard let historyOnboarding else { return }
+        guard let siteHistory else { return }
         guard sceneIsActive, sessionVerified, screenState == .signedIn,
               let accountScopeID, let selectedSiteID else {
-            Task { await historyOnboarding.deactivate() }
+            Task { await siteHistory.deactivate() }
             return
         }
         let scope = SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: selectedSiteID)
-        historyOnboarding.activate(scope: scope)
+        siteHistory.activate(scope: scope)
     }
 
-    func wireCloudSyncListener(
-        _ cloudSync: SolarLayoutCloudSync, runner: SolarLayoutDetectionRunner?
-    ) {
-        guard runner != nil else { return }
+    /// iCloud's one-time read can bring the phone's own record before its upload is confirmed, and
+    /// readers use that record until then.
+    func wireCloudSyncListener(_ cloudSync: SolarLayoutCloudSync) {
         Task { [weak self] in
             await cloudSync.setOnRemoteRecordApplied { [weak self] scope, session in
                 Task { @MainActor [weak self] in
@@ -85,7 +84,8 @@ extension PWUsageAppModel {
     }
 
     /// A new server body for the selected site (detection finished, another device saved): the
-    /// dashboard looks its layout up again. Once per app model, which lives as long as the app.
+    /// dashboard looks its layout up again. Once per app model; the live one lives as long as the app,
+    /// and the demo's listens to its own offline records.
     func observeSolarSetup(_ records: ServerSolarLayoutRecords) {
         Task { [weak self] in
             guard self != nil else { return }
@@ -98,10 +98,8 @@ extension PWUsageAppModel {
     /// A callback queued before sign-out must not start account work afterwards.
     func solarLayoutRecordChanged(_ scope: SolarForecastSiteScope, from session: SolarCloudSession) async {
         guard session.isValid, session === solarCloudSession else { return }
-        let activeScope = coordinator?.solarScope
-            ?? BackgroundSolarLayoutDetection.defaultScope(userDefaults: userDefaults)
-        guard scope == activeScope else { return }
-        updateHistoryOnboarding()
-        solarRunner?.onRecordChanged?(scope)
+        guard let coordinator, scope == coordinator.solarScope else { return }
+        updateSiteHistory()
+        coordinator.solarSetupChanged(scope: scope)
     }
 }

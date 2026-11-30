@@ -16,7 +16,7 @@ extension PWUsageAppModel {
         selectedSiteID = site.id
         userDefaults.set(site.id, forKey: Self.selectedSiteDefaultsKey)
         coordinator?.selectSite(site.id)
-        updateHistoryOnboarding()
+        updateSiteHistory()
     }
 
     /// A site's Jobs come from the server through the model's API. Their saved copy lives beside the

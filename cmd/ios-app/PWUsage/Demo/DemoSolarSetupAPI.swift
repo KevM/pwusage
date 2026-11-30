@@ -49,14 +49,6 @@ actor DemoSolarSetupAPI: SolarSetupAPI {
         return try current()
     }
 
-    func clearLocation(siteID _: String) async throws -> SolarSystemFetch {
-        edit { layout, presentation in
-            for key in ["latitude", "longitude", "locationSource", "locationSetAt"] { layout[key] = NSNull() }
-            presentation["hasLocation"] = false
-        }
-        return try current()
-    }
-
     func saveManualLayout(_ layout: ServerManualLayout, siteID _: String) async throws -> SolarSystemFetch {
         let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(layout))
         edit { row, presentation in

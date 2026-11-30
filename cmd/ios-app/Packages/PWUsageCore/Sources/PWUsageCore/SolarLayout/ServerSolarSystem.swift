@@ -169,6 +169,10 @@ public struct ServerOnboardingRow: Decodable, Equatable, Sendable {
     public let finishReason: FinishReason?
     public let nextAttemptAt: Date?
     public let waitReason: String?
+    /// The oldest site-local day ("yyyy-MM-dd") onboarding has walked back to.
+    public let oldestChecked: String?
+    /// The site's first possible day of data, once the server has worked it out.
+    public let historyStart: String?
 }
 
 /// How much of the site's history the server holds.

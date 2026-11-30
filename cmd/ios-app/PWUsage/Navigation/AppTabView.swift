@@ -56,7 +56,7 @@ struct AppTabView: View {
             let hold = model.selectedTab == .smartShift
                 ? BatteryHoldAccessoryModel(state: coordinator.batteryHold, now: .now) : nil
             // Loading older history is the user's choice and runs after the layout import.
-            let deep = model.historyOnboarding?.deepHistory.flatMap {
+            let deep = model.siteHistory?.deepHistory.flatMap {
                 $0.status.isLoading && !model.isDemo && !model.isShowingSolarSystem
                     ? SiteDeepHistoryPresentation(status: $0.status) : nil
             }
@@ -182,9 +182,9 @@ struct AppTabView: View {
                          onRevealSeen: model.solarSystemRevealSeen,
                          onWatchingSolarSystem: { model.setWatchingSolarSetup(.solarSystem, $0) },
                          deepHistory: coordinator.solarLayoutStatus == .disabled
-                             ? nil : model.historyOnboarding?.deepHistory,
+                             ? nil : model.siteHistory?.deepHistory,
                          solarHealth: coordinator.solarLayoutStatus == .disabled
-                             ? nil : (model.historyOnboarding?.solarHealth ?? model.demoSolarHealth),
+                             ? nil : (model.siteHistory?.solarHealth ?? model.demoSolarHealth),
                          trmnl: TrmnlSettingsAccess(api: model.api),
                          connections: connectionsAccess)
         }

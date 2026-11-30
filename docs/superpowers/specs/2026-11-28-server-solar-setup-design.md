@@ -226,7 +226,8 @@ about 1 km and saved with your home, so everyone with access to it shares it.
 - **(b) iOS read/write + upload.** Core wire types and mapping; `ServerSolarLayoutRecords` and its cache;
   writes through the routes; upload ledger; reveal ack; progress UI from the server; iCloud sync stopped
   (except the one-time read); copy change; demo fixtures.
-- **(c) Remove on-device detection and onboarding.** The deletions in 6, Periphery clean.
+- **(c) Remove on-device detection and onboarding.** The deletions in 6, Periphery clean. See
+  "Decisions made while building (c)" for what stayed and why.
 - **(d) Remove CloudKit** (later release): code, entitlement, local layout files.
 
 Each PR: TDD on both sides, web lint/typecheck/test/build, iOS `lint.sh`, zero warnings,
@@ -244,6 +245,27 @@ and `TODO.md` are updated in the same PRs.
 - CKSyncEngine still keeps its database subscription even with automatic sync off; nothing uploads, and PR (d) removes CloudKit.
 - Demo mode uses an in-memory offline solar setup API so demo saves keep working without network.
 - iOS test schemes pin language en / region US (the iOS 27.2 simulator defaults to en_001, which formats USD as "US$").
+
+## Decisions made while building (c)
+
+- `PWUsageAPI.fillSolarHistory` stays. Server onboarding stops at one year, and the user's load of older history
+  (`SiteDeepHistory`, a non-goal that keeps working) still fills the years before that through the fill route.
+  Onboarding no longer calls it.
+- The older-history walk starts through core `SiteDeepHistoryStart`: just below the 365 days the phone syncs, with
+  the server's `historyStart` (now decoded by `ServerOnboardingRow`, with `oldestChecked`). The server's cursor does
+  not move the start: days it checked beyond the year are on the server, not the phone (Codex review on #491). `storedHistory.earliestDay` is not used: days the
+  server holds older than the year still have to reach the phone, and the fill returns them without asking Tesla.
+- The walk runs in the foreground only. Tesla's 529 is kept on the walk's own progress (`nextAttemptAt`), not an
+  account throttle, because only the selected site walks.
+- Core `SiteHistoryCheckpoints` stays: the Wasm bridge calls it.
+- `SolarLayoutDetectionRunner`'s history sync became `SolarHistorySync`; nothing on the phone detects.
+- The two old `BGProcessingTask` identifiers stay registered for one release in `RetiredBackgroundTasks`: a launch
+  completes at once and pending requests are cancelled at registration. iOS launching an identifier with no handler
+  crashes, and an older build's pending request could still fire after the upgrade. PR (d) removes them.
+- `SolarLayoutOwedReveals` is gone with the detection that owed reveals; launch maintenance deletes its file, the
+  unsynced markers and the old onboarding progress and day ledger.
+- `ServerSolarLayoutRecords.addOnChange` keeps no removal: its owners (the progress model, the app model and the
+  lifecycle) live as long as the app, and the demo's model listens to its own offline instance.
 
 ## Left to the builder
 

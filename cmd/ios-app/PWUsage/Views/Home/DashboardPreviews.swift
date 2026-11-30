@@ -80,7 +80,6 @@ import PWUsageCore
         func saveLocation(_ location: SolarHomeLocation, siteID: String) async throws -> SolarSystemFetch {
             throw URLError(.notConnectedToInternet)
         }
-        func clearLocation(siteID: String) async throws -> SolarSystemFetch { throw URLError(.notConnectedToInternet) }
         func saveManualLayout(_ layout: ServerManualLayout, siteID: String) async throws -> SolarSystemFetch {
             throw URLError(.notConnectedToInternet)
         }

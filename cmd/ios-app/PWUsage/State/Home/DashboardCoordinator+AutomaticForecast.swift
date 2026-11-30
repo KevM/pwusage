@@ -9,7 +9,7 @@ extension DashboardCoordinator {
     }
 
     /// Unknown status stays on history until the server confirms the site's history availability.
-    var usesAutomaticSolarForecast: Bool { runner != nil && historyEnabled && solarLayoutStatus != .disabled }
+    var usesAutomaticSolarForecast: Bool { historySync != nil && historyEnabled && solarLayoutStatus != .disabled }
 
     /// What forecast consumers treat as the connection: a published automatic forecast is
     /// ready, evaluating while pending, and not connected otherwise.
@@ -159,7 +159,7 @@ extension DashboardCoordinator {
         let scope = SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: siteID)
         let isStale = (try? await history.isSynced(scope: scope, within: 86_400, now: now())) != true
         if isStale {
-            _ = await runner?.syncHistory(scope: scope)
+            _ = await historySync?.sync(scope: scope)
         }
         let hours = try? await history.hourlyActuals(scope: scope, now: now())
         return hours?.isEmpty == true ? nil : hours

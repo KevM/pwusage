@@ -75,8 +75,7 @@ struct PreviewFixtureTests {
         let scope = SolarForecastSiteScope(accountScopeID: "preview-account", siteID: "preview-home")
         let records = SolarPreviewSetup.records(scope: scope, directory: tempDir.appendingPathComponent("setup"))
         let api = DashboardPreviewAPI(mode: .normal)
-        let localRecords = SolarLayoutRecordStore(directory: tempDir.appendingPathComponent("records"))
-        let runner = SolarLayoutDetectionRunner(history: historyStore, records: localRecords, api: api)
+        let historySync = SolarHistorySync(history: historyStore, api: api)
         let coordinator = DashboardCoordinator(
             siteID: "preview-home",
             api: api,
@@ -88,7 +87,7 @@ struct PreviewFixtureTests {
             history: historyStore,
             records: records,
             solarSetup: records,
-            runner: runner
+            historySync: historySync
         )
         coordinator.scenePhaseChanged(isActive: true)
         await coordinator.loadTimingDetailAppeared()

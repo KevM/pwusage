@@ -3,18 +3,16 @@ import Foundation
 import PWUsageCore
 
 extension SiteHistoryStatus {
-    /// The tests' shorthand: `storedDays` typed by `ledger`, as the server's presentation would
-    /// list them, with the wedge from the ledger's checkpoint when there is no result to fit.
+    /// The tests' shorthand: `storedDays` typed by `dayTypes`, as the server's presentation would
+    /// list them.
     init(
         scope: SolarForecastSiteScope, onboarding: Onboarding?, throttledUntil: Date? = nil,
         result: DetectedSolarLayout? = nil, homeLocation: SolarHomeLocation? = nil,
-        storedDays: [String], ledger: SiteHistoryDayLedger? = nil, isRevealOwed: Bool = false
+        storedDays: [String], dayTypes: [String: SolarDayType] = [:], isRevealOwed: Bool = false
     ) {
-        let types = ledger?.dayTypes ?? [:]
-        let checkpoint = result?.planes.isEmpty == false ? nil : ledger?.checkpoint?.azimuthRange90
         self.init(
             scope: scope, onboarding: onboarding, throttledUntil: throttledUntil, result: result,
-            homeLocation: homeLocation, days: storedDays.map { Day(day: $0, type: types[$0]) },
-            wedge: checkpoint.map { .fitted(azimuthRange90: $0) }, isRevealOwed: isRevealOwed)
+            homeLocation: homeLocation, days: storedDays.map { Day(day: $0, type: dayTypes[$0]) },
+            wedge: nil, isRevealOwed: isRevealOwed)
     }
 }

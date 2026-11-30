@@ -2,62 +2,10 @@ import CloudKit
 import Foundation
 import PWUsageCore
 
-enum SolarLayoutCloudRecordSystemFields {
-    static func encode(_ record: CKRecord) -> Data {
-        let archiver = NSKeyedArchiver(requiringSecureCoding: true)
-        record.encodeSystemFields(with: archiver)
-        archiver.finishEncoding()
-        return archiver.encodedData
-    }
-
-    static func decode(from data: Data) -> CKRecord? {
-        guard let unarchiver = try? NSKeyedUnarchiver(forReadingFrom: data) else { return nil }
-        unarchiver.requiresSecureCoding = true
-        return CKRecord(coder: unarchiver)
-    }
-}
-
+/// Reads the solar layout records an older build saved to iCloud. Nothing writes them any more.
 enum SolarLayoutCloudRecordSerializer {
     static let zoneID = CKRecordZone.ID(zoneName: "SolarLayout", ownerName: CKCurrentUserDefaultName)
     static let recordType = "SolarLayoutRecord"
-
-    static func recordID(for scope: SolarForecastSiteScope, zoneID: CKRecordZone.ID = zoneID) -> CKRecord.ID {
-        CKRecord.ID(recordName: "\(scope.accountScopeID).\(scope.siteID)", zoneID: zoneID)
-    }
-
-    static func makeRecord(
-        from layoutRecord: SolarLayoutRecord,
-        scope: SolarForecastSiteScope,
-        zoneID: CKRecordZone.ID = zoneID,
-        systemFieldsData: Data? = nil
-    ) -> CKRecord {
-        let recID = recordID(for: scope, zoneID: zoneID)
-        let record: CKRecord
-        if let systemFieldsData, let decoded = SolarLayoutCloudRecordSystemFields.decode(from: systemFieldsData) {
-            record = decoded
-        } else {
-            record = CKRecord(recordType: recordType, recordID: recID)
-        }
-        record["accountScopeID"] = scope.accountScopeID as CKRecordValue
-        record["siteID"] = scope.siteID as CKRecordValue
-
-        applyLocation(layoutRecord.location?.rounded, to: record)
-        record.encryptedValues["locationSetAt"] = layoutRecord.locationSetAt as CKRecordValue?
-
-        record["result"] = layoutRecord.result.flatMap { (try? JSONEncoder().encode($0)) as CKRecordValue? }
-        record["detectedAt"] = layoutRecord.detectedAt as CKRecordValue?
-        record["attemptedAt"] = layoutRecord.attemptedAt as CKRecordValue?
-        record["detectorVersion"] = layoutRecord.detectorVersion as CKRecordValue?
-        applyResultLocation(layoutRecord.resultLocation?.rounded, to: record)
-
-        // Entered by the owner, so encrypted end to end like the home location.
-        record.encryptedValues["manualLayout"] = layoutRecord.manualLayout.flatMap {
-            (try? JSONEncoder().encode($0)) as CKRecordValue?
-        }
-        record.encryptedValues["manualSetAt"] = layoutRecord.manualSetAt as CKRecordValue?
-
-        return record
-    }
 
     static func parseRecord(
         _ record: CKRecord
@@ -91,18 +39,6 @@ enum SolarLayoutCloudRecordSerializer {
             manualSetAt: manualSetAt
         )
         return (scope, layoutRecord)
-    }
-
-    private static func applyLocation(_ location: SolarHomeLocation?, to record: CKRecord) {
-        record.encryptedValues["latitude"] = location?.latitude as CKRecordValue?
-        record.encryptedValues["longitude"] = location?.longitude as CKRecordValue?
-        record.encryptedValues["source"] = location?.source.rawValue as CKRecordValue?
-    }
-
-    private static func applyResultLocation(_ location: SolarHomeLocation?, to record: CKRecord) {
-        record.encryptedValues["resultLatitude"] = location?.latitude as CKRecordValue?
-        record.encryptedValues["resultLongitude"] = location?.longitude as CKRecordValue?
-        record.encryptedValues["resultSource"] = location?.source.rawValue as CKRecordValue?
     }
 
     private static func parseScope(_ record: CKRecord) -> SolarForecastSiteScope? {

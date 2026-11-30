@@ -23,8 +23,7 @@ struct PWUsageApp: App {
     private let launchTask: Task<Launch, Never>
 
     init() {
-        BackgroundSolarLayoutDetection.register()
-        BackgroundSiteHistoryOnboarding.register()
+        RetiredBackgroundTasks.register()
         launchTask = Task { @MainActor in
             #if DEBUG
                 // The App Store screenshot run: demo data, no startup maintenance.
@@ -53,9 +52,7 @@ struct PWUsageApp: App {
             let configuration = try AppConfiguration.fromBundle()
             let api = PWUsageAPI(configuration: configuration)
             await ServerSolarLayoutRecords.shared.configure(api: api)
-            let detectionRunner = SolarLayoutDetectionRunner(history: .shared, records: .shared, api: api)
-            let historyOnboarding = SiteHistoryOnboardingLifecycle.live(api: api, runner: detectionRunner)
-            BackgroundSiteHistoryOnboarding.configure(lifecycle: historyOnboarding)
+            let historySync = SolarHistorySync(history: .shared, api: api)
             return .ready(
                 PWUsageAppModel(
                     configuration: configuration,
@@ -69,8 +66,8 @@ struct PWUsageApp: App {
                         apnsEnvironment: .fromBundle(),
                         store: .init(defaults: .standard)
                     ),
-                    solarRunner: detectionRunner,
-                    historyOnboarding: historyOnboarding
+                    historySync: historySync,
+                    siteHistory: .live(api: api, historySync: historySync)
                 )
             )
         } catch let error as AppConfiguration.ValidationError {

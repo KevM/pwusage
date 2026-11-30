@@ -62,13 +62,13 @@ final class PWUsageAppModel: ObservableObject {
     var isBatteryHoldNavigationLoading: Bool { pendingBatteryHoldSiteID != nil && siteRequestCount > 0 }
     let forecastService: (any SolarForecastServing)?
     let solarHistory: SolarHistoryStore
-    /// The phone's own record store: still feeds on-device detection and iCloud until they go.
+    /// The phone's own record store: read until each site's upload is confirmed, and by iCloud's
+    /// one-time read, until PR (d) removes it.
     let solarRecords: SolarLayoutRecordStore
     /// Every reader and writer of a site's solar setup goes through the server adapter.
     let solarSetup: ServerSolarLayoutRecords
-    let solarRunner: SolarLayoutDetectionRunner?
     /// Older history and Solar Health for the selected site. Absent in the demo.
-    let historyOnboarding: SiteHistoryOnboardingLifecycle?
+    let siteHistory: SiteHistoryLifecycle?
     /// The server's onboarding progress and reveal for the selected site; the demo's is offline.
     let solarProgress: SolarSetupProgressModel
     /// What is on screen watching onboarding progress. See `setWatchingSolarSetup`.
@@ -111,8 +111,8 @@ final class PWUsageAppModel: ObservableObject {
         solarHistory: SolarHistoryStore = .shared,
         solarRecords: SolarLayoutRecordStore = .shared,
         solarSetup: ServerSolarLayoutRecords = .shared,
-        solarRunner: SolarLayoutDetectionRunner? = nil,
-        historyOnboarding: SiteHistoryOnboardingLifecycle? = nil,
+        historySync: SolarHistorySync? = nil,
+        siteHistory: SiteHistoryLifecycle? = nil,
         solarProgress: SolarSetupProgressModel? = nil,
         demoSolarHealth: SolarHealthModel? = nil,
         solarCloudSync: SolarLayoutCloudSync = .shared,
@@ -134,11 +134,10 @@ final class PWUsageAppModel: ObservableObject {
         self.solarRecords = solarRecords
         self.solarSetup = solarSetup
         self.solarCloudSync = solarCloudSync
-        let runner = solarRunner ?? (forecastService != nil ? SolarLayoutDetectionRunner(
-            history: solarHistory, records: solarRecords, api: api
+        let historySync = historySync ?? (forecastService != nil ? SolarHistorySync(
+            history: solarHistory, api: api
         ) : nil)
-        self.solarRunner = runner
-        self.historyOnboarding = isDemo ? nil : historyOnboarding
+        self.siteHistory = isDemo ? nil : siteHistory
         // The demo reads its offline setup and never nudges anything.
         self.solarProgress = solarProgress ?? SolarSetupProgressModel(records: solarSetup, api: isDemo ? nil : api)
         self.demoSolarHealth = isDemo ? demoSolarHealth : nil
@@ -151,7 +150,7 @@ final class PWUsageAppModel: ObservableObject {
                 forecastService: forecastService,
                 solarHistory: solarHistory,
                 solarSetup: solarSetup,
-                runner: runner
+                historySync: historySync
             )
         )
         var cleanup = sessionCleanup ?? SolarSessionCleanup(
@@ -164,7 +163,7 @@ final class PWUsageAppModel: ObservableObject {
         self.authService = authService ?? MobileAuthService(
             configuration: configuration, api: api, forecastCleanup: cleanup
         )
-        wireCloudSyncListener(solarCloudSync, runner: runner)
+        wireCloudSyncListener(solarCloudSync)
         observeSolarSetup(solarSetup)
         restoreCachedSession()
     }
@@ -214,7 +213,7 @@ final class PWUsageAppModel: ObservableObject {
 
     func scenePhaseChanged(isActive: Bool) {
         sceneIsActive = isActive
-        defer { updateHistoryOnboarding() }
+        defer { updateSiteHistory() }
         if sessionVerified {
             coordinator?.scenePhaseChanged(isActive: isActive)
             guard isActive else { return }
@@ -304,7 +303,7 @@ final class PWUsageAppModel: ObservableObject {
         guard generation == siteInstallGeneration else { return }
         coordinator?.requiresTeslaCommandReauthorization = false
         if let accountScopeID {
-            await historyOnboarding?.resumePaused(accountScopeID: accountScopeID, reason: .reconnectTesla)
+            await siteHistory?.resumePaused(accountScopeID: accountScopeID, reason: .reconnectTesla)
         }
         await reloadSitesAfterSignIn()
         // Only a fresh reading clears the reconnect screen. Stay "Connecting…" until it

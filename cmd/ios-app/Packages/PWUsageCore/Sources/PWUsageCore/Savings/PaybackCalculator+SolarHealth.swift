@@ -1,6 +1,7 @@
 import Foundation
 
 extension PaybackCalculator {
+    // periphery:ignore - read by PaybackCalculatorTests
     /// The yearly solar output decline as a fraction. Uses the Panel Health measurement when it has a
     /// confidence; otherwise the typical rate. Improving output counts as no decline.
     static func solarDecline(_ change: SolarHealthReport.ChangeOverTime?) -> (rate: Double, measured: Bool) {

@@ -112,24 +112,6 @@ final class FakeSolarCloudTransport: Sendable {
     }
 }
 
-/// Delays delivery of a local-save notification while forwarding the captured session.
-actor DelayedSyncRelay: SolarLayoutSyncing {
-    private let target: any SolarLayoutSyncing
-    private let gate: LifecycleGate
-    private(set) var delivered = 0
-
-    init(forwardingTo target: any SolarLayoutSyncing, gate: LifecycleGate) {
-        self.target = target
-        self.gate = gate
-    }
-
-    func recordChanged(_ scope: SolarForecastSiteScope, session: SolarCloudSession) async {
-        await gate.pass()
-        await target.recordChanged(scope, session: session)
-        delivered += 1
-    }
-}
-
 struct LifecycleCleanupFailure: Error {}
 
 /// One synchronization owner and record store over a temporary folder. Disk assertions
@@ -140,7 +122,6 @@ struct SolarCloudLifecycleHarness {
     let sync: SolarLayoutCloudSync
 
     var recordsFolder: URL { folder.appendingPathComponent("records") }
-    var unsyncedURL: URL { folder.appendingPathComponent("records-unsynced.json") }
 
     /// Pass the folder of an earlier harness to model a process restart over the same files.
     init(
@@ -192,7 +173,7 @@ extension SolarLayoutRecord {
 }
 
 func lifecycleCloudRecord(_ scope: SolarForecastSiteScope) -> CKRecord {
-    SolarLayoutCloudRecordSerializer.makeRecord(from: .lifecycleRemote, scope: scope, systemFieldsData: nil)
+    SolarLayoutCloudRecordFixture.make(from: .lifecycleRemote, scope: scope)
 }
 
 /// `eventually` for conditions that read actor state.

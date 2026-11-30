@@ -54,6 +54,14 @@ The audit of `few-clear-days` found three distinct early exits (under 200 clear 
 
 ### Implemented on-device job
 
+> **Superseded (2026-11-30).** The server now runs onboarding and layout detection, and the iOS app
+> no longer has this job, its lifecycle's background task, the day ledger or the account throttle
+> (server solar setup PR (c); spec `docs/superpowers/specs/2026-11-28-server-solar-setup-design.md`,
+> section 6). The checkpoint rules live on in PWUsageCore's `SiteHistoryCheckpoints`, which the
+> server runs through the Wasm bridge. What remains on the phone is the user's load of older history
+> (`SiteDeepHistory`), which starts below the year the server onboards. The sections below describe
+> the job as it was.
+
 `SiteHistoryOnboarding` (`State/Solar/site-history-onboarding.swift`) runs one site's job against an injected environment; `LiveSiteHistoryOnboardingEnvironment` connects it to the fill API, `SolarHistoryStore.merge` and the layout runner. Progress is persisted per account and site in `SiteHistoryOnboardingStore` as `checkedUntil` (the site-local day the job began) and the cursor `oldestChecked`; slices are `[max(oldestChecked - 3, bound), oldestChecked)`, newest first, where `bound` is the later of the server's `historyStart` and a year before `checkedUntil`. Days that arrive after `checkedUntil` are left to the ordinary sync and gap healing.
 
 Answers: `complete` moves the cursor; `partial` retries the same slice at once up to three times, then backs off from 60 seconds; `busy` backs off from 30 seconds (capped at 15 minutes); transport and server errors back off from 60 seconds (capped at an hour). A 529 or token backoff stores the retry deadline for the whole account (the later deadline wins) and blocks every site of that account until it passes; the cursor does not move. A Tesla reconnect or app sign-in pauses the site until `resume(scope:)`. A disabled site finishes as `historyUnavailable`. The job never sleeps; it returns `waiting(until:reason:)`, `yielded` (slice budget used) or `stopped` (cancelled; a response that arrives after cancellation does not move the cursor), and concurrent runs for one site join.

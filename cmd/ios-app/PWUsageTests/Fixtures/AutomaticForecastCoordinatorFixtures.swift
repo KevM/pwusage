@@ -138,7 +138,7 @@ final class AutomaticForecastHarness {
     let setupAPI = FakeSolarSetupAPI(next: .notModified)
     let solarSetup: ServerSolarLayoutRecords
     let historyStore: SolarHistoryStore
-    let runner: SolarLayoutDetectionRunner
+    let historySync: SolarHistorySync
     let coordinator: DashboardCoordinator
 
     nonisolated static let detectedLocation = SolarHomeLocation(latitude: 43.39, longitude: -87.87, source: .device)
@@ -182,15 +182,11 @@ final class AutomaticForecastHarness {
                 calendar: Calendar(identifier: .gregorian), now: { clock.now() }
             )
         )
-        runner = SolarLayoutDetectionRunner(
-            history: historyStore, records: records, api: api,
-            detect: { _, _, _, _, _ in Self.detectedResult },
-            now: { clock.now() }
-        )
+        historySync = SolarHistorySync(history: historyStore, api: api, now: { clock.now() })
         coordinator = DashboardCoordinator(
             siteID: siteID, api: api, planningAPI: api, accountScopeID: "account-a",
             now: { clock.now() }, timerInterval: nil, forecastService: service,
-            history: historyStore, records: solarSetup, solarSetup: solarSetup, runner: runner
+            history: historyStore, records: solarSetup, solarSetup: solarSetup, historySync: historySync
         )
         if seedDetected {
             let scope = SolarForecastSiteScope(accountScopeID: "account-a", siteID: siteID)
@@ -211,11 +207,6 @@ final class AutomaticForecastHarness {
     /// The server body the setup route answers with: a location, and a detected layout unless `pending`.
     func serveSetup(pending: Bool = false) async throws {
         await setupAPI.setNext(try SolarSetupFixture.fetch(withLayout: !pending, manual: false))
-    }
-
-    func deliverDetectedLayout(siteID: String = "site-a") async throws {
-        let scope = SolarForecastSiteScope(accountScopeID: "account-a", siteID: siteID)
-        try await records.saveResult(Self.detectedResult, scope: scope, for: Self.detectedLocation, at: api.now)
     }
 
     func setNeedsLocation(siteID: String = "site-a") async throws {
