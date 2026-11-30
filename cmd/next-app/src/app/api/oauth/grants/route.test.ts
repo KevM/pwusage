@@ -60,6 +60,25 @@ describe('POST /api/oauth/grants', () => {
         expect(mockCreateToken).not.toHaveBeenCalled();
     });
 
+    it('rejects a cross-site fetch', async () => {
+        const res = await POST(new NextRequest(url, {
+            method: 'POST',
+            headers: { 'Sec-Fetch-Site': 'cross-site', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ siteId: 'site-1', name: 'Script' }),
+        }));
+        expect(res.status).toBe(403);
+        expect(mockCreateToken).not.toHaveBeenCalled();
+    });
+
+    it('allows the iOS app, which sends no Origin', async () => {
+        const res = await POST(new NextRequest(url, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ siteId: 'site-1', name: 'Script' }),
+        }));
+        expect(res.status).toBe(201);
+        expect(mockCreateToken).toHaveBeenCalledWith('user-1', 'site-1', 'Script', 7);
+    });
+
     it('returns 403 for another home', async () => {
         mockAuthorizedSiteIds.mockResolvedValue(['site-1']);
         expect((await post({ siteId: 'other', name: 'Script' })).status).toBe(403);

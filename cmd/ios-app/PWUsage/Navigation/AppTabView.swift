@@ -182,8 +182,15 @@ struct AppTabView: View {
                              ? nil : model.historyOnboarding?.deepHistory,
                          solarHealth: coordinator.solarLayoutStatus == .disabled
                              ? nil : (model.historyOnboarding?.solarHealth ?? model.demoSolarHealth),
-                         trmnl: TrmnlSettingsAccess(api: model.api))
+                         trmnl: TrmnlSettingsAccess(api: model.api),
+                         connections: connectionsAccess)
         }
+    }
+
+    /// Nil in the demo, which has no connections to manage.
+    private var connectionsAccess: ConnectionsSettingsAccess? {
+        guard !model.isDemo, let api = model.api as? any MobileConnectionsAPI else { return nil }
+        return ConnectionsSettingsAccess(api: api, onSignedOutEverywhere: { Task { await model.signOut() } })
     }
 
     private func open(_ accessory: RateEstimatesAccessoryKind) {

@@ -1,18 +1,19 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth-checks';
-import { isSameOriginPost } from '@/lib/oauth/csrf';
 import { revokeUserOAuthGrant } from '@/lib/oauth/oauth-repo';
 import { logEvent } from '@/lib/observability';
+import { isCrossOriginRequest } from '@/lib/request-security';
 
 const PRIVATE = { 'Cache-Control': 'private, no-store' };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Disconnects an app or revokes a token. Shared by the web settings page and the iOS app. */
 export async function DELETE(
-    request: Request,
+    request: NextRequest,
     context: { params: Promise<{ id: string }> },
 ): Promise<Response> {
-    if (!isSameOriginPost(request)) {
+    if (isCrossOriginRequest(request)) {
         return NextResponse.json({ error: 'Cross-origin request rejected' }, { status: 403, headers: PRIVATE });
     }
 

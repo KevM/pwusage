@@ -699,10 +699,13 @@ same database, so an error means it is struggling and more queries would make it
 exception is a missing `GrantRateLimit` table (`42P01`, deploy ahead of its migration), which lets
 the request through. Both are logged as `grant_rate_limit.error`.
 
-`POST /api/oauth/grants` (`{ siteId, name }`, same-origin, body capped at
-16 KB) creates a token;
+`POST /api/oauth/grants` (`{ siteId, name }`, body capped at 16 KB) creates a token;
 `GET /api/oauth/grants?siteId=` lists the home's connections, and
-`DELETE /api/oauth/grants/[id]` revokes one. Creation:
+`DELETE /api/oauth/grants/[id]` revokes one. The web Connections page and the iOS app's
+**Settings → Connections** screen share these routes with the `site_auth` cookie. The two writes use
+the same origin check as sign-out-everywhere (`isCrossOriginRequest`): a supplied `Origin` must match
+and `Sec-Fetch-Site: cross-site` is rejected, but a missing `Origin` (the app's URLSession) is allowed.
+Creation:
 
 - Requires membership of the home. Admin access to the home isn't enough,
   because the token would never authenticate.
