@@ -92,8 +92,8 @@ Secrets: `R2_ACCOUNT_ID`, `R2_PROD_READ_ACCESS_KEY_ID`,
 `R2_PROD_READ_SECRET_ACCESS_KEY`, `R2_DEV_ACCESS_KEY_ID`,
 `R2_DEV_SECRET_ACCESS_KEY`; buckets come from `R2_PROD_BUCKET` and
 `R2_DEV_BUCKET` (workflow env, `pwusage-history-prod` / `pwusage-history-dev`).
-If any secret is empty the step prints a notice and exits 0 (archiving is not
-enabled yet). The job runs `npm ci` for it.
+If any secret is empty the step prints a notice and exits 0. The job runs
+`npm ci` for it.
 
 ### Loading complete months by hand (rollout step 2)
 

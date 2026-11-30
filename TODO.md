@@ -180,16 +180,15 @@ Day records are the only energy history: raw `EnergyData`, the archive job, trim
 - [ ] **Automatic history onboarding:** include both new and existing sites with missing older history. Prioritize the latest N days for usability and forecasting, then work backward toward installation under shared request budgets and per-site progress. Use the currently configured tariff's rules at each sample date; historical effective-date tariff uploads and re-attribution come later. Honor `Site.history_backfill_from` (pre-provisioning gap) and settled empty days. About 40 tokened sites had no history at the cutover. See the [onboarding discussion](docs/plans/2026-10-27-history-onboarding-discussion.md).
 - **Existing settled gaps:** the cutover recorded 511 gapped days on revoked sites. `gapped` records stay settled on re-auth; the recovery cron repairs missing and open days, not every historical gap. Revisiting settled gaps requires an explicit repair policy.
 
-## Day-record R2 archive rollout (2026-11-29)
+## Day-record R2 archive follow-ups (rolled out 2026-11-30)
 
-Settled day-record payloads move from Postgres to Cloudflare R2; rows and summaries stay. This addresses the 500 MB Prod+Dev storage ceiling for day records. Design: [spec](docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md); rationale in [`DesignDecisions.md`](DesignDecisions.md). Operational steps after merge, in order:
+Settled day-record payloads now live in Cloudflare R2 for all sites, with year roll-up on; rows and summaries stay in Postgres. Design: [spec](docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md); rationale in [`DesignDecisions.md`](DesignDecisions.md).
 
-- [ ] **1. Buckets, tokens and env:** create buckets and tokens in Cloudflare (prod read/write, dev read/write, prod read-only for CI). Set Vercel env (Prod: R2 vars and `HISTORY_ARCHIVE_SITE_IDS=2252268092126997`; Dev/beta: dev-bucket R2 vars and `HISTORY_ARCHIVE_KEY_PREFIX=dev/`) and the CI secrets.
-- [ ] **2. Dev trial:** load three complete Harrison months with `export-dev-site-months.sql`, run `scripts/archive-history.ts --site 2252268092126997`, run `scripts/measure-archive-latency.ts`, and time `/api/site/[id]/days` and the analysis route cold and warm. Bar: warm unchanged; cold year no more than about 300 ms slower.
-- [ ] **3. Prod, Harrison only:** set `HISTORY_ARCHIVE_ENABLED=true`, measure again, then run `VACUUM FULL "EnergyDayArchive"` by hand.
-- [ ] **4. Year roll-up:** set `HISTORY_ARCHIVE_YEAR_ROLLUP=true` in Prod.
-- [ ] **5. All sites:** clear `HISTORY_ARCHIVE_SITE_IDS` in Prod, then `VACUUM FULL` again.
-- [ ] **6. Follow-up:** revisit the Dev copy's 45-day slice from measured dump sizes.
+Results: 7,008 day records from 50 sites archived; `EnergyDayArchive` went from 29 MB to 9.7 MB and the Prod database from 98 MB to 79 MB. Reading one day from R2 added about 60-75 ms in Prod, and year objects were no slower than monthly ones.
+
+- [ ] **Time a full-year read:** only one-day reads were timed in Prod (and up to three months on Dev, through the store rather than a route). The spec's bar is a cold year no more than about 300 ms slower than before.
+- [ ] **Check the first Dev copy after the rollout:** on the next migration PR, confirm that "Copy Archive Objects to Dev Bucket" in `verify-db` runs and passes. It has not run against archived rows yet.
+- [ ] **Dev copy size:** revisit the Dev copy's 45-day slice from measured dump sizes.
 
 ## DB egress: remaining reduction candidates
 
