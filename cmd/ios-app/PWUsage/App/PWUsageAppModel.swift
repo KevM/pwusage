@@ -223,6 +223,11 @@ final class PWUsageAppModel: ObservableObject {
             // account lookup failure), foregrounding an authorized session retries it.
             // A running engine makes this a no-op.
             startSolarCloudSync()
+            // A one-time solar import that failed (offline, server error) goes again; sites the
+            // ledger has marked send nothing.
+            if let accountScopeID, !sites.isEmpty {
+                startSolarMigration(accountScopeID: accountScopeID, siteIDs: sites.map(\.id))
+            }
             if selectedSiteNeedsBillingDay { Task { await refreshBillingDays() } }
         } else if isActive, hasBootstrapAttempted, coordinator != nil, siteRequestCount == 0 {
             Task { await reloadSitesAfterSignIn() }

@@ -113,7 +113,8 @@ extension PWUsageAppModel {
     }
 
     /// Sends every site's solar setup to the server once, after iCloud's one read has had its chance.
-    /// Only the newest authorized site list runs; sign-out cancels it between sites.
+    /// Runs for each authorized site list and each foreground; only the newest run goes on, and
+    /// sign-out cancels it between sites.
     func startSolarMigration(accountScopeID: String, siteIDs: [String]) {
         guard let solarMigration else { return }
         // The superseded run stops between sites; the new one starts only once it has.
