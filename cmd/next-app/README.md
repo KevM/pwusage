@@ -163,3 +163,9 @@ Settled history reads reuse the archive cache. Historical precipitation covers
 the model's dates through seven days ago and extends by one missing range per
 refresh. Weather failures retain the matching cached range and retry after
 15 minutes. This worker makes no operational forecast requests.
+
+On the web, Solar System shows Panel Health, lifetime Savings, Payback, and
+System Costs. The current Bill shows the billing cycle scenario comparison.
+Both views read the stored snapshot and show its computation time. The System
+Costs editor loads the existing site costs on demand and saves through the
+site System Costs API.
