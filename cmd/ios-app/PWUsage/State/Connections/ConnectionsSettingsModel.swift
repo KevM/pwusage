@@ -77,7 +77,8 @@ final class ConnectionsSettingsModel {
             let created = try await api.createIntegrationToken(
                 siteID: siteID, name: tokenName.trimmingCharacters(in: .whitespacesAndNewlines))
             mutationCount += 1
-            connections = .loaded([created.grant] + loaded)
+            // A refresh that finished while this create was in flight may already list it.
+            connections = .loaded([created.grant] + loaded.filter { $0.id != created.grant.id })
             createdToken = CreatedToken(id: created.grant.id, value: created.token)
             tokenName = ""
         } catch {

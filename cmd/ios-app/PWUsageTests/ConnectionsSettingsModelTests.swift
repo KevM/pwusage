@@ -48,6 +48,17 @@ struct ConnectionsSettingsModelTests {
         #expect(model.tokenName.isEmpty)
     }
 
+    @Test("A token a refresh already listed is not listed twice")
+    func createdTokenNotDuplicated() async {
+        let api = FakeConnectionsAPI(connections: [.fixture(id: "new", kind: .token)])
+        let model = ConnectionsSettingsModel(siteID: "s", api: api)
+        await model.load()
+        model.tokenName = "Script"
+        await model.createToken()
+        #expect(model.tokens.map(\.id) == ["new"])
+        #expect(model.createdToken?.id == "new")
+    }
+
     @Test("A refused token shows the server's message")
     func refusedToken() async {
         let api = FakeConnectionsAPI(connections: [])
