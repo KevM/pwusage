@@ -201,6 +201,34 @@ struct SolarHistoryStoreFlowsTests {
         #expect(try await history.oldestDayMissingFlows(scope: scope) == nil)
     }
 
+    @Test("syncFlows stores nothing for a missing day and still reports the stored gap")
+    func syncFlowsSkipsMissingDays() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("flows-sync-missing-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let oldDay = try date("2026-03-01T00:00:00Z")
+        try writeLegacyStore(folder: folder, dayStarts: [oldDay])
+        let history = store(in: folder)
+        let missing = MobileSolarHistoryDay(
+            day: "2026-03-01", dayStart: oldDay, status: .missing, fetchedAt: nil, solarWh: []
+        )
+        let newMissing = MobileSolarHistoryDay(
+            day: "2026-10-01", dayStart: try date("2026-10-01T00:00:00Z"), status: .missing,
+            fetchedAt: nil, solarWh: []
+        )
+        let api = HistoryAPI(responses: [
+            .enabled(timeZone: utc, days: [newMissing], nextFrom: nil),
+            .enabled(timeZone: utc, days: [missing], nextFrom: nil)
+        ])
+
+        _ = try await history.syncFlows(
+            scope: scope, api: api, cycleStartDay: "2026-10-01", now: try date("2026-10-24T12:00:00Z")
+        )
+
+        #expect(try await history.allStoredDays(scope: scope) == ["2026-03-01"])
+        #expect(try await history.oldestDayMissingFlows(scope: scope) == "2026-03-01")
+    }
+
     @Test("syncFlows resumes from the oldest missing day after an interrupted backfill")
     func syncFlowsResumesFromOldestMissingDay() async throws {
         let folder = FileManager.default.temporaryDirectory

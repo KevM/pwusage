@@ -51,6 +51,67 @@ struct MobileSolarHistoryDecodingTests {
         }
     }
 
+    @Test("A missing day decodes without series keys")
+    func missingDayDecodes() throws {
+        let json = #"{"version":1,"enabled":true,"timeZone":"UTC","days":[{"day":"2026-10-05","#
+            + #""dayStart":"2026-10-05T00:00:00Z","status":"missing","final":false,"fetchedAt":null}]}"#
+        let response = try MobileContractDecoder.make().decode(MobileSolarHistoryResponse.self, from: Data(json.utf8))
+        guard case .enabled(_, let days, _) = response else {
+            Issue.record("Expected enabled response")
+            return
+        }
+        let day = try #require(days.first)
+        #expect(day.status == .missing)
+        #expect(!day.final)
+        #expect(day.totals == nil)
+        #expect(day.solarWh.isEmpty)
+    }
+
+    @Test("A complete day decodes final and totals")
+    func completeDayDecodesFinalAndTotals() throws {
+        let slots = Array(repeating: "1", count: 288).joined(separator: ",")
+        let json = #"{"version":1,"enabled":true,"timeZone":"UTC","days":[{"day":"2026-10-05","#
+            + #""dayStart":"2026-10-05T00:00:00Z","status":"complete","final":true,"fetchedAt":"2026-10-06T00:00:00Z","#
+            + #""solarWh":[\#(slots)],"loadWh":[\#(slots)],"gridWh":[\#(slots)],"batteryWh":[\#(slots)],"#
+            + #""batterySoc":[\#(slots)],"totals":{"solarWh":288,"loadWh":288,"importWh":288,"#
+            + #""exportWh":0,"chargeWh":288,"dischargeWh":0}}]}"#
+        let response = try MobileContractDecoder.make().decode(MobileSolarHistoryResponse.self, from: Data(json.utf8))
+        guard case .enabled(_, let days, _) = response else {
+            Issue.record("Expected enabled response")
+            return
+        }
+        let day = try #require(days.first)
+        #expect(day.final)
+        #expect(day.totals == DayEnergyTotals(
+            solarWh: 288, loadWh: 288, importWh: 288, exportWh: 0, chargeWh: 288, dischargeWh: 0
+        ))
+    }
+
+    @Test("A non-missing day without series still fails to decode")
+    func nonMissingDayWithoutSeriesThrows() {
+        let json = #"{"version":1,"enabled":true,"timeZone":"UTC","days":[{"day":"2026-10-05","#
+            + #""dayStart":"2026-10-05T00:00:00Z","status":"complete","final":true,"fetchedAt":null}]}"#
+        #expect(throws: DecodingError.self) {
+            try MobileContractDecoder.make().decode(MobileSolarHistoryResponse.self, from: Data(json.utf8))
+        }
+    }
+
+    @Test("A response mixing a 288-slot day and a missing day passes the slot check")
+    func mixedResponseDecodes() throws {
+        let slots = Array(repeating: "1", count: 288).joined(separator: ",")
+        let json = #"{"version":1,"enabled":true,"timeZone":"UTC","days":[{"day":"2026-10-05","#
+            + #""dayStart":"2026-10-05T00:00:00Z","status":"complete","final":true,"fetchedAt":null,"#
+            + #""solarWh":[\#(slots)],"loadWh":[\#(slots)],"gridWh":[\#(slots)],"batteryWh":[\#(slots)],"#
+            + #""batterySoc":[\#(slots)]},{"day":"2026-10-06","dayStart":"2026-10-06T00:00:00Z","#
+            + #""status":"missing","final":false,"fetchedAt":null}]}"#
+        let response = try MobileContractDecoder.make().decode(MobileSolarHistoryResponse.self, from: Data(json.utf8))
+        guard case .enabled(_, let days, _) = response else {
+            Issue.record("Expected enabled response")
+            return
+        }
+        #expect(days.map(\.status) == [.complete, .missing])
+    }
+
     private func decode(
         day: String, start: String, slotCount: Int, timeZone: String = "Australia/Lord_Howe"
     ) throws -> MobileSolarHistoryResponse {

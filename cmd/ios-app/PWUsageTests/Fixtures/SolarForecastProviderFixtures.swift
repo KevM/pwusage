@@ -92,6 +92,7 @@ final class MutableSolarClock: SolarForecastClock, @unchecked Sendable {
     private var current: Date
     init(_ now: Date) { current = now }
     func now() -> Date { lock.withLock { current } }
+    func set(_ date: Date) { lock.withLock { current = date } }
 }
 
 actor InMemorySolarFile<Value: Codable & Sendable>: SolarForecastFileStoring {

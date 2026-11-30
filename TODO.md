@@ -6,6 +6,17 @@ Cross-session work that didn't fit the current focus. Pull from this list when p
 
 When starting fresh work in this repo, check this file. If a session begins something here, leave a short note (date + branch/PR) under the item so the next session knows it's in flight. Once landed, delete the item.
 
+## Day records follow-ups (2026-11-30, branch `feat/day-records`)
+
+Spec: [docs/superpowers/specs/2026-11-29-day-records-route-design.md](docs/superpowers/specs/2026-11-29-day-records-route-design.md).
+
+- [ ] **Past days on iOS:** turn on the ‹ › arrows on the day screen (`Views/Day/DayEnergyView.swift`) and add a date picker. The arrows are built but hidden until then.
+- [ ] **Move the fill `POST` beside `/api/site/[id]/days`:** the fill still lives at `/api/mobile/solar-history` and returns the same day shape.
+- [ ] **Rename `MobileSolarHistory*` to day-record names and drop the `enabled` field** from the fill answer.
+- [ ] **Delete `/api/dashboard-data` and `/api/import`** once confirmed to have no callers.
+- [ ] **Move web History onto `/days`:** NILM is dropped or made optional on that move.
+- [ ] **Split `site-live-data` and the remaining `mobile/*` routes** into shared resources.
+
 ## iOS: server-synced Smart Shift Jobs follow-ups (2026-11-28)
 
 Spec: [docs/superpowers/specs/2026-11-28-ios-jobs-server-sync-design.md](docs/superpowers/specs/2026-11-28-ios-jobs-server-sync-design.md).
@@ -175,7 +186,7 @@ Day records are the only energy history: raw `EnergyData`, the archive job, trim
 Settled day-record payloads move from Postgres to Cloudflare R2; rows and summaries stay. This addresses the 500 MB Prod+Dev storage ceiling for day records. Design: [spec](docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md); rationale in [`DesignDecisions.md`](DesignDecisions.md). Operational steps after merge, in order:
 
 - [ ] **1. Buckets, tokens and env:** create buckets and tokens in Cloudflare (prod read/write, dev read/write, prod read-only for CI). Set Vercel env (Prod: R2 vars and `HISTORY_ARCHIVE_SITE_IDS=2252268092126997`; Dev/beta: dev-bucket R2 vars and `HISTORY_ARCHIVE_KEY_PREFIX=dev/`) and the CI secrets.
-- [ ] **2. Dev trial:** load three complete Harrison months with `export-dev-site-months.sql`, run `scripts/archive-history.ts --site 2252268092126997`, run `scripts/measure-archive-latency.ts`, and time `/api/mobile/solar-history` and the analysis route cold and warm. Bar: warm unchanged; cold year no more than about 300 ms slower.
+- [ ] **2. Dev trial:** load three complete Harrison months with `export-dev-site-months.sql`, run `scripts/archive-history.ts --site 2252268092126997`, run `scripts/measure-archive-latency.ts`, and time `/api/site/[id]/days` and the analysis route cold and warm. Bar: warm unchanged; cold year no more than about 300 ms slower.
 - [ ] **3. Prod, Harrison only:** set `HISTORY_ARCHIVE_ENABLED=true`, measure again, then run `VACUUM FULL "EnergyDayArchive"` by hand.
 - [ ] **4. Year roll-up:** set `HISTORY_ARCHIVE_YEAR_ROLLUP=true` in Prod.
 - [ ] **5. All sites:** clear `HISTORY_ARCHIVE_SITE_IDS` in Prod, then `VACUUM FULL` again.

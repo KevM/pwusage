@@ -18,6 +18,19 @@ struct AutomaticForecastCoordinatorTests {
         #expect(harness.coordinator.solarLayoutStatus == AutomaticForecastHarness.detectedResponse)
     }
 
+    @Test("Opening the day screen loads today's forecast once")
+    func dayScreenLoadsForecast() async throws {
+        let harness = await AutomaticForecastHarness()
+        #expect(harness.coordinator.solarForecastPublication == nil)
+
+        await harness.coordinator.dayScreenAppeared()
+        try await eventually { harness.coordinator.solarForecastPublication != nil }
+        let requests = await harness.automatic.requests.count
+
+        await harness.coordinator.dayScreenAppeared()
+        #expect(await harness.automatic.requests.count == requests, "A published forecast is not reloaded")
+    }
+
     @Test("A changed layout drops the published forecast while the new one loads")
     func layoutChangeClearsOldForecast() async throws {
         let harness = await AutomaticForecastHarness()
