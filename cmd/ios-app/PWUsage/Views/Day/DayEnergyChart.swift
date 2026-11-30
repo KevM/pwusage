@@ -47,6 +47,13 @@ struct DayEnergyChart: View {
         return model.point(nearest: selectedTime)
     }
 
+    /// The preview draws solar and usage only, so grid and battery swings must not stretch its scale.
+    private var yDomain: ClosedRange<Double> {
+        guard compact else { return model.yDomain }
+        let peak = model.points.flatMap { [$0.solarKw, $0.loadKw] }.compactMap(\.self).max() ?? 0
+        return 0 ... max(1, peak) * 1.1
+    }
+
     private var calendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
@@ -96,7 +103,31 @@ struct DayEnergyChart: View {
         .foregroundStyle(.secondary)
     }
 
-    private var chart: some View {
+    @ViewBuilder private var chart: some View {
+        if compact {
+            plot.chartXAxis(.hidden).chartYAxis(.hidden)
+        } else {
+            plot
+                .chartXAxis {
+                    AxisMarks(values: .stride(by: .hour, count: 3, calendar: calendar)) { _ in
+                        AxisGridLine()
+                        AxisValueLabel(format: .dateTime.hour(), anchor: .top)
+                    }
+                }
+                .chartYAxis {
+                    AxisMarks(position: .leading) { value in
+                        AxisGridLine()
+                        AxisValueLabel {
+                            if let kilowatts = value.as(Double.self) {
+                                Text(kilowatts, format: .number.precision(.fractionLength(0)))
+                            }
+                        }
+                    }
+                }
+        }
+    }
+
+    private var plot: some View {
         Chart {
             coveredArea
             ForEach(series, id: \.self) { series in
@@ -114,27 +145,7 @@ struct DayEnergyChart: View {
             selectionRule
         }
         .chartXScale(domain: model.dayStart ... model.axisEnd)
-        .chartYScale(domain: model.yDomain)
-        .chartXAxis {
-            if !compact {
-                AxisMarks(values: .stride(by: .hour, count: 3, calendar: calendar)) { _ in
-                    AxisGridLine()
-                    AxisValueLabel(format: .dateTime.hour(), anchor: .top)
-                }
-            }
-        }
-        .chartYAxis {
-            if !compact {
-                AxisMarks(position: .leading) { value in
-                    AxisGridLine()
-                    AxisValueLabel {
-                        if let kilowatts = value.as(Double.self) {
-                            Text(kilowatts, format: .number.precision(.fractionLength(0)))
-                        }
-                    }
-                }
-            }
-        }
+        .chartYScale(domain: yDomain)
         .chartXSelection(value: compact ? .constant(nil) : $selectedTime)
         .environment(\.timeZone, timeZone)
         .environment(\.calendar, calendar)
