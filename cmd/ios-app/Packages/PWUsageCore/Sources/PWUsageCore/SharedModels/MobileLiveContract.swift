@@ -80,7 +80,9 @@ public struct MobileLiveResponse: Codable, Equatable, Sendable {
     public struct Today: Codable, Equatable, Sendable {
         public let homeKwh: Double
         public let solarKwh: Double
+        /// Net grid energy, + import / − export.
         public let gridNetKwh: Double
+        /// Net battery energy, + discharge / − charge.
         public let batteryNetKwh: Double
     }
 

@@ -90,6 +90,7 @@ export interface TodayTotals {
     gridNetKwh: number;
     importKwh: number;
     exportKwh: number;
+    /** Net battery energy, + discharge / − charge (stored `battery_power` is + charge). */
     batteryNetKwh: number;
     latestBatterySoc: number | null;
 }
@@ -136,7 +137,7 @@ export function sumTodayRows(rows: EnergyData[]): TodayTotals {
         gridNetKwh: wattsToKilowatts(gridNetWh),
         importKwh: wattsToKilowatts(importWh),
         exportKwh: wattsToKilowatts(exportWh),
-        batteryNetKwh: wattsToKilowatts(batteryWh),
+        batteryNetKwh: wattsToKilowatts(0 - batteryWh), // 0 - x, not -x, so an even day is 0, not -0
         latestBatterySoc: latestSoc?.value ?? null
     };
 }

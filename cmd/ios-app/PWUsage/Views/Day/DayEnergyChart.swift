@@ -33,7 +33,8 @@ enum DayChartSeries: String, CaseIterable {
 }
 
 /// One day of flows: solar, usage, grid and battery power, the part of usage solar covers, today's
-/// forecast and a "now" rule. `compact` is the Home preview: solar and usage only, no axes or readout.
+/// forecast and a "now" rule. `compact` is the Home preview: solar, usage and forecast only, with no axes,
+/// readout or gestures, so a tap reaches the link around it.
 struct DayEnergyChart: View {
     let model: DayChartModel
     let timeZone: TimeZone
@@ -47,10 +48,11 @@ struct DayEnergyChart: View {
         return model.point(nearest: selectedTime)
     }
 
-    /// The preview draws solar and usage only, so grid and battery swings must not stretch its scale.
+    /// The preview draws solar, usage and forecast only, so grid and battery swings must not stretch its scale.
     private var yDomain: ClosedRange<Double> {
         guard compact else { return model.yDomain }
-        let peak = model.points.flatMap { [$0.solarKw, $0.loadKw] }.compactMap(\.self).max() ?? 0
+        let readings = model.points.flatMap { [$0.solarKw, $0.loadKw] }.compactMap(\.self)
+        let peak = (readings + model.forecast.map(\.powerKw)).max() ?? 0
         return 0 ... max(1, peak) * 1.1
     }
 
@@ -81,37 +83,22 @@ struct DayEnergyChart: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(minHeight: 34, alignment: .topLeading)
         } else {
-            legend.frame(minHeight: 34, alignment: .topLeading)
-        }
-    }
-
-    private var legend: some View {
-        HStack(spacing: 12) {
-            ForEach(series, id: \.self) { series in
-                Label {
-                    Text(series.rawValue)
-                } icon: {
-                    Capsule().fill(series.color).frame(width: 14, height: 4)
-                }
+            // No legend: the tiles below carry the series colors. Only the forecast has no tile.
+            Text(model.forecast.isEmpty ? "Drag to read values" : "Dotted line: solar forecast · Drag to read values")
                 .font(.caption)
-            }
-            if !model.forecast.isEmpty {
-                Label {
-                    Text("Forecast")
-                } icon: {
-                    Capsule().fill(DayChartSeries.solar.color.opacity(0.6)).frame(width: 14, height: 4)
-                }
-                .font(.caption)
-            }
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(minHeight: 34, alignment: .topLeading)
         }
-        .foregroundStyle(.secondary)
     }
 
     @ViewBuilder private var chart: some View {
         if compact {
-            plot.chartXAxis(.hidden).chartYAxis(.hidden)
+            // Any chart gesture, even selection bound to nothing, swallows the tap meant for the Home link.
+            plot.chartXAxis(.hidden).chartYAxis(.hidden).allowsHitTesting(false)
         } else {
             plot
+                .chartXSelection(value: $selectedTime)
                 .chartXAxis {
                     AxisMarks(values: .stride(by: .hour, count: 3, calendar: calendar)) { _ in
                         AxisGridLine()
@@ -135,13 +122,12 @@ struct DayEnergyChart: View {
         Chart {
             coveredArea
             seriesLines
-            if !compact { forecastLine }
+            forecastLine
             nowRule
             selectionRule
         }
         .chartXScale(domain: model.dayStart ... model.axisEnd)
         .chartYScale(domain: yDomain)
-        .chartXSelection(value: compact ? .constant(nil) : $selectedTime)
         .environment(\.timeZone, timeZone)
         .environment(\.calendar, calendar)
     }
