@@ -21,6 +21,7 @@ import {
   rateChange,
   recalculationNote,
   restorationNote,
+  seasonDateLabel,
   seasonLabel,
   sourceLabel,
   teslaAdjustmentLine,
@@ -215,6 +216,15 @@ describe('review copy', () => {
       'Peak $0.30 → Off-Peak $0.12'
     );
     expect(rateChange(null, { touName: 'OFF_PEAK', buyRate: 0.12, sellRate: 0.05 }, 'sellRate', 'USD')).toBe('None → Off-Peak $0.05');
+  });
+});
+
+describe('season dates', () => {
+  it('shows whole months plainly and mid-month boundaries with their days', () => {
+    expect(seasonDateLabel({ fromMonth: 1, toMonth: 12 })).toBe('Jan – Dec');
+    expect(seasonDateLabel({ fromMonth: 6, fromDay: 1, toMonth: 9, toDay: 30 })).toBe('Jun – Sep');
+    expect(seasonDateLabel({ fromMonth: 6, fromDay: 10, toMonth: 9, toDay: 30 })).toBe('Jun 10 – Sep 30');
+    expect(seasonDateLabel({ fromMonth: 10, fromDay: 1, toMonth: 6, toDay: 9 })).toBe('Oct 1 – Jun 9');
   });
 });
 

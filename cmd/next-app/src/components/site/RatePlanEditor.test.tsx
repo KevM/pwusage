@@ -276,6 +276,21 @@ describe('Sync to Tesla dialog', () => {
     expect(html).toMatch(/aria-disabled="true"[^>]*>Sync to Tesla</);
   });
 
+  it('shows a moved mid-month season boundary', () => {
+    const summer = { ...syncPreview.proposed.seasons[0], name: 'Summer', fromMonth: 6, fromDay: 15, toMonth: 9, toDay: 30 };
+    const html = renderSync({
+      phase: 'review',
+      preview: {
+        ...syncPreview,
+        current: { ...syncPreview.current, seasons: [{ ...summer, fromDay: 10 }] },
+        proposed: { ...syncPreview.proposed, seasons: [summer] },
+      },
+      notice: null,
+    });
+    expect(html).toContain('Summer · Jun 10 – Sep 30');
+    expect(html).toContain('Summer · Jun 15 – Sep 30');
+  });
+
   it('blocks sending when the plan has problems Tesla cannot store', () => {
     const html = renderSync({
       phase: 'review',

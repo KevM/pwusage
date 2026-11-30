@@ -20,9 +20,9 @@ import {
   chooserLabel,
   formatRate,
   lastTeslaSyncLabel,
-  monthAbbreviation,
   offersTeslaSyncAfterApplying,
   rangeLabel,
+  seasonDateLabel,
   sourceLabel,
   timeLabel,
   verificationLabel,
@@ -65,10 +65,6 @@ interface TariffListProps {
   now?: Date;
 }
 
-function formatSeasonRange(fromMonth: number, toMonth: number): string {
-  if (fromMonth === 1 && toMonth === 12) return 'Jan – Dec';
-  return `${monthAbbreviation(fromMonth)} – ${monthAbbreviation(toMonth)}`;
-}
 
 /** Who chose and who verified, separate from where the plan came from. */
 function provenanceParts(period: TariffPeriodDTO): string[] {
@@ -107,7 +103,7 @@ function SeasonTable({ season, currency }: { season: TariffPeriodDTO['seasons'][
     <div className="rounded-lg border border-gray-200 dark:border-slate-700 overflow-hidden">
       <div className="flex items-center justify-between bg-gray-50 dark:bg-slate-800/60 px-4 py-2 border-b border-gray-200 dark:border-slate-700">
         <span className="text-sm font-medium text-gray-900 dark:text-white">{season.name}</span>
-        <span className="text-xs text-gray-600 dark:text-gray-300">{formatSeasonRange(season.fromMonth, season.toMonth)}</span>
+        <span className="text-xs text-gray-600 dark:text-gray-300">{seasonDateLabel(season)}</span>
       </div>
       <div className="overflow-x-auto">
         <Table>

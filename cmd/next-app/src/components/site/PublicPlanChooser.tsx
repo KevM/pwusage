@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { PublicUtilityPlanDTO, PublicUtilityPlansResponse, SiteTariffsTimelineResponse, TariffSelectionScope } from '@/lib/tariff-contract';
 import type { RatePlanClient } from '@/lib/rate-plan-client';
 import { ISO_3166_1_ALPHA_2_CODES } from '@/lib/rate-plan-eligibility';
-import { formatCalendarDate } from '@/lib/rate-plan-editor';
+import { formatCalendarDate, latestOnly } from '@/lib/rate-plan-editor';
 import {
   PUBLIC_PLANS_US_ONLY,
   PUBLIC_SOURCE_FOOTER,
@@ -198,24 +198,29 @@ export function PublicPlanChooser({
   const [plans, setPlans] = useState<PlansState>({ status: 'idle' });
   const [correctingCountry, setCorrectingCountry] = useState(false);
   const utilityName = availability.kind === 'available' ? availability.utilityName : null;
+  // The automatic load and Try Again share one guard: only the newest request's answer shows.
+  const [requests] = useState(latestOnly);
+
+  const load = (date: string) => {
+    const apply = requests.begin();
+    setPlans({ status: 'loading', date });
+    client.loadPublicPlans(date).then(result =>
+      apply(() =>
+        setPlans(
+          result.ok
+            ? { status: 'loaded', date, response: result.data }
+            : { status: 'failed', date, message: result.message }
+        )
+      )
+    );
+  };
 
   useEffect(() => {
     if (!startDate || !utilityName) return;
-    let cancelled = false;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the request starts here; its answer lands below
-    setPlans({ status: 'loading', date: startDate });
     onSelect(null);
-    client.loadPublicPlans(startDate).then(result => {
-      if (cancelled) return;
-      setPlans(
-        result.ok
-          ? { status: 'loaded', date: startDate, response: result.data }
-          : { status: 'failed', date: startDate, message: result.message }
-      );
-    });
-    return () => {
-      cancelled = true;
-    };
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the request starts here; its answer lands later
+    load(startDate);
+    return () => requests.cancel();
     // onSelect is the parent's setter; a new start date is what reloads the plans.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startDate, utilityName, client]);
@@ -267,16 +272,7 @@ export function PublicPlanChooser({
           <Button
             size="sm"
             variant="outline"
-            onClick={() => {
-              setPlans({ status: 'loading', date: startDate });
-              client.loadPublicPlans(startDate).then(result =>
-                setPlans(
-                  result.ok
-                    ? { status: 'loaded', date: startDate, response: result.data }
-                    : { status: 'failed', date: startDate, message: result.message }
-                )
-              );
-            }}
+            onClick={() => load(startDate)}
           >
             Try Again
           </Button>

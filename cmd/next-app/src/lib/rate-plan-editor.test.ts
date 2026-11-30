@@ -16,6 +16,7 @@ import {
   draftDates,
   fixedComparisonSeasons,
   hasMinuteBoundaries,
+  latestOnly,
   manualDraftFromSeasons,
   parseFixedComparisonDraft,
   parseManualDraft,
@@ -397,5 +398,26 @@ describe('review reducer', () => {
   it('compares requests by value', () => {
     expect(sameRequest(request, { ...request, candidate: { kind: 'public', label: 'abc' } })).toBe(true);
     expect(sameRequest(request, { ...request, candidate: { kind: 'public', label: 'xyz' } })).toBe(false);
+  });
+});
+
+describe('latestOnly', () => {
+  it('applies only the answer to the newest request, whichever finishes last', () => {
+    const latest = latestOnly();
+    const seen: string[] = [];
+    const retryForA = latest.begin();
+    const loadForB = latest.begin();
+    loadForB(() => seen.push('B'));
+    retryForA(() => seen.push('A'));
+    expect(seen).toEqual(['B']);
+  });
+
+  it('drops every pending answer once cancelled', () => {
+    const latest = latestOnly();
+    const pending = latest.begin();
+    latest.cancel();
+    pending(() => {
+      throw new Error('should not run');
+    });
   });
 });

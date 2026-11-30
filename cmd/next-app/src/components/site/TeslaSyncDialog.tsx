@@ -11,7 +11,7 @@ import {
   TESLA_SYNC_PUBLIC_PLANS,
   TESLA_SYNC_TITLE,
   formatRate,
-  monthAbbreviation,
+  seasonDateLabel,
   sourceLabel,
   teslaAdjustmentLine,
   teslaSendingStatus,
@@ -49,7 +49,7 @@ function PlanRows({ title, name, detail, seasons, currency }: { title: string; n
       {seasons.map((season, index) => (
         <div key={index} className="space-y-1 text-xs">
           <p className="font-medium text-gray-900 dark:text-white">
-            {season.name} · {monthAbbreviation(season.fromMonth)} – {monthAbbreviation(season.toMonth)}
+            {season.name} · {seasonDateLabel(season)}
           </p>
           {(
             [

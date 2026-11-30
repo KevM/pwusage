@@ -499,3 +499,22 @@ export function canApplyReview(state: ReviewState, request: TariffSelectionReque
   if (state.phase !== 'reviewing' || !state.acknowledged || !sameRequest(state.request, request)) return false;
   return request.candidate.kind !== 'restore_tesla' || state.preview.restoration.canApplyRestoration;
 }
+
+/**
+ * Lets only the newest of several overlapping requests update the screen. `begin` returns a
+ * guard for one request; its callback runs only if no later request began and none was cancelled.
+ */
+export function latestOnly() {
+  let current = 0;
+  return {
+    begin(): (apply: () => void) => void {
+      const mine = ++current;
+      return apply => {
+        if (mine === current) apply();
+      };
+    },
+    cancel(): void {
+      current++;
+    },
+  };
+}

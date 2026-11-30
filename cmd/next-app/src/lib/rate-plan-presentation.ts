@@ -16,7 +16,7 @@ import type {
 } from './tariff-contract';
 import type { TariffSource } from './db-types';
 import type { TeslaSyncStatus } from './tesla-tariff-sync-repo';
-import { formatCalendarDate, PERIOD_LABELS } from './rate-plan-editor';
+import { formatCalendarDate, MONTH_DAYS, PERIOD_LABELS } from './rate-plan-editor';
 
 /**
  * Owner-facing copy for the web rate plan editor, matching iOS's RatePlanSourcePresentation,
@@ -193,6 +193,18 @@ export function timeLabel(row: Pick<TariffAlignedTimeRow, 'fromHour' | 'fromMinu
 
 export function monthAbbreviation(month: number): string {
   return new Date(Date.UTC(2000, month - 1, 1)).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' });
+}
+
+/**
+ * A season's dates: "Jun – Sep" when it runs whole months, "Jun 10 – Sep 30" when either end
+ * falls mid-month, so a moved boundary is never hidden.
+ */
+export function seasonDateLabel(season: { fromMonth: number; fromDay?: number; toMonth: number; toDay?: number }): string {
+  const fromDay = season.fromDay ?? 1;
+  const toDay = season.toDay ?? MONTH_DAYS[season.toMonth - 1];
+  const wholeMonths = fromDay === 1 && toDay === MONTH_DAYS[season.toMonth - 1];
+  if (wholeMonths) return `${monthAbbreviation(season.fromMonth)} – ${monthAbbreviation(season.toMonth)}`;
+  return `${monthAbbreviation(season.fromMonth)} ${fromDay} – ${monthAbbreviation(season.toMonth)} ${toDay}`;
 }
 
 export function seasonLabel(season: TariffAlignedSeasonComparison): string {
