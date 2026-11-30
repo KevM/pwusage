@@ -41,8 +41,8 @@ final class PWUsageAPITests {
         StubURLProtocol.requestHandler = { request in
             let url = try #require(request.url)
             let components = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
-            #expect(components.path == "/api/mobile/live-power")
-            #expect(components.queryItems?.contains(URLQueryItem(name: "siteId", value: "site-1")) == true)
+            #expect(components.path == "/api/site/site-1/live")
+            #expect(components.queryItems == [URLQueryItem(name: "view", value: "power")])
             let json = """
             {"version":1,"siteID":"site-1",
              "live":{"solarPower":1000,"loadPower":500,"batteryPower":-500,"gridPower":0},
@@ -58,11 +58,11 @@ final class PWUsageAPITests {
 
     @Test("fetchLive appends refresh=1 query item only when refresh is true")
     func liveRefreshQueryItem() async throws {
-        var observedQueries: [[URLQueryItem]?] = []
+        var observedComponents: [URLComponents] = []
         StubURLProtocol.requestHandler = { request in
             let url = try #require(request.url)
             let components = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
-            observedQueries.append(components.queryItems)
+            observedComponents.append(components)
             let stamp = ISO8601DateFormatter().string(from: Date())
             let json = """
             {"version":1,"site":{"id":"site-1","name":"Home","timezone":"UTC","localDate":"2026-11-04"},
@@ -74,14 +74,18 @@ final class PWUsageAPITests {
         }
 
         _ = try await api.fetchLive(siteID: "site-1")
-        #expect(observedQueries.count == 1)
-        #expect(observedQueries[0]?.contains(URLQueryItem(name: "refresh", value: "1")) == false)
-        #expect(observedQueries[0]?.contains(URLQueryItem(name: "view", value: "mobile")) == true)
+        #expect(observedComponents.count == 1)
+        #expect(observedComponents[0].path == "/api/site/site-1/live")
+        #expect(observedComponents[0].queryItems?.contains(where: { $0.name == "siteId" }) == false)
+        #expect(observedComponents[0].queryItems?.contains(URLQueryItem(name: "refresh", value: "1")) == false)
+        #expect(observedComponents[0].queryItems?.contains(URLQueryItem(name: "view", value: "mobile")) == true)
 
         _ = try await api.fetchLive(siteID: "site-1", refresh: true)
-        #expect(observedQueries.count == 2)
-        #expect(observedQueries[1]?.contains(URLQueryItem(name: "refresh", value: "1")) == true)
-        #expect(observedQueries[1]?.contains(URLQueryItem(name: "view", value: "mobile")) == true)
+        #expect(observedComponents.count == 2)
+        #expect(observedComponents[1].path == "/api/site/site-1/live")
+        #expect(observedComponents[1].queryItems?.contains(where: { $0.name == "siteId" }) == false)
+        #expect(observedComponents[1].queryItems?.contains(URLQueryItem(name: "refresh", value: "1")) == true)
+        #expect(observedComponents[1].queryItems?.contains(URLQueryItem(name: "view", value: "mobile")) == true)
     }
 
     @Test("Battery hold reads and commands use an encoded site path and typed JSON")

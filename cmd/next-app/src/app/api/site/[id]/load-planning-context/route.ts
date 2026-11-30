@@ -15,10 +15,13 @@ function json(body: unknown, status = 200): NextResponse {
     });
 }
 
-export async function GET(request: Request): Promise<NextResponse> {
+export async function GET(
+    _request: Request,
+    { params }: { params: Promise<{ id: string }> }
+): Promise<NextResponse> {
     return withRequestContext(async () => {
         try {
-            const siteId = new URL(request.url).searchParams.get('siteId');
+            const { id: siteId } = await params;
             if (!siteId) return json({ error: 'Missing siteId' }, 400);
             if (!(await verifySiteAccess(siteId))) return json({ error: 'Unauthorized' }, 401);
 
@@ -35,8 +38,8 @@ export async function GET(request: Request): Promise<NextResponse> {
                 ...pattern,
             });
         } catch (error) {
-            console.error('[mobile-load-planning-context] request failed:', error);
-            return json({ error: 'Failed to fetch mobile load planning context' }, 500);
+            console.error('[site-load-planning-context] request failed:', error);
+            return json({ error: 'Failed to fetch load planning context' }, 500);
         }
     });
 }

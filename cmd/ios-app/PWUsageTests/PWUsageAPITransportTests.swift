@@ -222,8 +222,8 @@ extension PWUsageAPITests {
         #expect(recordedRequests.last?.value(forHTTPHeaderField: "Cookie") == "site_auth=\(refreshedValue)")
     }
 
-    @Test("Site ID is encoded as query item and bill response is decoded")
-    func siteIDIsEncodedAsQueryItemAndBillResponseIsDecoded() async throws {
+    @Test("Site ID is encoded in the path segment and bill response is decoded")
+    func siteIDIsEncodedInPathAndBillResponseIsDecoded() async throws {
         var recordedRequest: URLRequest?
         StubURLProtocol.requestHandler = { request in
             recordedRequest = request
@@ -238,8 +238,8 @@ extension PWUsageAPITests {
         let request = try #require(recordedRequest)
         let url = try #require(request.url)
         let components = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
-        #expect(components.queryItems?.first(where: { $0.name == "siteId" })?.value
-            == "site/one & two")
+        #expect(components.percentEncodedPath == "/api/site/site%2Fone%20&%20two/bill-summary")
+        #expect(components.queryItems?.contains(where: { $0.name == "siteId" }) == false)
     }
 
     @Test("Planning context uses the authenticated PWUsage transport and typed contract")
@@ -266,10 +266,9 @@ extension PWUsageAPITests {
         #expect(context.slots[0].batteryNetChargeKw == -0.1)
         let request = try #require(recordedRequest)
         let url = try #require(request.url)
-        #expect(url.path == "/api/mobile/load-planning-context")
         let components = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
-        #expect(components.queryItems?.first(where: { $0.name == "siteId" })?.value
-            == "site/one & two")
+        #expect(components.percentEncodedPath == "/api/site/site%2Fone%20&%20two/load-planning-context")
+        #expect(components.queryItems == nil)
         #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
     }
 }

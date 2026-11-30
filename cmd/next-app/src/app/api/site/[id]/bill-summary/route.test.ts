@@ -39,6 +39,13 @@ type TariffFixture = Omit<Tariff, 'seasons'> & {
     seasons: (Omit<TariffSeason, 'schedules'> & { schedules: TariffSchedule[] })[];
 };
 
+function callBillSummary(siteId: string, query = '') {
+    const suffix = query ? `?${query}` : '';
+    return GET(new Request(`https://example.test/api/site/${siteId}/bill-summary${suffix}`), {
+        params: Promise.resolve({ id: siteId }),
+    });
+}
+
 function tariff(name = 'Seasonal utility'): TariffFixture {
     return {
         id: 1, site_id: 'site-a', name, updated: new Date('2026-01-01'),
@@ -62,13 +69,12 @@ function tariff(name = 'Seasonal utility'): TariffFixture {
     };
 }
 
-const conditionalURL = 'https://example.test/api/mobile/bill-summary?siteId=site-a&outlook=1&knownRevision=';
 const billConfiguration = {
     name: 'Home', timezone: 'America/Los_Angeles', billing_start_day: 15, currency: 'EUR', tariff_ids: [],
 };
 const stableHistory = { revision: 'archive-v1', latest: new Date('2026-09-19T01:55:00Z'), hasFutureSamples: false };
 
-describe('mobile bill summary route', () => {
+describe('GET /api/site/[id]/bill-summary', () => {
     afterEach(() => {
         vi.useRealTimers();
     });
@@ -93,12 +99,12 @@ describe('mobile bill summary route', () => {
     it('revalidates an unchanged bill without reading history detail or calculating the bill', async () => {
         vi.setSystemTime(new Date('2026-09-19T02:00:00Z'));
         outlookMock.mockResolvedValue({ usage: [], outlook: null });
-        const first = await GET(new Request(conditionalURL));
+        const first = await callBillSummary('site-a', 'outlook=1&knownRevision=');
         expect(first.status).toBe(200);
         const { revision } = await first.json();
         expect(revision).toMatch(/^[a-f0-9]{64}$/);
 
-        const unchanged = await GET(new Request(conditionalURL + revision));
+        const unchanged = await callBillSummary('site-a', `outlook=1&knownRevision=${revision}`);
 
         expect(unchanged.status).toBe(304);
         expect(await unchanged.text()).toBe('');
@@ -114,10 +120,10 @@ describe('mobile bill summary route', () => {
         const weather = vi.spyOn(OpenMeteoClient.prototype, 'forecast').mockRejectedValue(new Error('Unexpected provider call'));
         try {
             outlookMock.mockResolvedValue({ usage: [], outlook: null });
-            const response = await GET(new Request(conditionalURL));
+            const response = await callBillSummary('site-a', 'outlook=1&knownRevision=');
             expect(response.status).toBe(200);
             const { revision } = await response.json();
-            expect((await GET(new Request(conditionalURL + revision))).status).toBe(304);
+            expect((await callBillSummary('site-a', `outlook=1&knownRevision=${revision}`)).status).toBe(304);
             expect(demand).not.toHaveBeenCalled();
             expect(budget).not.toHaveBeenCalled();
             expect(weather).not.toHaveBeenCalled();
@@ -131,15 +137,15 @@ describe('mobile bill summary route', () => {
     it('recalculates after a same-timestamp correction or configuration change', async () => {
         vi.setSystemTime(new Date('2026-09-19T02:00:00Z'));
         outlookMock.mockResolvedValue({ usage: [], outlook: null });
-        const first = await GET(new Request(conditionalURL));
+        const first = await callBillSummary('site-a', 'outlook=1&knownRevision=');
         const { revision } = await first.json();
         historyRevision.mockResolvedValue({ ...stableHistory, revision: 'archive-corrected' });
-        const corrected = await GET(new Request(conditionalURL + revision));
+        const corrected = await callBillSummary('site-a', `outlook=1&knownRevision=${revision}`);
         expect(corrected.status).toBe(200);
         const correctedBody = await corrected.json();
         expect(correctedBody.revision).not.toBe(revision);
         configQuery.mockResolvedValue({ rows: [{ ...billConfiguration, currency: 'USD' }] });
-        const repriced = await GET(new Request(conditionalURL + correctedBody.revision));
+        const repriced = await callBillSummary('site-a', `outlook=1&knownRevision=${correctedBody.revision}`);
         expect(repriced.status).toBe(200);
         expect(await repriced.json()).toMatchObject({ currentBill: { currency: 'USD' } });
         expect(outlookMock).toHaveBeenCalledTimes(3);
@@ -150,7 +156,7 @@ describe('mobile bill summary route', () => {
         outlookMock.mockResolvedValue({ usage: [], outlook: null });
         historyRevision.mockResolvedValueOnce(stableHistory)
             .mockResolvedValueOnce({ ...stableHistory, revision: 'archive-corrected' });
-        const response = await GET(new Request(conditionalURL));
+        const response = await callBillSummary('site-a', 'outlook=1&knownRevision=');
         expect(response.status).toBe(200);
         expect(await response.json()).not.toHaveProperty('revision');
     });
@@ -160,7 +166,7 @@ describe('mobile bill summary route', () => {
         outlookMock.mockResolvedValue({ usage: [], outlook: null });
         historyRevision.mockReset();
         historyRevision.mockResolvedValueOnce(stableHistory).mockRejectedValue(new Error('pooler timeout'));
-        const response = await GET(new Request(conditionalURL));
+        const response = await callBillSummary('site-a', 'outlook=1&knownRevision=');
         expect(response.status).toBe(200);
         expect((await response.json()).revision).toBeUndefined();
     });
@@ -168,13 +174,13 @@ describe('mobile bill summary route', () => {
     it('refreshes cached site settings when another instance changed them', async () => {
         vi.setSystemTime(new Date('2026-09-19T02:00:00Z'));
         outlookMock.mockResolvedValue({ usage: [], outlook: null });
-        const first = await GET(new Request(conditionalURL));
+        const first = await callBillSummary('site-a', 'outlook=1&knownRevision=');
         const { revision } = await first.json();
         const edited = { ...billConfiguration, name: 'New site name', billing_start_day: 16 };
         configQuery.mockResolvedValue({ rows: [edited] });
         siteMock.mockResolvedValueOnce({ ...billConfiguration, id: 'site-a', tariffs: [] })
             .mockResolvedValueOnce({ ...edited, id: 'site-a', tariffs: [] });
-        const response = await GET(new Request(conditionalURL + revision));
+        const response = await callBillSummary('site-a', `outlook=1&knownRevision=${revision}`);
         expect(response.status).toBe(200);
         expect(await response.json()).toMatchObject({ site: { name: 'New site name' } });
         expect(invalidateSite).toHaveBeenCalledWith('site-a');
@@ -183,13 +189,13 @@ describe('mobile bill summary route', () => {
     it('keeps the bill valid across minutes and refreshes timing when the site hour changes', async () => {
         vi.setSystemTime(new Date('2026-09-19T02:00:45Z'));
         outlookMock.mockResolvedValue({ usage: [], outlook: null });
-        const first = await GET(new Request(conditionalURL));
+        const first = await callBillSummary('site-a', 'outlook=1&knownRevision=');
         const { revision } = await first.json();
         vi.setSystemTime(new Date('2026-09-19T02:01:00Z'));
-        const unchanged = await GET(new Request(conditionalURL + revision));
+        const unchanged = await callBillSummary('site-a', `outlook=1&knownRevision=${revision}`);
         expect(unchanged.status).toBe(304);
         vi.setSystemTime(new Date('2026-09-19T03:00:00Z'));
-        const response = await GET(new Request(conditionalURL + revision));
+        const response = await callBillSummary('site-a', `outlook=1&knownRevision=${revision}`);
         expect(response.status).toBe(200);
         expect(await response.json()).toMatchObject({ sources: { calculatedAt: '2026-09-19T03:00:00.000Z' } });
     });
@@ -201,16 +207,16 @@ describe('mobile bill summary route', () => {
         configQuery.mockResolvedValue({ rows: [{ ...billConfiguration, tariff_ids: [minuteSchedule.id] }] });
         siteMock.mockResolvedValue({ ...billConfiguration, id: 'site-a', tariffs: [minuteSchedule] });
         outlookMock.mockResolvedValue({ usage: [], outlook: null });
-        const first = await GET(new Request(conditionalURL));
+        const first = await callBillSummary('site-a', 'outlook=1&knownRevision=');
         const { revision } = await first.json();
         vi.setSystemTime(new Date('2026-09-19T02:01:00Z'));
-        const response = await GET(new Request(conditionalURL + revision));
+        const response = await callBillSummary('site-a', `outlook=1&knownRevision=${revision}`);
         expect(response.status).toBe(200);
     });
 
     it('uses the canonical billing-cycle aggregator and returns only a compact summary', async () => {
         vi.setSystemTime(new Date('2026-09-19T02:00:00Z'));
-        const response = await GET(new Request('https://example.test/api/mobile/bill-summary?siteId=site-a'));
+        const response = await callBillSummary('site-a');
         const body = await response.json();
         const start = getCurrentCycleStart(15, new Date('2026-09-19T02:00:00Z'), 'America/Los_Angeles');
         const end = getNextCycleStart(15, start, 'America/Los_Angeles');
@@ -239,7 +245,7 @@ describe('mobile bill summary route', () => {
         const { usage } = calculate([-27.471, 18.243], [0.3, 0.31], [0.04, 0.04], { versions: true });
         usageMock.mockResolvedValue(usage);
 
-        const response = await GET(new Request('https://example.test/api/mobile/bill-summary?siteId=site-a'));
+        const response = await callBillSummary('site-a');
         const body = await response.json();
 
         expect(response.status).toBe(200);
@@ -259,7 +265,7 @@ describe('mobile bill summary route', () => {
             { cost: 3, gridUsage: 10000, tariff: { name: 'New utility' }, touName: 'On-Peak' },
         ]);
 
-        const response = await GET(new Request('https://example.test/api/mobile/bill-summary?siteId=site-a'));
+        const response = await callBillSummary('site-a');
         const body = await response.json();
 
         expect(body.currentBill.periods).toEqual([
@@ -272,7 +278,7 @@ describe('mobile bill summary route', () => {
     it('does not read site or billing data for an unauthorized site', async () => {
         verifyAccessMock.mockResolvedValue(false);
 
-        const response = await GET(new Request('https://example.test/api/mobile/bill-summary?siteId=site-b&outlook=1&knownRevision=any'));
+        const response = await callBillSummary('site-b', 'outlook=1&knownRevision=any');
 
         expect(response.status).toBe(401);
         expect(siteMock).not.toHaveBeenCalled();
@@ -284,7 +290,7 @@ describe('mobile bill summary route', () => {
     it('leaves the estimate unknown when the billing aggregation has no rows', async () => {
         usageMock.mockResolvedValue([]);
 
-        const response = await GET(new Request('https://example.test/api/mobile/bill-summary?siteId=site-a'));
+        const response = await callBillSummary('site-a');
         const body = await response.json();
 
         expect(body.currentBill.estimatedCost).toBeNull();
@@ -301,7 +307,7 @@ describe('mobile bill summary route', () => {
             { start: new Date('2026-09-18T23:00:00Z'), cost: 2.4, gridUsage: 6000, homeUsage: 0, solarProduction: 0, batteryChange: 0, tariff: tariff(), touName: 'Peak', buyRate: 0.4, sellRate: 0.05 },
         ]);
 
-        const response = await GET(new Request('https://example.test/api/mobile/bill-summary?siteId=site-a'));
+        const response = await callBillSummary('site-a');
         const body = await response.json();
 
         expect(response.status).toBe(200);
@@ -349,7 +355,7 @@ describe('mobile bill summary route', () => {
         ]);
 
         const startedAt = performance.now();
-        const body = await (await GET(new Request('https://example.test/api/mobile/bill-summary?siteId=site-a'))).json();
+        const body = await (await callBillSummary('site-a')).json();
         const elapsedMs = performance.now() - startedAt;
 
         expect(body.currentBill.cycleEnd).toBe('2026-10-09T07:00:00.000Z');
@@ -371,7 +377,7 @@ describe('mobile bill summary route', () => {
             { start: new Date('2026-09-18T23:00:00Z'), cost: 2.4, gridUsage: 6000, homeUsage: 0, solarProduction: 0, batteryChange: 0, tariff: tariff(), touName: 'Peak', buyRate: 0.4, sellRate: 0.05 },
         ]);
 
-        const body = await (await GET(new Request('https://example.test/api/mobile/bill-summary?siteId=site-a'))).json();
+        const body = await (await callBillSummary('site-a')).json();
 
         expect(body.currentBill.cycleEnd).toBe('2026-09-22T07:00:00.000Z');
         expect(body.loadTiming.tariffTimeline.at(-1)?.end).toBe('2026-09-26T02:00:00.000Z');
@@ -390,7 +396,7 @@ describe('mobile bill summary route', () => {
         // 45 minutes old: inside the app's 60-minute forecast-free window.
         latestMock.mockResolvedValue(new Date('2026-09-19T01:15:00Z'));
 
-        const body = await (await GET(new Request('https://example.test/api/mobile/bill-summary?siteId=site-a'))).json();
+        const body = await (await callBillSummary('site-a')).json();
 
         expect(body.loadTiming.tariffTimeline[0].start).toBe('2026-09-19T01:15:00.000Z');
         vi.useRealTimers();
@@ -408,7 +414,7 @@ describe('mobile bill summary route', () => {
         // A site that stopped reporting eight months ago.
         latestMock.mockResolvedValue(new Date('2026-01-19T02:00:00Z'));
 
-        const response = await GET(new Request('https://example.test/api/mobile/bill-summary?siteId=site-a'));
+        const response = await callBillSummary('site-a');
         const body = await response.json();
 
         expect(response.status).toBe(200);
@@ -423,7 +429,7 @@ describe('mobile bill summary route', () => {
     it('provides explicit unavailable pricing when no tariff or cycle data exists', async () => {
         usageMock.mockResolvedValue([]);
 
-        const response = await GET(new Request('https://example.test/api/mobile/bill-summary?siteId=site-a'));
+        const response = await callBillSummary('site-a');
         const body = await response.json();
 
         expect(body.loadTiming).toBeNull();
@@ -435,7 +441,7 @@ describe('mobile bill summary route', () => {
             { start: new Date('2026-09-18T23:00:00Z'), cost: 1, gridUsage: 1000, homeUsage: 0, solarProduction: 0, batteryChange: 0, tariff: tariff(), touName: 'Peak', buyRate: 0.4, sellRate: 0.05 },
         ]);
 
-        const response = await GET(new Request('https://example.test/api/mobile/bill-summary?siteId=site-a'));
+        const response = await callBillSummary('site-a');
         const body = await response.json();
 
         expect(body.loadTiming).toBeNull();
@@ -452,7 +458,7 @@ describe('mobile bill summary route', () => {
         });
         usageMock.mockResolvedValue([]);
 
-        const response = await GET(new Request('https://example.test/api/mobile/bill-summary?siteId=site-a'));
+        const response = await callBillSummary('site-a');
         const body = await response.json();
 
         expect(body.loadTiming.hasCycleData).toBe(false);
@@ -479,7 +485,7 @@ describe('mobile bill summary route', () => {
         ]);
         vi.setSystemTime(new Date('2026-09-19T02:00:00Z'));
 
-        const response = await GET(new Request('https://example.test/api/mobile/bill-summary?siteId=site-a'));
+        const response = await callBillSummary('site-a');
         const body = await response.json();
 
         expect(body.loadTiming.periods).toEqual(expect.arrayContaining([
@@ -507,7 +513,7 @@ describe('mobile bill summary route', () => {
         ]);
         vi.setSystemTime(new Date('2026-09-19T02:00:00Z'));
 
-        const response = await GET(new Request('https://example.test/api/mobile/bill-summary?siteId=site-a'));
+        const response = await callBillSummary('site-a');
         const body = await response.json();
 
         expect(body.loadTiming).toBeNull();
@@ -529,7 +535,7 @@ describe('mobile bill summary route', () => {
         ]);
         vi.setSystemTime(new Date('2026-09-19T02:00:00Z'));
 
-        const response = await GET(new Request('https://example.test/api/mobile/bill-summary?siteId=site-a'));
+        const response = await callBillSummary('site-a');
         const body = await response.json();
 
         expect(body.loadTiming).toBeNull();
@@ -553,7 +559,7 @@ describe('mobile bill summary route', () => {
         ]);
         vi.setSystemTime(new Date('2026-09-19T02:00:00Z'));
 
-        const response = await GET(new Request('https://example.test/api/mobile/bill-summary?siteId=site-a'));
+        const response = await callBillSummary('site-a');
         const body = await response.json();
 
         expect(body.loadTiming).not.toBeNull();
@@ -566,7 +572,7 @@ describe('mobile bill summary route', () => {
     it('does not include detail data for an unauthorized site', async () => {
         verifyAccessMock.mockResolvedValue(false);
 
-        const response = await GET(new Request('https://example.test/api/mobile/bill-summary?siteId=site-a'));
+        const response = await callBillSummary('site-a');
         const body = await response.json();
 
         expect(response.status).toBe(401);
@@ -575,18 +581,19 @@ describe('mobile bill summary route', () => {
     });
 });
 
-it('returns missing pricing without a numeric bill or load timing when attribution is incomplete',async()=>{
-    const {IncompleteTariffAttributionError}=await import('@/lib/billing-availability');
+it('returns missing pricing without a numeric bill or load timing when attribution is incomplete', async () => {
+    const { IncompleteTariffAttributionError } = await import('@/lib/billing-availability');
     verifyAccessMock.mockResolvedValue(true);
-    siteMock.mockResolvedValue({id:'site-a',name:'Home',timezone:'UTC',billing_start_day:1,tariffs:[]});
-    currencyMock.mockResolvedValue('USD');latestMock.mockResolvedValue(new Date());
+    siteMock.mockResolvedValue({ id: 'site-a', name: 'Home', timezone: 'UTC', billing_start_day: 1, tariffs: [] });
+    currencyMock.mockResolvedValue('USD');
+    latestMock.mockResolvedValue(new Date());
     usageMock.mockRejectedValueOnce(new IncompleteTariffAttributionError());
-    const response=await GET(new Request('https://example.test/api/mobile/bill-summary?siteId=site-a'));
+    const response = await callBillSummary('site-a');
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({currentBill:{status:'incomplete-attribution',estimatedCost:null,periods:[]},loadTiming:null});
+    expect(await response.json()).toMatchObject({ currentBill: { status: 'incomplete-attribution', estimatedCost: null, periods: [] }, loadTiming: null });
 });
 
- it('serves opt-in outlook from the same bounded read as the bill', async () => {
+it('serves opt-in outlook from the same bounded read as the bill', async () => {
     verifyAccessMock.mockResolvedValue(true);
     siteMock.mockResolvedValue({ id: 'site-a', name: 'Home', timezone: 'UTC', billing_start_day: 1, tariffs: [tariff()] });
     currencyMock.mockResolvedValue('USD');
@@ -596,16 +603,16 @@ it('returns missing pricing without a numeric bill or load timing when attributi
         points: [], observedThrough: new Date().toISOString(), complete: true,
     } });
     usageMock.mockClear();
-    const response = await GET(new Request('https://example.test/api/mobile/bill-summary?siteId=site-a&outlook=1'));
+    const response = await callBillSummary('site-a', 'outlook=1');
     const body = await response.json();
     expect(response.status).toBe(200);
     expect(body.currentBill.estimatedCost).toBeCloseTo(-0.36912);
     expect(body.outlook.complete).toBe(true);
     expect(body.outlook.tariffTimeline[0].tariffName).toBe('Seasonal utility');
     expect(usageMock).not.toHaveBeenCalled();
- });
+});
 
- it('attaches tariffReattribution when active and invalidates knownRevision across transitions', async () => {
+it('attaches tariffReattribution when active and invalidates knownRevision across transitions', async () => {
     vi.useFakeTimers();
     try {
         verifyAccessMock.mockResolvedValue(true);
@@ -629,22 +636,22 @@ it('returns missing pricing without a numeric bill or load timing when attributi
             updatedAt: '2026-06-15T11:59:00Z',
         };
         reattributionMock.mockResolvedValue(job);
-        const first = await GET(new Request('https://example.test/api/mobile/bill-summary?siteId=site-a&outlook=1&knownRevision=stale'));
+        const first = await callBillSummary('site-a', 'outlook=1&knownRevision=stale');
         expect(first.status).toBe(200);
         const firstBody = await first.json();
         expect(firstBody.tariffReattribution).toEqual(job);
         expect(firstBody.revision).toBeTruthy();
 
         reattributionMock.mockResolvedValue({ ...job, processedDays: 50 });
-        const afterProgress = await GET(new Request(`https://example.test/api/mobile/bill-summary?siteId=site-a&outlook=1&knownRevision=${firstBody.revision}`));
+        const afterProgress = await callBillSummary('site-a', `outlook=1&knownRevision=${firstBody.revision}`);
         expect(afterProgress.status).toBe(200);
         expect((await afterProgress.json()).tariffReattribution.processedDays).toBe(50);
 
         reattributionMock.mockResolvedValue(null);
-        const afterDone = await GET(new Request(`https://example.test/api/mobile/bill-summary?siteId=site-a&outlook=1&knownRevision=${firstBody.revision}`));
+        const afterDone = await callBillSummary('site-a', `outlook=1&knownRevision=${firstBody.revision}`);
         expect(afterDone.status).toBe(200);
         expect((await afterDone.json()).tariffReattribution).toBeUndefined();
     } finally {
         vi.useRealTimers();
     }
- });
+});

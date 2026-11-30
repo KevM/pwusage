@@ -100,7 +100,7 @@ describe('mobile session lifecycle', () => {
 
     state.siteIds = ['site-new'];
     vi.setSystemTime(new Date('2026-01-07T00:05:00.000Z'));
-    const renewedResponse = await proxy(new NextRequest('https://pwusage.test/api/site-live-data', {
+    const renewedResponse = await proxy(new NextRequest('https://pwusage.test/api/site/site-1/live', {
       headers: { cookie: `site_auth=${state.cookie}` },
     }));
     const renewedCookie = renewedResponse.cookies.get('site_auth')?.value;
@@ -145,7 +145,7 @@ describe('mobile session lifecycle', () => {
 
     // The proxy must not renew the revoked cookie: no set-cookie at all.
     vi.setSystemTime(new Date('2026-01-07T00:05:00.000Z'));
-    const renewedResponse = await proxy(new NextRequest('https://pwusage.test/api/site-live-data', {
+    const renewedResponse = await proxy(new NextRequest('https://pwusage.test/api/site/site-1/live', {
       headers: { cookie: `site_auth=${state.cookie}` },
     }));
     expect(renewedResponse.cookies.get('site_auth')).toBeUndefined();

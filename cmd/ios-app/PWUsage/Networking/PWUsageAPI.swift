@@ -65,7 +65,7 @@ final class PWUsageAPI: MobileAuthAPI, Sendable {
         if historyCheck { extra.append(URLQueryItem(name: "historyCheck", value: "1")) }
         let revision = cached?.site.id == siteID ? cached?.historyRevision : nil
         if let revision { extra.append(URLQueryItem(name: "knownHistoryRevision", value: revision)) }
-        let url = try makeURL(path: "/api/site-live-data", siteID: siteID, extra: extra)
+        let url = try makeSiteURL(siteID: siteID, suffix: "live", queryItems: extra)
         let (body, http) = try await send(URLRequest(url: url))
         if http.statusCode == 304, revision != nil, var cached {
             let header = http.value(forHTTPHeaderField: "X-PWUsage-History-Refresh")
@@ -85,7 +85,11 @@ final class PWUsageAPI: MobileAuthAPI, Sendable {
     }
 
     func fetchLivePower(siteID: String) async throws -> MobileLivePowerResponse {
-        let url = try makeURL(path: "/api/mobile/live-power", siteID: siteID)
+        let url = try makeSiteURL(
+            siteID: siteID,
+            suffix: "live",
+            queryItems: [URLQueryItem(name: "view", value: "power")]
+        )
         let data = try await request(url: url)
         do {
             return try MobileContractDecoder.make().decode(MobileLivePowerResponse.self, from: data)
@@ -103,7 +107,7 @@ final class PWUsageAPI: MobileAuthAPI, Sendable {
         let revision = cached?.site.id == siteID ? cached?.revision : nil
         let extra = [URLQueryItem(name: "outlook", value: "1"),
                      URLQueryItem(name: "knownRevision", value: revision ?? "")]
-        let url = try makeURL(path: "/api/mobile/bill-summary", siteID: siteID, extra: extra)
+        let url = try makeSiteURL(siteID: siteID, suffix: "bill-summary", queryItems: extra)
         let (body, http) = try await send(URLRequest(url: url))
         if http.statusCode == 304, revision != nil, let cached {
             return try cached.validating(siteID: siteID)
@@ -129,10 +133,10 @@ final class PWUsageAPI: MobileAuthAPI, Sendable {
 
     func setBillingDay(siteID: String, day: Int) async throws -> MobileBillingDay {
         guard MobileBillingDay.validDays.contains(day) else { throw PWUsageAPIError.invalidResponse }
-        var request = URLRequest(url: try makeURL(path: "/api/mobile/billing-day"))
+        var request = URLRequest(url: try makeSiteURL(siteID: siteID, suffix: "billing-day"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(BillingDayRequest(siteId: siteID, day: day))
+        request.httpBody = try JSONEncoder().encode(BillingDayRequest(billingDay: day))
         let data = try await perform(request)
         do {
             return try JSONDecoder().decode(MobileBillingDay.self, from: data)
@@ -172,21 +176,21 @@ final class PWUsageAPI: MobileAuthAPI, Sendable {
         _ = try await perform(request)
     }
 
-    func makeSiteURL(siteID: String, suffix: String) throws -> URL {
+    func makeSiteURL(siteID: String, suffix: String, queryItems: [URLQueryItem] = []) throws -> URL {
         let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/%?#"))
         guard !siteID.isEmpty, let encodedID = siteID.addingPercentEncoding(withAllowedCharacters: allowed),
               var components = URLComponents(url: origin, resolvingAgainstBaseURL: false) else {
             throw PWUsageAPIError.invalidResponse
         }
         components.percentEncodedPath = "/api/site/\(encodedID)/\(suffix)"
-        components.query = nil
+        components.queryItems = queryItems.isEmpty ? nil : queryItems
         components.fragment = nil
         guard let url = components.url else { throw PWUsageAPIError.invalidResponse }
         return url
     }
 
     func fetchLoadPlanningContext(siteID: String) async throws -> MobileLoadPlanningContextResponse {
-        let url = try makeURL(path: "/api/mobile/load-planning-context", siteID: siteID)
+        let url = try makeSiteURL(siteID: siteID, suffix: "load-planning-context")
         let data = try await request(url: url)
         do {
             return try MobileContractDecoder.make().decode(MobileLoadPlanningContextResponse.self, from: data)
@@ -357,7 +361,7 @@ final class PWUsageAPI: MobileAuthAPI, Sendable {
         return url
     }
 
-    private struct BillingDayRequest: Encodable { let siteId: String; let day: Int }
+    private struct BillingDayRequest: Encodable { let billingDay: Int }
     private struct FillRequest: Encodable { let from: String; let days: Int }
     private struct FillFailure: Decodable { let code: String?; let retryAt: Date?; let retryAfterSource: String? }
     private struct ErrorResponse: Decodable { let error: String?; let code: String? }

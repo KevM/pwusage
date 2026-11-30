@@ -69,7 +69,7 @@ export function isValidSiteId(siteId: string | null | undefined): siteId is stri
 }
 
 export async function fetchSiteLiveData(siteId: string, signal?: AbortSignal): Promise<SiteLiveData> {
-    const response = await fetch(`/api/site-live-data?siteId=${encodeURIComponent(siteId)}`, {
+    const response = await fetch(`/api/site/${encodeURIComponent(siteId)}/live`, {
         signal
     });
 
@@ -81,7 +81,7 @@ export async function fetchSiteLiveData(siteId: string, signal?: AbortSignal): P
 }
 
 export async function fetchSiteLiveCardData(siteId: string, signal?: AbortSignal): Promise<SiteLiveCardData> {
-    const response = await fetch(`/api/site-live-data?siteId=${encodeURIComponent(siteId)}&view=card`, { signal });
+    const response = await fetch(`/api/site/${encodeURIComponent(siteId)}/live?view=card`, { signal });
     if (!response.ok) {
         throw new SiteLiveDataFetchError(response.status, `Failed to fetch site live data (${response.status})`);
     }
@@ -92,7 +92,7 @@ export async function fetchMobileDashboardContract(
     siteId: string,
     signal?: AbortSignal
 ): Promise<MobileDashboardContract> {
-    const response = await fetch(`/api/site-live-data?siteId=${encodeURIComponent(siteId)}&view=mobile`, { signal });
+    const response = await fetch(`/api/site/${encodeURIComponent(siteId)}/live?view=mobile`, { signal });
     if (!response.ok) {
         throw new SiteLiveDataFetchError(response.status, `Failed to fetch mobile dashboard (${response.status})`);
     }
@@ -100,7 +100,7 @@ export async function fetchMobileDashboardContract(
 }
 
 export async function fetchMobileBillSummary(siteId: string, signal?: AbortSignal): Promise<MobileBillSummary> {
-    const response = await fetch(`/api/mobile/bill-summary?siteId=${encodeURIComponent(siteId)}`, { signal });
+    const response = await fetch(`/api/site/${encodeURIComponent(siteId)}/bill-summary`, { signal });
     if (!response.ok) {
         throw new SiteLiveDataFetchError(response.status, `Failed to fetch mobile bill summary (${response.status})`);
     }

@@ -19,9 +19,8 @@ extension PWUsageAPITests {
             requests += 1
             let url = try #require(request.url)
             let components = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
-            #expect(components.path == "/api/site-live-data")
-            #expect(components.queryItems?.contains(URLQueryItem(name: "siteId", value: "preview")) == true)
-            #expect(components.queryItems?.contains(URLQueryItem(name: "view", value: "mobile")) == true)
+            #expect(components.path == "/api/site/preview/live")
+            #expect(components.queryItems == [URLQueryItem(name: "view", value: "mobile")])
             let stamp = ISO8601DateFormatter().string(from: now)
             let day = TodayEnergySnapshot.localDate(now, timezone: "UTC")
             let body = """

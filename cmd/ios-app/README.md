@@ -112,7 +112,7 @@ Some features are only half-present in the app binary; the other half is a web r
 npx tsx scripts/check-mobile-routes-on-base.ts [baseRef]   # from the repository root
 ```
 
-This exits non-zero when a route the app calls is absent from the base ref. A 404 from `/api/mobile/load-planning-context` means the deployment predates that route, and the app reports it as an out-of-date server rather than as missing household data.
+This exits non-zero when a route the app calls is absent from the base ref. A 404 from `/api/site/[id]/load-planning-context` means the deployment predates that route, and the app reports it as an out-of-date server rather than as missing household data.
 
 ### Solar setup cache
 
@@ -152,7 +152,7 @@ This runs the same query and the same profile builder as the route and prints th
 
 ## Billing day
 
-A site's bill start day defaults to 1 on the server, so a stored 1 cannot say whether anyone chose it. `Site.billing_start_day_confirmed_at` records that a person did (web setup, web settings, or `POST /api/mobile/billing-day`), and `/api/sites` returns it as `billingDayConfirmed` beside `billingDay`. While the selected site is unconfirmed, `BillingDayPromptState` has the app show one sheet asking for the day: Confirm saves it, and Not now (or a swipe down) puts it off until the next launch. A day chosen on the web clears the prompt when the app comes forward. A server that predates the fields decodes as confirmed, and the demo never asks. Settings → Bill start day changes it later.
+A site's bill start day defaults to 1 on the server, so a stored 1 cannot say whether anyone chose it. `Site.billing_start_day_confirmed_at` records that a person did (web setup, web settings, or `POST /api/site/[id]/billing-day`), and `/api/sites` returns it as `billingDayConfirmed` beside `billingDay`. While the selected site is unconfirmed, `BillingDayPromptState` has the app show one sheet asking for the day: Confirm saves it, and Not now (or a swipe down) puts it off until the next launch. A day chosen on the web clears the prompt when the app comes forward. A server that predates the fields decodes as confirmed, and the demo never asks. Settings → Bill start day changes it later.
 
 ## Demo mode
 
@@ -221,14 +221,14 @@ charges and credits from the existing `getUsageByTOU` calculation, not gross ene
 flows or billing-cycle totals. Missing pricing shows “Cost unavailable”; older server
 responses and snapshots remain readable. Small and Medium layouts are unchanged.
 
-Deploy the additive `todayCost` field in `/api/site-live-data?view=mobile` to populate
+Deploy the additive `todayCost` field in `/api/site/[id]/live?view=mobile` to populate
 real costs. Mobile and widget refreshes use the existing authenticated mobile endpoint,
 including its server-side Tesla refresh throttling. Today energy is **net** for
 Grid/Battery, with the app's arrows and sign conventions.
 
 The app publishes the selected site's presentation totals, daily cost and timestamped
 SOC to an atomic, versioned JSON file in its App Group, protected until first unlock.
-Both widget timeline providers independently fetch `/api/site-live-data?view=mobile`
+Both widget timeline providers independently fetch `/api/site/[id]/live?view=mobile`
 for that selected site. The app and extension use Foundation's persistent App Group
 cookie store for `site_auth`; existing app-private sessions migrate once on launch.
 No Tesla tokens or battery commands are shared. Debug and Release use

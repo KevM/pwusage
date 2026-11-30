@@ -73,11 +73,15 @@ struct TodayEnergyWidgetRefresh: Sendable {
     }
 
     private func requestURL(for selection: TodayEnergySnapshot) -> URL? {
-        var components = URLComponents(url: origin, resolvingAgainstBaseURL: false)
-        components?.path = "/api/site-live-data"
-        components?.queryItems = [URLQueryItem(name: "siteId", value: selection.siteID),
-                                  URLQueryItem(name: "view", value: "mobile")]
-        return components?.url
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/%?#"))
+        guard !selection.siteID.isEmpty,
+              let encodedID = selection.siteID.addingPercentEncoding(withAllowedCharacters: allowed),
+              var components = URLComponents(url: origin, resolvingAgainstBaseURL: false) else {
+            return nil
+        }
+        components.percentEncodedPath = "/api/site/\(encodedID)/live"
+        components.queryItems = [URLQueryItem(name: "view", value: "mobile")]
+        return components.url
     }
 
     private func interpret(

@@ -18,7 +18,10 @@ function jsonError(error: string, status: number): NextResponse {
  * authenticated by the site_auth cookie, so browser cross-origin requests are
  * refused; native requests send no Origin header and pass.
  */
-export async function POST(request: NextRequest): Promise<NextResponse> {
+export async function POST(
+    request: NextRequest,
+    { params }: { params: Promise<{ id: string }> }
+): Promise<NextResponse> {
     return withRequestContext(async () => {
         const contentType = request.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
         if (contentType !== 'application/json') return jsonError('Content-Type must be application/json', 415);
@@ -39,7 +42,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
             return jsonError('Cross-origin requests are not allowed', 403);
         }
 
-        let body: { siteId?: unknown; day?: unknown };
+        const { id: siteId } = await params;
+        if (!siteId) return jsonError('Missing siteId', 400);
+
+        let body: { billingDay?: unknown };
         try {
             body = await request.json();
         } catch {
@@ -47,11 +53,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         }
         if (!body || typeof body !== 'object') return jsonError('Invalid JSON body', 400);
 
-        const siteId = typeof body.siteId === 'string' ? body.siteId : '';
-        if (!siteId) return jsonError('Missing siteId', 400);
         // A day sent as a string would make a client bug look like success; native clients send numbers.
-        const day = typeof body.day === 'number' ? parseBillingDay(body.day) : null;
-        if (day === null) return jsonError('Invalid day', 400);
+        const day = typeof body.billingDay === 'number' ? parseBillingDay(body.billingDay) : null;
+        if (day === null) return jsonError('Invalid billingDay', 400);
 
         if (!(await verifySiteAccess(siteId))) return jsonError('Unauthorized', 401);
 

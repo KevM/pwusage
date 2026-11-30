@@ -12,7 +12,6 @@ Spec: [docs/superpowers/specs/2026-11-29-day-records-route-design.md](docs/super
 
 - [ ] **Past days on iOS:** turn on the ‹ › arrows on the day screen (`Views/Day/DayEnergyView.swift`) and add a date picker. The arrows are built but hidden until then.
 - [ ] **Drop `"LoadTag"` table:** after PR 3 (web `/days` migration & NILM removal) deploys cleanly, create and apply a migration with `DROP TABLE IF EXISTS "LoadTag";`.
-- [ ] **Split `site-live-data` and the remaining `mobile/*` routes** into shared resources.
 
 ## iOS: server-synced Smart Shift Jobs follow-ups (2026-11-28)
 
