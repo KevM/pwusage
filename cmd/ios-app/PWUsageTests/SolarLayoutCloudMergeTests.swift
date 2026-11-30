@@ -5,22 +5,6 @@ import os
 import PWUsageCore
 import Testing
 
-private final class MockSolarLayoutSync: SolarLayoutSyncing, Sendable {
-    private let lock = OSAllocatedUnfairLock(initialState: [SolarForecastSiteScope]())
-
-    var changedScopes: [SolarForecastSiteScope] {
-        lock.withLock { $0 }
-    }
-
-    func recordChanged(_ scope: SolarForecastSiteScope, session: SolarCloudSession) async {
-        lock.withLock { $0.append(scope) }
-    }
-
-    func clear() {
-        lock.withLock { $0.removeAll() }
-    }
-}
-
 @Suite("Solar Layout Cloud Merge")
 struct SolarLayoutCloudMergeTests {
     private let locA = SolarHomeLocation(latitude: 37.77, longitude: -122.41, source: .device)
@@ -40,7 +24,7 @@ struct SolarLayoutCloudMergeTests {
             resultLocation: locA
         )
 
-        let record = SolarLayoutCloudRecordSerializer.makeRecord(from: original, scope: scope)
+        let record = SolarLayoutCloudRecordFixture.make(from: original, scope: scope)
         #expect(record.recordID.recordName == "acc-prod.site-123")
         #expect(record["accountScopeID"] as? String == "acc-prod")
         #expect(record["siteID"] as? String == "site-123")
@@ -71,7 +55,7 @@ struct SolarLayoutCloudMergeTests {
             resultLocation: locB
         )
 
-        let record = SolarLayoutCloudRecordSerializer.makeRecord(from: original, scope: scope)
+        let record = SolarLayoutCloudRecordFixture.make(from: original, scope: scope)
         #expect(record.encryptedValues["resultLatitude"] as? Double == 40.71)
         #expect(record.encryptedValues["resultLongitude"] as? Double == -74.00)
         #expect(record.encryptedValues["resultSource"] as? String == "device")
@@ -107,38 +91,6 @@ struct SolarLayoutCloudMergeTests {
             recordID: CKRecord.ID(recordName: "noDotInName", zoneID: zoneID)
         )
         #expect(SolarLayoutCloudRecordSerializer.parseRecord(invalid) == nil)
-    }
-
-    @Test("Store notifies sync on local write and avoids echo loop on remote apply")
-    @MainActor
-    func storeSyncWiringAndEchoLoopPrevention() async throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let store = SolarLayoutRecordStore(directory: folder)
-        let mockSync = MockSolarLayoutSync()
-        await store.bind(SolarCloudSession(accountScopeID: "test-acc"), to: mockSync)
-
-        let scope = SolarForecastSiteScope(accountScopeID: "test-acc", siteID: "test-site")
-        try await store.setLocation(locA, scope: scope)
-        try await eventually { mockSync.changedScopes == [scope] }
-
-        mockSync.clear()
-        let remote = SolarLayoutRecord(
-            location: locA,
-            locationSetAt: Date(timeIntervalSince1970: 500),
-            result: makeResult(.detected),
-            detectedAt: Date(timeIntervalSince1970: 500),
-            attemptedAt: Date(timeIntervalSince1970: 500),
-            detectorVersion: 1,
-            resultLocation: locA
-        )
-        let outcome = try await store.applyRemoteRecord(remote, scope: scope)
-        #expect(outcome.record.result?.status == .detected)
-        #expect(outcome.appliedScopes == [scope])
-
-        try await staysTrue { mockSync.changedScopes.isEmpty }
-        #expect(try await store.record(scope: scope)?.result?.status == .detected)
-
-        try await store.removeAll()
     }
 
     @Test("Store applies remote record to both source scope and active account scope if different")

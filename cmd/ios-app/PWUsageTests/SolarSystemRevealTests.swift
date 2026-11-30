@@ -3,16 +3,13 @@ import Foundation
 import PWUsageCore
 import Testing
 
-/// When a reveal is owed, and what the status, presentation and banner make of it.
+/// What the status, presentation and banner make of a reveal the server says is owed.
 @MainActor
 @Suite("Solar System reveal")
 struct SolarSystemRevealTests {
     private let scope = SolarForecastSiteScope(accountScopeID: "account", siteID: "site")
-    private let other = SolarForecastSiteScope(accountScopeID: "account", siteID: "other")
     private let home = SolarHomeLocation(latitude: 43.39, longitude: -87.87, source: .device)
     private let now = Date(timeIntervalSince1970: 1_793_642_400)
-    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-
     private func result(
         _ status: DetectedSolarLayout.Status = .detected, confidence: String = "medium"
     ) -> DetectedSolarLayout {
@@ -21,131 +18,6 @@ struct SolarSystemRevealTests {
         return DetectedSolarLayout(status: status, confidence: status == .detected ? confidence : nil,
                                    reasons: [], planes: status == .detected ? [plane] : [], acClipKw: nil,
                                    historyDays: 90, clearDays: 20, firstDay: nil, lastDay: nil)
-    }
-
-    private func store() async throws -> SolarLayoutRecordStore {
-        let store = SolarLayoutRecordStore(directory: folder)
-        try await store.setLocation(home, scope: scope)
-        return store
-    }
-
-    private func save(_ result: DetectedSolarLayout, to store: SolarLayoutRecordStore) async throws {
-        try await store.saveResult(result, scope: scope, for: home, at: now)
-    }
-
-    // MARK: - The store
-
-    @Test func theFirstUsableLayoutFoundOnThisPhoneOwesAReveal() async throws {
-        let store = try await store()
-        #expect(try await !store.isRevealOwed(scope: scope))
-        try await save(result(), to: store)
-        #expect(try await store.isRevealOwed(scope: scope))
-        #expect(try await !store.isRevealOwed(scope: other))
-    }
-
-    @Test func aResultWithoutAUsableLayoutOwesNothing() async throws {
-        let store = try await store()
-        try await save(result(.notEnoughHistory), to: store)
-        try await save(result(.detected, confidence: "low"), to: store)
-        #expect(try await !store.isRevealOwed(scope: scope))
-    }
-
-    @Test func improvingALayoutOwesNoSecondReveal() async throws {
-        let store = try await store()
-        try await save(result(), to: store)
-        try await store.acknowledgeReveal(scope: scope)
-        try await save(result(confidence: "high"), to: store)
-        #expect(try await !store.isRevealOwed(scope: scope))
-    }
-
-    @Test func aLayoutFromICloudNeverCelebrates() async throws {
-        let store = SolarLayoutRecordStore(directory: folder)
-        let restored = SolarLayoutRecord(
-            location: home, locationSetAt: now, result: result(confidence: "high"), detectedAt: now,
-            attemptedAt: now, detectorVersion: SolarLayoutDetector.version, resultLocation: home)
-        try await store.applyRemoteRecord(restored, scope: scope)
-        #expect(try await !store.isRevealOwed(scope: scope))
-        // And it stays the found layout when this phone improves on it.
-        try await save(result(confidence: "high"), to: store)
-        #expect(try await !store.isRevealOwed(scope: scope))
-    }
-
-    @Test func aMediumLayoutFromICloudImprovedHereOwesNothing() async throws {
-        let store = SolarLayoutRecordStore(directory: folder)
-        let restored = SolarLayoutRecord(
-            location: home, locationSetAt: now, result: result(), detectedAt: now,
-            attemptedAt: now, detectorVersion: SolarLayoutDetector.version, resultLocation: home)
-        try await store.applyRemoteRecord(restored, scope: scope)
-        try await save(result(confidence: "high"), to: store)
-        #expect(try await !store.isRevealOwed(scope: scope))
-    }
-
-    @Test func aNewDetectorVersionDoesNotCelebrateAnOldLayoutAgain() async throws {
-        let store = SolarLayoutRecordStore(directory: folder)
-        let older = SolarLayoutRecord(
-            location: home, locationSetAt: now, result: result(), detectedAt: now,
-            attemptedAt: now, detectorVersion: SolarLayoutDetector.version - 1, resultLocation: home)
-        try await store.applyRemoteRecord(older, scope: scope)
-        try await save(result(), to: store)
-        #expect(try await !store.isRevealOwed(scope: scope))
-    }
-
-    @Test func anOwedRevealSurvivesARelaunchUntilAcknowledged() async throws {
-        let store = try await store()
-        try await save(result(), to: store)
-        let relaunched = SolarLayoutRecordStore(directory: folder)
-        #expect(try await relaunched.isRevealOwed(scope: scope))
-        try await relaunched.acknowledgeReveal(scope: scope)
-        #expect(try await !SolarLayoutRecordStore(directory: folder).isRevealOwed(scope: scope))
-    }
-
-    @Test func signingOutForgetsAnOwedReveal() async throws {
-        let store = try await store()
-        try await save(result(), to: store)
-        try await store.removeAll()
-        #expect(try await !store.isRevealOwed(scope: scope))
-        #expect(try await !SolarLayoutRecordStore(directory: folder).isRevealOwed(scope: scope))
-    }
-
-    @Test func changingTheHomeLocationDropsTheOwedRevealAndAReFindCelebratesAgain() async throws {
-        let store = try await store()
-        try await save(result(), to: store)
-        let moved = SolarHomeLocation(latitude: 44.0, longitude: -88.0, source: .device)
-        try await store.setLocation(moved, scope: scope)
-        #expect(try await !store.isRevealOwed(scope: scope))
-        try await store.saveResult(result(), scope: scope, for: moved, at: now)
-        #expect(try await store.isRevealOwed(scope: scope))
-    }
-
-    @Test func aNewerHomeLocationFromICloudDropsTheOwedReveal() async throws {
-        let store = try await store()
-        try await save(result(), to: store)
-        let later = Date.now.addingTimeInterval(3600)
-        let moved = SolarHomeLocation(latitude: 44.0, longitude: -88.0, source: .device)
-        let remote = SolarLayoutRecord(
-            location: moved, locationSetAt: later, result: result(confidence: "high"), detectedAt: later,
-            attemptedAt: later, detectorVersion: SolarLayoutDetector.version, resultLocation: moved)
-        try await store.applyRemoteRecord(remote, scope: scope)
-        #expect(try await store.record(scope: scope)?.location == moved)
-        #expect(try await !store.isRevealOwed(scope: scope))
-    }
-
-    @Test func aNewerResultFromICloudForTheSameHomeKeepsTheOwedReveal() async throws {
-        let store = try await store()
-        try await save(result(), to: store)
-        let later = now.addingTimeInterval(3600)
-        let remote = SolarLayoutRecord(
-            location: home, locationSetAt: nil, result: result(confidence: "high"), detectedAt: later,
-            attemptedAt: later, detectorVersion: SolarLayoutDetector.version, resultLocation: home)
-        try await store.applyRemoteRecord(remote, scope: scope)
-        #expect(try await store.isRevealOwed(scope: scope))
-    }
-
-    @Test func aLaterResultWithoutALayoutDropsTheOwedReveal() async throws {
-        let store = try await store()
-        try await save(result(), to: store)
-        try await save(result(.notEnoughHistory), to: store)
-        #expect(try await !store.isRevealOwed(scope: scope))
     }
 
     // MARK: - Status and presentation
@@ -198,34 +70,4 @@ struct SolarSystemRevealTests {
         let presentation = SiteHistoryPresentation(status: loading, now: now)
         #expect(SolarSystemBannerModel(presentation: presentation, status: loading).mode == .loading)
     }
-
-    #if DEBUG
-        // MARK: - Debug: Ignore Existing Layout
-
-        @Test func ignoringHidesOnlyLayoutsFromBeforeItWasTurnedOn() throws {
-            let defaults = try #require(UserDefaults(suiteName: "SolarSystemReveal.\(UUID().uuidString)"))
-            #expect(!SiteHistoryDebugSettings.hidesResult(detectedAt: now, scope: scope, defaults: defaults))
-            SiteHistoryDebugSettings.setIgnoresLayout(true, scope: scope, at: now, defaults: defaults)
-            #expect(SiteHistoryDebugSettings.ignoresLayout(scope, defaults: defaults))
-            #expect(SiteHistoryDebugSettings.hidesResult(
-                detectedAt: now.addingTimeInterval(-1), scope: scope, defaults: defaults))
-            #expect(!SiteHistoryDebugSettings.hidesResult(
-                detectedAt: now.addingTimeInterval(1), scope: scope, defaults: defaults))
-            #expect(!SiteHistoryDebugSettings.hidesResult(
-                detectedAt: now.addingTimeInterval(-1), scope: other, defaults: defaults))
-            SiteHistoryDebugSettings.setIgnoresLayout(false, scope: scope, at: now, defaults: defaults)
-            #expect(!SiteHistoryDebugSettings.hidesResult(
-                detectedAt: now.addingTimeInterval(-1), scope: scope, defaults: defaults))
-        }
-
-        @Test func aDebugReplayOwesARevealForTheStoredLayoutOnly() async throws {
-            let store = try await store()
-            try await store.markRevealOwed(scope: scope)
-            #expect(try await !store.isRevealOwed(scope: scope))
-            try await save(result(), to: store)
-            try await store.acknowledgeReveal(scope: scope)
-            try await store.markRevealOwed(scope: scope)
-            #expect(try await store.isRevealOwed(scope: scope))
-        }
-    #endif
 }

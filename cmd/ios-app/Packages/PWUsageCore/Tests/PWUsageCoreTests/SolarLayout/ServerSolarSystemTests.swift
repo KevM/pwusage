@@ -52,6 +52,8 @@ struct ServerSolarSystemTests {
         #expect(onboarding.finishReason == nil)
         #expect(onboarding.waitReason == "tesla_limited")
         #expect(onboarding.nextAttemptAt == (try iso("2026-11-29T12:20:00.000Z")))
+        #expect(onboarding.oldestChecked == "2026-10-29")
+        #expect(onboarding.historyStart == "2023-11-28")
 
         let stored = try #require(system.storedHistory)
         #expect(stored.storedDays == 10)

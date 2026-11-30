@@ -5,15 +5,15 @@ import PWUsageCore
 enum SiteDeepHistoryPhase: Equatable {
     case idle, running, unavailable, finished
     case waiting(until: Date)
-    case paused(SiteHistoryOnboarding.PauseReason)
+    case paused(SiteDeepHistory.PauseReason)
 }
 
 /// What the Solar System screen and the tab accessory show of the deep-history walk, and the
-/// run behind it. The walk runs here in the foreground and from the shared background task
-/// (`runInBackground`) once it has started: by itself the first time the app opens a site (savings
-/// and payback need the history back to install), or from the user's Load. The user's Stop ends
-/// both until they continue. Leaving the foreground, sign-out and a change of site stop this run
-/// only, and a walk the user did not stop picks itself up again on the next activation.
+/// run behind it. The walk runs here, in the foreground only, once it has started: by itself the
+/// first time the app opens a site (savings and payback need the history back to install), or from
+/// the user's Load. The user's Stop ends it until they continue. Leaving the foreground, sign-out
+/// and a change of site stop this run only, and a walk the user did not stop picks itself up again
+/// on the next activation.
 @MainActor
 @Observable
 final class SiteDeepHistoryModel {
@@ -70,8 +70,7 @@ final class SiteDeepHistoryModel {
     }
 
     /// The app is in the foreground for `scope`: a site that never had a walk starts one, and a
-    /// walk that was not stopped or finished (one that was running when the app left, or that
-    /// progressed in the background) carries on by itself.
+    /// walk that was not stopped or finished (one that was running when the app left) carries on.
     func activate(scope next: SolarForecastSiteScope) async {
         await select(scope: next)
         guard run == nil else { return }
@@ -92,31 +91,17 @@ final class SiteDeepHistoryModel {
         })
     }
 
-    /// The user's Stop: no run, here or in the background, until they continue.
+    /// The user's Stop: no run until they continue.
     func stop() async {
         stopRun()
         if let scope { await deepHistory.markStopped(scope: scope) }
         await refresh(finishing: true)
     }
 
-    /// Leaving the foreground: this run ends, but the walk stays wanted for the background and for
-    /// the next activation.
+    /// Leaving the foreground: this run ends, but the walk stays wanted for the next activation.
     func suspend() async {
         stopRun()
         await refresh(finishing: true)
-    }
-
-    /// A background opportunity: nil unless the user started this site's walk and it is not stopped
-    /// or finished. Joins a walk already running.
-    func runInBackground(scope: SolarForecastSiteScope, maxSlices: Int) async -> SiteDeepHistory.Outcome? {
-        guard await deepHistory.isWanted(scope: scope) else { return nil }
-        let outcome = await deepHistory.run(scope: scope, maxSlices: maxSlices)
-        if self.scope == scope, run == nil { await refresh(finishing: true) }
-        return outcome
-    }
-
-    func nextOpportunity(scope: SolarForecastSiteScope) async -> Date? {
-        await deepHistory.nextOpportunity(scope: scope)
     }
 
     /// Sign-out or a lost session: no work and nothing to show.
@@ -128,7 +113,7 @@ final class SiteDeepHistoryModel {
 
     /// After the action a pause asked for succeeds: the account's paused walks can continue, even
     /// before a site is selected, and the selected one carries on now.
-    func resumePaused(accountScopeID: String, reason: SiteHistoryOnboarding.PauseReason) async {
+    func resumePaused(accountScopeID: String, reason: SiteDeepHistory.PauseReason) async {
         try? await store.resumePaused(accountScopeID: accountScopeID, reason: reason)
         guard let scope, scope.accountScopeID == accountScopeID, run == nil else { return }
         await refresh()

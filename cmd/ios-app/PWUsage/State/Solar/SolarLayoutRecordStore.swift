@@ -10,15 +10,13 @@ actor SolarLayoutRecordStore {
     private let activeAccountScopeProvider: @Sendable () -> String?
     private var cache: [SolarForecastSiteScope: SolarLayoutRecord] = [:]
     private var authority: WriteAuthority = .unrestricted
-    private var unsynced: [SolarForecastSiteScope: UUID]?
-    private var owedReveals: SolarLayoutOwedReveals
     private var onBindingChange: (@Sendable () async -> Void)?
 
     /// Who may write account layout records. Checked in the same actor turn as each
     /// write, with no suspension between the check and the synchronous disk commit.
     private enum WriteAuthority {
         /// No session has bound in this process yet: tests and launch-time writes that
-        /// precede activation. Their unsynced markers are recovered on activation.
+        /// precede activation.
         case unrestricted
         case session(SolarCloudSession, any SolarLayoutSyncing)
         /// Signed out, or cleanup failed: nothing writes until the next activation.
@@ -36,7 +34,6 @@ actor SolarLayoutRecordStore {
         self.activeAccountScopeProvider = activeAccountScopeProvider
         self.directory = directory ?? (fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? fileManager.temporaryDirectory).appendingPathComponent("SolarLayout", isDirectory: true)
-        owedReveals = SolarLayoutOwedReveals(fileManager: fileManager, recordDirectory: self.directory)
     }
 
     var hasEngine: Bool {
@@ -108,8 +105,7 @@ actor SolarLayoutRecordStore {
         }
         value.location = rounded
         value.locationSetAt = date
-        try commitLocal(value, scope: scope)
-        if value.result == nil { try? acknowledgeReveal(scope: scope) }
+        try save(value, scope: scope)
     }
 
     /// Stores the owner's entered layout, or clears it with nil. A clear keeps its date so it syncs.
@@ -118,7 +114,7 @@ actor SolarLayoutRecordStore {
         var value = try record(scope: scope) ?? SolarLayoutRecord()
         value.manualLayout = layout
         value.manualSetAt = date
-        try commitLocal(value, scope: scope)
+        try save(value, scope: scope)
     }
 
     @discardableResult
@@ -130,14 +126,12 @@ actor SolarLayoutRecordStore {
               solarLocationsShareCoordinates(value.location, Self.rounded(location)) else {
             return false
         }
-        let hadLayout = Self.showsLayout(value, scope: scope)
         value.result = result
         value.detectedAt = date
         value.attemptedAt = date
         value.detectorVersion = SolarLayoutDetector.version
         value.resultLocation = value.location
-        try commitLocal(value, scope: scope)
-        updateOwedReveal(hadLayout: hadLayout, record: value, scope: scope)
+        try save(value, scope: scope)
         return true
     }
 
@@ -157,18 +151,8 @@ actor SolarLayoutRecordStore {
         value.attemptedAt = date
         value.detectorVersion = SolarLayoutDetector.version
         value.resultLocation = value.location
-        try commitLocal(value, scope: scope)
-        try? acknowledgeReveal(scope: scope)
+        try save(value, scope: scope)
         return true
-    }
-
-    /// Whether the site already had a layout to show before a new result; Debug's Ignore Existing
-    /// Layout counts what it hides as none, so a search it reruns can celebrate.
-    private static func showsLayout(_ record: SolarLayoutRecord, scope: SolarForecastSiteScope) -> Bool {
-        #if DEBUG
-            if SiteHistoryDebugSettings.hidesResult(detectedAt: record.detectedAt, scope: scope) { return false }
-        #endif
-        return record.hasUsableResult
     }
 
     @discardableResult
@@ -201,10 +185,6 @@ actor SolarLayoutRecordStore {
         if merged != local {
             try save(merged, scope: scope)
         }
-        // What's owed is the layout found here. A new home location means iCloud's layout, if any, isn't it.
-        if !solarLocationsShareCoordinates(local?.location, merged.location) {
-            try? owedReveals.remove(scope)
-        }
         return merged
     }
 
@@ -230,107 +210,13 @@ actor SolarLayoutRecordStore {
         }
     }
 
-    /// The unsynced marker is written ahead of the record, so termination between the
-    /// two leaves at worst a redundant upload, never a saved record nobody uploads. Each
-    /// save gets a fresh marker generation, so acknowledging an earlier read of the
-    /// markers cannot clear a save that landed after it.
-    private func commitLocal(_ value: SolarLayoutRecord, scope: SolarForecastSiteScope) throws {
-        var markers = loadUnsynced()
-        markers[scope] = UUID()
-        try saveUnsynced(markers)
-        try save(value, scope: scope)
-        // Capture the session in the committing turn; delivery never reads the current one.
-        guard case .session(let session, let sync) = authority else { return }
-        Task { await sync.recordChanged(scope, session: session) }
-    }
-
-    func unsyncedMarkers(for session: SolarCloudSession) -> [SolarForecastSiteScope: UUID] {
-        guard isBound(to: session) else { return [:] }
-        return loadUnsynced().filter { $0.key.accountScopeID == session.accountScopeID }
-    }
-
-    func unsyncedScopes(for session: SolarCloudSession) -> Set<SolarForecastSiteScope> {
-        Set(unsyncedMarkers(for: session).keys)
-    }
-
-    /// Clears only markers whose generation is unchanged since they were read.
-    func acknowledge(_ markers: [SolarForecastSiteScope: UUID], for session: SolarCloudSession) {
-        guard isBound(to: session) else { return }
-        let remaining = loadUnsynced().filter { markers[$0.key] != $0.value }
-        try? saveUnsynced(remaining)
-    }
-
-    private func isBound(to session: SolarCloudSession) -> Bool {
-        guard case .session(let bound, _) = authority else { return false }
-        return bound === session && session.isValid
-    }
-
-    /// An unreadable marker file is treated as empty rather than blocking every local
-    /// write; the next save rewrites it.
-    private func loadUnsynced() -> [SolarForecastSiteScope: UUID] {
-        if let unsynced { return unsynced }
-        let loaded = (try? Data(contentsOf: unsyncedURL))
-            .flatMap { try? JSONDecoder().decode([SolarForecastSiteScope: UUID].self, from: $0) } ?? [:]
-        unsynced = loaded
-        return loaded
-    }
-
-    private func saveUnsynced(_ markers: [SolarForecastSiteScope: UUID]) throws {
-        try fileManager.createDirectory(at: unsyncedURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(markers).write(
-            to: unsyncedURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
-        )
-        unsynced = markers
-    }
-
-    /// Beside the record directory so record enumeration sees only records.
-    private var unsyncedURL: URL {
-        directory.deletingLastPathComponent().appendingPathComponent("\(directory.lastPathComponent)-unsynced.json")
-    }
-
-    // MARK: - Owed reveals
-
-    /// Whether this phone found the site's layout and nobody has seen the reveal yet. Kept beside
-    /// the records, never in one: iCloud must not carry it to another phone, and a layout iCloud
-    /// brings back was never found here.
-    func isRevealOwed(scope: SolarForecastSiteScope) throws -> Bool {
-        owedReveals.contains(scope)
-    }
-
-    func acknowledgeReveal(scope: SolarForecastSiteScope) throws {
-        try owedReveals.remove(scope)
-    }
-
-    #if DEBUG
-        /// Debug's Replay Reveal: owes one for the layout already stored, if there is one.
-        func markRevealOwed(scope: SolarForecastSiteScope) throws {
-            guard try record(scope: scope)?.hasUsableResult == true else { return }
-            try owedReveals.insert(scope)
-        }
-    #endif
-
-    /// After a local detection: a first usable layout owes a reveal, a result with no layout
-    /// cancels one, and improving a layout changes nothing. A lost marker only costs the
-    /// celebration, so it never fails the save.
-    private func updateOwedReveal(hadLayout: Bool, record: SolarLayoutRecord, scope: SolarForecastSiteScope) {
-        if !record.hasUsableResult {
-            try? owedReveals.remove(scope)
-        } else if !hadLayout {
-            try? owedReveals.insert(scope)
-        }
-    }
-
     func remove(scope: SolarForecastSiteScope) throws {
         cache.removeValue(forKey: scope)
-        try? acknowledgeReveal(scope: scope)
         try removeFile(fileURL(scope))
     }
 
     func removeAll() throws {
         cache.removeAll()
-        unsynced = [:]
-        try removeFile(unsyncedURL)
-        try owedReveals.removeAll()
         guard fileManager.fileExists(atPath: directory.path) else { return }
         try fileManager.removeItem(at: directory)
     }

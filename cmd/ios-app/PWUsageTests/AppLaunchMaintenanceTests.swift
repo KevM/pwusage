@@ -23,6 +23,33 @@ struct AppLaunchMaintenanceTests {
         #expect(defaults.object(forKey: LoadProfileStore.legacyStorageKey) == nil)
     }
 
+    @Test("The retired on-device onboarding and reveal files are removed, and the layout records stay")
+    func removesRetiredSolarFiles() throws {
+        let fileManager = FileManager.default
+        let support = fileManager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fileManager.removeItem(at: support) }
+        let onboarding = support.appendingPathComponent("SiteHistoryOnboarding", isDirectory: true)
+        let layout = support.appendingPathComponent("SolarLayout", isDirectory: true)
+        try fileManager.createDirectory(at: onboarding, withIntermediateDirectories: true)
+        try fileManager.createDirectory(at: layout, withIntermediateDirectories: true)
+        let retired = [
+            onboarding.appendingPathComponent("progress.json"),
+            onboarding.appendingPathComponent("day-ledger.json"),
+            support.appendingPathComponent("SolarLayout-reveals.json"),
+            support.appendingPathComponent("SolarLayout-unsynced.json")
+        ]
+        let kept = layout.appendingPathComponent("record.json")
+        for url in retired + [kept] { try Data("{}".utf8).write(to: url) }
+
+        AppLaunchMaintenance.removeRetiredSolarFiles(in: support, fileManager: fileManager)
+        // A second launch finds nothing to remove and does not fail.
+        AppLaunchMaintenance.removeRetiredSolarFiles(in: support, fileManager: fileManager)
+
+        #expect(!fileManager.fileExists(atPath: onboarding.path))
+        for url in retired { #expect(!fileManager.fileExists(atPath: url.path)) }
+        #expect(fileManager.fileExists(atPath: kept.path))
+    }
+
     @Test("First launch sweeps once and controls reload only when the build changes")
     func installationAndBuildMarkers() async throws {
         let suite = "AppLaunchMaintenanceTests.\(UUID().uuidString)"

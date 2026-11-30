@@ -8,82 +8,31 @@ struct SiteHistoryDebugActions {
     let scope: SolarForecastSiteScope
     /// Restarts the server's onboarding and forgets this site's on-device history.
     let reset: @MainActor () async -> Void
-    /// Rereads the status after a setting changes.
-    let refresh: @MainActor () async -> Void
     /// Plays the reveal again on this phone only; the server's flag is untouched.
     let replayReveal: @MainActor () async -> Void
-    /// Runs one background opportunity's work now, in the foreground, and schedules the next.
-    let runBackgroundPass: @MainActor () async -> Void
     /// Runs the solar health pass on the site's stored history and returns a summary.
     let runHealthPass: @MainActor () async -> String
 }
 
 #if DEBUG
-    /// Per-site Debug settings, kept in the standard defaults.
-    enum SiteHistoryDebugSettings {
-        /// Treat layouts from before this was turned on as absent, so onboarding runs the full
-        /// search and can show what it finds. The stored layout is untouched (clearing it would sync
-        /// the change through iCloud). The key holds when it was turned on.
-        static func ignoresLayoutKey(_ scope: SolarForecastSiteScope) -> String {
-            "debug.siteHistory.ignoresLayoutSince.\(scope.accountScopeID)|\(scope.siteID)"
-        }
-
-        static func ignoresLayout(_ scope: SolarForecastSiteScope, defaults: UserDefaults = .standard) -> Bool {
-            defaults.double(forKey: ignoresLayoutKey(scope)) > 0
-        }
-
-        static func setIgnoresLayout(
-            _ ignores: Bool, scope: SolarForecastSiteScope, at date: Date = .now,
-            defaults: UserDefaults = .standard
-        ) {
-            if ignores {
-                defaults.set(date.timeIntervalSince1970, forKey: ignoresLayoutKey(scope))
-            } else {
-                defaults.removeObject(forKey: ignoresLayoutKey(scope))
-            }
-        }
-
-        /// Whether a result detected at `detectedAt` predates the setting being turned on.
-        static func hidesResult(
-            detectedAt: Date?, scope: SolarForecastSiteScope, defaults: UserDefaults = .standard
-        ) -> Bool {
-            guard ignoresLayout(scope, defaults: defaults) else { return false }
-            let since = defaults.double(forKey: ignoresLayoutKey(scope))
-            return (detectedAt?.timeIntervalSince1970 ?? 0) < since
-        }
-    }
-
     extension PWUsageAppModel {
         /// The server restarts the selected site's onboarding ("Forget onboarding progress"), and its
         /// on-device solar history is forgotten; the server's history, the layout and other sites stay.
         func resetSiteHistoryOnDevice() async {
-            guard let historyOnboarding, let accountScopeID, let selectedSiteID else { return }
+            guard let siteHistory, let accountScopeID, let selectedSiteID else { return }
             let scope = SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: selectedSiteID)
-            // A rerun hides what the last run found too, so it searches from nothing again.
-            if SiteHistoryDebugSettings.ignoresLayout(scope) {
-                SiteHistoryDebugSettings.setIgnoresLayout(true, scope: scope)
-            }
             solarProgress.restart()
-            await historyOnboarding.forget(scope: scope)
+            await siteHistory.forget(scope: scope)
             try? await solarHistory.remove(scope: scope)
-            updateHistoryOnboarding()
+            updateSiteHistory()
         }
 
         var siteHistoryDebugActions: SiteHistoryDebugActions? {
-            guard let historyOnboarding, let accountScopeID, let selectedSiteID else { return nil }
+            guard siteHistory != nil, let accountScopeID, let selectedSiteID else { return nil }
             return SiteHistoryDebugActions(
                 scope: SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: selectedSiteID),
                 reset: { [weak self] in await self?.resetSiteHistoryOnDevice() },
-                refresh: { [weak self] in self?.updateSolarProgress() },
                 replayReveal: { [weak self] in self?.solarProgress.replayReveal() },
-                runBackgroundPass: { [weak self] in
-                    let scope = SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: selectedSiteID)
-                    // As iOS would: nothing runs in the foreground meanwhile.
-                    await historyOnboarding.deactivate()
-                    let next = await historyOnboarding.runInBackground(scope: scope)
-                    BackgroundSiteHistoryOnboarding.schedule(earliest: next)
-                    self?.updateHistoryOnboarding()
-                },
                 runHealthPass: { [weak self] in
                     guard let self else { return "Unavailable" }
                     let scope = SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: selectedSiteID)
@@ -95,7 +44,7 @@ struct SiteHistoryDebugActions {
         private func runSolarHealthPassDebug(scope: SolarForecastSiteScope) async -> String {
             let started = ProcessInfo.processInfo.systemUptime
             do {
-                guard let record = try await solarRunner?.records.record(scope: scope) else {
+                guard let record = try await solarSetup.record(scope: scope) else {
                     return "No layout record"
                 }
                 guard let result = try await SolarHealthPass.run(
@@ -117,44 +66,13 @@ struct SiteHistoryDebugActions {
     /// The Debug section at the foot of Site History.
     struct SiteHistoryDebugSection: View {
         let actions: SiteHistoryDebugActions
-        /// When Ignore Existing Layout was turned on, or 0. It no longer affects anything.
-        @AppStorage private var ignoredSince: Double
         @State private var isConfirmingReset = false
         @State private var isResetting = false
-        @State private var pendingBackground: Date?
-        @State private var isRunningBackgroundPass = false
         @State private var isRunningHealthPass = false
         @State private var healthPassSummary: String?
 
-        init(actions: SiteHistoryDebugActions) {
-            self.actions = actions
-            _ignoredSince = AppStorage(wrappedValue: 0, SiteHistoryDebugSettings.ignoresLayoutKey(actions.scope))
-        }
-
-        @ViewBuilder private var backgroundRows: some View {
-            LabeledContent("Background request") {
-                Text(pendingBackground.map { $0.formatted(date: .omitted, time: .standard) } ?? "None pending")
-            }
-            .task { pendingBackground = await BackgroundSiteHistoryOnboarding.pendingEarliest() }
-            Button("Run Background Pass Now") {
-                isRunningBackgroundPass = true
-                Task {
-                    await actions.runBackgroundPass()
-                    pendingBackground = await BackgroundSiteHistoryOnboarding.pendingEarliest()
-                    isRunningBackgroundPass = false
-                }
-            }
-            .disabled(isRunningBackgroundPass)
-        }
-
         var body: some View {
             Section {
-                Toggle("Ignore Existing Layout", isOn: Binding(
-                    get: { ignoredSince > 0 },
-                    set: { ignoredSince = $0 ? Date.now.timeIntervalSince1970 : 0 }
-                ))
-                .onChange(of: ignoredSince) { Task { await actions.refresh() } }
-                backgroundRows
                 Button(isRunningHealthPass ? "Running Health Pass…" : "Run Health Pass") {
                     isRunningHealthPass = true
                     Task {
@@ -188,8 +106,8 @@ struct SiteHistoryDebugActions {
             } header: {
                 Text("Debug")
             } footer: {
-                Text("Debug builds only. Ignoring the layout no longer changes anything: the server finds the "
-                    + "layout now. Replay Reveal plays the reveal here, or owes it to the banner if you leave first.")
+                Text("Debug builds only. Replay Reveal plays the reveal here, or owes it to the banner if you "
+                    + "leave first.")
             }
         }
     }

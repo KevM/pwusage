@@ -1,7 +1,7 @@
 import Foundation
 import PWUsageCore
 
-/// The automatic layout status: cached per account and site, and updated when detection completes.
+/// The automatic layout status: cached per account and site, and updated when the server's setup changes.
 enum SolarForecastSurface: Hashable { case smartShift, bill, settings }
 
 extension DashboardCoordinator {
@@ -11,7 +11,7 @@ extension DashboardCoordinator {
         guard operation == forecastGeneration, siteID == selectedSiteID else { return nil }
         activeSolarLayoutLookups += 1
         defer { activeSolarLayoutLookups -= 1 }
-        guard let accountScopeID, let runner else {
+        guard let accountScopeID, let historySync else {
             publishLayoutStatus(.disabled, siteID: siteID, operation: operation)
             return .disabled
         }
@@ -32,7 +32,8 @@ extension DashboardCoordinator {
         let needsSync = eligibility.needsSync(record: record)
         var syncResult: SolarHistorySyncResult?
         if needsSync {
-            let step = await executeLookupSync(scope: scope, runner: runner, siteID: siteID, operation: operation)
+            let step = await executeLookupSync(
+                scope: scope, historySync: historySync, siteID: siteID, operation: operation)
             if step.shouldExit { return step.response }
             syncResult = step.result
         }
@@ -83,9 +84,9 @@ extension DashboardCoordinator {
     }
 
     private func executeLookupSync(
-        scope: SolarForecastSiteScope, runner: SolarLayoutDetectionRunner, siteID: String, operation: Int
+        scope: SolarForecastSiteScope, historySync: SolarHistorySync, siteID: String, operation: Int
     ) async -> LookupSyncOutcome {
-        let result = await runner.syncHistory(scope: scope)
+        let result = await historySync.sync(scope: scope)
         guard operation == forecastGeneration, siteID == selectedSiteID else {
             return LookupSyncOutcome(shouldExit: true, response: nil, result: nil)
         }
@@ -119,8 +120,8 @@ extension DashboardCoordinator {
             ?? .enabled(location: nil, layout: nil, reason: .needsLocation)
     }
 
-    /// The layout record for `scope` changed (a server body arrived, or on-device detection saved):
-    /// look the layout up again so the forecast follows it.
+    /// The layout record for `scope` changed (a new server body arrived, or iCloud brought the phone's
+    /// own record before its upload was confirmed): look the layout up again so the forecast follows it.
     func solarSetupChanged(scope: SolarForecastSiteScope) {
         guard scope == solarScope, canRequestAccountData, historyEnabled else { return }
         invalidateSolarLayout()
@@ -130,9 +131,8 @@ extension DashboardCoordinator {
         }
     }
 
-    func configureRunner() {
-        runner?.onRecordChanged = { [weak self] scope in self?.solarSetupChanged(scope: scope) }
-        runner?.onHistoryDisabled = { [weak self] scope in
+    func configureHistorySync() {
+        historySync?.onHistoryDisabled = { [weak self] scope in
             guard let self, scope == solarScope else { return }
             let needsReload = !isPerformingSolarLayoutLookup
                 && solarLayoutStatus != nil

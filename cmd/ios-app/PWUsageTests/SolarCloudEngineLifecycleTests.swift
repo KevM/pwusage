@@ -162,7 +162,7 @@ struct SolarCloudEngineLifecycleTests {
         #expect(engine.delegate != nil)
     }
 
-    @Test("Fetching after an iCloud sign-in leaves the delegate callback, and nothing is sent")
+    @Test("Fetching after an iCloud sign-in leaves the delegate callback")
     func engineCallsLeaveTheDelegateCallback() async throws {
         let transport = FakeSolarCloudTransport()
         let harness = try SolarCloudLifecycleHarness(transport: transport.transport)
@@ -174,7 +174,6 @@ struct SolarCloudEngineLifecycleTests {
 
         await FakeEngineCallback.$isActive.withValue(true) {
             await harness.sync.handleAccountChange(.signIn(currentUser: CKRecord.ID(recordName: "user")), token: token)
-            await harness.sync.recordChanged(scope, session: session)
         }
 
         try await eventually { engine.counts.fetches == 2 }

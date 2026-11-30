@@ -11,41 +11,39 @@ struct SiteDeepHistoryModelTests {
     private let now = Date(timeIntervalSince1970: 1_793_642_400)
 
     private func make(
-        _ environment: FakeOnboardingEnvironment, sleep: @escaping SiteDeepHistoryModel.Sleep = { _ in }
+        _ environment: FakeDeepHistoryEnvironment, sleep: @escaping SiteDeepHistoryModel.Sleep = { _ in }
     ) -> SiteDeepHistoryModel {
         let store = SiteDeepHistoryStore(directory: directory)
-        let deep = SiteDeepHistory(
-            environment: environment, store: store, onboarding: SiteHistoryOnboardingStore(directory: directory),
-            now: { now })
+        let deep = SiteDeepHistory(environment: environment, store: store, now: { now })
         return SiteDeepHistoryModel(deepHistory: deep, store: store, sleep: sleep, now: { now })
     }
 
     @Test func loadsToTheHistoryStartAndFinishes() async {
-        let environment = FakeOnboardingEnvironment()
-        environment.historyStart = "2026-10-20"
+        let environment = FakeDeepHistoryEnvironment()
+        environment.historyStart = "2025-10-20"
         let model = make(environment)
         await model.select(scope: scope)
         #expect(model.status.phase == .idle)
         model.start()
         #expect(model.status.phase == .running)
         await model.runTask?.value
-        #expect(model.status == .init(phase: .finished, loadedBack: "2026-10-20", daysLoaded: 13))
+        #expect(model.status == .init(phase: .finished, loadedBack: "2025-10-20", daysLoaded: 13))
     }
 
     /// Savings and payback need the history back to install, so a site that never had a walk
-    /// starts one by itself; a user's Stop is still respected (see the background tests).
+    /// starts one by itself; a user's Stop is still respected.
     @Test func activationStartsAWalkThatNeverRan() async {
-        let environment = FakeOnboardingEnvironment()
-        environment.historyStart = "2026-10-20"
+        let environment = FakeDeepHistoryEnvironment()
+        environment.historyStart = "2025-10-20"
         let model = make(environment)
         await model.activate(scope: scope)
         await model.runTask?.value
-        #expect(model.status == .init(phase: .finished, loadedBack: "2026-10-20", daysLoaded: 13))
+        #expect(model.status == .init(phase: .finished, loadedBack: "2025-10-20", daysLoaded: 13))
     }
 
     @Test func activationLeavesAStoppedOrFinishedWalkAlone() async throws {
-        let environment = FakeOnboardingEnvironment()
-        environment.historyStart = "2026-10-20"
+        let environment = FakeDeepHistoryEnvironment()
+        environment.historyStart = "2025-10-20"
         let model = make(environment)
         await model.activate(scope: scope)
         await model.runTask?.value
@@ -55,13 +53,12 @@ struct SiteDeepHistoryModelTests {
         #expect(model.runTask == nil)
         #expect(environment.requests.count == requests)
 
-        let stoppedEnvironment = FakeOnboardingEnvironment()
+        let stoppedEnvironment = FakeDeepHistoryEnvironment()
         stoppedEnvironment.fillDelay = .seconds(60)
         let stopped = SiteDeepHistoryModel(
             deepHistory: SiteDeepHistory(
                 environment: stoppedEnvironment,
                 store: SiteDeepHistoryStore(directory: directory.appendingPathComponent("stopped")),
-                onboarding: SiteHistoryOnboardingStore(directory: directory.appendingPathComponent("stopped")),
                 now: { now }),
             store: SiteDeepHistoryStore(directory: directory.appendingPathComponent("stopped")),
             sleep: { _ in }, now: { now })
@@ -75,8 +72,8 @@ struct SiteDeepHistoryModelTests {
 
     @Test func aTeslaWaitShowsAsWaitingAndStopLeavesTheCursor() async throws {
         let retryAt = now.addingTimeInterval(600)
-        let environment = FakeOnboardingEnvironment()
-        environment.historyStart = "2026-08-20"
+        let environment = FakeDeepHistoryEnvironment()
+        environment.historyStart = "2025-08-20"
         environment.answers = [
             .fill(.complete),
             .failure(MobileSolarHistoryFillError.rateLimited(retryAt: retryAt, isFallback: false))
@@ -87,13 +84,13 @@ struct SiteDeepHistoryModelTests {
         try await eventually { model.status.phase == .waiting(until: retryAt) }
         await model.stop()
         #expect(model.status.phase == .idle)
-        #expect(model.status.loadedBack == "2026-09-03")
+        #expect(model.status.loadedBack == "2025-09-03")
         #expect(model.runTask == nil)
     }
 
     @Test func aReconnectPauseIsShownAndResumesAfterTheReconnect() async {
-        let environment = FakeOnboardingEnvironment()
-        environment.historyStart = "2026-10-20"
+        let environment = FakeDeepHistoryEnvironment()
+        environment.historyStart = "2025-10-20"
         environment.answers = [.failure(MobileSolarHistoryFillError.teslaReconnectRequired)]
         let model = make(environment)
         await model.select(scope: scope)
@@ -106,7 +103,7 @@ struct SiteDeepHistoryModelTests {
     }
 
     @Test func aDifferentSiteStopsTheRunAndSignOutClears() async {
-        let environment = FakeOnboardingEnvironment()
+        let environment = FakeDeepHistoryEnvironment()
         environment.fillDelay = .seconds(60)
         let model = make(environment)
         await model.select(scope: scope)
@@ -146,7 +143,7 @@ struct SiteDeepHistoryModelTests {
         try await store.save(signIn, scope: scope)
         try await store.save(reconnect, scope: other)
         try await store.save(signIn, scope: elsewhere)
-        let model = make(FakeOnboardingEnvironment())
+        let model = make(FakeDeepHistoryEnvironment())
         await model.resumePaused(accountScopeID: "account-a", reason: .signIn)
         // A fresh store reads what the model's wrote to the file.
         let saved = SiteDeepHistoryStore(directory: directory)

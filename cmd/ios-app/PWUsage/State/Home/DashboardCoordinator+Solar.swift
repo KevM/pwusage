@@ -35,7 +35,7 @@ extension DashboardCoordinator {
         let siteID = selectedSiteID
         let status = await solarLayoutLookup(siteID: siteID, operation: operation)
         guard operation == forecastGeneration, siteID == selectedSiteID, canRequestAccountData else { return }
-        if runner != nil, status != .disabled {
+        if historySync != nil, status != .disabled {
             guard let planningAPI else {
                 clearAutomaticPublication()
                 return

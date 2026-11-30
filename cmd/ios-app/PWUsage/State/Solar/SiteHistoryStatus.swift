@@ -1,15 +1,6 @@
 import Foundation
 import PWUsageCore
 
-/// What the phone holds for a site, besides its onboarding progress.
-struct SiteHistoryStoredState: Equatable, Sendable {
-    var result: DetectedSolarLayout?
-    var location: SolarHomeLocation?
-    /// Site-local days holding any reading.
-    var days: [String] = []
-    var isRevealOwed = false
-}
-
 /// The server's onboarding progress and solar setup for one site, as the Solar System screen and
 /// banner show it. Every count and day comes from the server's presentation, so the phone never
 /// works them out from its own history.

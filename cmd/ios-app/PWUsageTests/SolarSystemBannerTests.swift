@@ -21,7 +21,7 @@ struct SolarSystemBannerTests {
         return SiteHistoryStatus(
             scope: scope, onboarding: .init(phase: phase, nextAttemptAt: nil), throttledUntil: throttle,
             homeLocation: location,
-            storedDays: stored, ledger: SiteHistoryDayLedger(days: types))
+            storedDays: stored, dayTypes: types)
     }
 
     private func banner(_ status: SiteHistoryStatus) -> (SolarSystemBannerModel, SiteHistoryPresentation) {

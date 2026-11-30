@@ -15,13 +15,15 @@ enum AppLaunchMaintenance {
         sweepLegacySolcast: @MainActor () async throws -> Void = { try await Self.sweepLegacySolcast() },
         clearSessionCookie: @MainActor () -> Void,
         reloadControls: @MainActor () -> Void,
-        clearDemo: @MainActor () -> Void = {}
+        clearDemo: @MainActor () -> Void = {},
+        removeRetiredFiles: @MainActor () -> Void = { Self.removeRetiredSolarFiles() }
     ) async throws {
         // The demo is never persisted, but one killed mid-session never reached
         // Exit Demo and left its defaults suite and temporary files behind.
         clearDemo()
         // Jobs live on the server now; the old on-device list is never read again.
         defaults.removeObject(forKey: LoadProfileStore.legacyStorageKey)
+        removeRetiredFiles()
         if !defaults.bool(forKey: credentialSweepKey) {
             clearSessionCookie()
             try await sweepLegacySolcast()
@@ -55,6 +57,19 @@ enum AppLaunchMaintenance {
         if let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
             let directory = appSupport.appendingPathComponent("SolarForecast", isDirectory: true)
             try? fileManager.removeItem(at: directory)
+        }
+    }
+
+    /// The on-device onboarding's progress and day ledger, and the layout store's reveal and
+    /// unsynced markers: the server owns all of them now. Cheap enough to run on every launch.
+    static func removeRetiredSolarFiles(
+        in support: URL? = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first,
+        fileManager: FileManager = .default
+    ) {
+        guard let support else { return }
+        let retired = ["SiteHistoryOnboarding", "SolarLayout-reveals.json", "SolarLayout-unsynced.json"]
+        for name in retired {
+            try? fileManager.removeItem(at: support.appendingPathComponent(name))
         }
     }
 

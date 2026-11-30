@@ -43,7 +43,7 @@ enum DemoSession {
             policy: SolarForecastSelectionPolicy(automaticProviderID: .openMeteo),
             history: SolarForecastHistory(file: MemorySolarForecastFile())
         )
-        let runner = SolarLayoutDetectionRunner(history: solar.history, records: solar.records, api: api)
+        let historySync = SolarHistorySync(history: solar.history, api: api)
         let demoSolarHealth: SolarHealthModel? = isDemo
             ? DemoSolarHealth.makeModel(records: solar.setup, defaults: defaults, folder: folder)
             : nil
@@ -54,14 +54,14 @@ enum DemoSession {
             api: api,
             userDefaults: defaults,
             forecastService: forecastService,
-            coordinatorFactory: { [solar, runner] siteID, _ in
+            coordinatorFactory: { [solar, historySync] siteID, _ in
                 DashboardCoordinator(
                     siteID: siteID, api: api, planningAPI: api,
                     accountScopeID: accountScopeID, timerInterval: timerInterval,
                     forecastService: forecastService,
                     history: solar.history, records: solar.setup, solarSetup: solar.setup,
                     ratePlanTimelines: solar.ratePlanTimelines,
-                    runner: runner
+                    historySync: historySync
                     // The bill stays the demo's scripted one; flow history still syncs for savings.
                 )
             },
@@ -71,7 +71,7 @@ enum DemoSession {
             solarHistory: solar.history,
             solarRecords: solar.records,
             solarSetup: solar.setup,
-            solarRunner: runner,
+            historySync: historySync,
             demoSolarHealth: demoSolarHealth,
             solarCloudSync: solar.cloudSync,
             isDemo: isDemo

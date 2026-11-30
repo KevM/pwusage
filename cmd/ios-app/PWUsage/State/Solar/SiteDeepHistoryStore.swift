@@ -1,14 +1,13 @@
 import Foundation
 import PWUsageCore
 
-/// One site's deep-history walk. Separate from the onboarding progress, so loading older history
-/// never touches what detection decided. `oldestChecked` is the cursor: every day in
-/// `[oldestChecked, start)` came back `complete`.
+/// One site's deep-history walk. `oldestChecked` is the cursor: every day from it to where the walk
+/// started came back `complete`.
 struct SiteDeepHistoryProgress: Codable, Equatable, Sendable {
     enum Phase: Codable, Equatable, Sendable {
         case active
-        case paused(SiteHistoryOnboarding.PauseReason)
-        case finished(SiteHistoryOnboarding.FinishReason)
+        case paused(SiteDeepHistory.PauseReason)
+        case finished(SiteDeepHistory.FinishReason)
     }
 
     var oldestChecked: String
@@ -19,8 +18,8 @@ struct SiteDeepHistoryProgress: Codable, Equatable, Sendable {
     var daysLoaded = 0
     var failures = 0
     var nextAttemptAt: Date?
-    var waitReason: SiteHistoryOnboarding.WaitReason?
-    /// The user pressed Stop: no run, foreground or background, until they continue.
+    var waitReason: SiteDeepHistory.WaitReason?
+    /// The user pressed Stop: no run until they continue.
     var userStopped = false
 
     /// Progress saved before a field existed still loads, with that field at its default.
@@ -32,7 +31,7 @@ struct SiteDeepHistoryProgress: Codable, Equatable, Sendable {
         daysLoaded = try values.decodeIfPresent(Int.self, forKey: .daysLoaded) ?? 0
         failures = try values.decodeIfPresent(Int.self, forKey: .failures) ?? 0
         nextAttemptAt = try values.decodeIfPresent(Date.self, forKey: .nextAttemptAt)
-        waitReason = try values.decodeIfPresent(SiteHistoryOnboarding.WaitReason.self, forKey: .waitReason)
+        waitReason = try values.decodeIfPresent(SiteDeepHistory.WaitReason.self, forKey: .waitReason)
         userStopped = try values.decodeIfPresent(Bool.self, forKey: .userStopped) ?? false
     }
 
@@ -93,7 +92,7 @@ actor SiteDeepHistoryStore {
 
     /// Make the account's walks paused for `reason` active again, keeping their cursors, whichever
     /// site is selected. Other pauses and finished walks are left alone.
-    func resumePaused(accountScopeID: String, reason: SiteHistoryOnboarding.PauseReason) throws {
+    func resumePaused(accountScopeID: String, reason: SiteDeepHistory.PauseReason) throws {
         let prefix = "\(accountScopeID)|"
         try update { state in
             for (key, var progress) in state where key.hasPrefix(prefix) && progress.phase == .paused(reason) {

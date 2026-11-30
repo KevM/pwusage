@@ -2,10 +2,8 @@ import CloudKit
 import Foundation
 import PWUsageCore
 
-protocol SolarLayoutSyncing: AnyObject, Sendable {
-    /// `session` is the authority captured when the save committed, never the current one.
-    func recordChanged(_ scope: SolarForecastSiteScope, session: SolarCloudSession) async
-}
+/// The sync a record store is bound to; the store checks a remote record came from it.
+protocol SolarLayoutSyncing: AnyObject, Sendable {}
 
 /// The single owner of the one-time iCloud read of solar layout records. Since the server became the
 /// source of truth this never uploads: it fetches once so the phone can send what iCloud held to the
@@ -266,11 +264,6 @@ actor SolarLayoutCloudSync: SolarLayoutSyncing {
         guard session(owning: token) != nil, case .running(_, let cloud, _) = engine else { return nil }
         return cloud
     }
-
-    // MARK: - Local changes
-
-    /// iCloud is read-only now: a local save never reaches CloudKit.
-    func recordChanged(_ scope: SolarForecastSiteScope, session origin: SolarCloudSession) async {}
 
     private func fetchChanges(_ token: SolarCloudEngineToken) async {
         guard let cloud = runningEngine(token) else { return }

@@ -20,7 +20,7 @@ struct ManualSolarLayoutTests {
         let record = SolarLayoutRecord(
             location: locA, locationSetAt: Date(timeIntervalSince1970: 1),
             manualLayout: layout, manualSetAt: Date(timeIntervalSince1970: 5))
-        let ckRecord = SolarLayoutCloudRecordSerializer.makeRecord(from: record, scope: scope)
+        let ckRecord = SolarLayoutCloudRecordFixture.make(from: record, scope: scope)
         let parsed = try #require(SolarLayoutCloudRecordSerializer.parseRecord(ckRecord))
         #expect(parsed.record.manualLayout == layout)
         #expect(parsed.record.manualSetAt == Date(timeIntervalSince1970: 5))
@@ -31,7 +31,7 @@ struct ManualSolarLayoutTests {
         let record = SolarLayoutRecord(
             location: locA, locationSetAt: Date(timeIntervalSince1970: 1),
             manualLayout: nil, manualSetAt: Date(timeIntervalSince1970: 9))
-        let ckRecord = SolarLayoutCloudRecordSerializer.makeRecord(from: record, scope: scope)
+        let ckRecord = SolarLayoutCloudRecordFixture.make(from: record, scope: scope)
         let parsed = try #require(SolarLayoutCloudRecordSerializer.parseRecord(ckRecord))
         #expect(parsed.record.manualLayout == nil)
         #expect(parsed.record.manualSetAt == Date(timeIntervalSince1970: 9))
@@ -41,7 +41,7 @@ struct ManualSolarLayoutTests {
     func olderCloudKitRecordParses() throws {
         let ckRecord = CKRecord(
             recordType: SolarLayoutCloudRecordSerializer.recordType,
-            recordID: SolarLayoutCloudRecordSerializer.recordID(for: scope))
+            recordID: SolarLayoutCloudRecordFixture.recordID(for: scope))
         let parsed = try #require(SolarLayoutCloudRecordSerializer.parseRecord(ckRecord))
         #expect(parsed.record.manualLayout == nil)
         #expect(parsed.record.manualSetAt == nil)

@@ -100,50 +100,9 @@ actor ScopeSwitchingHistoryAPI: MobileSolarHistoryDataAPI {
     }
 }
 
-final class FakeBackgroundTask: BackgroundLayoutDetectingTask, @unchecked Sendable {
-    var expirationHandler: (() -> Void)?
+final class FakeBackgroundTask: CompletableBackgroundTask, @unchecked Sendable {
     private let completionLock = OSAllocatedUnfairLock(initialState: [Bool]())
     var completedCount: Int { completionLock.withLock { $0.count } }
     var lastSuccess: Bool? { completionLock.withLock { $0.last } }
     func setTaskCompleted(success: Bool) { completionLock.withLock { $0.append(success) } }
-}
-
-final class DetectionGate: @unchecked Sendable {
-    private struct State {
-        var callCount = 0
-        var startedContinuation: CheckedContinuation<Void, Never>?
-    }
-    private let lock = OSAllocatedUnfairLock(initialState: State())
-    private let resumeSemaphore = DispatchSemaphore(value: 0)
-
-    var callCount: Int { lock.withLock { $0.callCount } }
-
-    func onDetect() {
-        let shouldWait = lock.withLock { state -> Bool in
-            state.callCount += 1
-            if state.callCount == 1 {
-                let cont = state.startedContinuation
-                state.startedContinuation = nil
-                cont?.resume()
-                return true
-            }
-            return false
-        }
-        if shouldWait {
-            resumeSemaphore.wait()
-        }
-    }
-
-    func waitUntilStarted() async {
-        if lock.withLock({ $0.callCount > 0 }) { return }
-        await withCheckedContinuation { cont in
-            if lock.withLock({ state -> Bool in
-                if state.callCount > 0 { return true }
-                state.startedContinuation = cont
-                return false
-            }) { cont.resume() }
-        }
-    }
-
-    func proceed() { resumeSemaphore.signal() }
 }
