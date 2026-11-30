@@ -10,7 +10,7 @@ struct DayEnergyPresentationTests {
     private func kwhSlot(_ kilowatts: Double?) -> Float? { kilowatts.map { Float($0 * 1000 / 12) } }
 
     /// The chart point at 5-minute `slot` of the day, built the way the screen builds it: from a day of 5-minute slots.
-    private func point(slot: Int, solar: Double?, load: Double?, grid: Double?, battery: Double?)
+    private func chartPoint(slot: Int, solar: Double?, load: Double?, grid: Double?, battery: Double?)
         -> DayChartPoint? {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
@@ -42,7 +42,7 @@ struct DayEnergyPresentationTests {
     }
 
     @Test func readoutListsEverySeriesWithTileArrows() throws {
-        let point = try #require(point(slot: 121, solar: 3, load: 2, grid: -0.5, battery: 0.4))
+        let point = try #require(chartPoint(slot: 121, solar: 3, load: 2, grid: -0.5, battery: 0.4))
         let readout = readout(point)
         #expect(readout.time == "10:05 AM")
         // Like the tiles: ↓ grid import or battery discharge, ↑ export or charge (stored battery is + charge).
@@ -51,19 +51,19 @@ struct DayEnergyPresentationTests {
     }
 
     @Test func readoutArrowsImportAndDischargeDown() throws {
-        let point = try #require(point(slot: 121, solar: 0, load: 4, grid: 1.5, battery: -2.5))
+        let point = try #require(chartPoint(slot: 121, solar: 0, load: 4, grid: 1.5, battery: -2.5))
         #expect(readout(point).values.map(\.text) == ["0.0 kW", "4.0 kW", "↓ 1.5 kW", "↓ 2.5 kW"])
     }
 
     @Test func readoutAddsTheForecastOverReadings() throws {
-        let point = try #require(point(slot: 121, solar: 3, load: 2, grid: 0, battery: 0))
+        let point = try #require(chartPoint(slot: 121, solar: 3, load: 2, grid: 0, battery: 0))
         let readout = readout(point, forecastKw: 2.5)
         #expect(readout.values.count == 4)
         #expect(readout.forecast == "2.5 kW")
     }
 
     @Test func readoutPastNowShowsOnlyTheForecast() throws {
-        let point = try #require(point(slot: 156, solar: 1, load: 1, grid: 0, battery: 0))
+        let point = try #require(chartPoint(slot: 156, solar: 1, load: 1, grid: 0, battery: 0))
         let readout = readout(nil, at: point.time, forecastKw: 3)
         #expect(readout.time == "1:00 PM")
         #expect(readout.values.isEmpty)
@@ -71,7 +71,7 @@ struct DayEnergyPresentationTests {
     }
 
     @Test func readoutShowsMissingValuesAsDash() throws {
-        let point = try #require(point(slot: 156, solar: nil, load: 1.5, grid: nil, battery: nil))
+        let point = try #require(chartPoint(slot: 156, solar: nil, load: 1.5, grid: nil, battery: nil))
         let readout = readout(point)
         #expect(readout.time == "1:00 PM")
         #expect(readout.values.map(\.text) == ["—", "1.5 kW", "—", "—"])
