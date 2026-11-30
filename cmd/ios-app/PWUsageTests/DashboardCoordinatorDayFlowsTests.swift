@@ -144,4 +144,20 @@ struct DashboardCoordinatorDayFlowsTests {
         #expect(fixture.coordinator.todayFlowDay?.day == "2027-01-16")
         #expect(!fixture.coordinator.todayFlowDayIsFromEarlierDay)
     }
+
+    @Test("Restoring the dashboard cache publishes today's stored day without the network")
+    func cacheRestoreReads() async throws {
+        let fixture = Fixture()
+        let scope = SolarForecastSiteScope(accountScopeID: "account", siteID: "site-a")
+        try await fixture.history.merge(
+            Self.fill([Self.day("2027-01-15", start: Self.midnight)]), scope: scope
+        )
+        let cache = DashboardCache(fileURL: fixture.folder.appendingPathComponent("cache.json"))
+        cache.storeSites([MobileSite(id: "site-a", name: "Home", utility: "Utility")])
+        try cache.storeBill(Self.bill(siteID: "site-a"), at: Self.midnight)
+
+        fixture.coordinator.restoreLaunchCache(cache, sessionVerified: false)
+
+        try await eventually { fixture.coordinator.todayFlowDay?.day == "2027-01-15" }
+    }
 }

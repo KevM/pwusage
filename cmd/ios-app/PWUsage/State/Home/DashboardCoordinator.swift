@@ -272,6 +272,8 @@ final class DashboardCoordinator: ObservableObject {
         }
         // Attempts stay nil: every launch/site switch still refreshes immediately.
         holdStaleReadings(at: now())
+        // Today's chart reads the phone's own store, so it can show before any request succeeds.
+        Task { await refreshTodayFlowDay() }
     }
 
     func scenePhaseChanged(isActive: Bool) {
