@@ -37,11 +37,12 @@ struct SiteDeepHistoryStartTests {
         #expect(start == SiteDeepHistoryStart(oldestChecked: "2025-11-30", historyStart: "2023-11-28"))
     }
 
-    @Test("A server that checked further back moves the start there")
-    func followsServerFurtherBack() throws {
-        let server = try system(oldestChecked: "2025-06-01", historyStart: nil)
+    @Test("A server that checked further back still starts the walk at the phone's synced year")
+    func ignoresServerFurtherBack() throws {
+        // Days the server checked beyond the year are on the server, not on this phone.
+        let server = try system(oldestChecked: "2025-06-01", historyStart: "2023-11-28")
         let start = SiteDeepHistoryStart(server: server, today: "2026-11-30", syncedDays: 365, timeZone: zone)
-        #expect(start == SiteDeepHistoryStart(oldestChecked: "2025-06-01", historyStart: nil))
+        #expect(start == SiteDeepHistoryStart(oldestChecked: "2025-11-30", historyStart: "2023-11-28"))
     }
 
     @Test("History that starts inside the synced year leaves nothing older to walk")

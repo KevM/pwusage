@@ -14,9 +14,9 @@ response (`ServerSolarSystem`, `ServerSolarImport`), decoded with `MobileContrac
 and a result without a result location, and encodes with `SolarSetupUpload.makeEncoder()` (ISO 8601
 with fractional seconds). Nothing else is filtered on the phone; the server decides what to keep.
 
-`SiteDeepHistoryStart.swift` says where the user's load of older history starts: below the year
-the phone syncs and the server onboards, or further back when the server's onboarding already
-checked further, with the server's history start.
+`SiteDeepHistoryStart.swift` says where the user's load of older history starts: just below the year
+the phone syncs, whatever the server's onboarding cursor says (those days are on the server, not the
+phone), with the server's history start.
 
 `ServerSolarLayoutMapping.swift` maps the server row to `SolarLayoutRecord` and the manual layout
 both ways (`ManualSolarLayout(server:siteID:calendar:)`, `ServerManualLayout(_:calendar:)`). Server

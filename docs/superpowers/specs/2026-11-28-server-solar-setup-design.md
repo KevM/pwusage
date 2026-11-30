@@ -251,9 +251,9 @@ and `TODO.md` are updated in the same PRs.
 - `PWUsageAPI.fillSolarHistory` stays. Server onboarding stops at one year, and the user's load of older history
   (`SiteDeepHistory`, a non-goal that keeps working) still fills the years before that through the fill route.
   Onboarding no longer calls it.
-- The older-history walk starts from the server's onboarding row (`oldestChecked`, `historyStart`, now decoded by
-  `ServerOnboardingRow`) through core `SiteDeepHistoryStart`: below the 365 days the phone syncs and the server
-  onboards, or further back when the server has checked further. `storedHistory.earliestDay` is not used: days the
+- The older-history walk starts through core `SiteDeepHistoryStart`: just below the 365 days the phone syncs, with
+  the server's `historyStart` (now decoded by `ServerOnboardingRow`, with `oldestChecked`). The server's cursor does
+  not move the start: days it checked beyond the year are on the server, not the phone (Codex review on #491). `storedHistory.earliestDay` is not used: days the
   server holds older than the year still have to reach the phone, and the fill returns them without asking Tesla.
 - The walk runs in the foreground only. Tesla's 529 is kept on the walk's own progress (`nextAttemptAt`), not an
   account throttle, because only the selected site walks.

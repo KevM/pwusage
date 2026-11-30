@@ -50,12 +50,13 @@ struct SiteDeepHistoryTests {
         #expect(environment.requests.map(\.from) == ["2025-09-03"])
     }
 
-    @Test func startsWhereTheServerHistoryLeavesOff() async throws {
+    /// The server's days beyond the year are not on this phone: the walk must bring them down.
+    @Test func startsBelowTheSyncedYearEvenWhenTheServerCheckedFurther() async throws {
         let environment = limited(1)
         environment.server = try FakeDeepHistoryEnvironment.server(
             oldestChecked: "2025-08-01", historyStart: "2024-01-01")
         _ = await make(environment).run(scope: scope)
-        #expect(environment.requests.map(\.from) == ["2025-06-02"])
+        #expect(environment.requests.map(\.from) == ["2025-09-03"])
     }
 
     @Test func historyThatStartsInsideTheYearFinishesWithoutAsking() async throws {

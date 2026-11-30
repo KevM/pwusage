@@ -1,9 +1,10 @@
 import Foundation
 
-/// Where the user's load of older history starts, worked out from the server's onboarding. The
-/// phone's ordinary sync already brings the last `syncedDays`, and the server's onboarding covers
-/// the same year, so the walk starts below both: at that bound, or further back when the server
-/// has already checked further. Days are site-local "yyyy-MM-dd".
+/// Where the user's load of older history starts. The phone's ordinary sync brings the last
+/// `syncedDays`, so the walk starts just below them. The server's onboarding cursor does not move
+/// it: days the server checked beyond that bound are on the server, not on this phone, and the
+/// walk is what brings them down. The server supplies the history start. Days are site-local
+/// "yyyy-MM-dd".
 public struct SiteDeepHistoryStart: Equatable, Sendable {
     /// The walk's cursor: every day from here to today needs no walking.
     public let oldestChecked: String
@@ -16,9 +17,7 @@ public struct SiteDeepHistoryStart: Equatable, Sendable {
     }
 
     public init(server: ServerSolarSystem?, today: String, syncedDays: Int, timeZone: TimeZone) {
-        let bound = SiteLocalDays.adding(-syncedDays, to: today, timeZone: timeZone) ?? today
-        let checked = server?.onboarding?.oldestChecked
-        oldestChecked = checked.map { min($0, bound) } ?? bound
+        oldestChecked = SiteLocalDays.adding(-syncedDays, to: today, timeZone: timeZone) ?? today
         historyStart = server?.onboarding?.historyStart
     }
 
