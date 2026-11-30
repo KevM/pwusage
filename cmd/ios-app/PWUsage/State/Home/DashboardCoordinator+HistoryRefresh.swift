@@ -81,6 +81,7 @@ extension DashboardCoordinator {
 
     private func publishLive(_ response: MobileLiveResponse) {
         if historyMayHaveChanged(in: response) { historyGeneration += 1 }
+        let isFirstLive = live.response == nil || live.isRestored
         live.response = response
         let successTime = now()
         live.lastSuccess = successTime
@@ -97,6 +98,7 @@ extension DashboardCoordinator {
         live.isUnavailable = false
         live.freshReadingWait = nil
         teslaConnectionRestored()
+        if isFirstLive { Task { await refreshTodayFlowDay() } }
     }
 
     private func historyMayHaveChanged(in response: MobileLiveResponse) -> Bool {

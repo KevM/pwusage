@@ -90,6 +90,8 @@ final class DashboardCoordinator: ObservableObject {
     @Published var solarForecastAttempt: SolarForecastPublicationAttempt?
     @Published var savings: SavingsState = .notReady(.noTimeline)
     @Published var savingsTimeline: SiteTariffsTimelineResponse?
+    /// Today's 5-minute readings from the on-device history store; `nil` until stored or when the series is incomplete.
+    @Published var todayFlowDay: EnergyFlowDay?
 
     var pollingTimerIsActive: Bool { timerTask != nil }
     /// Whichever endpoint supplies Home's power readings owns their availability:
@@ -350,6 +352,7 @@ final class DashboardCoordinator: ObservableObject {
         savingsModel.reset()
         savings = .notReady(.noTimeline)
         savingsTimeline = nil
+        todayFlowDay = nil
     }
 
     func selectSite(_ siteID: String) {
@@ -382,6 +385,8 @@ final class DashboardCoordinator: ObservableObject {
         savingsModel.reset()
         savings = .notReady(.noTimeline)
         savingsTimeline = nil
+        todayFlowDay = nil
+        Task { await refreshTodayFlowDay() }
         guard isForeground, canRequestAccountData else { return }
         Task { await refreshDue() }
         // The destination view is not re-inserted on a site switch, so re-run the

@@ -82,6 +82,7 @@ extension DashboardCoordinator {
             )
             if let self, generation == siteGeneration, !Task.isCancelled {
                 await refreshSavings()
+                await refreshTodayFlowDay()
             }
         }
     }
