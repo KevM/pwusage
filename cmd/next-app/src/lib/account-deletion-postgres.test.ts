@@ -55,7 +55,6 @@ const OTHER_TABLES = `
     site_id text NOT NULL, day_start date NOT NULL, revision int NOT NULL,
     tariff_id int NOT NULL REFERENCES "Tariff"(id), tariff_schedule_id int REFERENCES "TariffSchedule"(id),
     FOREIGN KEY (site_id, day_start, revision) REFERENCES "EnergyDayArchive"(site_id, day_start, revision) ON DELETE CASCADE);
-  CREATE TABLE "LoadTag" (id serial PRIMARY KEY, site_id text NOT NULL REFERENCES "Site"(id) ON DELETE CASCADE);
   CREATE TABLE "TrmnlInstallation" (id serial PRIMARY KEY, site_id text NOT NULL);
   CREATE TABLE "MobileLoginHandoff" (id serial PRIMARY KEY, user_id text NOT NULL);
   CREATE TABLE "SystemAnnouncement" (id serial PRIMARY KEY, author_id text REFERENCES "User"(id));`;
@@ -96,7 +95,6 @@ async function seedAccount(userId: string, siteId: string, name = 'Home'): Promi
   );
   await db.query(`INSERT INTO "EnergyDayArchive" VALUES ($1, '2026-01-01', 1)`, [siteId]);
   await db.query(`INSERT INTO "EnergyDaySummary" VALUES ($1, '2026-01-01', 1, $2, $3)`, [siteId, tariff, schedule]);
-  await db.query('INSERT INTO "LoadTag" (site_id) VALUES ($1)', [siteId]);
   await db.query('INSERT INTO "TrmnlInstallation" (site_id, installed_by_user_id) VALUES ($1, $2)', [siteId, userId]);
   await db.query('INSERT INTO "MobileLoginHandoff" (user_id) VALUES ($1)', [userId]);
   await db.query('INSERT INTO "SystemAnnouncement" (author_id) VALUES ($1)', [userId]);
@@ -133,7 +131,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       expect(result).toEqual({ deletedSiteIds: ['site-a'], survivingSiteIds: [] });
       expect(await countFor('User', 'id', 'leaving')).toBe(0);
       expect(await countFor('Site', 'id', 'site-a')).toBe(0);
-      for (const table of ['SiteMember', 'Tariff', 'TariffEffectivePeriod', 'SiteTariffReattribution', 'EnergyDayArchive', 'EnergyDaySummary', 'LoadTag', 'TrmnlInstallation']) {
+      for (const table of ['SiteMember', 'Tariff', 'TariffEffectivePeriod', 'SiteTariffReattribution', 'EnergyDayArchive', 'EnergyDaySummary', 'TrmnlInstallation']) {
         expect(await countFor(table, 'site_id', 'site-a'), table).toBe(0);
         expect(await countFor(table, 'site_id', 'site-b'), table).toBe(1);
       }

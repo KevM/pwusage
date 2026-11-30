@@ -194,7 +194,7 @@ export default async function UsagePage({ params, searchParams }: {
                     )}
                 />
 
-                <DataSyncer siteId={id} start={start} end={end} viewDate={start} />
+                <DataSyncer siteId={id} siteTimezone={site.timezone} start={start} end={end} viewDate={start} />
 
                 {billing.status==='complete' ? <BillSummary usage={usage} currencySymbol={currencySymbol} /> : (
                     <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-900">

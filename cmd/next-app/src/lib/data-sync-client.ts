@@ -1,31 +1,49 @@
 /**
- * Client side of `/api/sync`: imports the days around the viewed date first,
- * then the rest of the billing period, and reports stored-history changes.
+ * Client side of `POST /api/site/[id]/days`: fills past complete days around
+ * the viewed date first, then the rest of the billing period (chunked to <= 92
+ * days), and reports stored-history changes.
  *
  * The page is refreshed only from `onHistoryChanged`, which fires at most once
- * per sync request and only when the shown data is outdated: the importer
- * rewrote at least one day record (`changedDays`), or the rendered billing
- * period's stored-history revision moved (another tab or request imported it).
- * An already-covered period, an unchanged re-fetch or a failed request with
- * nothing written causes no refresh.
+ * per request and only when stored history actually changed (newly filled days
+ * or a day whose `fetchedAt`/status moved). An already-covered period or a
+ * failed request with nothing written causes no refresh.
  */
 
 export type SyncStatus = 'checking' | 'active';
 
+export interface DayFillRecord {
+    day: string;
+    dayStart: string;
+    status: string;
+    final: boolean;
+    fetchedAt: string | null;
+}
+
+export interface DayFillResponse {
+    version: number;
+    timeZone: string;
+    status: 'complete' | 'partial' | 'busy';
+    historyStart?: string;
+    days: DayFillRecord[];
+}
+
 export interface SyncStepResult {
     complete: boolean;
     partial: boolean;
+    busy: boolean;
+    rateLimited: boolean;
+    retryAfterMs?: number;
+    stopAll: boolean;
     error: boolean;
-    processedWindows?: number;
-    totalWindows?: number;
-    /** ISO day starts the importer rewrote during this request. */
+    historyStart?: string;
+    /** ISO day starts whose stored record changed during this request. */
     changedDays: string[];
-    /** Current stored-history revision of `DataSyncDeps.period`, when requested and available. */
-    historyRevision?: string;
 }
 
 export interface DataSyncDeps {
     siteId: string;
+    /** Site IANA timezone used to compute site-local `YYYY-MM-DD` dates. */
+    siteTimezone?: string;
     fetch: typeof fetch;
     signal: AbortSignal;
     onStatus: (status: SyncStatus, message?: string) => void;
@@ -35,139 +53,293 @@ export interface DataSyncDeps {
     onHistoryChanged: (changedDays: string[]) => void;
     sleep?: (ms: number) => Promise<void>;
     now?: () => Date;
-    /** The billing period the page rendered; its revision is checked on every request. */
-    period?: { start: Date; end: Date };
-    /**
-     * Revision the shown period was rendered from (null: unknown, so only this
-     * request's writes count). Advanced after each comparison, so one outside
-     * change refreshes once.
-     */
-    knownRevision?: { current: string | null };
+    /** Per-day signature map (`YYYY-MM-DD` -> `status:fetchedAt` or `'missing'`) carried across steps. */
+    knownDays?: Map<string, string>;
 }
 
-/** Retry limits shared by both stages. */
+export interface DaySlice {
+    /** Site-local `YYYY-MM-DD` start date (inclusive). */
+    from: string;
+    /** Number of complete site-local days in `[from, from + days)`, 1..92. */
+    days: number;
+}
+
+/** Server cap for `POST /api/site/[id]/days`. */
+export const MAX_FILL_DAYS = 92;
+/** Retry limits shared by chunks. */
 export const MAX_SYNC_ATTEMPTS = 15;
 const MAX_CONSECUTIVE_IDLE = 2;
+const MAX_CONSECUTIVE_BUSY = 3;
+/** Maximum `Retry-After` wait we'll sleep through in a background tab. */
+const MAX_RETRY_AFTER_MS = 60_000;
+/** Tolerance for clock skew when checking whether a first-seen `fetchedAt` was written by this request. */
+const FETCHED_AT_SKEW_MS = 5_000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-function readChangedDays(value: unknown): string[] {
-    return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+function parseYmdUtc(ymd: string): number {
+    const [y, m, d] = ymd.split('-').map(Number);
+    return Date.UTC(y, m - 1, d);
 }
 
-/** One `/api/sync` request, read to the end of its event stream. */
-export async function runSyncStep(deps: DataSyncDeps, start: Date, end: Date): Promise<SyncStepResult> {
+/** Format a `Date` as `YYYY-MM-DD` in `timeZone` (or browser local if omitted). */
+export function formatYmdInTimeZone(date: Date, timeZone?: string): string {
+    return new Intl.DateTimeFormat('en-CA', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+    }).format(date);
+}
+
+export function addDaysYmd(ymd: string, delta: number): string {
+    return new Date(parseYmdUtc(ymd) + delta * DAY_MS).toISOString().slice(0, 10);
+}
+
+export function diffDaysYmd(fromYmd: string, untilYmd: string): number {
+    return Math.round((parseYmdUtc(untilYmd) - parseYmdUtc(fromYmd)) / DAY_MS);
+}
+
+/** Split `[fromYmd, untilYmd)` into contiguous slices of at most `MAX_FILL_DAYS` days. */
+export function chunkDayRange(fromYmd: string, untilYmd: string, maxDays = MAX_FILL_DAYS): DaySlice[] {
+    const slices: DaySlice[] = [];
+    let cursor = fromYmd;
+    while (cursor < untilYmd) {
+        const remaining = diffDaysYmd(cursor, untilYmd);
+        const days = Math.min(remaining, maxDays);
+        slices.push({ from: cursor, days });
+        cursor = addDaysYmd(cursor, days);
+    }
+    return slices;
+}
+
+/**
+ * Build the ordered list of `<= 92`-day slices covering past complete days in
+ * `[start, min(end, today))`, prioritizing `viewDate ± 3` days first.
+ */
+export function planSyncSlices(
+    range: { start: Date; end: Date; viewDate?: Date },
+    now: Date,
+    siteTimezone?: string,
+): DaySlice[] {
+    const today = formatYmdInTimeZone(now, siteTimezone);
+    const startDay = formatYmdInTimeZone(range.start, siteTimezone);
+    const rawEndDay = formatYmdInTimeZone(range.end, siteTimezone);
+    // Only past complete days: POST /api/site/[id]/days requires `from + days <= today`.
+    const untilDay = rawEndDay < today ? rawEndDay : today;
+    if (startDay >= untilDay) return [];
+
+    const viewDay = formatYmdInTimeZone(range.viewDate ?? now, siteTimezone);
+    const rawHotStart = addDaysYmd(viewDay, -3);
+    const rawHotUntil = addDaysYmd(viewDay, 4); // inclusive viewDay + 3 -> exclusive +4
+
+    const hotStart = rawHotStart > startDay ? rawHotStart : startDay;
+    const hotUntil = rawHotUntil < untilDay ? rawHotUntil : untilDay;
+
+    if (hotStart < hotUntil) {
+        return [
+            ...chunkDayRange(hotStart, hotUntil),
+            ...chunkDayRange(startDay, hotStart),
+            ...chunkDayRange(hotUntil, untilDay),
+        ];
+    }
+
+    return chunkDayRange(startDay, untilDay);
+}
+
+function parseRetryAfterMs(res: Response, body: { retryAt?: unknown } | null, nowMs: number): number | undefined {
+    const header = res.headers.get('retry-after');
+    if (header !== null) {
+        const seconds = Number(header);
+        if (Number.isFinite(seconds) && seconds >= 0) return Math.ceil(seconds * 1000);
+        const asDate = Date.parse(header);
+        if (Number.isFinite(asDate)) return Math.max(0, asDate - nowMs);
+    }
+    if (typeof body?.retryAt === 'string') {
+        const asDate = Date.parse(body.retryAt);
+        if (Number.isFinite(asDate)) return Math.max(0, asDate - nowMs);
+    }
+    return undefined;
+}
+
+function detectChangedDays(
+    slice: DaySlice,
+    days: DayFillRecord[],
+    knownDays: Map<string, string>,
+    baselineMs: number,
+): string[] {
+    const byDay = new Map(days.map(d => [d.day, d]));
+    const changed: string[] = [];
+
+    for (let i = 0; i < slice.days; i++) {
+        const ymd = addDaysYmd(slice.from, i);
+        const rec = byDay.get(ymd);
+        const nextSig = rec ? `${rec.status}:${rec.fetchedAt ?? ''}` : 'missing';
+        const prevSig = knownDays.get(ymd);
+
+        if (prevSig !== undefined) {
+            if (prevSig !== nextSig) {
+                changed.push(rec?.dayStart ?? ymd);
+            }
+        } else if (rec && rec.fetchedAt !== null) {
+            const fetchedMs = Date.parse(rec.fetchedAt);
+            if (Number.isFinite(fetchedMs) && fetchedMs >= baselineMs) {
+                changed.push(rec.dayStart);
+            }
+        }
+        knownDays.set(ymd, nextSig);
+    }
+
+    return changed;
+}
+
+/** One `POST /api/site/[id]/days` request for a single `<= 92`-day slice. */
+export async function runSyncStep(deps: DataSyncDeps, slice: DaySlice): Promise<SyncStepResult> {
     const { siteId, signal, onStatus } = deps;
-    const result: SyncStepResult = { complete: false, partial: false, error: false, changedDays: [] };
+    const knownDays = deps.knownDays ?? new Map<string, string>();
+    const result: SyncStepResult = {
+        complete: false,
+        partial: false,
+        busy: false,
+        rateLimited: false,
+        stopAll: false,
+        error: false,
+        changedDays: [],
+    };
+    const nowFn = deps.now ?? (() => new Date());
+    const requestStartedMs = nowFn().getTime();
     onStatus('checking');
+
     try {
-        const params = new URLSearchParams({ siteId, start: start.toISOString(), end: end.toISOString() });
-        if (deps.period) {
-            params.set('periodStart', deps.period.start.toISOString());
-            params.set('periodEnd', deps.period.end.toISOString());
-        }
-        const res = await deps.fetch(`/api/sync?${params.toString()}`, { signal });
-        const reader = res.ok ? res.body?.getReader() : undefined;
-        if (!reader) return { ...result, error: true };
+        const res = await deps.fetch(`/api/site/${encodeURIComponent(siteId)}/days`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ from: slice.from, days: slice.days }),
+            signal,
+        });
 
-        const decoder = new TextDecoder();
-        let buffer = '';
-        const handleLine = (line: string) => {
-            if (!line.startsWith('data: ')) return;
-            let data: { status?: string; message?: string; processedWindows?: unknown; totalWindows?: unknown; changedDays?: unknown; historyRevision?: unknown };
-            try {
-                data = JSON.parse(line.slice(6));
-            } catch {
-                return;
-            }
-            if (typeof data.historyRevision === 'string') result.historyRevision = data.historyRevision;
-            if (data.status === 'checking') {
-                onStatus('checking');
-            } else if (data.status === 'progress') {
-                onStatus('active', data.message);
-            } else if (data.status === 'partial') {
-                result.partial = true;
-                result.processedWindows = typeof data.processedWindows === 'number' ? data.processedWindows : undefined;
-                result.totalWindows = typeof data.totalWindows === 'number' ? data.totalWindows : undefined;
-                result.changedDays = readChangedDays(data.changedDays);
-                onStatus('active', data.message || 'Importing historical data...');
-            } else if (data.status === 'complete') {
-                result.complete = true;
-                result.changedDays = readChangedDays(data.changedDays);
-            } else if (data.status === 'error') {
-                result.error = true;
-                result.changedDays = readChangedDays(data.changedDays);
-            }
-        };
-
-        while (true) {
-            const { done, value } = await reader.read();
-            if (done || signal.aborted) break;
-            // Events can span chunks; keep the unfinished line for the next read.
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split('\n');
-            buffer = lines.pop() ?? '';
-            lines.forEach(handleLine);
+        let payload: unknown = null;
+        try {
+            payload = await res.json();
+        } catch {
+            payload = null;
         }
-        if (!signal.aborted) handleLine(buffer + decoder.decode());
+
+        if (res.status === 409) {
+            const code = (payload as { code?: unknown } | null)?.code;
+            if (code === 'TESLA_CONNECTION_REQUIRED') {
+                return { ...result, stopAll: true };
+            }
+            return { ...result, error: true };
+        }
+
+        if (res.status === 529) {
+            const retryAfterMs = parseRetryAfterMs(
+                res,
+                payload as { retryAt?: unknown } | null,
+                nowFn().getTime(),
+            );
+            return { ...result, rateLimited: true, retryAfterMs };
+        }
+
+        if (!res.ok || !payload || typeof payload !== 'object') {
+            return { ...result, error: true };
+        }
+
+        const data = payload as Partial<DayFillResponse>;
+        const days = Array.isArray(data.days) ? data.days : [];
+        const baselineMs = requestStartedMs - FETCHED_AT_SKEW_MS;
+        result.changedDays = detectChangedDays(slice, days, knownDays, baselineMs);
+        if (typeof data.historyStart === 'string') result.historyStart = data.historyStart;
+
+        if (data.status === 'complete') {
+            result.complete = true;
+        } else if (data.status === 'partial') {
+            result.partial = true;
+            onStatus('active', 'Importing historical data...');
+        } else if (data.status === 'busy') {
+            result.busy = true;
+            onStatus('active', 'Waiting for another sync...');
+        } else {
+            result.error = true;
+        }
     } catch (err) {
-        if ((err as Error).name !== 'AbortError') console.error('Info sync error:', err);
+        if ((err as Error).name !== 'AbortError') console.error('Data sync error:', err);
         result.error = true;
     }
+
     return result;
 }
 
-/** Whether the shown data is outdated after this request; advances the known revision. */
-function shownDataOutdated(deps: DataSyncDeps, result: SyncStepResult): boolean {
-    const known = deps.knownRevision;
-    const movedElsewhere = known?.current != null && result.historyRevision !== undefined
-        && result.historyRevision !== known.current;
-    if (known && result.historyRevision !== undefined) known.current = result.historyRevision;
-    return result.changedDays.length > 0 || movedElsewhere;
-}
-
-/** Run a request, then hide the indicator and report a change at most once. */
-export async function syncAndNotify(deps: DataSyncDeps, start: Date, end: Date): Promise<SyncStepResult> {
-    const result = await runSyncStep(deps, start, end);
+/** Run one fill request, hide the indicator, and notify if stored history changed. */
+export async function syncAndNotify(deps: DataSyncDeps, slice: DaySlice): Promise<SyncStepResult> {
+    const result = await runSyncStep(deps, slice);
     if (!deps.signal.aborted) {
         deps.onIdle();
-        if (shownDataOutdated(deps, result)) deps.onHistoryChanged(result.changedDays);
+        if (result.changedDays.length > 0) deps.onHistoryChanged(result.changedDays);
     }
     return result;
 }
 
 /**
- * Repeat a range while the server reports partial progress, within the retry
- * limits: stop on completion, a non-partial answer, two idle answers in a row,
- * or coverage that stops advancing.
+ * Repeat a single `<= 92`-day slice until `complete`, respecting retry/backoff
+ * limits, `529 Retry-After`, and `409 TESLA_CONNECTION_REQUIRED`.
  */
-async function syncRangeUntilDone(deps: DataSyncDeps, start: Date, end: Date, label: string): Promise<boolean> {
+async function syncSliceUntilDone(
+    deps: DataSyncDeps,
+    slice: DaySlice,
+): Promise<{ complete: boolean; stopAll: boolean; historyStart?: string }> {
     const sleep = deps.sleep ?? (ms => new Promise<void>(resolve => setTimeout(resolve, ms)));
     let attempts = 0;
-    let lastTotalWindows: number | undefined;
     let consecutiveIdle = 0;
-    while (attempts < MAX_SYNC_ATTEMPTS && !deps.signal.aborted) {
-        const res = await syncAndNotify(deps, start, end);
-        if (res.complete) return true;
-        if (!res.partial) return false;
+    let consecutiveBusy = 0;
+    let historyStart: string | undefined;
 
-        if (res.processedWindows === 0) {
-            consecutiveIdle++;
-            if (consecutiveIdle >= MAX_CONSECUTIVE_IDLE) return false;
-            await sleep(1000);
+    while (attempts < MAX_SYNC_ATTEMPTS && !deps.signal.aborted) {
+        const res = await syncAndNotify(deps, slice);
+        if (res.historyStart) historyStart = res.historyStart;
+        if (res.complete) return { complete: true, stopAll: false, historyStart };
+        if (res.stopAll) return { complete: false, stopAll: true, historyStart };
+
+        if (res.rateLimited) {
+            const waitMs = res.retryAfterMs ?? 5_000;
+            if (waitMs > MAX_RETRY_AFTER_MS) {
+                return { complete: false, stopAll: true, historyStart };
+            }
+            deps.onStatus('active', 'Rate limited by Tesla, retrying shortly...');
+            await sleep(waitMs);
             attempts++;
             continue;
         }
-        consecutiveIdle = 0;
 
-        if (res.totalWindows !== undefined && lastTotalWindows !== undefined && res.totalWindows >= lastTotalWindows) {
-            console.warn(`[DataSyncer] Coverage stopped advancing in ${label} (windows: ${res.totalWindows}), stopping retry loop`);
-            return false;
+        if (res.busy) {
+            consecutiveBusy++;
+            if (consecutiveBusy >= MAX_CONSECUTIVE_BUSY) {
+                return { complete: false, stopAll: false, historyStart };
+            }
+            await sleep(1000 * consecutiveBusy);
+            attempts++;
+            continue;
         }
-        if (res.totalWindows !== undefined) lastTotalWindows = res.totalWindows;
+        consecutiveBusy = 0;
 
-        await sleep(500);
+        if (!res.partial) {
+            return { complete: false, stopAll: false, historyStart };
+        }
+
+        if (res.changedDays.length === 0) {
+            consecutiveIdle++;
+            if (consecutiveIdle >= MAX_CONSECUTIVE_IDLE) {
+                return { complete: false, stopAll: false, historyStart };
+            }
+            await sleep(1000);
+        } else {
+            consecutiveIdle = 0;
+            await sleep(500);
+        }
         attempts++;
     }
-    return false;
+
+    return { complete: false, stopAll: false, historyStart };
 }
 
 /** The nearby days (viewed date ± 3 days) synced first so the chart fills in early. */
@@ -183,29 +355,70 @@ export function hotZone(viewDate: Date | undefined, now: Date): { start: Date; e
 }
 
 /**
- * Nearby days first, then the full billing period.
- * Returns whether the full period completed (or there was nothing to sync).
+ * Sync past complete days in `[start, min(end, yesterday)]` in `<= 92`-day
+ * chunks, prioritizing the hot zone around `viewDate` first.
+ * Returns whether all slices completed (or there were no past days to sync).
  */
-export async function runDataSync(deps: DataSyncDeps, range: { start: Date; end: Date; viewDate?: Date }): Promise<boolean> {
+export async function runDataSync(
+    deps: DataSyncDeps,
+    range: { start: Date; end: Date; viewDate?: Date },
+): Promise<boolean> {
     const now = deps.now?.() ?? new Date();
-    // Never request the future; allow an hour of clock skew.
-    const safeNow = new Date(now.getTime() + 60 * 60 * 1000);
-    const cap = (d: Date) => (d > safeNow ? safeNow : d);
-    const { start: hotStart, end: hotEnd } = hotZone(range.viewDate, now);
-    const cappedHotEnd = cap(hotEnd);
-    const cappedEnd = cap(range.end);
-    const cappedStart = cap(range.start);
+    const slices = planSyncSlices(range, now, deps.siteTimezone);
+    if (slices.length === 0) return true;
 
-    if (hotStart < cappedEnd && cappedHotEnd > cappedStart) {
-        const s = hotStart < cappedStart ? cappedStart : hotStart;
-        if (s < cappedHotEnd) {
-            await syncRangeUntilDone(deps, s, cappedHotEnd, 'hot zone');
-            if (deps.signal.aborted) return false;
+    const sessionDeps: DataSyncDeps = {
+        ...deps,
+        knownDays: deps.knownDays ?? new Map<string, string>(),
+    };
+
+    let allComplete = true;
+    let knownHistoryStart: string | undefined;
+
+    for (const slice of slices) {
+        if (sessionDeps.signal.aborted) return false;
+        if (knownHistoryStart && addDaysYmd(slice.from, slice.days) <= knownHistoryStart) {
+            continue;
         }
+        const outcome = await syncSliceUntilDone(sessionDeps, slice);
+        if (outcome.historyStart) knownHistoryStart = outcome.historyStart;
+        if (outcome.stopAll) return false;
+        if (!outcome.complete) allComplete = false;
     }
 
-    if (!(cappedStart < cappedEnd)) return true;
-    return syncRangeUntilDone(deps, cappedStart, cappedEnd, 'full period');
+    return allComplete && !sessionDeps.signal.aborted;
+}
+
+/**
+ * Lightweight hourly refresh for today: calls `GET /api/site-live-data`
+ * (default view, which triggers `refreshTodayData` on the server) and emits
+ * `onHistoryChanged` only if today's energy timestamp moved.
+ */
+export async function refreshTodayViaLiveData(
+    deps: Pick<DataSyncDeps, 'siteId' | 'siteTimezone' | 'fetch' | 'signal' | 'onHistoryChanged' | 'now'>,
+    lastEnergyTimestamp: { current: string | null },
+): Promise<boolean> {
+    try {
+        const res = await deps.fetch(
+            `/api/site-live-data?siteId=${encodeURIComponent(deps.siteId)}`,
+            { signal: deps.signal },
+        );
+        if (!res.ok || deps.signal.aborted) return false;
+        const json = await res.json() as {
+            sourceTimestamps?: { energyTimestamp?: string | null };
+        };
+        const nextTs = json?.sourceTimestamps?.energyTimestamp ?? null;
+        if (nextTs && nextTs !== lastEnergyTimestamp.current) {
+            lastEnergyTimestamp.current = nextTs;
+            const today = formatYmdInTimeZone(deps.now?.() ?? new Date(), deps.siteTimezone);
+            deps.onHistoryChanged([today]);
+            return true;
+        }
+        return false;
+    } catch (err) {
+        if ((err as Error).name !== 'AbortError') console.error('Live data refresh error:', err);
+        return false;
+    }
 }
 
 /** Window event History listens for, since it fetches its chart on the client. */
@@ -216,18 +429,18 @@ export interface HistoryChangedDetail {
     changedDays: string[];
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+const YMD_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * Whether any changed day start (a site-local midnight) can affect the chart
- * for `date` (YYYY-MM-DD). Allows a day either side, since the chart may be
- * drawn in the browser's time zone rather than the site's.
+ * Whether any changed day (an ISO site-local midnight or `YYYY-MM-DD`) can
+ * affect the chart for `date` (`YYYY-MM-DD`). Allows a day either side, since
+ * the chart may be drawn in the browser's time zone rather than the site's.
  */
 export function changedDaysTouchDate(changedDays: string[], date: string): boolean {
     const noon = Date.parse(`${date}T12:00:00Z`);
     if (!Number.isFinite(noon)) return changedDays.length > 0;
     return changedDays.some(day => {
-        const t = Date.parse(day);
+        const t = YMD_PATTERN.test(day) ? Date.parse(`${day}T12:00:00Z`) : Date.parse(day);
         return Number.isFinite(t) && Math.abs(t - noon) <= 2 * DAY_MS;
     });
 }

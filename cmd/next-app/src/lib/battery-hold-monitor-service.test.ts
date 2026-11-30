@@ -7,7 +7,6 @@ vi.mock('./energy-repo-factory', () => ({ createEnergyRepo: mocks.createRepo }))
 vi.mock('./site-repo', () => ({ SiteRepo: class { getSite = mocks.site; } }));
 vi.mock('./today-refresh', () => ({ refreshTodayData: mocks.refresh, refreshLiveStatus: mocks.live }));
 vi.mock('./battery-hold-service', () => ({ createSiteTeslaClient: mocks.client, restoreBattery: mocks.restore }));
-vi.mock('./nilm/tesla-adapter', () => ({ adaptTeslaData: (x: unknown) => x }));
 import { monitorBatteryHolds as monitor } from './battery-hold-monitor-service';
 function monitorBatteryHolds(holds: BatteryHold[]) {
   mocks.getActive.mockImplementation(async (siteId: string) => holds.find(h => h.site_id === siteId) ?? null);
@@ -32,7 +31,7 @@ describe('bounded hold monitoring', () => {
   });
   afterEach(() => vi.useRealTimers());
   it('restores after the second fresh check without a detected job', async () => {
-    mocks.raw.mockResolvedValue([{ timestamp: new Date(NOW.getTime() - 5 * 60000).toISOString(), powerWatts: 500 }]);
+    mocks.raw.mockResolvedValue([{ timestamp: new Date(NOW.getTime() - 5 * 60000).toISOString(), load_power: 50 }]);
     const previous = { phase: 'watching' as const, checked_at: new Date(NOW.getTime() - 15 * 60000).toISOString(), next_check_at: NOW.toISOString(), sampled_at: new Date(NOW.getTime() - 20 * 60000).toISOString(), estimated_load_w: null, no_load_checks: 1, no_load_last_checked_at: new Date(NOW.getTime() - 15 * 60000).toISOString(), no_load_last_sample_at: new Date(NOW.getTime() - 20 * 60000).toISOString() };
     await monitorBatteryHolds([hold(1, { monitoring: previous })]);
     expect(mocks.restore).toHaveBeenCalledWith(expect.objectContaining({ reason: 'no_load_detected' }));

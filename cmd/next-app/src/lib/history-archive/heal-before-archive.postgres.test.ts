@@ -53,7 +53,6 @@ describe.skipIf(!socket)('heal before archiving on private local PostgreSQL', { 
                 to_month int, to_day int, buy_rate float8, sell_rate float8);
             CREATE TABLE "TariffSchedule" (id int PRIMARY KEY, season_id int, name text, buy_rate float8, sell_rate float8,
                 from_day_of_week int, to_day_of_week int, from_hour int, to_hour int, from_minute int, to_minute int);
-            CREATE TABLE "LoadTag" (end_time timestamptz);
             CREATE TABLE "EnergyData" (site_id text, timestamp timestamptz, tariff_id int, tariff_schedule_id int,
                 load_power float8, solar_power float8, grid_power float8, battery_power float8, battery_soc float8,
                 PRIMARY KEY (site_id,timestamp));
@@ -81,7 +80,7 @@ describe.skipIf(!socket)('heal before archiving on private local PostgreSQL', { 
         await pool.query('ALTER TABLE "Site" ADD COLUMN IF NOT EXISTS history_backfill_from timestamptz');
     });
     beforeEach(async () => {
-        await pool.query('TRUNCATE "LoadTag", "EnergyDayArchive", "ArchiveObjectTombstone", "ArchiveHealAttempt" CASCADE');
+        await pool.query('TRUNCATE "EnergyDayArchive", "ArchiveObjectTombstone", "ArchiveHealAttempt" CASCADE');
         await pool.query('UPDATE "User" SET auth_restored_at = NULL');
         await pool.query('UPDATE "Site" SET history_backfill_from = NULL');
     });

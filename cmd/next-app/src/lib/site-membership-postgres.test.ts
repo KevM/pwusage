@@ -62,8 +62,6 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     await local.database.query(`CREATE TABLE "EnergyDaySummary" (id bigserial PRIMARY KEY,
       site_id text NOT NULL REFERENCES "Site"(id),
       archive_id bigint REFERENCES "EnergyDayArchive"(id) ON DELETE CASCADE)`);
-    await local.database.query(`CREATE TABLE "LoadTag" (id bigserial PRIMARY KEY,
-      site_id text NOT NULL REFERENCES "Site"(id) ON DELETE CASCADE)`);
     for (const file of [
       '20260525000000_add_battery_hold.sql',
       '20260525010000_battery_hold_enhancements.sql',
@@ -298,7 +296,6 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
     await local.database.query(
       `INSERT INTO "EnergyDaySummary" (site_id, archive_id) VALUES ('s1', $1)`, [archive.rows[0].id]);
     await local.database.query(`INSERT INTO "TrmnlInstallation" (site_id) VALUES ('s1')`);
-    await local.database.query(`INSERT INTO "LoadTag" (site_id) VALUES ('s1')`);
 
     // A site with an active start claim is skipped until the claim expires.
     await local.database.query(`INSERT INTO "BatteryHoldStartClaim" (claim_key, owner, expires_at)
@@ -563,7 +560,6 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
       ['archived days', `INSERT INTO "EnergyDayArchive" (site_id) VALUES ('s2')`, 'secondary-has-archived-days'],
       ['summaries', `INSERT INTO "EnergyDaySummary" (site_id) VALUES ('s2')`, 'secondary-has-summaries'],
       ['TRMNL devices', `INSERT INTO "TrmnlInstallation" (site_id) VALUES ('s2')`, 'secondary-has-trmnl-installations'],
-      ['tags', `INSERT INTO "LoadTag" (site_id) VALUES ('s2')`, 'secondary-has-tags'],
       ['a different timezone', `UPDATE "Site" SET timezone='America/Chicago' WHERE id='s2'`, 'timezones-differ'],
       ['different hardware', `UPDATE "Site" SET tesla_hardware_id='hardware-2' WHERE id='s2'`, 'hardware-differs'],
       ['a missing hardware ID', `UPDATE "Site" SET tesla_hardware_id=NULL WHERE id IN ('s1','s2')`, 'hardware-differs'],
@@ -625,7 +621,6 @@ describe.skipIf(!safeSocket)('Site membership PostgreSQL schema and claims', () 
           await local.database.query(`UPDATE "EnergyDayArchive" SET sample_count=100, status='gapped' WHERE site_id='s1' AND day_start='2026-10-02'`);
         }, 'secondary-has-better-days'],
         ['TRMNL devices', async () => { await local.database.query(`INSERT INTO "TrmnlInstallation" (site_id) VALUES ('s2')`); }, 'secondary-has-trmnl-installations'],
-        ['tags', async () => { await local.database.query(`INSERT INTO "LoadTag" (site_id) VALUES ('s2')`); }, 'secondary-has-tags'],
       ])('refuses and drops nothing with %s', async (_label, setup, blocker) => {
         await setup();
         const before = await archiveCount('s2');

@@ -45,7 +45,7 @@ async function main() {
         const report = await reportSiteDuplicate(pool, primaryId, secondaryId);
         const row = (label: string, side: typeof report.primary) =>
             `  ${label} ${side.id}: ${side.days} days (${side.firstDay ?? '-'} .. ${side.lastDay ?? '-'}), ` +
-            `${side.summaries} summaries, ${side.trmnl} TRMNL, ${side.tags} tags`;
+            `${side.summaries} summaries, ${side.trmnl} TRMNL`;
         console.log(`\n${primaryId} <- ${secondaryId}`);
         console.log(row('primary  ', report.primary));
         console.log(row('secondary', report.secondary));

@@ -24,12 +24,10 @@ import { Markdown } from './ui/Markdown';
 import { Breadcrumbs } from './Breadcrumbs';
 import { GlobalHeader } from './GlobalHeader';
 import { LiveStatsShell } from './HeaderLiveStats';
-import { JobCard } from './JobCard';
 import { LoginAnnouncement } from './LoginAnnouncement';
 import NILMChart from './NILMChart';
 import { SankeyRendererForm } from './SankeyRendererForm';
 import { SiteSetup } from './SiteSetup';
-import TagModal from './TagModal';
 import { TimezoneDisplayForm } from './TimezoneDisplayForm';
 import { ConfirmHoldModal } from './site/live/ConfirmHoldModal';
 import { RunLoadNowWidget } from './site/live/RunLoadNowWidget';
@@ -47,7 +45,6 @@ import { TeslaSyncDialog } from './site/TeslaSyncDialog';
 import { backfill, syncPreview, timeline as rateTimeline } from './site/rate-plan-test-fixtures';
 import { createRatePlanClient } from '@/lib/rate-plan-client';
 import { planReserve } from '@/lib/battery-hold-rules';
-import type { LoadEvent } from '@/lib/nilm/load-detection';
 
 const noop = () => {};
 const html = renderToStaticMarkup;
@@ -96,22 +93,12 @@ function skippedBySafari(markup: string): string[] {
         .filter(tag => !/\stabindex="-?\d+"/i.test(tag));
 }
 
-const job: LoadEvent = {
-    startTime: new Date('2026-11-27T18:00:00Z'),
-    endTime: new Date('2026-11-27T19:00:00Z'),
-    durationMinutes: 60,
-    averagePower: 5000,
-    maxPower: 7000,
-    kwh: 5,
-} as LoadEvent;
-
 describe('form controls have names', () => {
     it.each([
         ['billing start day', <BillingStartDayForm key="a" siteId="1" initialDay={1} />],
         ['timezone display', <TimezoneDisplayForm key="b" siteId="1" initialMode="SITE" />],
         ['Sankey style', <SankeyRendererForm key="c" siteId="1" initialRenderer="direct" options={[{ id: 'direct', label: 'Direct' }]} />],
         ['site setup', <SiteSetup key="d" siteId="1" />],
-        ['tag job', <TagModal key="e" isOpen onClose={noop} onSave={noop} availableTags={['EV']} />],
         ['Battery Saver', <ConfirmHoldModal key="f" soc={90} plan={planReserve(90)} onConfirm={noop} onClose={noop} />],
         ['bill date', <BillDateNav key="g" siteId="1" billingDay={1} prevDateStr="2026-10-01" nextDateStr="2026-12-01" isCurrentPeriod={false} dateRangeLabel="Nov 1" currentMonthVal="2026-11" fullBillDateStr="2026-11-01" />],
         ...rateEditors,
@@ -179,16 +166,10 @@ describe('everything stays in the tab order', () => {
     });
 
     it('shows chart series toggles as pressable buttons', () => {
-        const markup = html(<NILMChart data={[{ timestamp: new Date('2026-11-27T00:00:00Z').toISOString(), powerWatts: 1 } as never]} events={[]} siteTimezone="UTC" displayMode="SITE" />);
+        const markup = html(<NILMChart data={[{ timestamp: new Date('2026-11-27T00:00:00Z').toISOString(), powerWatts: 1 }]} siteTimezone="UTC" displayMode="SITE" />);
         for (const series of ['Home', 'Solar', 'Battery', 'Grid']) {
             expect(markup).toMatch(new RegExp(`<button [^>]*type="button" aria-pressed="true"[^>]*>(?:(?!</button>).)*${series}`));
         }
-    });
-
-    it('lets the keyboard select a detected job', () => {
-        const markup = html(<JobCard job={job} number={2} selected onSelect={noop} onEditTags={noop} />);
-        expect(markup).toMatch(/<button [^>]*type="button" aria-pressed="true"/);
-        expect(markup).toContain('Highlight job 2 on the chart');
     });
 
     it('links the header live stats to the live page', () => {
@@ -244,7 +225,6 @@ describe('state is announced, not only colored', () => {
 describe('dialogs and navigation', () => {
     it.each([
         ['Battery Saver', <ConfirmHoldModal key="a" soc={90} plan={planReserve(90)} onConfirm={noop} onClose={noop} />],
-        ['tag job', <TagModal key="b" isOpen onClose={noop} onSave={noop} availableTags={['EV']} />],
         ['site setup', <SiteSetup key="c" siteId="1" />],
     ])('%s is a named dialog', (_name, element) => {
         const markup = html(element);
@@ -254,7 +234,6 @@ describe('dialogs and navigation', () => {
     });
 
     it('names icon-only buttons', () => {
-        expect(html(<TagModal isOpen onClose={noop} onSave={noop} availableTags={[]} />)).toContain('aria-label="Close"');
         expect(html(<LoginAnnouncement announcement={{ id: '1', title: 't', content: 'c', created_at: new Date(), updated_at: null } as never} />)).toContain('aria-label="Dismiss update"');
     });
 
