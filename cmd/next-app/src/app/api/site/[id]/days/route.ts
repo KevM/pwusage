@@ -13,7 +13,10 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 const PRIVATE_NO_STORE = 'private, no-store, max-age=0';
-/** Days per response. The read asks for one more, which reveals whether a next page exists. */
+/**
+ * Days per response. Without `changedSince` a page is a calendar window of this many days. With it a page is
+ * this many stored rows: the read asks for one more, which reveals whether a next page exists.
+ */
 const PAGE_DAYS = 92;
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
@@ -73,19 +76,30 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
             if (Temporal.PlainDate.compare(from, today) > 0) return json({ version: 1, enabled: true, timeZone, days: [], nextFrom: null });
             // The range runs through today's open day, which is archived as it fills.
             const through = to && Temporal.PlainDate.compare(to, today) < 0 ? to : today;
-            // One page is a calendar window of at most PAGE_DAYS days; a later page starts the day after it.
+            const incremental = changedSince !== null;
+            // Incremental sync pages by stored rows over the whole range; a full read pages by calendar window.
             const lastWindowDay = from.add({ days: PAGE_DAYS - 1 });
-            const windowEnd = Temporal.PlainDate.compare(lastWindowDay, through) < 0 ? lastWindowDay : through;
-            const nextFrom = Temporal.PlainDate.compare(windowEnd, through) < 0 ? windowEnd.add({ days: 1 }).toString() : null;
+            const windowEnd = incremental || Temporal.PlainDate.compare(lastWindowDay, through) >= 0 ? through : lastWindowDay;
 
             const start = parseSiteLocalDateToMidnight(from.toString(), timeZone);
             const end = parseSiteLocalDateToMidnight(windowEnd.add({ days: 1 }).toString(), timeZone);
-            const rows = await readEnergyDaysWithSettledCache({ siteId, timeZone, from: start, end, changedSince, limit: PAGE_DAYS });
+            const readLimit = incremental ? PAGE_DAYS + 1 : PAGE_DAYS;
+            const read = await readEnergyDaysWithSettledCache({ siteId, timeZone, from: start, end, changedSince, limit: readLimit });
+            const rows = read.slice(0, PAGE_DAYS);
+            let nextFrom: string | null = null;
+            if (incremental) {
+                if (read.length > PAGE_DAYS) {
+                    const lastDay = formatSiteDate(rows[rows.length - 1].dayStart, timeZone);
+                    nextFrom = Temporal.PlainDate.from(lastDay).add({ days: 1 }).toString();
+                }
+            } else if (Temporal.PlainDate.compare(windowEnd, through) < 0) {
+                nextFrom = windowEnd.add({ days: 1 }).toString();
+            }
             const states = await new CompactHistoryStore(pool).getEmptyDays(siteId, start, end, new Date());
             const settledEmptyStarts = new Set(states.filter(state => state.settled).map(state => +state.dayStart));
 
             const days = rows.map(day => dayRecordJson(day, timeZone, settledEmptyStarts));
-            const pageDays = changedSince === null ? withMissingDays(days, from.toString(), windowEnd.toString(), timeZone) : days;
+            const pageDays = !incremental ? withMissingDays(days, from.toString(), windowEnd.toString(), timeZone) : days;
             return json({ version: 1, enabled: true, timeZone, days: pageDays, nextFrom });
         } catch (error) {
             console.error('[site-days] request failed:', error);

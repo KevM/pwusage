@@ -120,13 +120,13 @@ describe('site day records', () => {
         expect(body.days.map((d: { day: string }) => d.day)).toEqual(['2026-10-25', '2026-10-26', '2026-10-27']);
     });
 
-    it('reads the site-local window from the day through today, with the day limit plus one and the changedSince watermark', async () => {
+    it('reads the site-local window from the day through today, with one row beyond the page and the changedSince watermark', async () => {
         const changedSince = '2026-10-26T00:00:00.000Z';
         const res = await get(`from=2026-10-20&changedSince=${changedSince}`);
         expect(res.status).toBe(200);
         expect(res.headers.get('Cache-Control')).toBe(NO_STORE);
         expect(await res.json()).toEqual({ version: 1, enabled: true, timeZone: TZ, days: [], nextFrom: null });
-        expect(readDaysMock).toHaveBeenCalledWith('site-1', midnight('2026-10-20'), midnight('2026-10-28'), new Date(changedSince), 92);
+        expect(readDaysMock).toHaveBeenCalledWith('site-1', midnight('2026-10-20'), midnight('2026-10-28'), new Date(changedSince), 93);
         expect(midnight('2026-10-20').toISOString()).toBe('2026-10-20T05:00:00.000Z');
         expect(midnight('2026-10-28').toISOString()).toBe('2026-10-28T05:00:00.000Z');
     });
@@ -275,6 +275,27 @@ describe('site day records', () => {
         readDaysMock.mockResolvedValueOnce([]);
         const body = await (await get('from=2026-10-01&to=2026-10-03&changedSince=2026-10-02T00:00:00Z')).json();
         expect(body.days).toEqual([]);
+    });
+
+    it('syncs a long range with changedSince in one response when few days changed', async () => {
+        vi.setSystemTime(new Date('2027-01-05T12:00:00Z'));
+        readDaysMock.mockImplementationOnce(sparseRead([midnight('2026-01-10'), midnight('2026-06-01'), midnight('2026-12-30')]));
+        const body = await (await get('from=2025-12-01&changedSince=2026-01-01T00:00:00Z')).json();
+        expect(readDaysMock).toHaveBeenCalledTimes(1);
+        expect(readDaysMock.mock.calls[0][2]).toEqual(midnight('2027-01-06'));
+        expect(body.days.map((d: { day: string }) => d.day)).toEqual(['2026-01-10', '2026-06-01', '2026-12-30']);
+        expect(body.nextFrom).toBeNull();
+    });
+
+    it('pages changedSince by stored rows, continuing the day after the last returned row', async () => {
+        vi.setSystemTime(new Date('2027-01-05T12:00:00Z'));
+        const starts = Array.from({ length: 93 }, (_, i) => midnight(Temporal.PlainDate.from('2026-01-01').add({ days: i * 2 }).toString()));
+        readDaysMock.mockImplementationOnce(sparseRead(starts));
+        const body = await (await get('from=2025-12-01&changedSince=2025-12-01T00:00:00Z')).json();
+        expect(body.days).toHaveLength(92);
+        expect(body.days.some((d: { status: string }) => d.status === 'missing')).toBe(false);
+        expect(body.days.at(-1).day).toBe('2026-07-02');
+        expect(body.nextFrom).toBe('2026-07-03');
     });
 
     it('missing days stop at the window', async () => {
