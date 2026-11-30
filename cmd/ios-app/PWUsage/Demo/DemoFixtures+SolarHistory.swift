@@ -33,10 +33,17 @@ extension DemoFixtures {
                 grid.append(loadWh - solarWh)
             }
             let isToday = dayStart == today
+            let battery = solar.map { $0 == nil ? nil : 0.0 }
+            let flow = EnergyFlowDay(
+                day: localDateText(dayStart), dayStart: dayStart,
+                solarWh: solar.map { $0.map(Float.init) }, loadWh: load.map { $0.map(Float.init) },
+                gridWh: grid.map { $0.map(Float.init) }, batteryWh: battery.map { $0.map(Float.init) },
+                batterySoc: []
+            )
             days.append(MobileSolarHistoryDay(
                 day: localDateText(dayStart), dayStart: dayStart, status: isToday ? .open : .complete,
-                fetchedAt: source(asOf), solarWh: solar, loadWh: load, gridWh: grid,
-                batteryWh: solar.map { $0 == nil ? nil : 0 },
+                final: !isToday, fetchedAt: source(asOf), totals: DayEnergyTotals.sum(flow),
+                solarWh: solar, loadWh: load, gridWh: grid, batteryWh: battery,
                 batterySoc: solar.map { $0 == nil ? nil : Double(stateOfCharge) }
             ))
             dayStart = next

@@ -208,7 +208,11 @@ final class PWUsageAPI: MobileAuthAPI, Sendable {
             formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
             items.append(URLQueryItem(name: "changedSince", value: formatter.string(from: changedSince)))
         }
-        let data = try await request(url: makeURL(path: "/api/mobile/solar-history", siteID: siteID, extra: items))
+        let base = try makeSiteURL(siteID: siteID, suffix: "days")
+        var components = URLComponents(url: base, resolvingAgainstBaseURL: false)
+        components?.queryItems = items
+        guard let url = components?.url else { throw PWUsageAPIError.invalidResponse }
+        let data = try await request(url: url)
         do { return try MobileContractDecoder.make().decode(MobileSolarHistoryResponse.self, from: data) } catch {
             throw PWUsageAPIError.invalidResponse
         }

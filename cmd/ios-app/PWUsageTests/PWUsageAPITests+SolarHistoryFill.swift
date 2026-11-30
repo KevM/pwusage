@@ -53,6 +53,22 @@ extension PWUsageAPITests {
         #expect(sent?["days"] as? Int == 3)
     }
 
+    @Test("Solar history read requests the site's days endpoint without a siteId query")
+    func solarHistoryReadUsesDaysEndpoint() async throws {
+        var recorded: URLRequest?
+        StubURLProtocol.requestHandler = { request in
+            recorded = request
+            let json = #"{"version":1,"enabled":true,"timeZone":"UTC","days":[],"nextFrom":null}"#
+            return (try Self.fillResponse(request, status: 200), Data(json.utf8))
+        }
+        _ = try await api.fetchSolarHistory(siteID: "s 1", from: "2026-11-01", changedSince: nil)
+        let url = try #require(recorded?.url)
+        #expect(url.path == "/api/site/s 1/days")
+        #expect(url.absoluteString.contains("/api/site/s%201/days?"))
+        let items = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+        #expect(items == [URLQueryItem(name: "from", value: "2026-11-01")])
+    }
+
     @Test("Solar history fill decodes a disabled site")
     func solarHistoryFillDisabled() async throws {
         StubURLProtocol.requestHandler = { request in

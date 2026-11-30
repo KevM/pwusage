@@ -26,11 +26,16 @@ public enum MobileSolarHistoryResponse: Decodable, Equatable, Sendable {
 }
 
 public struct MobileSolarHistoryDay: Decodable, Equatable, Sendable {
-    public enum Status: String, Decodable, Equatable, Sendable { case open, complete, gapped, empty }
+    public enum Status: String, Decodable, Equatable, Sendable { case open, complete, gapped, empty
+        /// No stored record for the date: it carries no series and no totals.
+        case missing
+    }
     public let day: String
     public let dayStart: Date
     public let status: Status
+    public let final: Bool
     public let fetchedAt: Date?
+    public let totals: DayEnergyTotals?
     public let solarWh: [Double?]
     public let loadWh: [Double?]
     public let gridWh: [Double?]
@@ -41,7 +46,9 @@ public struct MobileSolarHistoryDay: Decodable, Equatable, Sendable {
         day: String,
         dayStart: Date,
         status: Status,
+        final: Bool = false,
         fetchedAt: Date?,
+        totals: DayEnergyTotals? = nil,
         solarWh: [Double?],
         loadWh: [Double?]? = nil,
         gridWh: [Double?]? = nil,
@@ -51,7 +58,9 @@ public struct MobileSolarHistoryDay: Decodable, Equatable, Sendable {
         self.day = day
         self.dayStart = dayStart
         self.status = status
+        self.final = final
         self.fetchedAt = fetchedAt
+        self.totals = totals
         self.solarWh = solarWh
         self.loadWh = loadWh ?? Array(repeating: nil, count: solarWh.count)
         self.gridWh = gridWh ?? Array(repeating: nil, count: solarWh.count)
@@ -60,7 +69,7 @@ public struct MobileSolarHistoryDay: Decodable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case day, dayStart, status, fetchedAt, solarWh, loadWh, gridWh, batteryWh, batterySoc
+        case day, dayStart, status, final, fetchedAt, totals, solarWh, loadWh, gridWh, batteryWh, batterySoc
     }
 
     /// Whether every day holds one 5-minute slot per slot of its site-local day (276/288/300 with DST).
@@ -68,6 +77,7 @@ public struct MobileSolarHistoryDay: Decodable, Equatable, Sendable {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         return days.allSatisfy { day in
+            guard day.status != .missing else { return true }
             guard let duration = calendar.dateInterval(of: .day, for: day.dayStart)?.duration else {
                 return false
             }
@@ -85,7 +95,17 @@ public struct MobileSolarHistoryDay: Decodable, Equatable, Sendable {
         day = try values.decode(String.self, forKey: .day)
         dayStart = try values.decode(Date.self, forKey: .dayStart)
         status = try values.decode(Status.self, forKey: .status)
+        final = try values.decodeIfPresent(Bool.self, forKey: .final) ?? false
         fetchedAt = try values.decodeIfPresent(Date.self, forKey: .fetchedAt)
+        totals = try values.decodeIfPresent(DayEnergyTotals.self, forKey: .totals)
+        guard status != .missing else {
+            solarWh = []
+            loadWh = []
+            gridWh = []
+            batteryWh = []
+            batterySoc = []
+            return
+        }
         solarWh = try Self.decodeSeries(from: values, key: .solarWh)
         loadWh = try Self.decodeSeries(from: values, key: .loadWh)
         gridWh = try Self.decodeSeries(from: values, key: .gridWh)
