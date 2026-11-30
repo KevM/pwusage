@@ -50,7 +50,6 @@ Spec: [docs/superpowers/specs/2026-11-22-fixed-comparison-in-rate-plans-design.m
 
 Spec: [docs/superpowers/specs/2026-11-19-sync-rate-plan-to-tesla-design.md](docs/superpowers/specs/2026-11-19-sync-rate-plan-to-tesla-design.md). Probe notes: [docs/tesla-tou-write-probe.md](docs/tesla-tou-write-probe.md).
 
-- [ ] **Web UI for Sync to Tesla:** add it alongside the web rate-plan editor, under [Web: rate plan backfill and overrides](#web-rate-plan-backfill-and-overrides-2026-11-17). The spec leaves web out of this phase.
 - [ ] **Live check on a Dev-linked site (Harrison), before release:** not yet done. The local Dev environment could not be confirmed as the Dev database (no dev marker), so no write was made. Send a one-rate change, expect "confirmed" and the banner cleared, then Restore Original Tesla Rate Plan, sync again, and confirm with the probe's read-only run that Tesla holds the original.
 - [ ] **Settle unconfirmed sends without a person:** PWUsage has no scheduled tariff import, so an unconfirmed send settles only when the app pulls Tesla's plan (opening the rate plan screen, or Check Tesla). Consider a light scheduled check if unconfirmed sends linger.
 
@@ -68,9 +67,13 @@ Payback, System Costs and the Powerwall install date (spec and plan are local to
 - [ ] **Battery capacity from the gateway:** replace the fixed 3% a year fade and 30% floor with the usable capacity from the gateway reading once it exists (spec §7.3).
 - [ ] **Web payback:** the web savings view needs the scenario port before a Payback section can ship there.
 
-## Web: rate plan backfill and overrides (2026-11-17)
+## Web rate plan editor follow-ups (2026-11-29, branch `feat/web-rate-plan-editor`)
 
-- [ ] **Add a responsive web rate-plan editor for non-iOS users:** the web currently shows the timeline and sync/repricing controls but sends historical edits to iOS. Add gap backfill and persistent Change Plan actions for actual and fixed comparison plans, public utility plan selection for US sites, manual entry, and Restore Original Tesla Rate Plan. Require explicitly chosen effective dates with no default, allow backdating, and show before/after plan names, usage rates, and production rates for every affected interval before applying. Include separate bill verification, clear source labels, and repricing progress. Use the same authenticated preview/commit, public-plan browsing, country eligibility, and timeline APIs planned for iOS; keep validation, selection precedence, verification, restoration, and repricing on the server. Support explicit site-country selection when no country is known. Extend the [design](docs/plans/2026-11-17-rate-plan-selection-design.md) and [implementation plan](docs/plans/2026-11-17-rate-plan-selection-implementation.md) with web UI tasks. The design merged in [PR #392](https://github.com/KevM/pwusage/pull/392); the shared APIs and the iOS flow are on branch `feat/rate-plan-selection`.
+Design: [Web editor](docs/plans/2026-11-17-rate-plan-selection-design.md#web-editor-2026-11-29).
+
+- [ ] **Live Dev check of the web editor in a browser:** the server flow was verified on Dev on 2026-11-29 (Harrison: Option A from Nov 1, 2025 ongoing, replacing two plans, reprice of 45 days, bill $53.85/$80.63 → $30.83/$65.48, then reverted to the original plans and bill). Still to do: click through the same flow signed in on the beta preview deploy.
+- [ ] **Web Sync to Tesla live write:** only with the owner's go-ahead for that write, on Harrison; it shares the iOS live check under Sync to Tesla follow-ups.
+- [ ] **Date-only edits and deletes on the web:** like iOS, the reviewed editor can't shorten a plan; the web has no Edit Dates or Delete yet.
 
 ## iOS: Solar Health follow-ups from the degradation backtest (2026-11-13)
 

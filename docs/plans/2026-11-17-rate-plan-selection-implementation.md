@@ -280,6 +280,34 @@ This plan is not an implementation or a claim that tests have run.
 6. Commit verified changes and open a draft PR. Report actual checks and any
    remaining limitations. Keep Tesla writeback out of this implementation.
 
+## Task 8: Web rate plan editor (done 2026-11-29)
+
+Design: [Web editor](2026-11-17-rate-plan-selection-design.md#web-editor-2026-11-29).
+
+**Files:**
+- Create: `cmd/next-app/src/lib/rate-plan-editor.ts` (dates, manual drafts, gaps,
+  review reducer), `rate-plan-presentation.ts` (copy ported from iOS
+  `RatePlanReviewPresentation`, `RatePlanSourcePresentation`, `TeslaSyncCopy`),
+  `rate-plan-client.ts` (existing routes), each with a `.test.ts`.
+- Create: `cmd/next-app/src/components/site/RatePlanChangeDialog.tsx`,
+  `RatePlanReviewPanel.tsx`, `PublicPlanChooser.tsx`, `ManualRatePlanFields.tsx`,
+  `TeslaSyncDialog.tsx`, `RatePlanEditor.test.tsx` and `rate-plan-test-fixtures.ts`.
+- Modify: `TariffList.tsx` (actions, fixed comparison section, source labels,
+  Check Tesla), `ui/Card.tsx` (header actions wrap on phones),
+  `keyboard-access.test.tsx`.
+
+1. Test the pure model first: no default dates, server bounds, ongoing vs bounded
+   ranges, manual parsing, gaps, and the review reducer (draft edits reset,
+   late previews dropped, stale apply re-asks, restore needs an original).
+2. Test the client against fetch fixtures: stale 409, 401, offline, country
+   payload, and Sync to Tesla confirmed, unconfirmed and failed outcomes.
+3. Render-test the timeline actions, dialog states (unknown and non-US country,
+   no utility, fixed comparison, restore), a three-interval backfill review, and
+   each Sync to Tesla phase; add the dialogs to the keyboard-access checks.
+4. Check phone (375 px) and desktop widths, keyboard-only use, focus on open,
+   review and close, and error recovery in a browser.
+5. Live Powerwall writes stay behind separate authorization; tests use fixtures.
+
 ## Deferred work
 
 Powerwall publishing requires separate API research and a new design for fresh
