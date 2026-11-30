@@ -132,25 +132,46 @@ export function planSyncSlices(
     const startDay = formatYmdInTimeZone(range.start, siteTimezone);
     const rawEndDay = formatYmdInTimeZone(range.end, siteTimezone);
     // Only past complete days: POST /api/site/[id]/days requires `from + days <= today`.
-    const untilDay = rawEndDay < today ? rawEndDay : today;
-    if (startDay >= untilDay) return [];
+    const clampedEndDay = rawEndDay < today ? rawEndDay : today;
+
+    // Include adjacent site-local days [viewDay - 1, viewDay + 1] (clamped < today)
+    // so browser-local History at a billing-cycle boundary has every overlapping site day.
+    let effectiveStart = startDay;
+    let effectiveUntil = clampedEndDay;
+    if (range.viewDate) {
+        const viewDay = formatYmdInTimeZone(range.viewDate, siteTimezone);
+        const viewMin = addDaysYmd(viewDay, -1);
+        const viewMaxUntil = addDaysYmd(viewDay, 2); // inclusive viewDay + 1 -> exclusive +2
+        const clampedViewUntil = viewMaxUntil < today ? viewMaxUntil : today;
+        if (viewMin < clampedViewUntil) {
+            if (effectiveStart >= effectiveUntil) {
+                effectiveStart = viewMin;
+                effectiveUntil = clampedViewUntil;
+            } else {
+                if (viewMin < effectiveStart) effectiveStart = viewMin;
+                if (clampedViewUntil > effectiveUntil) effectiveUntil = clampedViewUntil;
+            }
+        }
+    }
+
+    if (effectiveStart >= effectiveUntil) return [];
 
     const viewDay = formatYmdInTimeZone(range.viewDate ?? now, siteTimezone);
     const rawHotStart = addDaysYmd(viewDay, -3);
     const rawHotUntil = addDaysYmd(viewDay, 4); // inclusive viewDay + 3 -> exclusive +4
 
-    const hotStart = rawHotStart > startDay ? rawHotStart : startDay;
-    const hotUntil = rawHotUntil < untilDay ? rawHotUntil : untilDay;
+    const hotStart = rawHotStart > effectiveStart ? rawHotStart : effectiveStart;
+    const hotUntil = rawHotUntil < effectiveUntil ? rawHotUntil : effectiveUntil;
 
     if (hotStart < hotUntil) {
         return [
             ...chunkDayRange(hotStart, hotUntil),
-            ...chunkDayRange(startDay, hotStart),
-            ...chunkDayRange(hotUntil, untilDay),
+            ...chunkDayRange(effectiveStart, hotStart),
+            ...chunkDayRange(hotUntil, effectiveUntil),
         ];
     }
 
-    return chunkDayRange(startDay, untilDay);
+    return chunkDayRange(effectiveStart, effectiveUntil);
 }
 
 function parseRetryAfterMs(res: Response, body: { retryAt?: unknown } | null, nowMs: number): number | undefined {

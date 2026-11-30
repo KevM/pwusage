@@ -91,12 +91,26 @@ describe('planSyncSlices', () => {
         expect(totalDays).toBe(212);
     });
 
-    it('returns empty when range starts on or after today', () => {
+    it('returns empty when range starts on or after today without a viewDate', () => {
         const todayRange = {
             start: new Date('2026-11-19T00:00:00.000Z'),
             end: new Date('2026-11-20T00:00:00.000Z'),
         };
         expect(planSyncSlices(todayRange, now, 'UTC')).toEqual([]);
+    });
+
+    it('includes the prior site-local day when viewing the first day of a billing cycle', () => {
+        const firstDayRange = {
+            start: new Date('2026-11-01T00:00:00.000Z'),
+            end: new Date('2026-12-01T00:00:00.000Z'),
+            viewDate: new Date('2026-11-01T00:00:00.000Z'),
+        };
+        const slices = planSyncSlices(firstDayRange, now, 'UTC');
+        // Hot zone starts at 2026-10-31 (prior site day) through 2026-11-04 (5 days), then 2026-11-05..2026-11-18 (14 days).
+        expect(slices).toEqual([
+            { from: '2026-10-31', days: 5 },
+            { from: '2026-11-05', days: 14 },
+        ]);
     });
 });
 
