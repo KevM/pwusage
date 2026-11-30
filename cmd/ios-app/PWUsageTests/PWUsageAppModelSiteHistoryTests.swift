@@ -39,9 +39,8 @@ struct PWUsageAppModelSiteHistoryTests {
         _ api: FakeSolarSetupAPI, suite: String
     ) -> SolarSetupProgressModel {
         let records = ServerSolarLayoutRecords(
-            api: api, cache: ServerSolarSystemCache(directory: directory), legacy: nil,
+            api: api, cache: ServerSolarSystemCache(directory: directory),
             environment: .init(
-                isUploadConfirmed: { _ in true },
                 activeAccountScopeID: {
                     UserDefaults(suiteName: suite)?.string(forKey: PWUsageAppModel.accountScopeDefaultsKey)
                 },
@@ -101,19 +100,6 @@ struct PWUsageAppModelSiteHistoryTests {
         #expect(model.solarSetupWatchers.isEmpty)
         await model.signOut()
         #expect(model.solarProgress.status == nil)
-    }
-
-    @Test("A missing location waits for iCloud records; a saved one never does")
-    func missingLocationWaitsForCloudRecords() {
-        let scope = SolarForecastSiteScope(accountScopeID: "account-a", siteID: "site-a")
-        let onboarding = SiteHistoryStatus.Onboarding(phase: .active, nextAttemptAt: nil)
-        let missing = SiteHistoryStatus(scope: scope, onboarding: onboarding)
-        let saved = SiteHistoryStatus(
-            scope: scope, onboarding: onboarding,
-            homeLocation: SolarHomeLocation(latitude: 43.4, longitude: -87.9, source: .device))
-        #expect(PWUsageAppModel.visibleHistoryStatus(missing, awaitingCloudRecords: true) == nil)
-        #expect(PWUsageAppModel.visibleHistoryStatus(missing, awaitingCloudRecords: false) == missing)
-        #expect(PWUsageAppModel.visibleHistoryStatus(saved, awaitingCloudRecords: true) == saved)
     }
 
     @Test("Leaving the foreground keeps the selected site; signing out forgets it")

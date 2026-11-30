@@ -5,6 +5,27 @@ import Testing
 
 @Suite("Solar session cleanup")
 struct SolarForecastSessionCleanupTests {
+    @Test("Overlapping callers share the account cleanup")
+    @MainActor
+    func overlappingCleanup() async throws {
+        let gate = CleanupGate()
+        let cleanup = SolarSessionCleanup()
+        cleanup.additionalCleanup = { await gate.run() }
+        let first = Task { try? await cleanup.signOut() }
+        defer { gate.release() }
+        try await eventually { gate.runs == 1 }
+        let second = Task {
+            gate.secondCallerStarted = true
+            return try? await cleanup.signOut()
+        }
+        try await eventually { gate.secondCallerStarted }
+        gate.release()
+
+        #expect(await first.value != nil)
+        #expect(await second.value != nil)
+        #expect(gate.runs == 1)
+    }
+
     @Test("Session cleanup clears service history")
     @MainActor
     func sessionCleanup() async throws {
@@ -26,5 +47,23 @@ struct SolarForecastSessionCleanupTests {
         let refused = await automatic.provider.refresh(SolarProviderFixture.request(now: clock.now(), manual: true))
         #expect(refused.outcome == .refreshed, "Cleanup keeps the device ledger, which still has room")
         #expect(await automatic.transport.requests.count == 2)
+    }
+}
+
+@MainActor
+private final class CleanupGate {
+    var secondCallerStarted = false
+    private(set) var runs = 0
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    func run() async {
+        runs += 1
+        guard runs == 1 else { return }
+        await withCheckedContinuation { continuation = $0 }
+    }
+
+    func release() {
+        continuation?.resume()
+        continuation = nil
     }
 }

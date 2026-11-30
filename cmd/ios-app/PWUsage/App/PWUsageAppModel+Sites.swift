@@ -33,7 +33,7 @@ extension PWUsageAppModel {
         sites = availableSites
         authService.restoreAuthenticatedSession()
         let accountScopeID = ensureAccountScopeID()
-        await activateSolarCloudSession(accountScopeID: accountScopeID, generation: generation)
+        await retrySolarCleanup(generation: generation)
         guard generation == siteInstallGeneration else { return }
         await forecastService?.activateAccountScope(accountScopeID)
         guard generation == siteInstallGeneration else { return }
@@ -42,8 +42,6 @@ extension PWUsageAppModel {
         guard generation == siteInstallGeneration else { return }
         cache?.storeSites(availableSites)
         sessionVerified = true
-        startSolarCloudSync()
-        startSolarMigration(accountScopeID: accountScopeID, siteIDs: availableSites.map(\.id))
         controlSiteStore?.save(availableSites.map { BatteryHoldControlSite(id: $0.id, name: $0.name) })
         liveActivities?.sitesAuthorized(availableSites)
         guard !availableSites.isEmpty else {
@@ -96,44 +94,19 @@ extension PWUsageAppModel {
         return true
     }
 
-    /// Waits only for local cleanup of a previous session, never for iCloud. A failed
-    /// cleanup is retried once here. If it fails again, the dashboard still publishes but
-    /// solar layout synchronization stays closed (its writes are rejected) until a later
-    /// authorization retries the cleanup.
-    func activateSolarCloudSession(accountScopeID: String, generation: Int) async {
-        let activation = await solarCloudSync.activate(adoptSolarCloudSession(accountScopeID: accountScopeID))
-        guard activation == .cleanupRequired else { return }
-        if (try? await solarSessionCleanup.signOut()) != nil,
-           await solarCloudSync.activate(adoptSolarCloudSession(accountScopeID: accountScopeID)) == .active {
-            return
-        }
-        if generation == siteInstallGeneration {
+    /// A sign-out that could not remove every account file is retried before the next account's
+    /// data loads. If it fails again, the dashboard still publishes and says so; a later
+    /// authorization tries once more.
+    func retrySolarCleanup(generation: Int) async {
+        guard solarCleanupPending else { return }
+        do {
+            try await solarSessionCleanup.signOut()
+            guard generation == siteInstallGeneration else { return }
+            solarCleanupPending = false
+        } catch {
+            guard generation == siteInstallGeneration else { return }
             signInMessage = "Could not clear local solar forecast data. Try again."
         }
-    }
-
-    /// Sends every site's solar setup to the server once, after iCloud's one read has had its chance.
-    /// Runs for each authorized site list and each foreground; only the newest run goes on, and
-    /// sign-out cancels it between sites.
-    func startSolarMigration(accountScopeID: String, siteIDs: [String]) {
-        guard let solarMigration else { return }
-        // The superseded run stops between sites; the new one starts only once it has.
-        let superseded = solarMigrationTask
-        superseded?.cancel()
-        solarMigrationTask = Task {
-            await superseded?.value
-            await solarMigration.run(accountScopeID: accountScopeID, siteIDs: siteIDs)
-        }
-    }
-
-    /// Cached-to-verified restoration and repeated authorization keep one session.
-    func adoptSolarCloudSession(accountScopeID: String) -> SolarCloudSession {
-        if let session = solarCloudSession, session.isValid, session.accountScopeID == accountScopeID {
-            return session
-        }
-        let session = solarCloudSync.issueSession(accountScopeID: accountScopeID)
-        solarCloudSession = session
-        return session
     }
 
     func installCoordinator(siteID: String, accountScopeID: String) {

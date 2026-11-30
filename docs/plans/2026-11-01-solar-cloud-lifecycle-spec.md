@@ -1,5 +1,8 @@
 # Solar cloud lifecycle specification
 
+> **Superseded (2026-11-30):** the iOS app no longer syncs solar layouts through iCloud. The server owns each
+> site's solar setup; see the [server solar setup spec](../superpowers/specs/2026-11-28-server-solar-setup-design.md).
+
 Status: proposed implementation contract; no runtime changes in this document.
 
 Source: [PR 264 lifecycle audit](../audits/2026-11-01-solar-cloud-lifecycle.md).

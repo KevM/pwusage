@@ -42,11 +42,8 @@ targets:
         NSSupportsLiveActivities: true
         BGTaskSchedulerPermittedIdentifiers:
           - fm.rodeo.pwusage.solar-forecast-refresh
-          - fm.rodeo.pwusage.solar-layout-detect
-          - fm.rodeo.pwusage.history-onboarding
         UIBackgroundModes:
           - fetch
-          - processing
           - remote-notification
         NSLocationWhenInUseUsageDescription: "PWUsage uses your home's approximate location once to work out which way your solar panels face."
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
@@ -79,10 +76,6 @@ targets:
         com.apple.security.application-groups:
           - "$(PWUSAGE_APP_GROUP)"
         aps-environment: "$(PWUSAGE_APS_ENVIRONMENT)"
-        com.apple.developer.icloud-container-identifiers:
-          - iCloud.fm.rodeo.pwusage
-        com.apple.developer.icloud-services:
-          - CloudKit
     settings:
       base:
         PWUSAGE_APP_GROUP: group.fm.rodeo.pwusage
@@ -157,8 +150,6 @@ targets:
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/ManualSolarLayoutFixtures.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Support/TariffTimelineFixture.swift
       - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Fixtures/server-solar-system.json
-        buildPhase: resources
-      - path: Packages/PWUsageCore/Tests/PWUsageCoreTests/Fixtures/server-solar-import.json
         buildPhase: resources
     info:
       path: PWUsageTests/Info.plist

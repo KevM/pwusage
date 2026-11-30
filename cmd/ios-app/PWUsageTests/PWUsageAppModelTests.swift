@@ -108,18 +108,6 @@ struct PWUsageAppModelTests {
         #expect(defaults.string(forKey: PWUsageAppModel.selectedTabDefaultsKey) == nil)
     }
 
-    @Test("Foregrounding a verified session retries a solar import that failed")
-    func foregroundRetriesFailedSolarImport() async throws {
-        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
-        let model = try makeModel(api: api)
-        await model.bootstrap()
-        try await waitUntil { api.solarImportSiteIDs == ["site-1"] }
-        model.scenePhaseChanged(isActive: false)
-        model.scenePhaseChanged(isActive: true)
-        try await waitUntil { api.solarImportSiteIDs == ["site-1", "site-1"] }
-        await model.signOut()
-    }
-
     @Test("Signing out forgets every home's saved Jobs")
     func signOutClearsJobsCaches() async throws {
         let defaults = makeDefaults()

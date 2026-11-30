@@ -33,9 +33,9 @@ struct SolarSetupProgressModelTests {
     private func make(_ api: FakeSolarSetupAPI) -> (SolarSetupProgressModel, ProgressTicker) {
         let clock = clock
         let records = ServerSolarLayoutRecords(
-            api: api, cache: ServerSolarSystemCache(directory: directory), legacy: nil,
+            api: api, cache: ServerSolarSystemCache(directory: directory),
             environment: .init(
-                isUploadConfirmed: { _ in true }, activeAccountScopeID: { "acct" },
+                activeAccountScopeID: { "acct" },
                 calendar: Calendar(identifier: .gregorian), now: { clock.now }))
         let ticker = ProgressTicker(clock: clock)
         let model = SolarSetupProgressModel(

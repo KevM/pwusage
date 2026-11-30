@@ -9,29 +9,19 @@ enum SolarSystemFetch: Equatable, Sendable {
     case body(ServerSolarSystem, data: Data, etag: String?)
 }
 
-/// What the one-time import answered: the decoded body, its raw bytes for the cache and its `ETag`.
-struct SolarSetupImport: Equatable, Sendable {
-    let result: ServerSolarImport
-    let data: Data
-    let etag: String?
-}
-
 /// The answer to an onboarding nudge.
 enum SolarSetupNudge: Equatable, Sendable {
     case accepted
     case rateLimited(retryAfter: TimeInterval)
 }
 
-/// The server's per-site solar setup routes: location, manual layout, the one-time import and
-/// onboarding progress. Writes never answer `.notModified`.
+/// The server's per-site solar setup routes: location, manual layout and onboarding progress.
+/// Writes never answer `.notModified`.
 protocol SolarSetupAPI: Sendable {
     func fetchSolarSystem(siteID: String, etag: String?, acknowledgingReveal: Bool) async throws -> SolarSystemFetch
     func saveLocation(_ location: SolarHomeLocation, siteID: String) async throws -> SolarSystemFetch
     func saveManualLayout(_ layout: ServerManualLayout, siteID: String) async throws -> SolarSystemFetch
     func clearManualLayout(siteID: String) async throws -> SolarSystemFetch
-    func importSolarSetup(
-        _ upload: SolarSetupUpload, siteID: String
-    ) async throws -> SolarSetupImport
     func nudgeOnboarding(siteID: String) async throws -> SolarSetupNudge
     func restartOnboarding(siteID: String) async throws -> SolarSystemFetch
 }
@@ -73,18 +63,6 @@ extension PWUsageAPI: SolarSetupAPI {
         try await write("DELETE", "solar-layout/manual", siteID: siteID)
     }
 
-    func importSolarSetup(
-        _ upload: SolarSetupUpload, siteID: String
-    ) async throws -> SolarSetupImport {
-        let request = try solarSetupRequest("POST", "solar-layout/import", siteID: siteID, body: upload)
-        let (data, http) = try await send(request)
-        let body = try check(http, data: data)
-        do {
-            let result = try MobileContractDecoder.make().decode(ServerSolarImport.self, from: body)
-            return SolarSetupImport(result: result, data: body, etag: http.value(forHTTPHeaderField: "ETag"))
-        } catch { throw PWUsageAPIError.invalidResponse }
-    }
-
     func nudgeOnboarding(siteID: String) async throws -> SolarSetupNudge {
         let request = try solarSetupRequest("POST", "onboarding/step", siteID: siteID)
         let (data, http) = try await send(request)
@@ -117,7 +95,8 @@ extension PWUsageAPI: SolarSetupAPI {
         request.httpMethod = method
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try SolarSetupUpload.makeEncoder().encode(body)
+            // Location and manual layout bodies carry no dates, so the default encoder is enough.
+            request.httpBody = try JSONEncoder().encode(body)
         }
         return request
     }

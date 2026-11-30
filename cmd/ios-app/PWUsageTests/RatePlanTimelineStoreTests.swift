@@ -95,16 +95,12 @@ struct RatePlanTimelineStoreTests {
     func signOutRemovesSavedTimelines() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let records = SolarLayoutRecordStore(directory: folder.appendingPathComponent("records")) { nil }
         let timelines = RatePlanTimelineStore(directory: folder.appendingPathComponent("timelines"))
         try await timelines.save(try decodeFixture(siteID: "a"), etag: "\"etag-a\"", scope: scopeA)
         try await timelines.save(try decodeFixture(siteID: "b"), etag: "\"etag-b\"", scope: scopeB)
 
-        let sync = try makeCloudSync(records: records, folder: folder)
         let cleanup = SolarSessionCleanup(
             historyStore: SolarHistoryStore(directory: folder.appendingPathComponent("history")),
-            layoutRecordStore: records,
-            cloudSync: sync,
             ratePlanTimelineStore: timelines
         )
 
@@ -113,18 +109,6 @@ struct RatePlanTimelineStoreTests {
         let reloaded = RatePlanTimelineStore(directory: folder.appendingPathComponent("timelines"))
         #expect(try await reloaded.saved(scope: scopeA) == nil)
         #expect(try await reloaded.saved(scope: scopeB) == nil)
-    }
-
-    nonisolated private func makeCloudSync(
-        records: SolarLayoutRecordStore,
-        folder: URL
-    ) throws -> SolarLayoutCloudSync {
-        let defaults = try #require(UserDefaults(suiteName: "TimelineCleanup.\(UUID().uuidString)"))
-        return SolarLayoutCloudSync(
-            store: records,
-            userDefaults: defaults,
-            stateURL: folder.appendingPathComponent("state.json")
-        )
     }
 
     private func decodeFixture(siteID: String, currency: String = "USD") throws -> SiteTariffsTimelineResponse {

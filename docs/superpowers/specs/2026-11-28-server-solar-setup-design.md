@@ -124,6 +124,9 @@ body is valid and only activates onboarding without writing a row.
 
 ### 4. Moving existing data (one-time upload)
 
+This section describes the migration shipped in phase (b). Phase (d) retires it on iOS. The server
+route stays available for phase (b) and (c) builds.
+
 - **When:** after an authorized site list installs, for every site the account has (not only the
   selected site), once per account and site. A site with no local record sends an empty body, which
   starts server onboarding.
@@ -228,7 +231,8 @@ about 1 km and saved with your home, so everyone with access to it shares it.
   (except the one-time read); copy change; demo fixtures.
 - **(c) Remove on-device detection and onboarding.** The deletions in 6, Periphery clean. See
   "Decisions made while building (c)" for what stayed and why.
-- **(d) Remove CloudKit** (later release): code, entitlement, local layout files.
+- **(d) Remove CloudKit:** code, entitlement, local layout files and upload. See "Decisions made while
+  building (d)".
 
 Each PR: TDD on both sides, web lint/typecheck/test/build, iOS `lint.sh`, zero warnings,
 `run-core-tests.sh`, `run-tests.sh`, Periphery after deletions. Folder READMEs, the `ARCHITECTURE.md`
@@ -267,11 +271,27 @@ and `TODO.md` are updated in the same PRs.
 - `ServerSolarLayoutRecords.addOnChange` keeps no removal: its owners (the progress model, the app model and the
   lifecycle) live as long as the app, and the demo's model listens to its own offline instance.
 
+## Decisions made while building (d)
+
+- No upload path stays. A tester who never opened a phase (b) build loses any setup that was not uploaded (product
+  owner, 2026-11-30). Records already in a user's private iCloud are left there: the app no longer has CloudKit to
+  delete them. The privacy and account deletion pages explain how to remove those historical records.
+- The server body is the only source for readers; with no cached body a site needs a location.
+- The cloud session barrier went with the sync. What it also did, retry a failed sign-out cleanup at the next
+  authorization, stays as `PWUsageAppModel.solarCleanupPending` and `retrySolarCleanup`.
+  Overlapping callers share one `SolarSessionCleanup` run before loading account data.
+- Launch maintenance deletes the `SolarLayout` folder (layout records and CKSyncEngine state), the upload ledger
+  (`SolarSetupUploads.json`) and the `pwusage.solarLayoutZoneSaved` default on every launch.
+- `RetiredBackgroundTasks`, its two identifiers and the `processing` background mode are gone: only the forecast's
+  app refresh task remains.
+- The iOS client of `solar-layout/import`, `ServerSolarImport`, `SolarSetupUpload` and `SolarLayoutCloudMerge` are
+  deleted; the web route stays. Writes encode with a plain `JSONEncoder`, since the location and manual layout
+  bodies carry no dates. The shared `server-solar-import.json` fixture went with the iOS decoder.
+
 ## Left to the builder
 
 - Exact Swift type names and file split within the budgets.
 - Whether the cached body is stored raw or as the decoded struct.
-- The backoff details for upload retries (between activations only, no timers).
 
 ## Needs checking on a phone (handoff)
 

@@ -120,8 +120,8 @@ extension DashboardCoordinator {
             ?? .enabled(location: nil, layout: nil, reason: .needsLocation)
     }
 
-    /// The layout record for `scope` changed (a new server body arrived, or iCloud brought the phone's
-    /// own record before its upload was confirmed): look the layout up again so the forecast follows it.
+    /// The layout record for `scope` changed (a new server body arrived): look the layout up again so
+    /// the forecast follows it.
     func solarSetupChanged(scope: SolarForecastSiteScope) {
         guard scope == solarScope, canRequestAccountData, historyEnabled else { return }
         invalidateSolarLayout()

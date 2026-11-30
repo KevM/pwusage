@@ -62,9 +62,6 @@ final class PWUsageAppModel: ObservableObject {
     var isBatteryHoldNavigationLoading: Bool { pendingBatteryHoldSiteID != nil && siteRequestCount > 0 }
     let forecastService: (any SolarForecastServing)?
     let solarHistory: SolarHistoryStore
-    /// The phone's own record store: read until each site's upload is confirmed, and by iCloud's
-    /// one-time read, until PR (d) removes it.
-    let solarRecords: SolarLayoutRecordStore
     /// Every reader and writer of a site's solar setup goes through the server adapter.
     let solarSetup: ServerSolarLayoutRecords
     /// Older history and Solar Health for the selected site. Absent in the demo.
@@ -75,18 +72,9 @@ final class PWUsageAppModel: ObservableObject {
     var solarSetupWatchers: Set<SolarSetupWatcher> = []
     /// Simulated health model for Demo Mode so house shading, soiling and aging can be previewed.
     let demoSolarHealth: SolarHealthModel?
-    var solarCloudSession: SolarCloudSession?
-    var solarCloudStartup: Task<Void, Never>?
-    /// Sends each site's solar setup to the server once. Absent in the demo, which never uploads.
-    let solarMigration: SolarSetupMigration?
-    var solarMigrationTask: Task<Void, Never>?
-    private var solarCloudRecordsWaitID: UUID?
-    /// While iCloud starts (at most a few seconds), a site without a home location may only be
-    /// waiting for its record: signing in again gives the phone a new account scope, and iCloud
-    /// brings that scope its layout and location a moment later.
-    @Published private(set) var awaitsSolarCloudRecords = false
-    let solarCloudSync: SolarLayoutCloudSync
     let solarSessionCleanup: SolarSessionCleanup
+    /// The last sign-out could not remove every account file; the next authorization tries again.
+    var solarCleanupPending = false
     let coordinatorFactory: CoordinatorFactory
     var coordinatorAuthSubscription: AnyCancellable?
     var sceneIsActive = false
@@ -109,21 +97,15 @@ final class PWUsageAppModel: ObservableObject {
         controlSiteStore: BatteryHoldControlSiteStore? = nil,
         liveActivities: BatteryHoldActivityCoordinator? = nil,
         solarHistory: SolarHistoryStore = .shared,
-        solarRecords: SolarLayoutRecordStore = .shared,
         solarSetup: ServerSolarLayoutRecords = .shared,
         historySync: SolarHistorySync? = nil,
         siteHistory: SiteHistoryLifecycle? = nil,
         solarProgress: SolarSetupProgressModel? = nil,
         demoSolarHealth: SolarHealthModel? = nil,
-        solarCloudSync: SolarLayoutCloudSync = .shared,
-        solarUploadLedger: SolarSetupUploadLedger = .shared,
         sessionCleanup: SolarSessionCleanup? = nil,
         isDemo: Bool = false
     ) {
         self.isDemo = isDemo
-        solarMigration = isDemo ? nil : SolarSetupMigration(
-            api: api, records: solarRecords, cloud: solarCloudSync, setup: solarSetup, ledger: solarUploadLedger
-        )
         self.controlSiteStore = controlSiteStore
         self.liveActivities = liveActivities
         self.api = api
@@ -131,9 +113,7 @@ final class PWUsageAppModel: ObservableObject {
         self.cache = cache
         self.forecastService = forecastService
         self.solarHistory = solarHistory
-        self.solarRecords = solarRecords
         self.solarSetup = solarSetup
-        self.solarCloudSync = solarCloudSync
         let historySync = historySync ?? (forecastService != nil ? SolarHistorySync(
             history: solarHistory, api: api
         ) : nil)
@@ -153,17 +133,13 @@ final class PWUsageAppModel: ObservableObject {
                 historySync: historySync
             )
         )
-        var cleanup = sessionCleanup ?? SolarSessionCleanup(
-            service: forecastService,
-            historyStore: solarHistory, layoutRecordStore: solarRecords, serverRecords: solarSetup,
-            cloudSync: solarCloudSync, uploadLedger: solarUploadLedger
+        let cleanup = sessionCleanup ?? SolarSessionCleanup(
+            service: forecastService, historyStore: solarHistory, serverRecords: solarSetup
         )
-        cleanup.cloudSync = solarCloudSync
         solarSessionCleanup = cleanup
         self.authService = authService ?? MobileAuthService(
             configuration: configuration, api: api, forecastCleanup: cleanup
         )
-        wireCloudSyncListener(solarCloudSync)
         observeSolarSetup(solarSetup)
         restoreCachedSession()
     }
@@ -218,15 +194,6 @@ final class PWUsageAppModel: ObservableObject {
             coordinator?.scenePhaseChanged(isActive: isActive)
             guard isActive else { return }
             liveActivities?.reconcileInBackground()
-            // Whatever left synchronization offline (iCloud signed out or switched, an
-            // account lookup failure), foregrounding an authorized session retries it.
-            // A running engine makes this a no-op.
-            startSolarCloudSync()
-            // A one-time solar import that failed (offline, server error) goes again; sites the
-            // ledger has marked send nothing.
-            if let accountScopeID, !sites.isEmpty {
-                startSolarMigration(accountScopeID: accountScopeID, siteIDs: sites.map(\.id))
-            }
             if selectedSiteNeedsBillingDay { Task { await refreshBillingDays() } }
         } else if isActive, hasBootstrapAttempted, coordinator != nil, siteRequestCount == 0 {
             Task { await reloadSitesAfterSignIn() }
@@ -343,38 +310,5 @@ final class PWUsageAppModel: ObservableObject {
         selectedSiteID = chosen.id
         installCoordinator(siteID: chosen.id, accountScopeID: ensureAccountScopeID())
         screenState = .signedIn
-        startSolarCloudSync()
     }
-
-    /// Optional and never awaited by session publication.
-    func startSolarCloudSync() {
-        guard solarCloudStartup == nil, let accountScopeID else { return }
-        let session = adoptSolarCloudSession(accountScopeID: accountScopeID)
-        let sync = solarCloudSync
-        let wait = UUID()
-        solarCloudRecordsWaitID = wait
-        awaitsSolarCloudRecords = true
-        solarCloudStartup = Task { [weak self] in
-            await sync.start(session: session)
-            self?.endSolarCloudRecordsWait(wait)
-            guard !Task.isCancelled else { return }
-            self?.solarCloudStartup = nil
-        }
-        // CKSyncEngine may keep retrying a fetch, so the wait ends on its own; it never awaits
-        // the start, which may not return for a long time.
-        let delay = solarCloudRecordsWait
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(delay))
-            self?.endSolarCloudRecordsWait(wait)
-        }
-    }
-
-    /// Only the newest start's wait clears the flag.
-    private func endSolarCloudRecordsWait(_ wait: UUID) {
-        guard solarCloudRecordsWaitID == wait else { return }
-        awaitsSolarCloudRecords = false
-    }
-
-    /// How long a missing location waits for iCloud to bring one (adjustable for tests).
-    var solarCloudRecordsWait: TimeInterval = 5
 }

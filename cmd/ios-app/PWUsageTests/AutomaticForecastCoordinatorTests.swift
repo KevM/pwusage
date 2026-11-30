@@ -223,7 +223,7 @@ struct AutomaticForecastCoordinatorTests {
 
     @Test("Restoring history availability picks up the layout the server found")
     func restoringHistoryAvailabilityReadsServerLayout() async throws {
-        let harness = await AutomaticForecastHarness(seedDetected: false, uploadConfirmed: true)
+        let harness = await AutomaticForecastHarness(seedDetected: false)
         try await harness.serveSetup(pending: true)
         harness.api.historyResponse = .disabled
         let scope = SolarForecastSiteScope(accountScopeID: "account-a", siteID: "site-a")

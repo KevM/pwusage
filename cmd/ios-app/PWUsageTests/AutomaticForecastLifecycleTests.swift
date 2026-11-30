@@ -8,7 +8,7 @@ import Testing
 struct AutomaticForecastLifecycleTests {
     @Test("A pending layout becomes detected on the next lookup after the server body has one")
     func pendingThenDetected() async throws {
-        let harness = await AutomaticForecastHarness(seedDetected: false, uploadConfirmed: true)
+        let harness = await AutomaticForecastHarness(seedDetected: false)
         try await harness.serveSetup(pending: true)
         harness.coordinator.scenePhaseChanged(isActive: true)
         await harness.coordinator.loadTimingDetailAppeared()
@@ -41,7 +41,7 @@ struct AutomaticForecastLifecycleTests {
         await harness.coordinator.loadTimingDetailAppeared()
         // A record exists, so no forecast history sync is due.
         #expect(harness.api.forecastHistoryFetches.isEmpty)
-        #expect(try await harness.records.record(scope: SolarForecastSiteScope(
+        #expect(await harness.records.record(scope: SolarForecastSiteScope(
             accountScopeID: "account-a", siteID: "site-a"))?.result == nil)
     }
 

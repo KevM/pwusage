@@ -10,7 +10,7 @@ extension PWUsageAppModelTests {
         let api = ApplicationAPISpy(sites: [Self.site("site-1")])
         final class CleanupSpy: @unchecked Sendable { var count = 0 }
         let spy = CleanupSpy()
-        var cleanup = SolarSessionCleanup()
+        let cleanup = SolarSessionCleanup()
         cleanup.additionalCleanup = { spy.count += 1 }
         let model = PWUsageAppModel(
             configuration: try Self.makeConfiguration(),
@@ -28,7 +28,7 @@ extension PWUsageAppModelTests {
     @Test("A failing forecast sign-out is reported to the user instead of silently ignored")
     func forecastSignOutFailureSurfaces() async throws {
         let api = ApplicationAPISpy(sites: [Self.site("site-1")])
-        var cleanup = SolarSessionCleanup()
+        let cleanup = SolarSessionCleanup()
         cleanup.additionalCleanup = { throw PWUsageAPIError.invalidResponse }
         let model = PWUsageAppModel(
             configuration: try Self.makeConfiguration(),
@@ -43,6 +43,42 @@ extension PWUsageAppModelTests {
 
         #expect(model.signInMessage?.contains("Could not clear local solar forecast data") == true)
         #expect(model.screenState == .signedOut)
+    }
+
+    @Test("A failed sign-out cleanup is retried at the next authorization until it succeeds")
+    func failedCleanupIsRetriedAtAuthorization() async throws {
+        let api = ApplicationAPISpy(sites: [Self.site("site-1")])
+        final class CleanupGate: @unchecked Sendable {
+            var shouldFail = false
+            var runs = 0
+        }
+        let gate = CleanupGate()
+        let cleanup = SolarSessionCleanup()
+        cleanup.additionalCleanup = {
+            gate.runs += 1
+            if gate.shouldFail { throw PWUsageAPIError.invalidResponse }
+        }
+        let model = PWUsageAppModel(
+            configuration: try Self.makeConfiguration(), api: api, userDefaults: makeDefaults(),
+            sessionCleanup: cleanup
+        )
+        let site = Self.site("site-1")
+        await model.installAuthorizedSites([site], generation: model.claimSiteInstall())
+        gate.shouldFail = true
+        await model.signOut()
+        #expect(gate.runs == 1)
+
+        await model.installAuthorizedSites([site], generation: model.claimSiteInstall())
+        #expect(gate.runs == 2)
+        #expect(model.screenState == .signedIn)
+        #expect(model.signInMessage?.contains("Could not clear local solar forecast data") == true)
+
+        gate.shouldFail = false
+        await model.installAuthorizedSites([site], generation: model.claimSiteInstall())
+        #expect(gate.runs == 3)
+        // Cleaned up: a later authorization has nothing left to retry.
+        await model.installAuthorizedSites([site], generation: model.claimSiteInstall())
+        #expect(gate.runs == 3)
     }
 
     @Test("Signing out stops the coordinator so a later timer tick issues no request")

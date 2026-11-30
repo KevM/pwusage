@@ -86,9 +86,6 @@ import PWUsageCore
         func clearManualLayout(siteID: String) async throws -> SolarSystemFetch {
             throw URLError(.notConnectedToInternet)
         }
-        func importSolarSetup(
-            _ upload: SolarSetupUpload, siteID: String
-        ) async throws -> SolarSetupImport { throw URLError(.notConnectedToInternet) }
         func nudgeOnboarding(siteID: String) async throws -> SolarSetupNudge { .accepted }
         func restartOnboarding(siteID: String) async throws -> SolarSystemFetch {
             throw URLError(.notConnectedToInternet)

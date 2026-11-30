@@ -56,10 +56,6 @@ extension PWUsageApplicationAPI {
 
     func clearManualLayout(siteID: String) async throws -> SolarSystemFetch { throw PWUsageAPIError.invalidResponse }
 
-    func importSolarSetup(
-        _ upload: SolarSetupUpload, siteID: String
-    ) async throws -> SolarSetupImport { throw PWUsageAPIError.invalidResponse }
-
     func nudgeOnboarding(siteID: String) async throws -> SolarSetupNudge { .accepted }
 
     func restartOnboarding(siteID: String) async throws -> SolarSystemFetch { throw PWUsageAPIError.invalidResponse }
