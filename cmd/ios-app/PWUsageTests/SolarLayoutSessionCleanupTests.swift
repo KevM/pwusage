@@ -114,6 +114,4 @@ struct SolarLayoutSessionCleanupTests {
     }
 }
 
-private actor NoopLayoutSync: SolarLayoutSyncing {
-    func recordChanged(_ scope: SolarForecastSiteScope, session: SolarCloudSession) {}
-}
+private actor NoopLayoutSync: SolarLayoutSyncing {}

@@ -23,10 +23,6 @@ extension LoadTimingForecastEstimator {
         /// The local half-hour slot in effect at `start`.
         let startSlotMinute: Int
 
-        init(timeZone: TimeZone, from start: Date, to end: Date) {
-            self.init(siteTimeZone: SiteTimeZone(timeZone), from: start, to: end)
-        }
-
         init(siteTimeZone: SiteTimeZone, from start: Date, to end: Date) {
             self.siteTimeZone = siteTimeZone
             self.start = start

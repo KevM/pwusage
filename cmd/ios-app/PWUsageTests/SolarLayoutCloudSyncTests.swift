@@ -6,9 +6,6 @@ import Testing
 
 @Suite("Solar Layout Cloud Sync")
 struct SolarLayoutCloudSyncTests {
-    private let locA = SolarHomeLocation(latitude: 37.77, longitude: -122.41, source: .device)
-    private let locB = SolarHomeLocation(latitude: 40.71, longitude: -74.00, source: .device)
-
     @Test("Stopping the engine during account lookup leaves it detached")
     @MainActor
     func stopInvalidatesInFlightStart() async throws {

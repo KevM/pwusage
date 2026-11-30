@@ -67,8 +67,6 @@ final class PWUsageAppModel: ObservableObject {
     let solarRecords: SolarLayoutRecordStore
     /// Every reader and writer of a site's solar setup goes through the server adapter.
     let solarSetup: ServerSolarLayoutRecords
-    /// Brings recent solar history to the phone; nil without a forecast service.
-    let historySync: SolarHistorySync?
     /// Older history and Solar Health for the selected site. Absent in the demo.
     let siteHistory: SiteHistoryLifecycle?
     /// The server's onboarding progress and reveal for the selected site; the demo's is offline.
@@ -139,7 +137,6 @@ final class PWUsageAppModel: ObservableObject {
         let historySync = historySync ?? (forecastService != nil ? SolarHistorySync(
             history: solarHistory, api: api
         ) : nil)
-        self.historySync = historySync
         self.siteHistory = isDemo ? nil : siteHistory
         // The demo reads its offline setup and never nudges anything.
         self.solarProgress = solarProgress ?? SolarSetupProgressModel(records: solarSetup, api: isDemo ? nil : api)

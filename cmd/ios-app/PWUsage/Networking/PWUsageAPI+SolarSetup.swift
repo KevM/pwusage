@@ -27,7 +27,6 @@ enum SolarSetupNudge: Equatable, Sendable {
 protocol SolarSetupAPI: Sendable {
     func fetchSolarSystem(siteID: String, etag: String?, acknowledgingReveal: Bool) async throws -> SolarSystemFetch
     func saveLocation(_ location: SolarHomeLocation, siteID: String) async throws -> SolarSystemFetch
-    func clearLocation(siteID: String) async throws -> SolarSystemFetch
     func saveManualLayout(_ layout: ServerManualLayout, siteID: String) async throws -> SolarSystemFetch
     func clearManualLayout(siteID: String) async throws -> SolarSystemFetch
     func importSolarSetup(

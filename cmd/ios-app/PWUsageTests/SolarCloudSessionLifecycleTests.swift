@@ -165,10 +165,6 @@ struct SolarCloudSessionLifecycleTests {
     }
 }
 
-private actor NoopSync: SolarLayoutSyncing {
-    func recordChanged(_ scope: SolarForecastSiteScope, session: SolarCloudSession) {}
-}
-
 @MainActor
 private final class CleanupCounter {
     var count = 0

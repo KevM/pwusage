@@ -54,7 +54,6 @@ actor FakeSolarSetupAPI: SolarSetupAPI {
         return writeNext ?? next
     }
 
-    func clearLocation(siteID: String) async throws -> SolarSystemFetch { calls.append("clearLocation"); return next }
     func saveManualLayout(_ layout: ServerManualLayout, siteID: String) async throws -> SolarSystemFetch {
         calls.append("saveManualLayout"); return next
     }

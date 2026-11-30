@@ -65,41 +65,6 @@ actor SuspendedHistoryAPI: MobileSolarHistoryDataAPI {
     }
 }
 
-actor ScopeSwitchingHistoryAPI: MobileSolarHistoryDataAPI {
-    private let page: MobileSolarHistoryResponse
-    private var requestContinuation: CheckedContinuation<Void, Never>?
-    private var resumeContinuation: CheckedContinuation<MobileSolarHistoryResponse, Never>?
-    private var requestCount = 0
-
-    init(page: MobileSolarHistoryResponse) {
-        self.page = page
-    }
-
-    func fetchSolarHistory(
-        siteID: String,
-        from: String,
-        changedSince: Date?
-    ) async throws -> MobileSolarHistoryResponse {
-        requestCount += 1
-        if requestCount == 1 {
-            requestContinuation?.resume()
-            requestContinuation = nil
-            return await withCheckedContinuation { resumeContinuation = $0 }
-        }
-        return page
-    }
-
-    func waitUntilRequested() async {
-        guard requestCount == 0 else { return }
-        await withCheckedContinuation { requestContinuation = $0 }
-    }
-
-    func resumeScopeA() {
-        resumeContinuation?.resume(returning: page)
-        resumeContinuation = nil
-    }
-}
-
 final class FakeBackgroundTask: CompletableBackgroundTask, @unchecked Sendable {
     private let completionLock = OSAllocatedUnfairLock(initialState: [Bool]())
     var completedCount: Int { completionLock.withLock { $0.count } }

@@ -209,11 +209,6 @@ final class AutomaticForecastHarness {
         await setupAPI.setNext(try SolarSetupFixture.fetch(withLayout: !pending, manual: false))
     }
 
-    func deliverDetectedLayout(siteID: String = "site-a") async throws {
-        let scope = SolarForecastSiteScope(accountScopeID: "account-a", siteID: siteID)
-        try await records.saveResult(Self.detectedResult, scope: scope, for: Self.detectedLocation, at: api.now)
-    }
-
     func setNeedsLocation(siteID: String = "site-a") async throws {
         let scope = SolarForecastSiteScope(accountScopeID: "account-a", siteID: siteID)
         try await records.remove(scope: scope)

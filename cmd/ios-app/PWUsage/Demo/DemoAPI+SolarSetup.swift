@@ -10,8 +10,6 @@ extension DemoAPI {
         throw PWUsageAPIError.invalidResponse
     }
 
-    func clearLocation(siteID _: String) async throws -> SolarSystemFetch { throw PWUsageAPIError.invalidResponse }
-
     func saveManualLayout(_: ServerManualLayout, siteID _: String) async throws -> SolarSystemFetch {
         throw PWUsageAPIError.invalidResponse
     }
