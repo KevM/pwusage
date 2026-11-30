@@ -54,7 +54,7 @@ state or copy: `SmartShiftPresentation.evaluate` passes its forecast note to `Sm
 | [`SiteCountry`](Packages/PWUsageCore/Sources/PWUsageCore/SiteCountry/README.md) | Site country from the saved home location |
 | [`SolarForecast`](Packages/PWUsageCore/Sources/PWUsageCore/SolarForecast/README.md) | Solar forecast providers, service, history, correction |
 | [`SolarHealth`](Packages/PWUsageCore/Sources/PWUsageCore/SolarHealth/README.md) | Solar health scoring and the manual layout model |
-| [`SolarLayout`](Packages/PWUsageCore/Sources/PWUsageCore/SolarLayout/README.md) | Layout detection, layout record and merge, onboarding checkpoints |
+| [`SolarLayout`](Packages/PWUsageCore/Sources/PWUsageCore/SolarLayout/README.md) | Layout detection, layout record and merge, onboarding checkpoints, server wire types, upload body and row mapping |
 
 ## Ownership
 - A file belongs to the feature whose screen or lifecycle consumes it.

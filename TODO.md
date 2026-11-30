@@ -114,9 +114,12 @@ Smart Shift now projects rate-period banks to the bill date from 7 days of Solca
 
 The server is again the one place for a site's home location, layout and onboarding; see the [server solar setup spec](docs/superpowers/specs/2026-11-28-server-solar-setup-design.md). Solar history is available to every user with access to their site. See the [spec](docs/superpowers/specs/2026-10-27-auto-solar-forecast-design.md) and the [on-device plan](docs/superpowers/plans/2026-10-30-on-device-solar-layout.md).
 
-- [ ] **Server solar setup (b), iOS read/write and upload:** wire types and mapping, the server layout cache, writes through the routes, upload ledger, reveal ack, server-driven progress, iCloud sync stopped except one-time read, copy and demo fixtures.
+- [x] **Server solar setup (b), iOS read/write and upload:** wire types and mapping, the server layout cache, writes through the routes, upload ledger, reveal ack, server-driven progress, iCloud sync stopped except one-time read, copy and demo fixtures.
 - [ ] **Server solar setup, parked:** an imported row's `attempted_at`/`detected_at` describe the upload time, and a step already running can race the import's reactivation (only sites that already have rows).
-- [ ] **Server solar setup (c), remove on-device detection and onboarding:** the spec's section 6 deletions, Periphery clean.
+- [ ] **Server solar setup (c), remove on-device detection and onboarding:** the spec's section 6 deletions, Periphery clean. Follow-ups from (b):
+  - Seed the user-started older-history walk (`SiteDeepHistory`) from the server's stored history instead of local onboarding progress (it now starts from today and overlaps server onboarding).
+  - Delete the now-dead unsynced markers in `SolarLayoutRecordStore` and the serializer's upload helpers.
+  - Debug "Ignore Existing Layout" no longer affects the server status; remove or rework it.
 - [ ] **Server solar setup (d), remove CloudKit (later release):** code, entitlement and local layout files.
 
 - [ ] **Provider decision rule:** the forward capture (`.forecast-compare/capture.py`, `score.py`, local only) keeps running until it has 20+ scored days; Open-Meteo is now the preferred automatic beta provider. Before wider release, its matched day-ahead forecasts must beat the 14-day history median on both daily and hourly error; the retrospective fixed-lead Harrison backtest supports the trial but does not replace this gate.

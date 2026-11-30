@@ -19,9 +19,11 @@ are lowercased. `ManualSolarLayout.serverLimitIssue` mirrors `validateManualSola
 
 **App side**
 
-- `PWUsage/State/Solar/`: the record store, detection runner, CloudKit sync and serializer, history
-  store, and `SiteHistoryOnboarding` (which reads stored progress and forwards to
-  `SiteHistoryCheckpoints`).
+- The server owns each site's solar setup. `PWUsage/State/Solar/` holds `ServerSolarLayoutRecords`
+  and its cache (reads and writes through the routes), `SolarSetupUploadLedger` and
+  `SolarSetupMigration` (the one-time upload of the phone's own record), `SolarSetupProgressModel`
+  (server-driven onboarding status), and the legacy record store, detection runner, CloudKit sync and
+  history store that (c) and (d) remove. See the iOS README's "Solar setup cache".
 - `PWUsage/State/Home/DashboardCoordinator+SolarLayout.swift` and `PWUsage/Views/Solar/`.
 
 **Tests:** `Tests/PWUsageCoreTests/SolarLayout/`, with fixtures in `Fixtures/SolarLayout/` (year
