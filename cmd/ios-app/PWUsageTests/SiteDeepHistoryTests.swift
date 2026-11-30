@@ -106,7 +106,7 @@ struct SiteDeepHistoryTests {
     @Test func teslaThrottleWaitsAndIsHonoredBeforeAsking() async {
         let retryAt = now.addingTimeInterval(600)
         let environment = FakeDeepHistoryEnvironment()
-        environment.answers = [.failure(MobileSolarHistoryFillError.rateLimited(retryAt: retryAt, isFallback: false))]
+        environment.answers = [.failure(SiteDaysFillError.rateLimited(retryAt: retryAt, isFallback: false))]
         #expect(await make(environment).run(scope: scope) == .waiting(until: retryAt, reason: .teslaLimited))
         let early = FakeDeepHistoryEnvironment()
         #expect(await make(early, clock: now.addingTimeInterval(60)).run(scope: scope)
@@ -117,13 +117,6 @@ struct SiteDeepHistoryTests {
         #expect(later.requests.map(\.from) == ["2025-09-03"])
     }
 
-    @Test func aDisabledAnswerFinishesAsUnavailable() async throws {
-        let environment = FakeDeepHistoryEnvironment()
-        environment.answers = [.disabled]
-        #expect(await make(environment).run(scope: scope) == .finished(.historyUnavailable))
-        #expect(try await deepStore.progress(scope: scope)?.phase == .finished(.historyUnavailable))
-    }
-
     @Test func noTimeZoneIsUnavailable() async {
         let environment = FakeDeepHistoryEnvironment()
         environment.timeZone = nil
@@ -132,7 +125,7 @@ struct SiteDeepHistoryTests {
     }
 
     @Test func reconnectPausesUntilResumed() async throws {
-        try await expectPause(MobileSolarHistoryFillError.teslaReconnectRequired, .reconnectTesla)
+        try await expectPause(SiteDaysFillError.teslaReconnectRequired, .reconnectTesla)
     }
 
     @Test func signInPausesUntilResumed() async throws {

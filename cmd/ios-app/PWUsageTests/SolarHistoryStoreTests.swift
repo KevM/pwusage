@@ -10,7 +10,7 @@ struct SolarHistoryStoreTests {
         let fetchedAt = Date(timeIntervalSince1970: 1_800_000_000)
         let first = response(day: fetchedAt, nextFrom: "2026-01-02")
         let second = response(day: fetchedAt.addingTimeInterval(60), nextFrom: nil)
-        let empty = MobileSolarHistoryResponse.enabled(timeZone: zone("UTC"), days: [], nextFrom: nil)
+        let empty = SiteDaysResponse(timeZone: zone("UTC"), days: [], nextFrom: nil)
         let api = HistoryAPI(responses: [first, second, empty])
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = SolarHistoryStore(directory: folder)
@@ -32,7 +32,7 @@ struct SolarHistoryStoreTests {
         let early = historyDay(day: "2025-10-30", start: date("2025-10-30T00:00:00Z"), fetchedAt: now, slots: [1])
         let boundary = historyDay(day: "2025-10-31", start: date("2025-10-31T00:00:00Z"), fetchedAt: now, slots: [1])
         let api = HistoryAPI(responses: [
-            .enabled(timeZone: zone("UTC"), days: [early, boundary], nextFrom: nil), .disabled
+            SiteDaysResponse(timeZone: zone("UTC"), days: [early, boundary], nextFrom: nil)
         ])
         let store = SolarHistoryStore(directory: temporaryFolder())
         let scope = SolarForecastSiteScope(accountScopeID: "a", siteID: "s")
@@ -45,7 +45,7 @@ struct SolarHistoryStoreTests {
     @Test("First sync for a site west of UTC needs no second request")
     func firstSyncWestOfUTCReadsOnce() async throws {
         let now = date("2026-10-31T05:00:00Z")
-        let empty = MobileSolarHistoryResponse.enabled(timeZone: zone("America/Los_Angeles"), days: [], nextFrom: nil)
+        let empty = SiteDaysResponse(timeZone: zone("America/Los_Angeles"), days: [], nextFrom: nil)
         let api = HistoryAPI(responses: [empty, empty])
         let store = SolarHistoryStore(directory: temporaryFolder())
         _ = try await store.sync(
@@ -62,7 +62,7 @@ struct SolarHistoryStoreTests {
         let days = [("2025-10-30", "2025-10-29T11:00:00Z"), ("2025-10-31", "2025-10-30T11:00:00Z"),
                     ("2025-11-01", "2025-10-31T11:00:00Z")]
             .map { historyDay(day: $0.0, start: date($0.1), fetchedAt: now, slots: [1]) }
-        let api = HistoryAPI(responses: [.enabled(timeZone: auckland, days: days, nextFrom: nil)])
+        let api = HistoryAPI(responses: [SiteDaysResponse(timeZone: auckland, days: days, nextFrom: nil)])
         let store = SolarHistoryStore(directory: temporaryFolder())
         let scope = SolarForecastSiteScope(accountScopeID: "a", siteID: "east")
         _ = try await store.sync(scope: scope, api: api, now: now)
@@ -75,10 +75,12 @@ struct SolarHistoryStoreTests {
         let now = date("2026-10-31T05:00:00Z")
         let scope = SolarForecastSiteScope(accountScopeID: "a", siteID: "empty-zone")
         let store = SolarHistoryStore(directory: temporaryFolder())
-        let empty = MobileSolarHistoryResponse.enabled(timeZone: zone("America/Los_Angeles"), days: [], nextFrom: nil)
+        let empty = SiteDaysResponse(timeZone: zone("America/Los_Angeles"), days: [], nextFrom: nil)
         let initial = HistoryAPI(responses: [empty, empty])
         _ = try await store.sync(scope: scope, api: initial, now: now)
-        let retry = HistoryAPI(responses: [.enabled(timeZone: zone("America/Los_Angeles"), days: [], nextFrom: nil)])
+        let retry = HistoryAPI(responses: [
+            SiteDaysResponse(timeZone: zone("America/Los_Angeles"), days: [], nextFrom: nil)
+        ])
         _ = try await store.sync(scope: scope, api: retry, now: now)
         let requests = await retry.requests
         #expect(requests.map(\.from) == ["2025-10-30"])
@@ -90,7 +92,7 @@ struct SolarHistoryStoreTests {
         let now = date("2026-10-31T12:00:00Z")
         let scope = SolarForecastSiteScope(accountScopeID: "a", siteID: "retry")
         let store = SolarHistoryStore(directory: temporaryFolder())
-        let empty = MobileSolarHistoryResponse.enabled(timeZone: zone("UTC"), days: [], nextFrom: nil)
+        let empty = SiteDaysResponse(timeZone: zone("UTC"), days: [], nextFrom: nil)
         let interrupted = HistoryAPI(responses: [response(day: now, nextFrom: "2026-01-02")], failAt: 2)
         await #expect(throws: HistoryFailure.self) {
             try await store.sync(scope: scope, api: interrupted, now: now)
@@ -112,10 +114,12 @@ struct SolarHistoryStoreTests {
         _ = try await store.sync(
             scope: scope,
             api: HistoryAPI(responses: initialResponses(
-                .enabled(timeZone: zone("UTC"), days: [firstDay], nextFrom: nil))), now: now)
+                SiteDaysResponse(timeZone: zone("UTC"), days: [firstDay], nextFrom: nil))), now: now)
         let rewrite = historyDay(day: "label-is-not-the-key", start: firstDay.dayStart,
                                  fetchedAt: now.addingTimeInterval(600), slots: Array(repeating: 2, count: 288))
-        let incremental = HistoryAPI(responses: [.enabled(timeZone: zone("UTC"), days: [rewrite], nextFrom: nil)])
+        let incremental = HistoryAPI(responses: [
+            SiteDaysResponse(timeZone: zone("UTC"), days: [rewrite], nextFrom: nil)
+        ])
         _ = try await store.sync(scope: scope, api: incremental, now: now)
         let samples = try await store.samples(scope: scope, now: now)
         let requests = await incremental.requests
@@ -133,9 +137,9 @@ struct SolarHistoryStoreTests {
         let day = historyDay(day: "2026-10-31", start: date("2026-10-31T00:00:00Z"),
                              fetchedAt: now, slots: [1])
         _ = try await store.sync(scope: scope, api: HistoryAPI(responses: initialResponses(
-            .enabled(timeZone: zone("UTC"), days: [day], nextFrom: nil))), now: now)
+            SiteDaysResponse(timeZone: zone("UTC"), days: [day], nextFrom: nil))), now: now)
         let api = HistoryAPI(
-            responses: [.enabled(timeZone: zone("UTC"), days: [], nextFrom: nil)], failAt: 1,
+            responses: [SiteDaysResponse(timeZone: zone("UTC"), days: [], nextFrom: nil)], failAt: 1,
             failure: PWUsageAPIError.requestRejected(statusCode: 400, message: nil))
         _ = try await store.sync(scope: scope, api: api, now: now)
         let requests = await api.requests
@@ -154,11 +158,11 @@ struct SolarHistoryStoreTests {
                                   slots: Array(repeating: 1, count: 288))
         _ = try await store.sync(
             scope: scope, api: HistoryAPI(responses: initialResponses(
-                .enabled(timeZone: zone("UTC"), days: [original], nextFrom: nil))), now: now)
+                SiteDaysResponse(timeZone: zone("UTC"), days: [original], nextFrom: nil))), now: now)
         let oldWatermark = firstFetch.addingTimeInterval(-300)
         let rewritten = historyDay(day: "2026-10-30", start: firstStart,
                                    fetchedAt: now.addingTimeInterval(120), slots: Array(repeating: 2, count: 288))
-        let firstPage = MobileSolarHistoryResponse.enabled(
+        let firstPage = SiteDaysResponse(
             timeZone: zone("UTC"), days: [rewritten], nextFrom: "2026-10-31")
         let interrupted = HistoryAPI(responses: [firstPage], failAt: 2)
         await #expect(throws: HistoryFailure.self) {
@@ -170,7 +174,7 @@ struct SolarHistoryStoreTests {
         let latestFetch = now.addingTimeInterval(600)
         let newDay = historyDay(day: "2026-10-31", start: secondStart, fetchedAt: latestFetch,
                                 slots: Array(repeating: 3, count: 288))
-        let lastPage = MobileSolarHistoryResponse.enabled(timeZone: zone("UTC"), days: [newDay], nextFrom: nil)
+        let lastPage = SiteDaysResponse(timeZone: zone("UTC"), days: [newDay], nextFrom: nil)
         let completed = HistoryAPI(responses: [firstPage, lastPage])
         _ = try await store.sync(scope: scope, api: completed, now: now)
         let requests = await completed.requests
@@ -178,7 +182,7 @@ struct SolarHistoryStoreTests {
         #expect(requests.map(\.from) == ["2025-09-26", "2026-10-31"])
         let completedSamples = try await store.samples(scope: scope)
         #expect(completedSamples.filter { $0.solarWh == 2 }.count == 288)
-        let nextSync = HistoryAPI(responses: [.enabled(timeZone: zone("UTC"), days: [], nextFrom: nil)])
+        let nextSync = HistoryAPI(responses: [SiteDaysResponse(timeZone: zone("UTC"), days: [], nextFrom: nil)])
         _ = try await store.sync(scope: scope, api: nextSync, now: now)
         let nextRequest = await nextSync.requests.first
         #expect(nextRequest?.changedSince == latestFetch.addingTimeInterval(-300))
@@ -196,51 +200,35 @@ struct SolarHistoryStoreTests {
         _ = try await store.sync(
             scope: scope,
             api: HistoryAPI(responses: initialResponses(
-                .enabled(timeZone: zone("UTC"), days: [old, recent], nextFrom: nil))), now: now)
+                SiteDaysResponse(timeZone: zone("UTC"), days: [old, recent], nextFrom: nil))), now: now)
         #expect(try await store.lastDay(scope: scope) == "2026-10-31")
         #expect(try await store.samples(scope: scope).count == 288)
     }
 
-    @Test("Disabled response removes the persisted account history")
-    func disabledRemovesHistory() async throws {
-        let now = date("2026-10-31T12:00:00Z")
-        let scope = SolarForecastSiteScope(accountScopeID: "a", siteID: "disabled")
-        let store = SolarHistoryStore(directory: temporaryFolder())
-        let day = historyDay(day: "2026-10-31", start: date("2026-10-31T00:00:00Z"),
-                             fetchedAt: now, slots: Array(repeating: 1, count: 288))
-        _ = try await store.sync(
-            scope: scope,
-            api: HistoryAPI(responses: initialResponses(
-                .enabled(timeZone: zone("UTC"), days: [day], nextFrom: nil))), now: now)
-        #expect(try await store.samples(scope: scope).count == 288)
-        #expect(try await store.sync(scope: scope, api: HistoryAPI(responses: [.disabled]), now: now) == .disabled)
-        #expect(try await store.samples(scope: scope).isEmpty)
-    }
-
-    func response(day fetchedAt: Date, nextFrom: String?) -> MobileSolarHistoryResponse {
+    func response(day fetchedAt: Date, nextFrom: String?) -> SiteDaysResponse {
         let start = ISO8601DateFormatter().date(from: "2026-01-01T00:00:00Z") ?? .distantPast
-        let data = MobileSolarHistoryDay(
+        let data = SiteDayRecord(
             day: "2026-01-01", dayStart: start, status: .complete, fetchedAt: fetchedAt,
             solarWh: Array(repeating: 1, count: 288).map(Optional.some))
-        return .enabled(timeZone: zone("UTC"), days: [data], nextFrom: nextFrom)
+        return SiteDaysResponse(timeZone: zone("UTC"), days: [data], nextFrom: nextFrom)
     }
-    func historyDay(day: String, start: Date, fetchedAt: Date, slots: [Double]) -> MobileSolarHistoryDay {
-        MobileSolarHistoryDay(day: day, dayStart: start, status: .complete, fetchedAt: fetchedAt,
-                              solarWh: slots.map(Optional.some))
+    func historyDay(day: String, start: Date, fetchedAt: Date, slots: [Double]) -> SiteDayRecord {
+        SiteDayRecord(day: day, dayStart: start, status: .complete, fetchedAt: fetchedAt,
+                      solarWh: slots.map(Optional.some))
     }
     func historyDayWithSlots(
         day: String,
         start: Date,
         fetchedAt: Date,
         slots: [Double?]
-    ) -> MobileSolarHistoryDay {
-        MobileSolarHistoryDay(day: day, dayStart: start, status: .complete, fetchedAt: fetchedAt, solarWh: slots)
+    ) -> SiteDayRecord {
+        SiteDayRecord(day: day, dayStart: start, status: .complete, fetchedAt: fetchedAt, solarWh: slots)
     }
     func date(_ value: String) -> Date {
         ISO8601DateFormatter().date(from: value) ?? .distantPast
     }
     /// A first sync reads once from the UTC bootstrap, so it consumes exactly one response.
-    func initialResponses(_ response: MobileSolarHistoryResponse) -> [MobileSolarHistoryResponse] {
+    func initialResponses(_ response: SiteDaysResponse) -> [SiteDaysResponse] {
         [response]
     }
     func temporaryFolder() -> URL {

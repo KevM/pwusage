@@ -31,7 +31,7 @@ struct SolarHistoryStoreFlowsTests {
             Array(repeating: value, count: count).joined(separator: ",")
         }
         return """
-        {"version":1,"enabled":true,"timeZone":"UTC","days":[{
+        {"version":1,"timeZone":"UTC","days":[{
             "day":"\(day)","dayStart":"\(start)","status":"complete","fetchedAt":"\(start)",
             "solarWh":[\(series(solarCount, "10"))],
             "loadWh":[\(series(loadCount, "20"))],
@@ -46,14 +46,10 @@ struct SolarHistoryStoreFlowsTests {
     func decodesDaysWithFlows() throws {
         let json = dayJSON()
         let response = try MobileContractDecoder.make().decode(
-            MobileSolarHistoryResponse.self, from: Data(json.utf8)
+            SiteDaysResponse.self, from: Data(json.utf8)
         )
-        guard case .enabled(let timeZone, let days, _) = response else {
-            Issue.record("Expected enabled response")
-            return
-        }
-        #expect(timeZone == utc)
-        let first = try #require(days.first)
+        #expect(response.timeZone == utc)
+        let first = try #require(response.days.first)
         #expect(first.solarWh.count == 288)
         #expect(first.loadWh.first == 20)
         #expect(first.gridWh.first == -5)
@@ -70,7 +66,7 @@ struct SolarHistoryStoreFlowsTests {
     func rejectsDayWhoseFlowsAreNotSlotAligned(load: Int, grid: Int, battery: Int, soc: Int) {
         let json = dayJSON(loadCount: load, gridCount: grid, batteryCount: battery, socCount: soc)
         #expect(throws: DecodingError.self) {
-            try MobileContractDecoder.make().decode(MobileSolarHistoryResponse.self, from: Data(json.utf8))
+            try MobileContractDecoder.make().decode(SiteDaysResponse.self, from: Data(json.utf8))
         }
     }
 
@@ -86,11 +82,11 @@ struct SolarHistoryStoreFlowsTests {
         let grid: [Double?] = (0 ..< 288).map { $0.isMultiple(of: 2) ? -12.5 : 8.5 }
         let battery: [Double?] = (0 ..< 288).map { $0 == 0 ? nil : Double($0) - 50 }
         let soc: [Double?] = (0 ..< 288).map { $0 < 10 ? nil : 42.5 }
-        let day = MobileSolarHistoryDay(
+        let day = SiteDayRecord(
             day: "2026-10-24", dayStart: dayStart, status: .complete, fetchedAt: dayStart,
             solarWh: solar, loadWh: load, gridWh: grid, batteryWh: battery, batterySoc: soc
         )
-        let fill = MobileSolarHistoryFill(timeZone: utc, status: .complete, historyStart: "2026-01-01", days: [day])
+        let fill = SiteDaysFill(timeZone: utc, status: .complete, historyStart: "2026-01-01", days: [day])
 
         try await history.merge(fill, scope: scope)
 
@@ -134,7 +130,7 @@ struct SolarHistoryStoreFlowsTests {
 
         try writeLegacyStore(folder: folder, dayStarts: [oldDay])
         let history = store(in: folder)
-        let fresh = MobileSolarHistoryDay(
+        let fresh = SiteDayRecord(
             day: "2026-03-02", dayStart: newDay, status: .complete, fetchedAt: newDay,
             solarWh: Array(repeating: 1, count: 288),
             loadWh: Array(repeating: 2, count: 288),
@@ -143,7 +139,7 @@ struct SolarHistoryStoreFlowsTests {
             batterySoc: Array(repeating: 50, count: 288)
         )
         try await history.merge(
-            MobileSolarHistoryFill(timeZone: utc, status: .complete, historyStart: "2026-01-01", days: [fresh]),
+            SiteDaysFill(timeZone: utc, status: .complete, historyStart: "2026-01-01", days: [fresh]),
             scope: scope
         )
 
@@ -158,7 +154,7 @@ struct SolarHistoryStoreFlowsTests {
         let history = store()
         defer { Task { try? await history.removeAll() } }
         let dayStart = try date("2026-10-25T00:00:00Z")
-        let day = MobileSolarHistoryDay(
+        let day = SiteDayRecord(
             day: "2026-10-25", dayStart: dayStart, status: .complete, fetchedAt: dayStart,
             solarWh: Array(repeating: 1, count: 288),
             loadWh: Array(repeating: 2, count: 288),
@@ -166,7 +162,7 @@ struct SolarHistoryStoreFlowsTests {
             batteryWh: Array(repeating: 4, count: 288),
             batterySoc: Array(repeating: nil, count: 288)
         )
-        let fill = MobileSolarHistoryFill(timeZone: utc, status: .complete, historyStart: "2026-01-01", days: [day])
+        let fill = SiteDaysFill(timeZone: utc, status: .complete, historyStart: "2026-01-01", days: [day])
         try await history.merge(fill, scope: scope)
 
         let days = try #require(try await history.flowDays(scope: scope, from: dayStart, to: dayStart))
@@ -186,8 +182,8 @@ struct SolarHistoryStoreFlowsTests {
         let now = try date("2026-10-24T12:00:00Z")
 
         let api = HistoryAPI(responses: [
-            .enabled(timeZone: utc, days: [try makeFlowDay("2026-10-01")], nextFrom: nil),
-            .enabled(timeZone: utc, days: [try makeFlowDay("2026-03-01")], nextFrom: nil)
+            SiteDaysResponse(timeZone: utc, days: [try makeFlowDay("2026-10-01")], nextFrom: nil),
+            SiteDaysResponse(timeZone: utc, days: [try makeFlowDay("2026-03-01")], nextFrom: nil)
         ])
 
         let progress = try await history.syncFlows(
@@ -209,16 +205,16 @@ struct SolarHistoryStoreFlowsTests {
         let oldDay = try date("2026-03-01T00:00:00Z")
         try writeLegacyStore(folder: folder, dayStarts: [oldDay])
         let history = store(in: folder)
-        let missing = MobileSolarHistoryDay(
+        let missing = SiteDayRecord(
             day: "2026-03-01", dayStart: oldDay, status: .missing, fetchedAt: nil, solarWh: []
         )
-        let newMissing = MobileSolarHistoryDay(
+        let newMissing = SiteDayRecord(
             day: "2026-10-01", dayStart: try date("2026-10-01T00:00:00Z"), status: .missing,
             fetchedAt: nil, solarWh: []
         )
         let api = HistoryAPI(responses: [
-            .enabled(timeZone: utc, days: [newMissing], nextFrom: nil),
-            .enabled(timeZone: utc, days: [missing], nextFrom: nil)
+            SiteDaysResponse(timeZone: utc, days: [newMissing], nextFrom: nil),
+            SiteDaysResponse(timeZone: utc, days: [missing], nextFrom: nil)
         ])
 
         _ = try await history.syncFlows(
@@ -242,8 +238,8 @@ struct SolarHistoryStoreFlowsTests {
 
         let firstAPI = HistoryAPI(
             responses: [
-                .enabled(timeZone: utc, days: [try makeFlowDay("2026-10-01")], nextFrom: nil),
-                .enabled(timeZone: utc, days: [try makeFlowDay("2026-03-01")], nextFrom: "2026-03-02")
+                SiteDaysResponse(timeZone: utc, days: [try makeFlowDay("2026-10-01")], nextFrom: nil),
+                SiteDaysResponse(timeZone: utc, days: [try makeFlowDay("2026-03-01")], nextFrom: "2026-03-02")
             ],
             failAt: 3
         )
@@ -255,8 +251,8 @@ struct SolarHistoryStoreFlowsTests {
         #expect(try await reloaded.oldestDayMissingFlows(scope: scope) == "2026-03-02")
 
         let secondAPI = HistoryAPI(responses: [
-            .enabled(timeZone: utc, days: [try makeFlowDay("2026-10-01")], nextFrom: nil),
-            .enabled(timeZone: utc, days: [try makeFlowDay("2026-03-02")], nextFrom: nil)
+            SiteDaysResponse(timeZone: utc, days: [try makeFlowDay("2026-10-01")], nextFrom: nil),
+            SiteDaysResponse(timeZone: utc, days: [try makeFlowDay("2026-03-02")], nextFrom: nil)
         ])
         let progress = try await reloaded.syncFlows(
             scope: scope, api: secondAPI, cycleStartDay: "2026-10-01", now: now
@@ -273,12 +269,12 @@ struct SolarHistoryStoreFlowsTests {
         defer { Task { try? await history.removeAll() } }
         let cycleDay = try makeFlowDay("2026-10-01")
         try await history.merge(
-            MobileSolarHistoryFill(timeZone: utc, status: .complete, historyStart: "2026-01-01", days: [cycleDay]),
+            SiteDaysFill(timeZone: utc, status: .complete, historyStart: "2026-01-01", days: [cycleDay]),
             scope: scope
         )
         let now = try date("2026-10-24T12:00:00Z")
         let api = HistoryAPI(responses: [
-            .enabled(timeZone: utc, days: [cycleDay], nextFrom: nil)
+            SiteDaysResponse(timeZone: utc, days: [cycleDay], nextFrom: nil)
         ])
 
         let progress = try await history.syncFlows(
@@ -301,8 +297,8 @@ struct SolarHistoryStoreFlowsTests {
         let now = try date("2026-10-24T12:00:00Z")
 
         let api = HistoryAPI(responses: [
-            .enabled(timeZone: utc, days: [try makeFlowDay("2026-10-01")], nextFrom: nil),
-            .enabled(timeZone: utc, days: [try makeFlowDay("2026-03-01")], nextFrom: nil)
+            SiteDaysResponse(timeZone: utc, days: [try makeFlowDay("2026-10-01")], nextFrom: nil),
+            SiteDaysResponse(timeZone: utc, days: [try makeFlowDay("2026-03-01")], nextFrom: nil)
         ])
 
         let progress = try await history.syncFlows(
@@ -312,9 +308,9 @@ struct SolarHistoryStoreFlowsTests {
         #expect(progress == .partial(oldestMissing: "2026-03-02"))
     }
 
-    private func makeFlowDay(_ day: String) throws -> MobileSolarHistoryDay {
+    private func makeFlowDay(_ day: String) throws -> SiteDayRecord {
         let start = try date("\(day)T00:00:00Z")
-        return MobileSolarHistoryDay(
+        return SiteDayRecord(
             day: day, dayStart: start, status: .complete, fetchedAt: start,
             solarWh: Array(repeating: 1, count: 288),
             loadWh: Array(repeating: 2, count: 288),

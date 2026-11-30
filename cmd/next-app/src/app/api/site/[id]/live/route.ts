@@ -18,7 +18,14 @@ import { getCachedCycleRollup } from '@/lib/cycle-rollup-cache';
 import { activePeriodSurplusKwh, missingTodayInterval, todayNetExportByPeriod } from '@/lib/headroom-from-bins';
 import { activeLoadTimingForMobile } from '@/lib/mobile-load-timing';
 import { glyphForHeadroom, profileForHeadroom } from '@/lib/load-affordance';
-import { buildMobileDashboardContract, maxBucketSampleTimestamp, MOBILE_SOC_MAX_AGE_MS, MOBILE_SOC_STALE_AFTER_MS, sumBucketedTodayRows } from '@/lib/mobile-dashboard-contract';
+import {
+    buildMobileDashboardContract,
+    buildMobileLivePowerContract,
+    maxBucketSampleTimestamp,
+    MOBILE_SOC_MAX_AGE_MS,
+    MOBILE_SOC_STALE_AFTER_MS,
+    sumBucketedTodayRows,
+} from '@/lib/mobile-dashboard-contract';
 import type { SiteLiveCardData, SiteLiveDataHeadroom } from '@/lib/site-live-data-client';
 import {
     parseScaleWindowHours,
@@ -86,6 +93,32 @@ function socIsCurrent(liveStatus: { timestamp: string }, checkedAt: Date): boole
 }
 
 /**
+ * `view=power`: live power and charge only. Never reads energy history,
+ * cycle rollups, or rate plans.
+ */
+async function powerResponse(siteID: string) {
+    // A visible app explicitly needs a current Tesla reading. Preserve the
+    // shared refresh implementation and its in-flight coalescing; force is
+    // the existing supported path around the background cache/claim cadence.
+    const result = await refreshLiveStatus(siteID, { force: true, liveOnly: true });
+    if (result.status === 'connection-required' || result.status === 'no-tokens') {
+        return NextResponse.json(
+            { error: 'Reconnect Tesla to update your data.', code: 'TESLA_CONNECTION_REQUIRED' },
+            { status: 409, headers: { 'Cache-Control': 'private, no-store' } }
+        );
+    }
+    if (result.status === 'site-not-found') {
+        return NextResponse.json({ error: 'Site not found' }, { status: 404 });
+    }
+    if (!result.liveStatus) {
+        return NextResponse.json({ error: 'Live readings unavailable' }, { status: 503 });
+    }
+    return NextResponse.json(buildMobileLivePowerContract({
+        siteID, live: result.liveStatus, now: new Date(),
+    }), { headers: { 'Cache-Control': 'private, no-store' } });
+}
+
+/**
  * `view=card`: what a Products card polls once a minute (power, charge and
  * the current rate period). No history, sparklines or headroom are read or
  * computed; `HeaderLiveStats` and the mobile app keep the full responses.
@@ -117,11 +150,11 @@ async function cardResponse(siteRepo: SiteRepo, siteId: string) {
     return NextResponse.json(card, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 
-async function handleGET(request: Request) {
+async function handleGET(request: Request, { params }: { params: Promise<{ id: string }> }) {
     return withRequestContext(async () => {
         try {
             const { searchParams } = new URL(request.url);
-            const siteId = searchParams.get('siteId');
+            const { id: siteId } = await params;
 
             if (!siteId) {
                 return NextResponse.json({ error: 'Missing siteId' }, { status: 400 });
@@ -132,11 +165,14 @@ async function handleGET(request: Request) {
             }
 
             setLogContext({ siteId });
+            const view = searchParams.get('view');
+            if (view === 'power') return await powerResponse(siteId);
+
             const siteRepo = new SiteRepo();
+            if (view === 'card') return await cardResponse(siteRepo, siteId);
 
             const now = new Date();
-            const mobileView = searchParams.get('view') === 'mobile';
-            if (searchParams.get('view') === 'card') return await cardResponse(siteRepo, siteId);
+            const mobileView = view === 'mobile';
             const historyCheck = mobileView && searchParams.get('historyCheck') === '1';
             const forceRefresh = mobileView && !historyCheck && searchParams.get('refresh') === '1';
             const { site, config: validConfig } = mobileView
@@ -218,7 +254,7 @@ async function handleGET(request: Request) {
                     } catch (error) {
                         // The stored history is still usable, but its revision may predate the import.
                         historyIsCurrent = false;
-                        console.warn('[site-live-data] history revision reread failed:', error);
+                        console.warn('[site-live] history revision reread failed:', error);
                     }
                 }
             }
@@ -324,7 +360,7 @@ async function handleGET(request: Request) {
             } catch (headroomError) {
                 calculationsComplete = false;
                 // Never fail the live strip over the glyph.
-                console.warn('[site-live-data] headroom unavailable:', headroomError);
+                console.warn('[site-live] headroom unavailable:', headroomError);
             }
 
             // On a long local day, fetch only the small interval missing from the
@@ -340,7 +376,7 @@ async function handleGET(request: Request) {
                 } catch (gapError) {
                     todayComplete = false;
                     calculationsComplete = false;
-                    console.warn('[site-live-data] today totals are incomplete:', gapError);
+                    console.warn('[site-live] today totals are incomplete:', gapError);
                 }
             }
 
@@ -382,7 +418,7 @@ async function handleGET(request: Request) {
                     }
                 } catch (error) {
                     calculationsComplete = false;
-                    console.warn('[site-live-data] daily cost unavailable:', error);
+                    console.warn('[site-live] daily cost unavailable:', error);
                 }
             }
             const mobileContract = buildMobileDashboardContract({
@@ -413,7 +449,7 @@ async function handleGET(request: Request) {
                             && JSON.stringify(currentConfig) === JSON.stringify(validConfig)) stableRevision = revision;
                     } catch (error) {
                         // The summary is still usable; only its later reuse is lost.
-                        console.warn('[site-live-data] revision check failed:', error);
+                        console.warn('[site-live] revision check failed:', error);
                     }
                 }
                 return NextResponse.json({
@@ -443,7 +479,7 @@ async function handleGET(request: Request) {
                 sparklineScales
             });
         } catch (error) {
-            console.error('Site live data error:', error);
+            console.error('[site-live] error:', error);
             if (isTeslaAuthError(error)) {
                 return NextResponse.json({ error: 'Reconnect Tesla to update your data.', code: 'TESLA_CONNECTION_REQUIRED' }, { status: 409 });
             }
@@ -453,4 +489,6 @@ async function handleGET(request: Request) {
     });
 }
 
-export const GET = observeRoute('/api/site-live-data', handleGET);
+export function GET(request: Request, context: { params: Promise<{ id: string }> }) {
+    return observeRoute('/api/site/[id]/live', (req: Request) => handleGET(req, context))(request);
+}

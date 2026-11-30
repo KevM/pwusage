@@ -11,6 +11,13 @@ vi.mock('@/lib/energy-repo', () => ({ EnergyRepo: class { getRawEnergyData = raw
 import { GET } from './route';
 import { clearHouseholdPatternCache } from '@/lib/household-pattern-cache';
 
+function callContext(siteId: string, query = '') {
+    const suffix = query ? `?${query}` : '';
+    return GET(new Request(`https://example.test/api/site/${siteId}/load-planning-context${suffix}`), {
+        params: Promise.resolve({ id: siteId }),
+    });
+}
+
 /** Five-minute rows over [start, end) with constant grid export and solar. */
 function steadyRows(start: Date, end: Date, exportKw: number, solarKw: number) {
     const rows = [];
@@ -24,7 +31,7 @@ function steadyRows(start: Date, end: Date, exportKw: number, solarKw: number) {
     return rows;
 }
 
-describe('mobile load planning context route', () => {
+describe('GET /api/site/[id]/load-planning-context', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         clearHouseholdPatternCache();
@@ -35,7 +42,7 @@ describe('mobile load planning context route', () => {
     });
 
     it('requires a siteId and sets private no-store headers', async () => {
-        const response = await GET(new Request('https://example.test/api/mobile/load-planning-context'));
+        const response = await callContext('');
 
         expect(response.status).toBe(400);
         expect(response.headers.get('Cache-Control')).toContain('private');
@@ -47,7 +54,7 @@ describe('mobile load planning context route', () => {
     it('authorizes before reading site history and returns 401 when access is denied', async () => {
         verifyAccessMock.mockResolvedValue(false);
 
-        const response = await GET(new Request('https://example.test/api/mobile/load-planning-context?siteId=site-a'));
+        const response = await callContext('site-a');
 
         expect(response.status).toBe(401);
         expect(siteMock).not.toHaveBeenCalled();
@@ -57,14 +64,14 @@ describe('mobile load planning context route', () => {
     it('returns 404 for an authorized site that no longer exists', async () => {
         siteMock.mockResolvedValue(undefined);
 
-        const response = await GET(new Request('https://example.test/api/mobile/load-planning-context?siteId=site-a'));
+        const response = await callContext('site-a');
 
         expect(response.status).toBe(404);
         expect(rawMock).not.toHaveBeenCalled();
     });
 
     it('reads the previous 28 complete site-local days and exposes no forecast fields', async () => {
-        const response = await GET(new Request('https://example.test/api/mobile/load-planning-context?siteId=site-a&start=1900-01-01&end=2100-01-01'));
+        const response = await callContext('site-a', 'start=1900-01-01&end=2100-01-01');
         const body = await response.json();
 
         expect(response.status).toBe(200);
@@ -91,7 +98,7 @@ describe('mobile load planning context route', () => {
     });
 
     it('returns 200 context slots with private no-store caching headers', async () => {
-        const response = await GET(new Request('https://example.test/api/mobile/load-planning-context?siteId=site-a'));
+        const response = await callContext('site-a');
 
         expect(response.status).toBe(200);
         expect(response.headers.get('Cache-Control')).toBe('private, no-store, max-age=0');
@@ -101,7 +108,7 @@ describe('mobile load planning context route', () => {
         vi.setSystemTime(new Date('2026-09-20T12:00:00.000Z'));
         siteMock.mockResolvedValue({ id: 'site-a', name: 'Home', timezone: 'America/Santiago' });
 
-        const response = await GET(new Request('https://example.test/api/mobile/load-planning-context?siteId=site-a'));
+        const response = await callContext('site-a');
         const body = await response.json();
         const [, start, end] = rawMock.mock.calls[0] as [string, Date, Date];
 
@@ -116,7 +123,7 @@ describe('mobile load planning context route', () => {
     it('servesGridHistoryInEachSlot', async () => {
         rawMock.mockImplementation(async (_siteId: string, start: Date, end: Date) => steadyRows(start, end, 2, 3));
 
-        const response = await GET(new Request('https://example.test/api/mobile/load-planning-context?siteId=site-a'));
+        const response = await callContext('site-a');
         const body = await response.json();
 
         expect(response.status).toBe(200);
@@ -137,7 +144,7 @@ describe('mobile load planning context route', () => {
     });
 
     it('readsTwentyEightDaysOnce', async () => {
-        await GET(new Request('https://example.test/api/mobile/load-planning-context?siteId=site-a'));
+        await callContext('site-a');
 
         expect(rawMock).toHaveBeenCalledTimes(1);
         const [, start, end] = rawMock.mock.calls[0] as [string, Date, Date];
@@ -148,7 +155,7 @@ describe('mobile load planning context route', () => {
     it('memoizesPerSiteAndLocalDay', async () => {
         // Only an available pattern is memoised; an unavailable one is re-read so new history shows up.
         rawMock.mockImplementation(async (_siteId: string, start: Date, end: Date) => steadyRows(start, end, 0.5, 2));
-        const request = () => GET(new Request('https://example.test/api/mobile/load-planning-context?siteId=site-a'));
+        const request = () => callContext('site-a');
 
         await request();
         vi.setSystemTime(new Date('2026-09-28T04:59:00.000Z'));
@@ -163,7 +170,7 @@ describe('mobile load planning context route', () => {
 
     it('does not memoize a failed read', async () => {
         rawMock.mockRejectedValueOnce(new Error('db down'));
-        const request = () => GET(new Request('https://example.test/api/mobile/load-planning-context?siteId=site-a'));
+        const request = () => callContext('site-a');
 
         expect((await request()).status).toBe(500);
         expect((await request()).status).toBe(200);

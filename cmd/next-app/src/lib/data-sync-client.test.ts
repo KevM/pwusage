@@ -339,7 +339,7 @@ describe('runSyncStep', () => {
 });
 
 describe('refreshTodayViaLiveData', () => {
-    it('calls /api/site-live-data?view=mobile and notifies when energyDataThrough moves or historyRefresh is changed', async () => {
+    it('calls /api/site/[id]/live?view=mobile and notifies when energyDataThrough moves or historyRefresh is changed', async () => {
         const lastTs = { current: null as string | null };
         const { d, fetchMock, onHistoryChanged } = makeDeps([
             () => jsonResponse({ sources: { energyDataThrough: '2026-11-19T17:55:00.000Z' }, historyRefresh: { status: 'current' } }),
@@ -348,7 +348,7 @@ describe('refreshTodayViaLiveData', () => {
         ]);
 
         expect(await refreshTodayViaLiveData(d, lastTs)).toBe(true);
-        expect(fetchMock).toHaveBeenNthCalledWith(1, '/api/site-live-data?siteId=s1&view=mobile', expect.anything());
+        expect(fetchMock).toHaveBeenNthCalledWith(1, '/api/site/s1/live?view=mobile', expect.anything());
         expect(onHistoryChanged).toHaveBeenCalledTimes(1);
         expect(onHistoryChanged).toHaveBeenCalledWith(['2026-11-19']);
 

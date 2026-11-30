@@ -16,9 +16,10 @@ const WEB_APP = 'cmd/next-app';
 /** Endpoints the iOS app calls, mapped to the web route that serves each. */
 const REQUIRED_ROUTES = [
     '/api/mobile/session',
-    '/api/mobile/bill-summary',
-    '/api/mobile/load-planning-context',
-    '/api/site-live-data',
+    '/api/site/[id]/bill-summary',
+    '/api/site/[id]/billing-day',
+    '/api/site/[id]/load-planning-context',
+    '/api/site/[id]/live',
     '/api/sites',
 ];
 

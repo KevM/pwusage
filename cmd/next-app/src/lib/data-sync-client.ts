@@ -431,7 +431,7 @@ export async function runDataSync(
 }
 
 /**
- * Lightweight refresh for today: calls `GET /api/site-live-data?view=mobile`
+ * Lightweight refresh for today: calls `GET /api/site/[id]/live?view=mobile`
  * (the view that runs bounded `refreshTodayData` on the server) and emits
  * `onHistoryChanged` when today's stored history changed or `energyDataThrough` moved.
  */
@@ -441,7 +441,7 @@ export async function refreshTodayViaLiveData(
 ): Promise<boolean> {
     try {
         const res = await deps.fetch(
-            `/api/site-live-data?siteId=${encodeURIComponent(deps.siteId)}&view=mobile`,
+            `/api/site/${encodeURIComponent(deps.siteId)}/live?view=mobile`,
             { signal: deps.signal },
         );
         if (!res.ok || deps.signal.aborted) return false;

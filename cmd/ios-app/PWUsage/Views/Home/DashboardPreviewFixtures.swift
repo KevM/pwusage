@@ -3,7 +3,7 @@ import PWUsageCore
     import Foundation
 
     @MainActor
-    final class DashboardPreviewAPI: MobileDashboardDataAPI, MobileSolarHistoryDataAPI {
+    final class DashboardPreviewAPI: MobileDashboardDataAPI, SiteDaysAPI {
         let mode: DashboardPreviewMode
         // Held as JSON and decoded on demand rather than decoded once in `init`.
         // This file is an app-target `#if DEBUG` file that the test target also
@@ -37,10 +37,10 @@ import PWUsageCore
             return try MobileContractDecoder.make().decode(MobileBillResponse.self, from: Data(billJSON.utf8))
         }
 
-        func fetchSolarHistory(
+        func fetchSiteDays(
             siteID: String, from: String, changedSince: Date?
-        ) async throws -> MobileSolarHistoryResponse {
-            .enabled(timeZone: .gmt, days: [], nextFrom: nil)
+        ) async throws -> SiteDaysResponse {
+            SiteDaysResponse(timeZone: .gmt, days: [], nextFrom: nil)
         }
     }
 

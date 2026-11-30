@@ -1,8 +1,8 @@
 import Foundation
 
-/// One `POST /api/mobile/solar-history` answer: the server asked Tesla for the slice's missing days
+/// One `POST /api/site/{id}/days` answer: the server asked Tesla for the slice's missing days
 /// and returns what it now stores for them.
-public struct MobileSolarHistoryFill: Equatable, Sendable {
+public struct SiteDaysFill: Decodable, Equatable, Sendable {
     public enum Status: String, Decodable, Equatable, Sendable {
         /// Every day of the slice is stored or settled: the slice need not be asked for again.
         case complete
@@ -16,21 +16,16 @@ public struct MobileSolarHistoryFill: Equatable, Sendable {
     public let status: Status
     /// The first site-local day that can hold data (installation or the backfill boundary).
     public let historyStart: String
-    public let days: [MobileSolarHistoryDay]
+    public let days: [SiteDayRecord]
 
-    public init(timeZone: TimeZone, status: Status, historyStart: String, days: [MobileSolarHistoryDay]) {
+    public init(timeZone: TimeZone, status: Status, historyStart: String, days: [SiteDayRecord]) {
         self.timeZone = timeZone
         self.status = status
         self.historyStart = historyStart
         self.days = days
     }
-}
 
-public enum MobileSolarHistoryFillResponse: Decodable, Equatable, Sendable {
-    case disabled
-    case enabled(MobileSolarHistoryFill)
-
-    private enum CodingKeys: String, CodingKey { case version, enabled, timeZone, status, historyStart, days }
+    private enum CodingKeys: String, CodingKey { case version, timeZone, status, historyStart, days }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -38,23 +33,24 @@ public enum MobileSolarHistoryFillResponse: Decodable, Equatable, Sendable {
             throw DecodingError.dataCorruptedError(
                 forKey: .version, in: values, debugDescription: "Unsupported version")
         }
-        guard try values.decode(Bool.self, forKey: .enabled) else { self = .disabled; return }
         guard let timeZone = try TimeZone(identifier: values.decode(String.self, forKey: .timeZone)) else {
-            throw DecodingError.dataCorruptedError(forKey: .timeZone, in: values, debugDescription: "Invalid time zone")
-        }
-        let days = try values.decode([MobileSolarHistoryDay].self, forKey: .days)
-        guard MobileSolarHistoryDay.slotsMatchDays(days, timeZone: timeZone) else {
             throw DecodingError.dataCorruptedError(
-                forKey: .days, in: values, debugDescription: "Solar slot count must match the site-local day duration")
+                forKey: .timeZone, in: values, debugDescription: "Invalid time zone")
         }
-        self = try .enabled(MobileSolarHistoryFill(
-            timeZone: timeZone, status: values.decode(MobileSolarHistoryFill.Status.self, forKey: .status),
-            historyStart: values.decode(String.self, forKey: .historyStart), days: days))
+        let days = try values.decode([SiteDayRecord].self, forKey: .days)
+        guard SiteDayRecord.slotsMatchDays(days, timeZone: timeZone) else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .days, in: values, debugDescription: "Day slot count must match the site-local day duration")
+        }
+        self.timeZone = timeZone
+        status = try values.decode(Status.self, forKey: .status)
+        historyStart = try values.decode(String.self, forKey: .historyStart)
+        self.days = days
     }
 }
 
 /// Fill failures the caller schedules around instead of treating as a failed import.
-public enum MobileSolarHistoryFillError: Error, Equatable {
+public enum SiteDaysFillError: Error, Equatable {
     /// Tesla is limiting requests until `retryAt`. `isFallback` when Tesla named no wait.
     case rateLimited(retryAt: Date, isFallback: Bool)
     /// The account's Tesla token refresh is backing off until `retryAt`.
@@ -66,7 +62,7 @@ public enum MobileSolarHistoryFillError: Error, Equatable {
     public static let fallbackWait: TimeInterval = 60
 }
 
-public protocol MobileSolarHistoryFillAPI: Sendable {
-    /// Ask the server to fill complete site-local days `[from, from + days)`, `days` 1...3.
-    func fillSolarHistory(siteID: String, from: String, days: Int) async throws -> MobileSolarHistoryFillResponse
+public protocol SiteDaysFillAPI: Sendable {
+    /// Ask the server to fill complete site-local days `[from, from + days)`, `days` 1...92.
+    func fillSiteDays(siteID: String, from: String, days: Int) async throws -> SiteDaysFill
 }

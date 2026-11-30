@@ -28,17 +28,17 @@ struct DashboardCoordinatorDayFlowsTests {
         deinit { try? FileManager.default.removeItem(at: folder) }
     }
 
-    private static func day(_ day: String, start: Date, solar: Double = 1) -> MobileSolarHistoryDay {
+    private static func day(_ day: String, start: Date, solar: Double = 1) -> SiteDayRecord {
         let series = [Double?](repeating: solar, count: 288)
-        return MobileSolarHistoryDay(
+        return SiteDayRecord(
             day: day, dayStart: start, status: .complete, fetchedAt: start,
             solarWh: series,
             loadWh: series, gridWh: series, batteryWh: series, batterySoc: series
         )
     }
 
-    private static func fill(_ days: [MobileSolarHistoryDay]) -> MobileSolarHistoryFill {
-        MobileSolarHistoryFill(timeZone: .gmt, status: .complete, historyStart: "2027-01-01", days: days)
+    private static func fill(_ days: [SiteDayRecord]) -> SiteDaysFill {
+        SiteDaysFill(timeZone: .gmt, status: .complete, historyStart: "2027-01-01", days: days)
     }
 
     private static func bill(siteID: String) throws -> MobileBillResponse {
@@ -98,7 +98,7 @@ struct DashboardCoordinatorDayFlowsTests {
     @Test("A flow sync publishes the newly synced slots")
     func syncRefreshesToday() async throws {
         let fixture = Fixture()
-        fixture.api.historyResponse = .enabled(
+        fixture.api.historyResponse = SiteDaysResponse(
             timeZone: .gmt, days: [Self.day("2027-01-15", start: Self.midnight, solar: 7)], nextFrom: nil
         )
 

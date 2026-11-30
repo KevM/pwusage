@@ -41,7 +41,7 @@ vi.mock('@/lib/observability', () => ({
 }));
 
 import { GET } from './route';
-import { GET as getMobileBill } from '@/app/api/mobile/bill-summary/route';
+import { GET as getMobileBill } from '@/app/api/site/[id]/bill-summary/route';
 
 const token = 'pwu_int_' + 'a'.repeat(43);
 const id = '87ed8088-70f1-482c-86ce-c4ef67106e8d';
@@ -110,7 +110,9 @@ describe('billing integration', () => {
         ]);
 
         const integrated = await poll();
-        const mobile = await getMobileBill(new Request('https://example.test/api/mobile/bill-summary?siteId=home'));
+        const mobile = await getMobileBill(new Request('https://example.test/api/site/home/bill-summary'), {
+            params: Promise.resolve({ id: 'home' }),
+        });
         expect(integrated.status).toBe(200);
         const appBill = await mobile.json() as MobileBillSummary & { loadTiming: MobileLoadTimingWithTimeline };
         const { tariffTimeline, ...periodBalances } = appBill.loadTiming;

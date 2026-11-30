@@ -6,7 +6,7 @@ import PWUsageCore
 /// behaves like the real one, and ends with the demo.
 @MainActor
 final class DemoAPI: PWUsageApplicationAPI, SmartShiftJobsTransport, MobileBatteryHoldDataAPI, MobileTariffDataAPI,
-    MobileSolarHistoryDataAPI {
+    SiteDaysAPI {
     /// How long one source instant serves before the next fetch moves it up to
     /// the clock. Long enough that a refresh's fetches agree, short enough that
     /// a long session stays inside the balance freshness windows.
@@ -233,10 +233,10 @@ final class DemoAPI: PWUsageApplicationAPI, SmartShiftJobsTransport, MobileBatte
         )
     }
 
-    func fetchSolarHistory(
+    func fetchSiteDays(
         siteID: String, from: String, changedSince: Date?
-    ) async throws -> MobileSolarHistoryResponse {
-        .enabled(
+    ) async throws -> SiteDaysResponse {
+        SiteDaysResponse(
             timeZone: DemoFixtures.timeZone,
             days: DemoFixtures.solarHistoryDays(from: from, asOf: now()),
             nextFrom: nil

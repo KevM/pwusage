@@ -4,10 +4,10 @@ import PWUsageCore
 
 /// Dashboard, planning and solar history API in one fake, all in UTC.
 @MainActor
-final class AutomaticForecastAPISpy: MobileDashboardDataAPI, MobileLoadPlanningDataAPI, MobileSolarHistoryDataAPI {
+final class AutomaticForecastAPISpy: MobileDashboardDataAPI, MobileLoadPlanningDataAPI, SiteDaysAPI {
     let clock = MutableSolarClock(Date(timeIntervalSince1970: 1_800_000_000))
     var now: Date { clock.now() }
-    var historyResponse: MobileSolarHistoryResponse = .enabled(timeZone: .gmt, days: [], nextFrom: nil)
+    var historyResponse = SiteDaysResponse(timeZone: .gmt, days: [], nextFrom: nil)
     struct HistoryFetch: Equatable {
         let siteID: String
         let from: String
@@ -48,9 +48,9 @@ final class AutomaticForecastAPISpy: MobileDashboardDataAPI, MobileLoadPlanningD
         )
     }
 
-    func fetchSolarHistory(
+    func fetchSiteDays(
         siteID: String, from: String, changedSince: Date?
-    ) async throws -> MobileSolarHistoryResponse {
+    ) async throws -> SiteDaysResponse {
         historyFetches.append(HistoryFetch(siteID: siteID, from: from, changedSince: changedSince))
         if holdHistory { await withCheckedContinuation { historyContinuations.append($0) } }
         if let historyError { throw historyError }
@@ -232,7 +232,7 @@ final class AutomaticForecastHarness {
             accountScopeID: "account-a", siteID: "site-a", providerID: providerID, fingerprint: fingerprint
         )
         let today = Date(timeIntervalSince1970: (api.now.timeIntervalSince1970 / 86400).rounded(.down) * 86400)
-        var days: [MobileSolarHistoryDay] = []
+        var days: [SiteDayRecord] = []
         for back in 1 ... 14 {
             let day = today.addingTimeInterval(TimeInterval(-back) * 86400)
             let intervals = SolarProviderFixture.intervals(from: day, hours: 24, powerKw: 2)
@@ -244,12 +244,12 @@ final class AutomaticForecastHarness {
             let dayString = formatter.string(from: day)
             let slotWh = (2000.0 * ratio) / 12.0
             let slots = Array(repeating: slotWh, count: 288)
-            days.append(MobileSolarHistoryDay(
+            days.append(SiteDayRecord(
                 day: dayString, dayStart: day, status: .complete,
                 fetchedAt: day.addingTimeInterval(3600), solarWh: slots
             ))
         }
-        api.historyResponse = .enabled(timeZone: .gmt, days: days, nextFrom: nil)
+        api.historyResponse = SiteDaysResponse(timeZone: .gmt, days: days, nextFrom: nil)
         let scope = SolarForecastSiteScope(accountScopeID: "account-a", siteID: "site-a")
         _ = try await historyStore.sync(scope: scope, api: api, now: api.now)
     }

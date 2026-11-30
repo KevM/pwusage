@@ -192,19 +192,21 @@ describe.skipIf(!canTrace)('opt-in mobile route egress trace', () => {
         };
 
         try {
-            const { GET: liveGet } = await import('../src/app/api/site-live-data/route');
-            const { GET: billGet } = await import('../src/app/api/mobile/bill-summary/route');
-            const { GET: powerGet } = await import('../src/app/api/mobile/live-power/route');
+            const { GET: liveGet } = await import('../src/app/api/site/[id]/live/route');
+            const { GET: billGet } = await import('../src/app/api/site/[id]/bill-summary/route');
             const { clearCycleRollupCache } = await import('../src/lib/cycle-rollup-cache');
             const { SiteRepo } = await import('../src/lib/site-repo');
             const clearCaches = () => {
                 clearCycleRollupCache();
                 new SiteRepo().invalidateCache(guardedSiteId);
             };
-            const request = (route: string, params: Record<string, string> = {}) =>
-                new Request(`https://trace.invalid${route}?${new URLSearchParams({ siteId: guardedSiteId, ...params })}`);
+            const siteContext = () => ({ params: Promise.resolve({ id: guardedSiteId }) });
+            const request = (suffix: string, params: Record<string, string> = {}) => {
+                const query = new URLSearchParams(params).toString();
+                return new Request(`https://trace.invalid/api/site/${encodeURIComponent(guardedSiteId)}/${suffix}${query ? `?${query}` : ''}`);
+            };
 
-            await run(localSocket ? 'power' : 'power (refresh service stubbed)', () => powerGet(request('/api/mobile/live-power')));
+            await run(localSocket ? 'power' : 'power (refresh service stubbed)', () => liveGet(request('live', { view: 'power' }), siteContext()));
             if (localSocket) {
                 const { CompactHistoryStore } = await import('../src/lib/prototypes/compact-history-store');
                 const store = new CompactHistoryStore(pool);
@@ -212,15 +214,15 @@ describe.skipIf(!canTrace)('opt-in mobile route egress trace', () => {
                     const start = new Date(Date.UTC(2026, 0, day));
                     await store.writeDay(guardedSiteId, start, fixtureSamples(guardedSiteId, start), new Date(+start + 86_400_000), asOf);
                 }
-                const imported = await run('summary launch, new history', () => liveGet(request('/api/site-live-data', { view: 'mobile' })));
+                const imported = await run('summary launch, new history', () => liveGet(request('live', { view: 'mobile' }), siteContext()));
                 expect(imported.historyRefresh?.status).toBe('changed');
                 expect(imported.historyRevision).toBeTruthy();
                 vi.setSystemTime(new Date(+asOf + 1000));
                 clearCaches();
                 const beforePull = traceMocks.fixtureRequests;
-                await run('manual summary unchanged cold', () => liveGet(request('/api/site-live-data', {
+                await run('manual summary unchanged cold', () => liveGet(request('live', {
                     view: 'mobile', refresh: '1', knownHistoryRevision: imported.historyRevision ?? '',
-                })));
+                }), siteContext()));
                 expect(traceMocks.fixtureRequests).toBe(beforePull + 1);
                 expect(passes.at(-1)).toMatchObject({ status: 304, responseBytes: 0, historyOutcome: 'current' });
                 expect(passes.at(-1)?.queries.some(query => query.label === 'archive detail')).toBe(false);
@@ -228,9 +230,9 @@ describe.skipIf(!canTrace)('opt-in mobile route egress trace', () => {
 
                 vi.setSystemTime(new Date(+asOf + 2000));
                 clearCaches();
-                await run('manual summary unchanged cold without validator', () => liveGet(request('/api/site-live-data', {
+                await run('manual summary unchanged cold without validator', () => liveGet(request('live', {
                     view: 'mobile', refresh: '1',
-                })));
+                }), siteContext()));
                 const unconditionalManual = passes.at(-1)!;
                 expect(unconditionalManual).toMatchObject({ status: 200, historyOutcome: 'current' });
                 expect(unconditionalManual.queries.some(query => query.label === 'archive detail')).toBe(true);
@@ -241,26 +243,26 @@ describe.skipIf(!canTrace)('opt-in mobile route egress trace', () => {
                     'UPDATE "Site" SET import_lock_id = $1, import_lock_expires = $2 WHERE id = $3',
                     ['other-instance', +asOf + 30_000, guardedSiteId],
                 );
-                await run('manual summary while another instance owns the import', () => liveGet(request('/api/site-live-data', {
+                await run('manual summary while another instance owns the import', () => liveGet(request('live', {
                     view: 'mobile', refresh: '1', knownHistoryRevision: imported.historyRevision ?? '',
-                })));
+                }), siteContext()));
                 expect(passes.at(-1)).toMatchObject({ status: 304, historyOutcome: 'pending' });
                 expect(traceMocks.fixtureRequests).toBe(beforePull + 2);
                 await pool.query(
                     'UPDATE "Site" SET import_lock_id = NULL, import_lock_expires = 0 WHERE id = $1',
                     [guardedSiteId],
                 );
-                await run('summary follow-up after the lease releases', () => liveGet(request('/api/site-live-data', {
+                await run('summary follow-up after the lease releases', () => liveGet(request('live', {
                     view: 'mobile', historyCheck: '1', knownHistoryRevision: imported.historyRevision ?? '',
-                })));
+                }), siteContext()));
                 expect(passes.at(-1)).toMatchObject({ status: 304, historyOutcome: 'current' });
                 expect(traceMocks.fixtureRequests).toBe(beforePull + 2);
 
                 traceMocks.fixtureFailure = true;
                 vi.setSystemTime(new Date(+asOf + 3000));
-                const failed = await run('manual summary upstream failure', () => liveGet(request('/api/site-live-data', {
+                const failed = await run('manual summary upstream failure', () => liveGet(request('live', {
                     view: 'mobile', refresh: '1',
-                })));
+                }), siteContext()));
                 expect(failed.historyRefresh?.status).toBe('failed');
                 traceMocks.fixtureFailure = false;
             }
@@ -270,19 +272,19 @@ describe.skipIf(!canTrace)('opt-in mobile route egress trace', () => {
                 [localSocket ? 'mobile manual summary' : 'mobile manual summary (import stubbed)', { view: 'mobile', refresh: '1' }],
             ] as const) {
                 clearCaches();
-                await run(`${name} cold`, () => liveGet(request('/api/site-live-data', params)));
-                await run(`${name} warm`, () => liveGet(request('/api/site-live-data', params)));
+                await run(`${name} cold`, () => liveGet(request('live', params), siteContext()));
+                await run(`${name} warm`, () => liveGet(request('live', params), siteContext()));
             }
             clearCaches();
-            const bill = await run('bill outlook cold', () => billGet(request('/api/mobile/bill-summary', { outlook: '1', knownRevision: '' })));
+            const bill = await run('bill outlook cold', () => billGet(request('bill-summary', { outlook: '1', knownRevision: '' }), siteContext()));
             const unconditionalBill = passes.at(-1)!;
-            await run('bill outlook warm', () => billGet(request('/api/mobile/bill-summary', { outlook: '1' })));
+            await run('bill outlook warm', () => billGet(request('bill-summary', { outlook: '1' }), siteContext()));
             if (localSocket) expect(bill.revision).toBeTruthy();
             if (bill.revision) {
                 clearCaches();
-                await run('bill outlook unchanged cold', () => billGet(request('/api/mobile/bill-summary', {
+                await run('bill outlook unchanged cold', () => billGet(request('bill-summary', {
                     outlook: '1', knownRevision: bill.revision!,
-                })));
+                }), siteContext()));
                 expect(passes.at(-1)).toMatchObject({ status: 304, responseBytes: 0 });
                 expect(passes.at(-1)?.queries.some(query => query.label === 'archive detail')).toBe(false);
                 expect(passes.at(-1)?.protocolBytes).toBeLessThan(unconditionalBill.protocolBytes);

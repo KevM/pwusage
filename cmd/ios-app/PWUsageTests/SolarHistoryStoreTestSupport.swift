@@ -4,16 +4,16 @@ import os
 @testable import PWUsage
 import PWUsageCore
 
-actor HistoryAPI: MobileSolarHistoryDataAPI {
+actor HistoryAPI: SiteDaysAPI {
     struct Request: Sendable { let from: String; let changedSince: Date? }
-    private var responses: [MobileSolarHistoryResponse]
+    private var responses: [SiteDaysResponse]
     private let failAt: Int?
     private let failure: any Error
     private let onRequest: (@Sendable (Int) -> Void)?
     private(set) var requests: [Request] = []
 
     init(
-        responses: [MobileSolarHistoryResponse],
+        responses: [SiteDaysResponse],
         failAt: Int? = nil,
         failure: any Error = HistoryFailure.injected,
         onRequest: (@Sendable (Int) -> Void)? = nil
@@ -24,30 +24,30 @@ actor HistoryAPI: MobileSolarHistoryDataAPI {
         self.onRequest = onRequest
     }
 
-    func fetchSolarHistory(
+    func fetchSiteDays(
         siteID: String,
         from: String,
         changedSince: Date?
-    ) async throws -> MobileSolarHistoryResponse {
+    ) async throws -> SiteDaysResponse {
         requests.append(Request(from: from, changedSince: changedSince))
         onRequest?(requests.count)
         if requests.count == failAt { throw failure }
-        return responses.isEmpty ? .disabled : responses.removeFirst()
+        return responses.isEmpty ? SiteDaysResponse(timeZone: .gmt, days: [], nextFrom: nil) : responses.removeFirst()
     }
 }
 
 enum HistoryFailure: Error { case injected }
 
-actor SuspendedHistoryAPI: MobileSolarHistoryDataAPI {
-    private var responseContinuation: CheckedContinuation<MobileSolarHistoryResponse, Never>?
+actor SuspendedHistoryAPI: SiteDaysAPI {
+    private var responseContinuation: CheckedContinuation<SiteDaysResponse, Never>?
     private var requestContinuation: CheckedContinuation<Void, Never>?
     private var requested = false
 
-    func fetchSolarHistory(
+    func fetchSiteDays(
         siteID: String,
         from: String,
         changedSince: Date?
-    ) async throws -> MobileSolarHistoryResponse {
+    ) async throws -> SiteDaysResponse {
         requested = true
         requestContinuation?.resume()
         requestContinuation = nil
@@ -59,7 +59,7 @@ actor SuspendedHistoryAPI: MobileSolarHistoryDataAPI {
         await withCheckedContinuation { requestContinuation = $0 }
     }
 
-    func resume(with response: MobileSolarHistoryResponse) {
+    func resume(with response: SiteDaysResponse) {
         responseContinuation?.resume(returning: response)
         responseContinuation = nil
     }

@@ -22,22 +22,18 @@ extension PWUsageAPITests {
      "batterySoc":[null\(String(repeating: ",null", count: 287))]}
     """
 
-    @Test("Solar history fill posts the slice and decodes its status, bound and days")
-    func solarHistoryFillTransport() async throws {
+    @Test("Site days fill posts the slice to /api/site/{id}/days without siteId in body")
+    func siteDaysFillTransport() async throws {
         var recorded: (URLRequest, Data)?
         StubURLProtocol.requestHandler = { request in
             recorded = (request, try Self.bodyData(from: request))
             let json = """
-            {"version":1,"enabled":true,"timeZone":"UTC","status":"partial","historyStart":"2024-03-10",
+            {"version":1,"timeZone":"UTC","status":"partial","historyStart":"2024-03-10",
              "days":[\(Self.fillDayJSON)]}
             """
             return (try Self.fillResponse(request, status: 200), Data(json.utf8))
         }
-        let response = try await api.fillSolarHistory(siteID: "site-1", from: "2026-10-24", days: 3)
-        guard case .enabled(let fill) = response else {
-            Issue.record("Expected an enabled fill")
-            return
-        }
+        let fill = try await api.fillSiteDays(siteID: "site-1", from: "2026-10-24", days: 3)
         #expect(fill.status == .partial)
         #expect(fill.historyStart == "2024-03-10")
         #expect(fill.timeZone.secondsFromGMT() == 0)
@@ -46,22 +42,22 @@ extension PWUsageAPITests {
 
         let (request, body) = try #require(recorded)
         #expect(request.httpMethod == "POST")
-        #expect(request.url?.path == "/api/mobile/solar-history")
+        #expect(request.url?.path == "/api/site/site-1/days")
         let sent = try JSONSerialization.jsonObject(with: body) as? [String: Any]
-        #expect(sent?["siteId"] as? String == "site-1")
+        #expect(sent?["siteId"] == nil)
         #expect(sent?["from"] as? String == "2026-10-24")
         #expect(sent?["days"] as? Int == 3)
     }
 
-    @Test("Solar history read requests the site's days endpoint without a siteId query")
-    func solarHistoryReadUsesDaysEndpoint() async throws {
+    @Test("Site days read requests the site's days endpoint without a siteId query")
+    func siteDaysReadUsesDaysEndpoint() async throws {
         var recorded: URLRequest?
         StubURLProtocol.requestHandler = { request in
             recorded = request
-            let json = #"{"version":1,"enabled":true,"timeZone":"UTC","days":[],"nextFrom":null}"#
+            let json = #"{"version":1,"timeZone":"UTC","days":[],"nextFrom":null}"#
             return (try Self.fillResponse(request, status: 200), Data(json.utf8))
         }
-        _ = try await api.fetchSolarHistory(siteID: "s 1", from: "2026-11-01", changedSince: nil)
+        _ = try await api.fetchSiteDays(siteID: "s 1", from: "2026-11-01", changedSince: nil)
         let url = try #require(recorded?.url)
         #expect(url.path == "/api/site/s 1/days")
         #expect(url.absoluteString.contains("/api/site/s%201/days?"))
@@ -69,16 +65,8 @@ extension PWUsageAPITests {
         #expect(items == [URLQueryItem(name: "from", value: "2026-11-01")])
     }
 
-    @Test("Solar history fill decodes a disabled site")
-    func solarHistoryFillDisabled() async throws {
-        StubURLProtocol.requestHandler = { request in
-            (try Self.fillResponse(request, status: 200), Data(#"{"version":1,"enabled":false}"#.utf8))
-        }
-        #expect(try await api.fillSolarHistory(siteID: "site-1", from: "2026-10-24", days: 1) == .disabled)
-    }
-
     @Test("A Tesla throttle keeps the server's retry deadline and whether it was a fallback")
-    func solarHistoryFillThrottle() async throws {
+    func siteDaysFillThrottle() async throws {
         StubURLProtocol.requestHandler = { request in
             let body = """
             {"error":"Tesla is limiting requests","code":"TESLA_RATE_LIMITED",
@@ -87,21 +75,21 @@ extension PWUsageAPITests {
             return (try Self.fillResponse(request, status: 529, headers: ["Retry-After": "3600"]), Data(body.utf8))
         }
         let retryAt = try #require(ISO8601DateFormatter().date(from: "2026-10-27T19:30:00Z"))
-        await #expect(throws: MobileSolarHistoryFillError.rateLimited(retryAt: retryAt, isFallback: true)) {
-            try await api.fillSolarHistory(siteID: "site-1", from: "2026-10-24", days: 3)
+        await #expect(throws: SiteDaysFillError.rateLimited(retryAt: retryAt, isFallback: true)) {
+            try await api.fillSiteDays(siteID: "site-1", from: "2026-10-24", days: 3)
         }
     }
 
     @Test("A throttle without a readable body falls back to Retry-After")
-    func solarHistoryFillThrottleHeaderOnly() async throws {
+    func siteDaysFillThrottleHeaderOnly() async throws {
         StubURLProtocol.requestHandler = { request in
             (try Self.fillResponse(request, status: 529, headers: ["Retry-After": "120"]), Data())
         }
         let before = Date()
         do {
-            _ = try await api.fillSolarHistory(siteID: "site-1", from: "2026-10-24", days: 3)
+            _ = try await api.fillSiteDays(siteID: "site-1", from: "2026-10-24", days: 3)
             Issue.record("Expected a throttle")
-        } catch MobileSolarHistoryFillError.rateLimited(let retryAt, let isFallback) {
+        } catch SiteDaysFillError.rateLimited(let retryAt, let isFallback) {
             #expect(!isFallback)
             #expect(retryAt.timeIntervalSince(before) >= 119)
             #expect(retryAt.timeIntervalSince(before) <= 125)
@@ -109,41 +97,41 @@ extension PWUsageAPITests {
     }
 
     @Test("A throttle with no deadline at all waits the documented fallback")
-    func solarHistoryFillThrottleNoDeadline() async throws {
+    func siteDaysFillThrottleNoDeadline() async throws {
         StubURLProtocol.requestHandler = { request in (try Self.fillResponse(request, status: 529), Data()) }
         let before = Date()
         do {
-            _ = try await api.fillSolarHistory(siteID: "site-1", from: "2026-10-24", days: 3)
+            _ = try await api.fillSiteDays(siteID: "site-1", from: "2026-10-24", days: 3)
             Issue.record("Expected a throttle")
-        } catch MobileSolarHistoryFillError.rateLimited(let retryAt, let isFallback) {
+        } catch SiteDaysFillError.rateLimited(let retryAt, let isFallback) {
             #expect(isFallback)
             #expect(retryAt.timeIntervalSince(before) >= 59)
         }
     }
 
     @Test("A Tesla token backoff and a reconnect are distinct fill errors")
-    func solarHistoryFillTeslaStates() async throws {
+    func siteDaysFillTeslaStates() async throws {
         StubURLProtocol.requestHandler = { request in
             (try Self.fillResponse(request, status: 503, headers: ["Retry-After": "120"]),
              Data(#"{"code":"TESLA_REFRESH_BACKOFF","error":"Tesla is temporarily unavailable."}"#.utf8))
         }
         do {
-            _ = try await api.fillSolarHistory(siteID: "site-1", from: "2026-10-24", days: 3)
+            _ = try await api.fillSiteDays(siteID: "site-1", from: "2026-10-24", days: 3)
             Issue.record("Expected a backoff")
-        } catch MobileSolarHistoryFillError.teslaUnavailable(let retryAt) {
+        } catch SiteDaysFillError.teslaUnavailable(let retryAt) {
             #expect(retryAt.timeIntervalSinceNow > 100)
         }
 
         StubURLProtocol.requestHandler = { request in
             (try Self.fillResponse(request, status: 409), Data(#"{"code":"TESLA_CONNECTION_REQUIRED"}"#.utf8))
         }
-        await #expect(throws: MobileSolarHistoryFillError.teslaReconnectRequired) {
-            try await api.fillSolarHistory(siteID: "site-1", from: "2026-10-24", days: 3)
+        await #expect(throws: SiteDaysFillError.teslaReconnectRequired) {
+            try await api.fillSiteDays(siteID: "site-1", from: "2026-10-24", days: 3)
         }
 
         StubURLProtocol.requestHandler = { request in (try Self.fillResponse(request, status: 500), Data()) }
         await #expect(throws: PWUsageAPIError.recoverableServerError(statusCode: 500)) {
-            try await api.fillSolarHistory(siteID: "site-1", from: "2026-10-24", days: 3)
+            try await api.fillSiteDays(siteID: "site-1", from: "2026-10-24", days: 3)
         }
     }
 }

@@ -272,10 +272,10 @@ private final class CloudSyncTestAppAPI: PWUsageApplicationAPI {
     func fetchLoadPlanningContext(siteID: String) async throws -> MobileLoadPlanningContextResponse {
         try await historyAPI.fetchLoadPlanningContext(siteID: siteID)
     }
-    func fetchSolarHistory(
+    func fetchSiteDays(
         siteID: String, from: String, changedSince: Date?
-    ) async throws -> MobileSolarHistoryResponse {
-        try await historyAPI.fetchSolarHistory(siteID: siteID, from: from, changedSince: changedSince)
+    ) async throws -> SiteDaysResponse {
+        try await historyAPI.fetchSiteDays(siteID: siteID, from: from, changedSince: changedSince)
     }
     func exchangeSession(_: MobileSessionExchange) async throws -> MobileSessionCredential { .init(cookies: []) }
     func store(_ credential: MobileSessionCredential) {}

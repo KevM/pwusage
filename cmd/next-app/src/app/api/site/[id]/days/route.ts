@@ -100,7 +100,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
             const changedSince = changedSinceParam === null ? null : parseInstant(changedSinceParam);
             if (changedSinceParam !== null && !changedSince) return json({ error: 'Invalid changedSince' }, 400);
 
-            if (Temporal.PlainDate.compare(from, today) > 0) return json({ version: 1, enabled: true, timeZone, days: [], nextFrom: null });
+            if (Temporal.PlainDate.compare(from, today) > 0) return json({ version: 1, timeZone, days: [], nextFrom: null });
             // The range runs through today's open day, which is archived as it fills.
             const through = to && Temporal.PlainDate.compare(to, today) < 0 ? to : today;
             const incremental = changedSince !== null;
@@ -127,7 +127,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
             const days = rows.map(day => dayRecordJson(day, timeZone, settledEmptyStarts));
             const pageDays = !incremental ? withMissingDays(days, from.toString(), windowEnd.toString(), timeZone) : days;
-            return json({ version: 1, enabled: true, timeZone, days: pageDays, nextFrom });
+            return json({ version: 1, timeZone, days: pageDays, nextFrom });
         } catch (error) {
             console.error('[site-days] request failed:', error);
             return json({ error: 'Failed to fetch day records' }, 500);

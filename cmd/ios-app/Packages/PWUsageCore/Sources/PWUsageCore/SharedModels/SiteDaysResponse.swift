@@ -1,35 +1,47 @@
 import Foundation
 
-public enum MobileSolarHistoryResponse: Decodable, Equatable, Sendable {
-    case disabled
-    case enabled(timeZone: TimeZone, days: [MobileSolarHistoryDay], nextFrom: String?)
-    private enum CodingKeys: String, CodingKey { case version, enabled, timeZone, days, nextFrom }
+public struct SiteDaysResponse: Decodable, Equatable, Sendable {
+    public let timeZone: TimeZone
+    public let days: [SiteDayRecord]
+    public let nextFrom: String?
+
+    public init(timeZone: TimeZone, days: [SiteDayRecord], nextFrom: String? = nil) {
+        self.timeZone = timeZone
+        self.days = days
+        self.nextFrom = nextFrom
+    }
+
+    private enum CodingKeys: String, CodingKey { case version, timeZone, days, nextFrom }
+
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         guard try values.decode(Int.self, forKey: .version) == 1 else {
             throw DecodingError.dataCorruptedError(
                 forKey: .version, in: values, debugDescription: "Unsupported version")
         }
-        guard try values.decode(Bool.self, forKey: .enabled) else { self = .disabled; return }
         let zone = try values.decode(String.self, forKey: .timeZone)
         guard let timeZone = TimeZone(identifier: zone) else {
-            throw DecodingError.dataCorruptedError(forKey: .timeZone, in: values, debugDescription: "Invalid time zone")
-        }
-        let days = try values.decode([MobileSolarHistoryDay].self, forKey: .days)
-        guard MobileSolarHistoryDay.slotsMatchDays(days, timeZone: timeZone) else {
             throw DecodingError.dataCorruptedError(
-                forKey: .days, in: values, debugDescription: "Solar slot count must match the site-local day duration")
+                forKey: .timeZone, in: values, debugDescription: "Invalid time zone")
         }
-        self = try .enabled(timeZone: timeZone, days: days,
-                            nextFrom: values.decodeIfPresent(String.self, forKey: .nextFrom))
+        let days = try values.decode([SiteDayRecord].self, forKey: .days)
+        guard SiteDayRecord.slotsMatchDays(days, timeZone: timeZone) else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .days, in: values, debugDescription: "Day slot count must match the site-local day duration")
+        }
+        self.timeZone = timeZone
+        self.days = days
+        nextFrom = try values.decodeIfPresent(String.self, forKey: .nextFrom)
     }
 }
 
-public struct MobileSolarHistoryDay: Decodable, Equatable, Sendable {
-    public enum Status: String, Decodable, Equatable, Sendable { case open, complete, gapped, empty
+public struct SiteDayRecord: Decodable, Equatable, Sendable {
+    public enum Status: String, Decodable, Equatable, Sendable {
+        case open, complete, gapped, empty
         /// No stored record for the date: it carries no series and no totals.
         case missing
     }
+
     public let day: String
     public let dayStart: Date
     public let status: Status
@@ -73,7 +85,7 @@ public struct MobileSolarHistoryDay: Decodable, Equatable, Sendable {
     }
 
     /// Whether every day holds one 5-minute slot per slot of its site-local day (276/288/300 with DST).
-    public static func slotsMatchDays(_ days: [MobileSolarHistoryDay], timeZone: TimeZone) -> Bool {
+    public static func slotsMatchDays(_ days: [SiteDayRecord], timeZone: TimeZone) -> Bool {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         return days.allSatisfy { day in
@@ -133,6 +145,6 @@ public struct MobileSolarHistoryDay: Decodable, Equatable, Sendable {
     }
 }
 
-public protocol MobileSolarHistoryDataAPI: Sendable {
-    func fetchSolarHistory(siteID: String, from: String, changedSince: Date?) async throws -> MobileSolarHistoryResponse
+public protocol SiteDaysAPI: Sendable {
+    func fetchSiteDays(siteID: String, from: String, changedSince: Date?) async throws -> SiteDaysResponse
 }

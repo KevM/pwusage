@@ -8,17 +8,12 @@ enum FlowSyncProgress: Equatable, Sendable {
 
 private struct FlowPageRequest {
     let scope: SolarForecastSiteScope
-    let api: any MobileSolarHistoryDataAPI
+    let api: any SiteDaysAPI
     let startingFrom: String
     let stopAtOrAfter: String?
     let now: Date?
     let changedSince: Date?
     let token: SolarHistorySyncToken
-}
-
-private enum FlowPagesOutcome {
-    case disabled
-    case completed(maxFetchedAt: Date?)
 }
 
 extension SolarHistoryStore {
@@ -70,7 +65,7 @@ extension SolarHistoryStore {
     /// covered the cycle, later reads ask only for days changed since the flow watermark.
     func syncFlows(
         scope: SolarForecastSiteScope,
-        api: any MobileSolarHistoryDataAPI,
+        api: any SiteDaysAPI,
         cycleStartDay: String,
         now: Date = .now
     ) async throws -> FlowSyncProgress {
@@ -88,9 +83,7 @@ extension SolarHistoryStore {
             changedSince: changedSince,
             token: token
         )
-        guard case .completed(let maxFetchedAt) = try await fetchFlowPages(currentCycleRequest, state: &state) else {
-            return .complete
-        }
+        let maxFetchedAt = try await fetchFlowPages(currentCycleRequest, state: &state)
         // Only `[cycleStartDay, …)` is known synced through the new watermark: an incremental read
         // skips any days before it, so a cycle start that later moves back must read in full.
         let watermark = maxFetchedAt.map { $0.addingTimeInterval(-300) }
@@ -117,9 +110,7 @@ extension SolarHistoryStore {
             changedSince: nil,
             token: token
         )
-        guard case .completed = try await fetchFlowPages(backfillRequest, state: &state) else {
-            return .complete
-        }
+        _ = try await fetchFlowPages(backfillRequest, state: &state)
 
         if let remainingMissing = try oldestDayMissingFlows(scope: scope) {
             return .partial(oldestMissing: remainingMissing)
@@ -138,12 +129,12 @@ extension SolarHistoryStore {
     private func fetchFlowPages(
         _ request: FlowPageRequest,
         state: inout SolarHistoryPersisted
-    ) async throws -> FlowPagesOutcome {
+    ) async throws -> Date? {
         var pageFrom = request.startingFrom
         var maxFetchedAt: Date?
         while true {
             try Task.checkCancellation()
-            let response = try await request.api.fetchSolarHistory(
+            let response = try await request.api.fetchSiteDays(
                 siteID: request.scope.siteID,
                 from: pageFrom,
                 changedSince: request.changedSince
@@ -153,26 +144,24 @@ extension SolarHistoryStore {
                 scope: request.scope,
                 scopeGeneration: request.token.scopeGeneration
             )
-            guard case .enabled(let siteZone, let days, let nextFrom) = response else {
-                return .disabled
-            }
+            let siteZone = response.timeZone
             state.isEnabled = true
             state.timeZone = siteZone.identifier
-            maxFetchedAt = store(days: days, in: &state, maximumFetchedAt: maxFetchedAt)
+            maxFetchedAt = store(days: response.days, in: &state, maximumFetchedAt: maxFetchedAt)
             applyLateDays(scope: request.scope, to: &state)
             try save(state, scope: request.scope)
             // `save` clears the flags only on its cached copy: clear ours so the next page writes
             // just the years it changes.
             state.dirtyYears.removeAll()
-            guard let nextFrom else { break }
+            guard let nextFrom = response.nextFrom else { break }
             if let stopAtOrAfter = request.stopAtOrAfter, nextFrom >= stopAtOrAfter { break }
             if let now = request.now, nextFrom > Self.dayString(now, timeZone: siteZone) { break }
             pageFrom = nextFrom
         }
-        return .completed(maxFetchedAt: maxFetchedAt)
+        return maxFetchedAt
     }
 
-    static func makeStoredDay(from day: MobileSolarHistoryDay) -> SolarHistoryStoredDay {
+    static func makeStoredDay(from day: SiteDayRecord) -> SolarHistoryStoredDay {
         SolarHistoryStoredDay(
             dayStart: day.dayStart,
             slots: day.solarWh.map { $0.map(Float.init) },
@@ -201,11 +190,11 @@ extension SolarHistoryStore {
     /// Page-one days in `[from, exactStart)` in site-local dates: the up to two days the UTC bootstrap
     /// reads before the site's 365-day boundary.
     static func droppingBoundaryDays(
-        _ days: [MobileSolarHistoryDay],
+        _ days: [SiteDayRecord],
         from: String,
         before exactStart: String,
         timeZone: TimeZone
-    ) -> [MobileSolarHistoryDay] {
+    ) -> [SiteDayRecord] {
         guard from < exactStart else { return days }
         return days.filter {
             let day = dayString($0.dayStart, timeZone: timeZone)

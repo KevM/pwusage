@@ -5,8 +5,9 @@ Wire contracts and value types more than one domain or target uses:
 - The live dashboard contract (`MobileLiveContract.swift`). It is the client half of
   `cmd/next-app/src/lib/mobile-dashboard-contract.ts`: change both in the same PR.
 - Site, bill and planning context contracts, and `MobileContractDecoder` (build one per response).
-- `PWUsageAPIError`, which contract validation throws.
-- Tariff timeline and metadata DTOs, energy flow days and day totals, Bill Outlook, load timing timeline models, and
+- `PWUsageAPIError` and `AppUpdateRequirement` (HTTP 426 minimum-version gate payload).
+- Tariff timeline and metadata DTOs, site day-record and backfill contracts (`SiteDaysResponse`, `SiteDaysFill`),
+  energy flow days and day totals, Bill Outlook, load timing timeline models, and
   `SiteTimeZone` (DST-aware time zone math shared across Apple and Wasm builds).
 - Today's Energy snapshot and cost (the widget's data), the TRMNL device and screen contract, and the
   Connections contract (AI apps and integration tokens from `/api/oauth/grants`).

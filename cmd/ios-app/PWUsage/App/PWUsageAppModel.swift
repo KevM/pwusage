@@ -13,6 +13,7 @@ final class PWUsageAppModel: ObservableObject {
     }
 
     @Published var screenState: ScreenState = .bootstrapping
+    @Published var requiredUpdate: AppUpdateRequirement?
     @Published var sites: [MobileSite] = []
     @Published var selectedSiteID: String?
     @Published var coordinator: DashboardCoordinator? {
@@ -199,6 +200,10 @@ final class PWUsageAppModel: ObservableObject {
 
     private func handleBootstrapError(_ error: any Error, generation: Int) async {
         guard generation == siteInstallGeneration else { return }
+        if case .updateRequired(let requirement) = error as? PWUsageAPIError {
+            requireAppUpdate(requirement)
+            return
+        }
         if let apiError = error as? PWUsageAPIError, apiError == .signInRequired {
             let message = pendingBatteryHoldSiteID != nil ? "Your session expired. Sign in to continue." : nil
             await invalidateSession(message: message)
@@ -248,7 +253,9 @@ final class PWUsageAppModel: ObservableObject {
             await installAuthorizedSites(availableSites, generation: generation)
         } catch let error as PWUsageAPIError {
             guard generation == siteInstallGeneration else { return }
-            if error == .signInRequired {
+            if case .updateRequired(let requirement) = error {
+                requireAppUpdate(requirement)
+            } else if error == .signInRequired {
                 await invalidateSession(message: "Sign-in expired. Try again.")
             } else if authService.isAuthenticated {
                 screenState = .unavailable
@@ -322,6 +329,9 @@ final class PWUsageAppModel: ObservableObject {
         do {
             let availableSites = try await api.fetchSites()
             await installAuthorizedSites(availableSites, generation: generation)
+        } catch PWUsageAPIError.updateRequired(let requirement) {
+            guard generation == siteInstallGeneration else { return }
+            requireAppUpdate(requirement)
         } catch let error as PWUsageAPIError where error == .signInRequired {
             guard generation == siteInstallGeneration else { return }
             await invalidateSession(message: "Your session expired. Sign in to continue.")

@@ -14,10 +14,10 @@ struct SolarHistorySyncTests {
             .appendingPathComponent(UUID().uuidString, isDirectory: true))
     }
 
-    private func page() -> MobileSolarHistoryResponse {
-        let day = MobileSolarHistoryDay(day: "2026-10-31", dayStart: now, status: .complete,
-                                        fetchedAt: now, solarWh: Array(repeating: 0, count: 288))
-        return .enabled(timeZone: .gmt, days: [day], nextFrom: nil)
+    private func page() -> SiteDaysResponse {
+        let day = SiteDayRecord(day: "2026-10-31", dayStart: now, status: .complete,
+                                fetchedAt: now, solarWh: Array(repeating: 0, count: 288))
+        return SiteDaysResponse(timeZone: .gmt, days: [day], nextFrom: nil)
     }
 
     @Test("A second sync for the same site joins the one running")
@@ -30,15 +30,5 @@ struct SolarHistorySyncTests {
         #expect(one != nil)
         #expect(one == two)
         #expect(await api.requests.count == 1)
-    }
-
-    @Test("History the server reports disabled is passed on")
-    func disabledIsReported() async {
-        let sync = SolarHistorySync(history: store(), api: HistoryAPI(responses: [.disabled]), now: { now })
-        var disabled: [SolarForecastSiteScope] = []
-        sync.onHistoryDisabled = { disabled.append($0) }
-        let result = await sync.sync(scope: scope)
-        #expect(result == .disabled)
-        #expect(disabled == [scope])
     }
 }

@@ -242,7 +242,7 @@ struct SavingsModelTests {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = zone
         let dayStart = try #require(cal.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])))
-        let entry = MobileSolarHistoryDay(
+        let entry = SiteDayRecord(
             day: day,
             dayStart: dayStart,
             status: .complete,
@@ -254,7 +254,7 @@ struct SavingsModelTests {
             batterySoc: [nil]
         )
         try await store.merge(
-            MobileSolarHistoryFill(timeZone: zone, status: .complete, historyStart: day, days: [entry]),
+            SiteDaysFill(timeZone: zone, status: .complete, historyStart: day, days: [entry]),
             scope: scope
         )
     }

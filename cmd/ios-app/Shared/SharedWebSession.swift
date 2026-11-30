@@ -1,6 +1,21 @@
 import Foundation
 
 enum SharedWebSession {
+    static let appVersionHeaderField = "X-PWUsage-App-Version"
+
+    /// Formats the bundle version as `<shortVersion>+<build>` (or `<shortVersion>` when build is absent).
+    static func appVersionHeaderValue(bundle: Bundle = .main) -> String? {
+        let shortVersion = (bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let shortVersion, !shortVersion.isEmpty else { return nil }
+        let build = (bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if let build, !build.isEmpty {
+            return "\(shortVersion)+\(build)"
+        }
+        return shortVersion
+    }
+
     static func cookieStorage() -> HTTPCookieStorage {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "PWUSAGE_APP_GROUP") as? String,
               !group.isEmpty else { return .shared }

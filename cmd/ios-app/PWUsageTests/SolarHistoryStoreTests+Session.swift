@@ -14,7 +14,7 @@ extension SolarHistoryStoreTests {
         _ = try await store.sync(
             scope: SolarForecastSiteScope(accountScopeID: "a", siteID: "signout"),
             api: HistoryAPI(responses: initialResponses(
-                .enabled(timeZone: zone("UTC"), days: [day], nextFrom: nil))), now: now)
+                SiteDaysResponse(timeZone: zone("UTC"), days: [day], nextFrom: nil))), now: now)
         try await store.removeAll()
         #expect(!FileManager.default.fileExists(atPath: folder.path))
     }
@@ -34,7 +34,7 @@ extension SolarHistoryStoreTests {
         let day = historyDay(day: "2026-10-31", start: date("2026-10-31T00:00:00Z"),
                              fetchedAt: now, slots: Array(repeating: 1, count: 288))
         _ = try await store.sync(scope: scope, api: HistoryAPI(responses: initialResponses(
-            .enabled(timeZone: zone("UTC"), days: [day], nextFrom: nil))), now: now)
+            SiteDaysResponse(timeZone: zone("UTC"), days: [day], nextFrom: nil))), now: now)
         #expect(FileManager.default.fileExists(atPath: folder.path))
         let sync = Task { try await store.sync(scope: scope, api: api, now: now) }
         await api.waitUntilRequested()
@@ -42,7 +42,7 @@ extension SolarHistoryStoreTests {
         let configuration = try AppConfiguration(apiOriginString: "https://pwusage.test", allowUnlistedHost: true)
         let auth = MobileAuthService(configuration: configuration, forecastCleanup: cleanup)
         try await auth.invalidateAuthenticatedSession()
-        await api.resume(with: .enabled(timeZone: zone("UTC"), days: [], nextFrom: nil))
+        await api.resume(with: SiteDaysResponse(timeZone: zone("UTC"), days: [], nextFrom: nil))
         await #expect(throws: CancellationError.self) { try await sync.value }
         #expect(!FileManager.default.fileExists(atPath: folder.path))
         #expect(!FileManager.default.fileExists(atPath: layoutFolder.path))
@@ -57,7 +57,7 @@ extension SolarHistoryStoreTests {
         let active = Task { try await store.sync(scope: scope, api: api, now: now) }
         await api.waitUntilRequested()
 
-        let emptyPage = MobileSolarHistoryResponse.enabled(timeZone: zone("UTC"), days: [], nextFrom: nil)
+        let emptyPage = SiteDaysResponse(timeZone: zone("UTC"), days: [], nextFrom: nil)
         let waiterOne = Task {
             try await store.sync(scope: scope, api: HistoryAPI(responses: initialResponses(emptyPage)), now: now)
         }
@@ -83,7 +83,7 @@ extension SolarHistoryStoreTests {
         let active = Task { try await store.sync(scope: scope, api: api, now: now) }
         await api.waitUntilRequested()
 
-        let emptyPage = MobileSolarHistoryResponse.enabled(timeZone: zone("UTC"), days: [], nextFrom: nil)
+        let emptyPage = SiteDaysResponse(timeZone: zone("UTC"), days: [], nextFrom: nil)
         let waiterOne = Task {
             try await store.sync(scope: scope, api: HistoryAPI(responses: initialResponses(emptyPage)), now: now)
         }
