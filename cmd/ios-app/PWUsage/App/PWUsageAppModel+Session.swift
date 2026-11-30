@@ -74,6 +74,7 @@ extension PWUsageAppModel {
     /// for authenticated data after the user has signed out.
     func teardownCoordinator() {
         historyOnboarding?.stop()
+        solarProgress.stop()
         solarCloudSession?.revoke()
         solarCloudSession = nil
         solarCloudStartup?.cancel()

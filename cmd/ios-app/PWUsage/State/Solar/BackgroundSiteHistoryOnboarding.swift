@@ -3,9 +3,10 @@ import Foundation
 import OSLog
 import PWUsageCore
 
-/// Background opportunities for history onboarding. A processing task, because one slice can
-/// keep the server importing for about fifteen seconds and a run asks for several; iOS decides
-/// whether and when it runs, and expiration cancels with confirmed progress already saved.
+/// Background opportunities for the user-started load of older history (onboarding runs on the
+/// server now). A processing task, because one slice can keep the server importing for about fifteen
+/// seconds and a run asks for several; iOS decides whether and when it runs, and expiration cancels
+/// with confirmed progress already saved. The identifier is kept until PR (c) removes the type.
 @MainActor
 enum BackgroundSiteHistoryOnboarding {
     static let identifier = "fm.rodeo.pwusage.history-onboarding"

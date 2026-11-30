@@ -84,21 +84,6 @@ extension PWUsageAppModel {
         updateHistoryOnboarding()
     }
 
-    /// The selected site's history status, never another site's or account's.
-    var siteHistoryStatus: SiteHistoryStatus? {
-        guard let status = historyOnboarding?.status, status.scope.siteID == selectedSiteID,
-              status.scope.accountScopeID == accountScopeID else { return nil }
-        return Self.visibleHistoryStatus(status, awaitingCloudRecords: awaitsSolarCloudRecords)
-    }
-
-    /// Nothing to show yet for a site without a location while iCloud may still bring one, so
-    /// the banner never asks for a location the user already gave.
-    static func visibleHistoryStatus(
-        _ status: SiteHistoryStatus, awaitingCloudRecords: Bool
-    ) -> SiteHistoryStatus? {
-        awaitingCloudRecords && status.location == .none ? nil : status
-    }
-
     /// From the banner; `focusingLocation` opens straight into the home location step.
     func openSolarSystem(focusingLocation: Bool = false) {
         selectTab(.settings)
@@ -109,35 +94,6 @@ extension PWUsageAppModel {
     var isShowingSolarSystem: Bool {
         guard selectedTab == .settings, case .solarSystem? = settingsPath.last else { return false }
         return true
-    }
-
-    /// The found system has been seen on the Solar System screen.
-    func solarSystemRevealSeen() {
-        guard let historyOnboarding, let accountScopeID, let selectedSiteID else { return }
-        let scope = SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: selectedSiteID)
-        Task { await historyOnboarding.acknowledgeReveal(scope: scope) }
-    }
-
-    /// A corrected location can unblock detection without discarding imported history.
-    func homeLocationSaved() {
-        guard sessionVerified, let historyOnboarding, let accountScopeID, let selectedSiteID else { return }
-        let scope = SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: selectedSiteID)
-        Task {
-            await historyOnboarding.resumeAfterLocationChange(scope: scope)
-            updateHistoryOnboarding()
-        }
-    }
-
-    /// Onboarding runs for the selected site of a verified, foreground session, and nowhere else.
-    func updateHistoryOnboarding() {
-        guard let historyOnboarding else { return }
-        guard sceneIsActive, sessionVerified, screenState == .signedIn,
-              let accountScopeID, let selectedSiteID else {
-            Task { await historyOnboarding.deactivate() }
-            return
-        }
-        let scope = SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: selectedSiteID)
-        historyOnboarding.activate(scope: scope)
     }
 
     /// Waits only for local cleanup of a previous session, never for iCloud. A failed

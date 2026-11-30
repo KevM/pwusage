@@ -64,8 +64,12 @@ final class PWUsageAppModel: ObservableObject {
     /// Every reader and writer of a site's solar setup goes through the server adapter.
     let solarSetup: ServerSolarLayoutRecords
     let solarRunner: SolarLayoutDetectionRunner?
-    /// Backfills the selected site's history until a layout can be detected. Absent in the demo.
+    /// Older history and Solar Health for the selected site. Absent in the demo.
     let historyOnboarding: SiteHistoryOnboardingLifecycle?
+    /// The server's onboarding progress and reveal for the selected site; the demo's is offline.
+    let solarProgress: SolarSetupProgressModel
+    /// What is on screen watching onboarding progress. See `setWatchingSolarSetup`.
+    var solarSetupWatchers: Set<SolarSetupWatcher> = []
     /// Simulated health model for Demo Mode so house shading, soiling and aging can be previewed.
     let demoSolarHealth: SolarHealthModel?
     var solarCloudSession: SolarCloudSession?
@@ -107,6 +111,7 @@ final class PWUsageAppModel: ObservableObject {
         solarSetup: ServerSolarLayoutRecords = .shared,
         solarRunner: SolarLayoutDetectionRunner? = nil,
         historyOnboarding: SiteHistoryOnboardingLifecycle? = nil,
+        solarProgress: SolarSetupProgressModel? = nil,
         demoSolarHealth: SolarHealthModel? = nil,
         solarCloudSync: SolarLayoutCloudSync = .shared,
         solarUploadLedger: SolarSetupUploadLedger = .shared,
@@ -132,6 +137,8 @@ final class PWUsageAppModel: ObservableObject {
         ) : nil)
         self.solarRunner = runner
         self.historyOnboarding = isDemo ? nil : historyOnboarding
+        // The demo reads its offline setup and never nudges anything.
+        self.solarProgress = solarProgress ?? SolarSetupProgressModel(records: solarSetup, api: isDemo ? nil : api)
         self.demoSolarHealth = isDemo ? demoSolarHealth : nil
         selectedTab = userDefaults.string(forKey: Self.selectedTabDefaultsKey).flatMap(AppTab.init(rawValue:)) ?? .home
         let billPricingMode = BillPricingMode(configuration: configuration, defaults: userDefaults)
@@ -366,34 +373,4 @@ final class PWUsageAppModel: ObservableObject {
 
     /// How long a missing location waits for iCloud to bring one (adjustable for tests).
     var solarCloudRecordsWait: TimeInterval = 5
-
-    private func wireCloudSyncListener(
-        _ cloudSync: SolarLayoutCloudSync, runner: SolarLayoutDetectionRunner?
-    ) {
-        guard runner != nil else { return }
-        Task { [weak self] in
-            await cloudSync.setOnRemoteRecordApplied { [weak self] scope, session in
-                Task { @MainActor [weak self] in
-                    await self?.solarLayoutRecordChanged(scope, from: session)
-                }
-            }
-        }
-    }
-
-    /// A callback queued before sign-out must not start account work afterwards.
-    func solarLayoutRecordChanged(_ scope: SolarForecastSiteScope, from session: SolarCloudSession) async {
-        guard session.isValid, session === solarCloudSession else { return }
-        let activeScope = coordinator?.solarScope
-            ?? BackgroundSolarLayoutDetection.defaultScope(userDefaults: userDefaults)
-        guard scope == activeScope else { return }
-        await historyOnboarding?.resumeAfterLocationChange(scope: scope)
-        await historyOnboarding?.refreshStatus()
-        // Session or selection may have changed while the stores were read.
-        guard session.isValid, session === solarCloudSession else { return }
-        let currentScope = coordinator?.solarScope
-            ?? BackgroundSolarLayoutDetection.defaultScope(userDefaults: userDefaults)
-        guard scope == currentScope else { return }
-        updateHistoryOnboarding()
-        solarRunner?.onRecordChanged?(scope)
-    }
 }

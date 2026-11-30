@@ -11,17 +11,16 @@ struct SolarSystemBannerTests {
 
     private func status(
         location: SolarHomeLocation?, days: Int, throttle: Date? = nil,
-        phase: SiteHistoryOnboardingProgress.Phase = .active
+        phase: SiteHistoryStatus.Onboarding.Phase = .active
     ) -> SiteHistoryStatus {
-        var progress = SiteHistoryOnboardingProgress(checkedUntil: "2026-11-02")
-        progress.phase = phase
         let stored = (1 ... days).compactMap { SiteLocalDays.adding(-$0, to: "2026-11-02", timeZone: .gmt) }
         var types: [String: SolarDayType] = [:]
         for (index, day) in stored.enumerated() where index >= 3 {
             types[day] = index % 2 == 0 ? .clear : .cloudy
         }
         return SiteHistoryStatus(
-            scope: scope, progress: progress, throttledUntil: throttle, homeLocation: location,
+            scope: scope, onboarding: .init(phase: phase, nextAttemptAt: nil), throttledUntil: throttle,
+            homeLocation: location,
             storedDays: stored, ledger: SiteHistoryDayLedger(days: types))
     }
 

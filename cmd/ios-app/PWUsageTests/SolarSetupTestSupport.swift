@@ -13,6 +13,10 @@ actor FakeSolarSetupAPI: SolarSetupAPI {
     private(set) var fetchIsParked = false
     private var parked: CheckedContinuation<Void, Never>?
     private(set) var calls: [String] = []
+    /// Fetches sent with `ackReveal=1`; each is also a "fetch" in `calls`.
+    private(set) var acknowledgements = 0
+    /// What each nudge answers, in order; `.accepted` once these run out.
+    var nudgeAnswers: [SolarSetupNudge] = []
     private(set) var lastEtag: String?
     private(set) var lastLocation: SolarHomeLocation?
     /// What the import answers; it fails like an unreachable server until a test scripts it.
@@ -25,6 +29,7 @@ actor FakeSolarSetupAPI: SolarSetupAPI {
 
     func fetchSolarSystem(siteID: String, etag: String?, acknowledgingReveal: Bool) async throws -> SolarSystemFetch {
         calls.append("fetch")
+        if acknowledgingReveal { acknowledgements += 1 }
         lastEtag = etag
         let answer = next
         if holdsFetch {
@@ -60,7 +65,13 @@ actor FakeSolarSetupAPI: SolarSetupAPI {
 
     func setImportAnswer(_ answer: Result<SolarSetupImport, any Error>) { importAnswer = answer }
 
-    func nudgeOnboarding(siteID: String) async throws -> SolarSetupNudge { .accepted }
+    func nudgeOnboarding(siteID: String) async throws -> SolarSetupNudge {
+        calls.append("nudge")
+        return nudgeAnswers.isEmpty ? .accepted : nudgeAnswers.removeFirst()
+    }
+
+    func setNudgeAnswers(_ answers: [SolarSetupNudge]) { nudgeAnswers = answers }
+    func count(_ call: String) -> Int { calls.count { $0 == call } }
     func restartOnboarding(siteID: String) async throws -> SolarSystemFetch {
         calls.append("restart"); return next
     }

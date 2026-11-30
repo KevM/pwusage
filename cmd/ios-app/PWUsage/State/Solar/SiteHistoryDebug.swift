@@ -6,11 +6,11 @@ import SwiftUI
 /// in Debug builds; Release never shows them.
 struct SiteHistoryDebugActions {
     let scope: SolarForecastSiteScope
-    /// Forgets this site's onboarding progress and on-device history, then starts again.
+    /// Restarts the server's onboarding and forgets this site's on-device history.
     let reset: @MainActor () async -> Void
     /// Rereads the status after a setting changes.
     let refresh: @MainActor () async -> Void
-    /// Owes the reveal again for the stored layout.
+    /// Plays the reveal again on this phone only; the server's flag is untouched.
     let replayReveal: @MainActor () async -> Void
     /// Runs one background opportunity's work now, in the foreground, and schedules the next.
     let runBackgroundPass: @MainActor () async -> Void
@@ -54,8 +54,8 @@ struct SiteHistoryDebugActions {
     }
 
     extension PWUsageAppModel {
-        /// The selected site's onboarding progress and on-device solar history are forgotten;
-        /// the server's history, the layout record and other sites are untouched.
+        /// The server restarts the selected site's onboarding ("Forget onboarding progress"), and its
+        /// on-device solar history is forgotten; the server's history, the layout and other sites stay.
         func resetSiteHistoryOnDevice() async {
             guard let historyOnboarding, let accountScopeID, let selectedSiteID else { return }
             let scope = SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: selectedSiteID)
@@ -63,6 +63,7 @@ struct SiteHistoryDebugActions {
             if SiteHistoryDebugSettings.ignoresLayout(scope) {
                 SiteHistoryDebugSettings.setIgnoresLayout(true, scope: scope)
             }
+            solarProgress.restart()
             await historyOnboarding.forget(scope: scope)
             try? await solarHistory.remove(scope: scope)
             updateHistoryOnboarding()
@@ -73,12 +74,8 @@ struct SiteHistoryDebugActions {
             return SiteHistoryDebugActions(
                 scope: SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: selectedSiteID),
                 reset: { [weak self] in await self?.resetSiteHistoryOnDevice() },
-                refresh: { await historyOnboarding.refreshStatus() },
-                replayReveal: { [weak self] in
-                    try? await self?.solarRunner?.records.markRevealOwed(
-                        scope: SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: selectedSiteID))
-                    await historyOnboarding.refreshStatus()
-                },
+                refresh: { [weak self] in self?.updateSolarProgress() },
+                replayReveal: { [weak self] in self?.solarProgress.replayReveal() },
                 runBackgroundPass: { [weak self] in
                     let scope = SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: selectedSiteID)
                     // As iOS would: nothing runs in the foreground meanwhile.
@@ -185,8 +182,8 @@ struct SiteHistoryDebugActions {
                         }
                         Button("Cancel", role: .cancel) {}
                     } message: {
-                        Text("Forgets loading progress and the history stored on this device. "
-                            + "The server’s history and your solar layout stay.")
+                        Text("Starts finding the solar system again and forgets the history stored on this "
+                            + "device. The server’s history and your solar layout stay.")
                     }
             } header: {
                 Text("Debug")

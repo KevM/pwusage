@@ -80,6 +80,8 @@ struct AppTabView: View {
                     SolarSystemBanner(model: banner, clocks: bannerClocks) {
                         model.openSolarSystem(focusingLocation: banner.mode == .needsLocation)
                     }
+                    .onAppear { model.setWatchingSolarSetup(.banner, true) }
+                    .onDisappear { model.setWatchingSolarSetup(.banner, false) }
                 } else if let estimate {
                     RateEstimatesAccessory(
                         kind: estimate,
@@ -177,6 +179,7 @@ struct AppTabView: View {
                          onLocationSaved: model.homeLocationSaved,
                          onSaveBillingDay: { try await model.saveBillingDay($0, siteID: site.id) },
                          onRevealSeen: model.solarSystemRevealSeen,
+                         onWatchingSolarSystem: { model.setWatchingSolarSetup(.solarSystem, $0) },
                          deepHistory: coordinator.solarLayoutStatus == .disabled
                              ? nil : model.historyOnboarding?.deepHistory,
                          solarHealth: coordinator.solarLayoutStatus == .disabled

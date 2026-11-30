@@ -31,6 +31,8 @@ enum DemoSession {
         let defaults = UserDefaults(suiteName: suiteName) ?? .standard
         defaults.removePersistentDomain(forName: suiteName)
         defaults.set(AppTab.home.rawValue, forKey: PWUsageAppModel.selectedTabDefaultsKey)
+        // The demo's solar stores are keyed to this account, so the model must use it too.
+        defaults.set(accountScopeID, forKey: PWUsageAppModel.accountScopeDefaultsKey)
         let folder = folder(suiteName: suiteName).appendingPathComponent(UUID().uuidString, isDirectory: true)
         let cache = DashboardCache(fileURL: folder.appendingPathComponent("dashboard.json"))
         cache.storeSites([DemoFixtures.site])

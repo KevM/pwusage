@@ -33,114 +33,87 @@ private final class ScheduleProbe { var scheduled: [Date?] = [] }
 struct PWUsageAppModelHistoryOnboardingTests {
     private let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 
-    /// Every fill is busy and every wait lasts until cancelled, so a run stays on its first slice.
-    private func makeLifecycle(
-        _ environment: FakeOnboardingEnvironment, probe: ScheduleProbe,
-        store customStore: SiteHistoryOnboardingStore? = nil
-    ) -> SiteHistoryOnboardingLifecycle {
-        environment.defaultAnswer = .fill(.busy)
-        let store = customStore ?? SiteHistoryOnboardingStore(directory: directory)
-        return SiteHistoryOnboardingLifecycle(
-            onboarding: SiteHistoryOnboarding(environment: environment, store: store),
-            store: store,
-            isHistoryEnabled: { _ in true },
-            scheduleBackground: { probe.scheduled.append($0) },
-            sleep: { _ in try await Task.sleep(for: .seconds(3600)) }
-        )
+    private func makeLifecycle(probe: ScheduleProbe) -> SiteHistoryOnboardingLifecycle {
+        SiteHistoryOnboardingLifecycle(
+            isHistoryEnabled: { _ in true }, scheduleBackground: { probe.scheduled.append($0) })
+    }
+
+    /// The server's body for every site, cut from the shared fixture.
+    private func makeProgress(
+        _ api: FakeSolarSetupAPI, suite: String
+    ) -> SolarSetupProgressModel {
+        let records = ServerSolarLayoutRecords(
+            api: api, cache: ServerSolarSystemCache(directory: directory), legacy: nil,
+            environment: .init(
+                isUploadConfirmed: { _ in true },
+                activeAccountScopeID: {
+                    UserDefaults(suiteName: suite)?.string(forKey: PWUsageAppModel.accountScopeDefaultsKey)
+                },
+                calendar: Calendar(identifier: .gregorian), now: Date.init))
+        return SolarSetupProgressModel(
+            records: records, api: api, sleep: { _ in try await Task.sleep(for: .seconds(3600)) })
     }
 
     private func makeModel(
-        historyOnboarding: SiteHistoryOnboardingLifecycle, isDemo: Bool = false
+        historyOnboarding: SiteHistoryOnboardingLifecycle, api: FakeSolarSetupAPI? = nil, isDemo: Bool = false
     ) throws -> PWUsageAppModel {
         let suite = "PWUsageAppModelHistoryOnboardingTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defaults.removePersistentDomain(forName: suite)
         return PWUsageAppModel(
             configuration: try AppConfiguration(apiOriginString: "https://pwusage.test", allowUnlistedHost: true),
-            api: OnboardingAppAPI(), userDefaults: defaults, historyOnboarding: historyOnboarding, isDemo: isDemo
+            api: OnboardingAppAPI(), userDefaults: defaults, historyOnboarding: historyOnboarding,
+            solarProgress: api.map { makeProgress($0, suite: suite) }, isDemo: isDemo
         )
     }
 
-    @Test("A verified foreground session onboards the selected site and follows the selection")
-    func onboardsTheSelectedSite() async throws {
-        let environment = FakeOnboardingEnvironment()
-        let lifecycle = makeLifecycle(environment, probe: ScheduleProbe())
-        let model = try makeModel(historyOnboarding: lifecycle)
+    @Test("A verified foreground session shows the server's progress for the selected site only")
+    func followsTheSelectedSite() async throws {
+        let api = FakeSolarSetupAPI(next: try ServerProgressFixture.fetch())
+        let lifecycle = makeLifecycle(probe: ScheduleProbe())
+        let model = try makeModel(historyOnboarding: lifecycle, api: api)
         model.scenePhaseChanged(isActive: true)
         await model.bootstrap()
-        try await eventually { environment.sites == ["site-a"] }
-        #expect(lifecycle.lastScope?.accountScopeID == model.accountScopeID)
-
+        #expect(lifecycle.lastScope?.siteID == "site-a")
         try await eventually { model.siteHistoryStatus?.scope.siteID == "site-a" }
+        #expect(model.siteHistoryStatus?.onboarding?.phase == .active)
 
         model.selectSite(OnboardingAppAPI.sites[1])
         #expect(model.siteHistoryStatus == nil, "Site A's status must not show for site B")
-        try await eventually { environment.sites == ["site-a", "site-b"] }
         #expect(lifecycle.lastScope?.siteID == "site-b")
         try await eventually { model.siteHistoryStatus?.scope.siteID == "site-b" }
         lifecycle.stop()
     }
 
-    @Test func savingHomeLocationRestartsBlockedOnboarding() async throws {
-        let environment = FakeOnboardingEnvironment()
-        let store = SiteHistoryOnboardingStore(directory: directory)
-        let lifecycle = makeLifecycle(environment, probe: ScheduleProbe(), store: store)
-        environment.defaultAnswer = .disabled
-        let model = try makeModel(historyOnboarding: lifecycle)
+    @Test("Watching follows what is on screen and the scene; seeing the reveal acknowledges it once")
+    func watchingAndReveal() async throws {
+        let api = FakeSolarSetupAPI(next: try ServerProgressFixture.fetch())
+        let model = try makeModel(historyOnboarding: makeLifecycle(probe: ScheduleProbe()), api: api)
         model.scenePhaseChanged(isActive: true)
         await model.bootstrap()
-        try await eventually { lifecycle.status?.progress?.phase == .finished(.historyUnavailable) }
-        await lifecycle.foregroundTask?.value
-        let scope = try #require(lifecycle.lastScope)
-        var progress = try #require(try await store.progress(scope: scope))
-        progress.phase = .finished(.detectorNeedsOtherAction)
-        try await store.save(progress, scope: scope)
-        environment.defaultAnswer = .fill(.busy)
-        model.homeLocationSaved()
-        try await eventually { environment.requests.count == 2 }
-        #expect(try await store.progress(scope: scope)?.oldestChecked == progress.oldestChecked)
-        lifecycle.stop()
-    }
-
-    @Test func remoteLocationRefreshesStatusAndRestartsBlockedOnboarding() async throws {
-        let environment = FakeOnboardingEnvironment()
-        environment.location = false
-        let lifecycle = makeLifecycle(environment, probe: ScheduleProbe())
-        environment.defaultAnswer = .fill(.complete)
-        let model = try makeModel(historyOnboarding: lifecycle)
-        model.scenePhaseChanged(isActive: true)
-        await model.bootstrap()
-        defer { lifecycle.stop() }
-        try await eventually { lifecycle.status?.progress?.phase == .finished(.locationNeeded) }
-        await lifecycle.foregroundTask?.value
-        let scope = try #require(lifecycle.lastScope)
-        let session = try #require(model.solarCloudSession)
-        let requests = environment.requests.count
-        #expect(lifecycle.status?.location == SiteHistoryStatus.LocationState.none)
-        environment.location = true
-        environment.defaultAnswer = .fill(.busy)
-        environment.storedResult = DetectedSolarLayout(
-            status: .notEnoughHistory, confidence: nil, reasons: [], planes: [], acClipKw: nil,
-            historyDays: 90, clearDays: 0, firstDay: nil, lastDay: nil)
-        let other = SolarForecastSiteScope(accountScopeID: scope.accountScopeID, siteID: "site-b")
-        await model.solarLayoutRecordChanged(other, from: session)
-        await model.solarLayoutRecordChanged(scope, from: SolarCloudSession(accountScopeID: scope.accountScopeID))
-        #expect(lifecycle.status?.location == SiteHistoryStatus.LocationState.none)
-        #expect(environment.requests.count == requests)
-        await model.solarLayoutRecordChanged(scope, from: session)
-        #expect(lifecycle.status?.location == .exact)
-        #expect(lifecycle.status?.result == environment.storedResult)
-        try await eventually { environment.requests.count > requests }
-        #expect(environment.requests.last?.from != environment.requests.first?.from)
+        try await eventually { model.siteHistoryStatus?.isRevealOwed == true }
+        model.setWatchingSolarSetup(.banner, true)
+        model.setWatchingSolarSetup(.solarSystem, true)
+        model.setWatchingSolarSetup(.banner, false)
+        #expect(model.solarSetupWatchers == [.solarSystem])
+        model.solarSystemRevealSeen()
+        model.solarSystemRevealSeen()
+        try await eventuallyAsync { await api.acknowledgements == 1 }
+        #expect(model.siteHistoryStatus?.isRevealOwed == false)
+        model.scenePhaseChanged(isActive: false)
+        model.setWatchingSolarSetup(.solarSystem, false)
+        #expect(model.solarSetupWatchers.isEmpty)
+        await model.signOut()
+        #expect(model.solarProgress.status == nil)
     }
 
     @Test("A missing location waits for iCloud records; a saved one never does")
     func missingLocationWaitsForCloudRecords() {
         let scope = SolarForecastSiteScope(accountScopeID: "account-a", siteID: "site-a")
-        let progress = SiteHistoryOnboardingProgress(checkedUntil: "2026-11-02")
-        let missing = SiteHistoryStatus(scope: scope, progress: progress, throttledUntil: nil)
+        let onboarding = SiteHistoryStatus.Onboarding(phase: .active, nextAttemptAt: nil)
+        let missing = SiteHistoryStatus(scope: scope, onboarding: onboarding)
         let saved = SiteHistoryStatus(
-            scope: scope, progress: progress, throttledUntil: nil,
+            scope: scope, onboarding: onboarding,
             homeLocation: SolarHomeLocation(latitude: 43.4, longitude: -87.9, source: .device))
         #expect(PWUsageAppModel.visibleHistoryStatus(missing, awaitingCloudRecords: true) == nil)
         #expect(PWUsageAppModel.visibleHistoryStatus(missing, awaitingCloudRecords: false) == missing)
@@ -149,18 +122,15 @@ struct PWUsageAppModelHistoryOnboardingTests {
 
     @Test("Leaving the foreground asks for background time; signing out withdraws it")
     func backgroundAndSignOut() async throws {
-        let environment = FakeOnboardingEnvironment()
         let probe = ScheduleProbe()
-        let lifecycle = makeLifecycle(environment, probe: probe)
+        let lifecycle = makeLifecycle(probe: probe)
         let model = try makeModel(historyOnboarding: lifecycle)
         model.scenePhaseChanged(isActive: true)
         await model.bootstrap()
-        try await eventually { environment.sites.count == 1 }
+        #expect(lifecycle.lastScope != nil)
 
         model.scenePhaseChanged(isActive: false)
         try await eventually { probe.scheduled.count == 1 }
-        #expect(probe.scheduled.first != nil)
-        #expect(lifecycle.foregroundTask == nil)
 
         await model.signOut()
         #expect(probe.scheduled.last == .some(nil))
@@ -169,7 +139,7 @@ struct PWUsageAppModelHistoryOnboardingTests {
 
     @Test("The banner opens Solar System in Settings, at the location step when asked")
     func openSolarSystem() throws {
-        let model = try makeModel(historyOnboarding: makeLifecycle(FakeOnboardingEnvironment(), probe: ScheduleProbe()))
+        let model = try makeModel(historyOnboarding: makeLifecycle(probe: ScheduleProbe()))
         model.openSolarSystem()
         #expect(model.selectedTab == .settings)
         #expect(model.settingsPath == [.solarSystem()])
@@ -181,7 +151,7 @@ struct PWUsageAppModelHistoryOnboardingTests {
 
     @Test("The banner hides while Solar System is on screen")
     func bannerHidesOnSolarSystem() throws {
-        let model = try makeModel(historyOnboarding: makeLifecycle(FakeOnboardingEnvironment(), probe: ScheduleProbe()))
+        let model = try makeModel(historyOnboarding: makeLifecycle(probe: ScheduleProbe()))
         #expect(!model.isShowingSolarSystem)
         model.openSolarSystem()
         #expect(model.isShowingSolarSystem)
@@ -193,19 +163,21 @@ struct PWUsageAppModelHistoryOnboardingTests {
     }
 
     #if DEBUG
-        @Test("The Debug reset forgets only the selected site's progress and starts again")
+        @Test("The Debug reset restarts the selected site's onboarding on the server")
         func debugReset() async throws {
-            let environment = FakeOnboardingEnvironment()
-            let lifecycle = makeLifecycle(environment, probe: ScheduleProbe())
-            let model = try makeModel(historyOnboarding: lifecycle)
+            let api = FakeSolarSetupAPI(next: try ServerProgressFixture.fetch())
+            let lifecycle = makeLifecycle(probe: ScheduleProbe())
+            let model = try makeModel(historyOnboarding: lifecycle, api: api)
             model.scenePhaseChanged(isActive: true)
             await model.bootstrap()
-            try await eventually { model.siteHistoryStatus?.progress != nil }
+            try await eventually { model.siteHistoryStatus != nil }
             let actions = try #require(model.siteHistoryDebugActions)
             #expect(actions.scope.siteID == "site-a")
 
             await actions.reset()
-            try await eventually { environment.sites == ["site-a", "site-a"] }
+            try await eventuallyAsync { await api.count("restart") == 1 }
+            await actions.replayReveal()
+            #expect(await api.count("restart") == 1)
             lifecycle.stop()
         }
 
@@ -221,9 +193,17 @@ struct PWUsageAppModelHistoryOnboardingTests {
         }
     #endif
 
-    @Test("The demo never onboards")
-    func demoHasNoOnboarding() throws {
-        let lifecycle = makeLifecycle(FakeOnboardingEnvironment(), probe: ScheduleProbe())
-        #expect(try makeModel(historyOnboarding: lifecycle, isDemo: true).historyOnboarding == nil)
+    @Test("The demo has no lifecycle; its Solar System shows its offline setup")
+    func demoHasNoLifecycle() async throws {
+        #expect(try makeModel(historyOnboarding: makeLifecycle(probe: ScheduleProbe()), isDemo: true)
+            .historyOnboarding == nil)
+        let suite = "PWUsageAppModelHistoryOnboardingTests.demo.\(UUID().uuidString)"
+        defer { DemoSession.tearDown(suiteName: suite) }
+        let demo = DemoSession.makeModel(suiteName: suite)
+        demo.scenePhaseChanged(isActive: true)
+        await demo.bootstrap()
+        try await eventually { demo.siteHistoryStatus != nil }
+        #expect(demo.siteHistoryStatus?.hasUsableLayout == true)
+        #expect(demo.siteHistoryStatus?.isRevealOwed == false)
     }
 }

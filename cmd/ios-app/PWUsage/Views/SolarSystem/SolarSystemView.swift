@@ -16,6 +16,8 @@ struct SolarSystemView: View {
     var onLocationSaved: () -> Void = {}
     /// The reveal owed for a system found while nobody was watching has been seen.
     var onRevealSeen: () -> Void = {}
+    /// The screen appeared (`true`) or went away (`false`), so onboarding progress is watched.
+    var onWatchingChanged: (Bool) -> Void = { _ in }
     /// Loads history older than the layout search reads, on request; nil hides the row.
     var deepHistory: SiteDeepHistoryModel?
     /// On-device health classification and stats; nil hides the health sections.
@@ -44,6 +46,8 @@ struct SolarSystemView: View {
         }
         .navigationTitle("Solar System")
         .inlineNavigationTitle()
+        .onAppear { onWatchingChanged(true) }
+        .onDisappear { onWatchingChanged(false) }
         .sheet(isPresented: $isConfirmingLocation) {
             HomeLocationSheet(coordinator: coordinator) { result in
                 outcome = result
