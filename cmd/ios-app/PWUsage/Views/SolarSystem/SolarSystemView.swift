@@ -69,7 +69,6 @@ struct SolarSystemView: View {
                     context: inspectionContext(layout: activeLayout))
             }
         }
-        .task { record = await coordinator.manualLayoutRecord() }
         .onAppear {
             solarHealth?.markFindingsSeen()
             guard startsAtLocation, !didStartAtLocation else { return }
@@ -79,7 +78,13 @@ struct SolarSystemView: View {
         .task { await solarHealth?.reloadIfNeeded() }
         .onChange(of: solarHealth?.hasUnreadFinding) { solarHealth?.markFindingsSeen() }
         .onDisappear { coordinator.solarSurfaceDisappeared(.settings) }
-        .task { await coordinator.solarSettingsAppeared() }
+        .task(id: site.id) {
+            record = await coordinator.manualLayoutRecord()
+            await coordinator.solarSettingsAppeared()
+            guard !Task.isCancelled else { return }
+            record = await coordinator.manualLayoutRecord()
+            await coordinator.loadTimingDetailAppeared(surface: nil)
+        }
         // Older days arrive in slices; each one changes what lifetime and payback count.
         .task(id: deepHistory?.status.daysLoaded) { await coordinator.refreshSavings() }
         .sheet(item: $savingsSheet) { sheet in
