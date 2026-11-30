@@ -51,12 +51,22 @@ private func bridgeErrorPayload(for error: Error) -> BridgeErrorPayload {
 private func makeDecoder() -> JSONDecoder {
     let decoder = JSONDecoder()
     decoder.dateDecodingStrategy = .secondsSince1970
+    decoder.nonConformingFloatDecodingStrategy = .convertFromString(
+        positiveInfinity: "Infinity",
+        negativeInfinity: "-Infinity",
+        nan: "NaN"
+    )
     return decoder
 }
 
 private func makeEncoder() -> JSONEncoder {
     let encoder = JSONEncoder()
     encoder.dateEncodingStrategy = .secondsSince1970
+    encoder.nonConformingFloatEncodingStrategy = .convertToString(
+        positiveInfinity: "Infinity",
+        negativeInfinity: "-Infinity",
+        nan: "NaN"
+    )
     return encoder
 }
 
@@ -996,6 +1006,87 @@ func solarHealthEvaluate(
             samples: samples,
             place: .init(reference: reference, latitude: req.latitude, longitude: req.longitude, timeZone: timeZone),
             context: .init(now: req.now, snowDays: weather.snowDays),
+            checkCancellation: {}
+        )
+        let health = SolarHealthClassifier.classify(result, manual: req.manual, now: req.now, rainDays: weather.rainDays)
+        return SolarHealthEvaluateResponse(
+            source: health.source, score: health.healthScore.map(SolarHealthEvaluateResponse.Score.init), findings: health.allFindings,
+            trend: health.changeOverTime, potentialVsActual: health.potentialVsActual
+        )
+    }
+}
+
+private struct SolarHealthEvaluateYearRequest: Decodable {
+    let year: Int
+    let timestamps: [Double]
+    let solarWh: [Double]
+    let latitude: Double
+    let longitude: Double
+    let timeZone: String
+    let manual: ManualSolarLayout?
+    let detected: DetectedSolarLayout?
+    let weather: SolarHealthWeather?
+}
+
+@_cdecl("solar_health_evaluate_year")
+func solarHealthEvaluateYear(
+    _ input: UnsafeRawPointer,
+    _ byteCount: Int32,
+    _ outPtr: UnsafeMutablePointer<Int32>,
+    _ outBytes: UnsafeMutablePointer<Int32>
+) -> Int32 {
+    runJsonBridge(input, byteCount, outPtr, outBytes) { (req: SolarHealthEvaluateYearRequest) in
+        let samples = try validateSolarSamples(
+            timestamps: req.timestamps, solarWh: req.solarWh, latitude: req.latitude, longitude: req.longitude
+        )
+        guard !samples.isEmpty else {
+            throw BridgeError(code: "no_history", message: "Solar Health requires solar history")
+        }
+        guard let timeZone = TimeZone(identifier: req.timeZone),
+              let reference = SolarHealthReference(manual: req.manual, detected: req.detected) else {
+            throw BridgeError(code: "no_solar_reference", message: "Solar Health requires site time zone and solar layout")
+        }
+        let weather = req.weather ?? SolarHealthWeather()
+        return try SolarHealthPass.computeYear(
+            year: req.year,
+            samples: samples,
+            place: .init(reference: reference, latitude: req.latitude, longitude: req.longitude, timeZone: timeZone),
+            snowDays: Set(weather.snowDays),
+            checkCancellation: {}
+        )
+    }
+}
+
+private struct SolarHealthFinishRequest: Decodable {
+    let years: [SolarHealthPass.YearOutput]
+    let latitude: Double
+    let longitude: Double
+    let timeZone: String
+    let manual: ManualSolarLayout?
+    let detected: DetectedSolarLayout?
+    let weather: SolarHealthWeather?
+    let now: Date
+}
+
+@_cdecl("solar_health_finish")
+func solarHealthFinish(
+    _ input: UnsafeRawPointer,
+    _ byteCount: Int32,
+    _ outPtr: UnsafeMutablePointer<Int32>,
+    _ outBytes: UnsafeMutablePointer<Int32>
+) -> Int32 {
+    runJsonBridge(input, byteCount, outPtr, outBytes) { (req: SolarHealthFinishRequest) in
+        guard !req.years.isEmpty else {
+            throw BridgeError(code: "no_history", message: "Solar Health requires solar history")
+        }
+        guard let timeZone = TimeZone(identifier: req.timeZone),
+              let reference = SolarHealthReference(manual: req.manual, detected: req.detected) else {
+            throw BridgeError(code: "no_solar_reference", message: "Solar Health requires site time zone and solar layout")
+        }
+        let weather = req.weather ?? SolarHealthWeather()
+        let result = try SolarHealthPass.finishYears(
+            req.years,
+            place: .init(reference: reference, latitude: req.latitude, longitude: req.longitude, timeZone: timeZone),
             checkCancellation: {}
         )
         let health = SolarHealthClassifier.classify(result, manual: req.manual, now: req.now, rainDays: weather.rainDays)

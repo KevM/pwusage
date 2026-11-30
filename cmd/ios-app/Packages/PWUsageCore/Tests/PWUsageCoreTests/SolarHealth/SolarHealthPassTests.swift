@@ -213,6 +213,26 @@ struct SolarHealthPassTests {
         #expect(scaledKwh > baseKwh)
         #expect(scaledKwh < baseKwh * 1.5 - 1.0)
     }
+
+    @Test func computeYearAndFinishYearsMatchFullCompute() throws {
+        let site = SyntheticSolarSite(planes: Self.eastWest)
+        let samples2024 = Self.samples(site, years: 2024 ... 2024)
+        let samples2025 = Self.samples(site, years: 2025 ... 2025)
+        let place = try Self.place(Self.eastWest, site: site)
+
+        let full = try SolarHealthPass.compute(
+            samples: samples2024 + samples2025,
+            place: place,
+            context: .init(now: Self.now),
+            checkCancellation: {})
+        let out2024 = try SolarHealthPass.computeYear(year: 2024, samples: samples2024, place: place)
+        let out2025 = try SolarHealthPass.computeYear(year: 2025, samples: samples2025, place: place)
+        let incremental = try SolarHealthPass.finishYears([out2024, out2025], place: place)
+
+        #expect(incremental.years == full.years)
+        #expect(incremental.referenceScale == full.referenceScale)
+        #expect(incremental.latestDayEnergy == full.latestDayEnergy)
+    }
 }
 
 /// Ten-year synthetic run under `-O`, gated like `SolarLayoutDetectorYearParityTests`.
