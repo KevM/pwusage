@@ -31,6 +31,9 @@ const sample = (timestamp: Date, solarWh: number, flows: Partial<Omit<FlowSample
 const dayRow = (dayStart: Date, samples: FlowSample[] = [], overrides: Record<string, unknown> = {}) => ({
     dayStart, status: 'complete', fetchedAt: new Date('2026-10-27T12:00:00Z'), expectedSlots: 288, samples, ...overrides,
 });
+/** A read that answers like the database: stored rows in [from, end), oldest first, at most `limit`. */
+const sparseRead = (starts: Date[]) => (_siteId: string, from: Date, end: Date, _changedSince: Date | null, limit: number) =>
+    starts.filter(start => start >= from && start < end).sort((a, b) => +a - +b).slice(0, limit).map(start => dayRow(start));
 const get = (query: string) => GET(new Request(`${URL_BASE}?${query}`), { params: Promise.resolve({ id: 'site-1' }) });
 
 describe('site day records', () => {
@@ -102,18 +105,18 @@ describe('site day records', () => {
         expect(await res.json()).toEqual({ version: 1, enabled: true, timeZone: TZ, nextFrom: null, days: [
             expect.objectContaining({ day: '2026-10-27', status: 'missing' }),
         ] });
-        expect(readDaysMock).toHaveBeenCalledWith('site-1', midnight('2026-10-27'), midnight('2026-10-28'), null, 93);
+        expect(readDaysMock).toHaveBeenCalledWith('site-1', midnight('2026-10-27'), midnight('2026-10-28'), null, 92);
     });
 
     it('bounds the range inclusively by to', async () => {
         const body = await (await get('from=2026-10-01&to=2026-10-03')).json();
-        expect(readDaysMock).toHaveBeenCalledWith('site-1', midnight('2026-10-01'), midnight('2026-10-04'), null, 93);
+        expect(readDaysMock).toHaveBeenCalledWith('site-1', midnight('2026-10-01'), midnight('2026-10-04'), null, 92);
         expect(body.days.map((d: { day: string }) => d.day)).toEqual(['2026-10-01', '2026-10-02', '2026-10-03']);
     });
 
     it('clamps a to after today to today', async () => {
         const body = await (await get('from=2026-10-25&to=2026-12-31')).json();
-        expect(readDaysMock).toHaveBeenCalledWith('site-1', midnight('2026-10-25'), midnight('2026-10-28'), null, 93);
+        expect(readDaysMock).toHaveBeenCalledWith('site-1', midnight('2026-10-25'), midnight('2026-10-28'), null, 92);
         expect(body.days.map((d: { day: string }) => d.day)).toEqual(['2026-10-25', '2026-10-26', '2026-10-27']);
     });
 
@@ -123,7 +126,7 @@ describe('site day records', () => {
         expect(res.status).toBe(200);
         expect(res.headers.get('Cache-Control')).toBe(NO_STORE);
         expect(await res.json()).toEqual({ version: 1, enabled: true, timeZone: TZ, days: [], nextFrom: null });
-        expect(readDaysMock).toHaveBeenCalledWith('site-1', midnight('2026-10-20'), midnight('2026-10-28'), new Date(changedSince), 93);
+        expect(readDaysMock).toHaveBeenCalledWith('site-1', midnight('2026-10-20'), midnight('2026-10-28'), new Date(changedSince), 92);
         expect(midnight('2026-10-20').toISOString()).toBe('2026-10-20T05:00:00.000Z');
         expect(midnight('2026-10-28').toISOString()).toBe('2026-10-28T05:00:00.000Z');
     });
@@ -210,12 +213,13 @@ describe('site day records', () => {
         expect(days[0].solarWh).toEqual(Array(288).fill(null));
     });
 
-    it('pages 92 days at a time, with nextFrom on the day after the last one returned', async () => {
+    it('pages 92 calendar days at a time, with nextFrom on the day after the window', async () => {
         vi.setSystemTime(new Date('2027-01-05T12:00:00Z'));
-        const firstPage = Array.from({ length: 93 }, (_, i) => dayRow(midnight(Temporal.PlainDate.from('2026-10-01').add({ days: i }).toString())));
+        const firstPage = Array.from({ length: 92 }, (_, i) => dayRow(midnight(Temporal.PlainDate.from('2026-10-01').add({ days: i }).toString())));
         readDaysMock.mockResolvedValueOnce(firstPage);
         const first = await (await get('from=2026-10-01')).json();
-        expect(readDaysMock.mock.calls[0][4]).toBe(93);
+        expect(readDaysMock.mock.calls[0][2]).toEqual(midnight('2027-01-01'));
+        expect(readDaysMock.mock.calls[0][4]).toBe(92);
         expect(first.days).toHaveLength(92);
         expect(first.days.at(0).day).toBe('2026-10-01');
         expect(first.days.at(-1).day).toBe('2026-12-31');
@@ -229,12 +233,35 @@ describe('site day records', () => {
         expect(readDaysMock.mock.calls[1][1]).toEqual(midnight('2027-01-01'));
     });
 
-    it('returns nextFrom null when the read holds no more than a page', async () => {
+    it('returns nextFrom null when the range ends within the first window', async () => {
         vi.setSystemTime(new Date('2027-01-05T12:00:00Z'));
         readDaysMock.mockResolvedValueOnce(Array.from({ length: 92 }, (_, i) => dayRow(midnight(Temporal.PlainDate.from('2026-10-01').add({ days: i }).toString()))));
         const body = await (await get('from=2026-10-01&to=2026-12-31')).json();
         expect(body.days).toHaveLength(92);
         expect(body.nextFrom).toBeNull();
+    });
+
+    it('serves a sparse site over a long range in 92-day windows, filling each window', async () => {
+        readDaysMock.mockImplementationOnce(sparseRead([midnight('2018-03-05'), midnight('2018-04-20')]));
+        const body = await (await get('from=2018-03-01')).json();
+        expect(body.days).toHaveLength(92);
+        expect(body.days.at(0).day).toBe('2018-03-01');
+        expect(body.days.at(-1).day).toBe('2018-05-31');
+        expect(body.days.filter((d: { status: string }) => d.status === 'complete').map((d: { day: string }) => d.day)).toEqual(['2018-03-05', '2018-04-20']);
+        expect(body.nextFrom).toBe('2018-06-01');
+        expect(readDaysMock.mock.calls[0][2]).toEqual(midnight('2018-06-01'));
+    });
+
+    it('keeps a gapped window within 92 entries when stored days have gaps', async () => {
+        vi.setSystemTime(new Date('2027-01-05T12:00:00Z'));
+        // Every other day stored from 2026-10-01: 92 stored rows span 184 calendar days.
+        const stored = Array.from({ length: 200 }, (_, i) => dayRow(midnight(Temporal.PlainDate.from('2026-10-01').add({ days: i * 2 }).toString())));
+        readDaysMock.mockImplementationOnce(sparseRead(stored.map(row => row.dayStart)));
+        const body = await (await get('from=2026-10-01')).json();
+        expect(body.days).toHaveLength(92);
+        expect(body.days.at(-1).day).toBe('2026-12-31');
+        expect(body.days.filter((d: { status: string }) => d.status === 'complete')).toHaveLength(46);
+        expect(body.nextFrom).toBe('2027-01-01');
     });
 
     it('fills missing dates when changedSince is absent', async () => {
@@ -250,9 +277,9 @@ describe('site day records', () => {
         expect(body.days).toEqual([]);
     });
 
-    it('missing days stop at the page', async () => {
+    it('missing days stop at the window', async () => {
         vi.setSystemTime(new Date('2027-01-05T12:00:00Z'));
-        const stored = Array.from({ length: 93 }, (_, i) => dayRow(midnight(Temporal.PlainDate.from('2026-10-01').add({ days: i }).toString())));
+        const stored = Array.from({ length: 92 }, (_, i) => dayRow(midnight(Temporal.PlainDate.from('2026-10-01').add({ days: i }).toString())));
         readDaysMock.mockResolvedValueOnce(stored);
         const body = await (await get('from=2026-10-01')).json();
         expect(body.days).toHaveLength(92);

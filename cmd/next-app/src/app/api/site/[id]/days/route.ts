@@ -41,8 +41,9 @@ function parseInstant(value: string): Date | null {
 
 /**
  * A site's day records for the phone: `from` (default today) through `to` (default today, clamped to today),
- * both inclusive site-local dates. Read-only: never calls Tesla. Pages 92 days; `nextFrom` continues the range.
- * Without `changedSince`, dates with no stored day are returned as `missing`, up to the page.
+ * both inclusive site-local dates. Read-only: never calls Tesla. Each response covers at most 92 calendar
+ * days from `from`; `nextFrom` continues the range while it runs past that window.
+ * Without `changedSince`, dates with no stored day are returned as `missing` within the window.
  * `changedSince` keeps only days fetched strictly after it, so sync with an overlap: `fetchedAt` is when
  * the Tesla request started, not when the record committed.
  */
@@ -70,20 +71,21 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
             if (changedSinceParam !== null && !changedSince) return json({ error: 'Invalid changedSince' }, 400);
 
             if (Temporal.PlainDate.compare(from, today) > 0) return json({ version: 1, enabled: true, timeZone, days: [], nextFrom: null });
-            // The window runs through today's open day, which is archived as it fills.
+            // The range runs through today's open day, which is archived as it fills.
             const through = to && Temporal.PlainDate.compare(to, today) < 0 ? to : today;
+            // One page is a calendar window of at most PAGE_DAYS days; a later page starts the day after it.
+            const lastWindowDay = from.add({ days: PAGE_DAYS - 1 });
+            const windowEnd = Temporal.PlainDate.compare(lastWindowDay, through) < 0 ? lastWindowDay : through;
+            const nextFrom = Temporal.PlainDate.compare(windowEnd, through) < 0 ? windowEnd.add({ days: 1 }).toString() : null;
 
             const start = parseSiteLocalDateToMidnight(from.toString(), timeZone);
-            const end = parseSiteLocalDateToMidnight(through.add({ days: 1 }).toString(), timeZone);
-            const rows = await readEnergyDaysWithSettledCache({ siteId, timeZone, from: start, end, changedSince, limit: PAGE_DAYS + 1 });
+            const end = parseSiteLocalDateToMidnight(windowEnd.add({ days: 1 }).toString(), timeZone);
+            const rows = await readEnergyDaysWithSettledCache({ siteId, timeZone, from: start, end, changedSince, limit: PAGE_DAYS });
             const states = await new CompactHistoryStore(pool).getEmptyDays(siteId, start, end, new Date());
             const settledEmptyStarts = new Set(states.filter(state => state.settled).map(state => +state.dayStart));
 
-            const days = rows.slice(0, PAGE_DAYS).map(day => dayRecordJson(day, timeZone, settledEmptyStarts));
-            const last = days.at(-1);
-            const nextFrom = rows.length > PAGE_DAYS && last ? Temporal.PlainDate.from(last.day).add({ days: 1 }).toString() : null;
-            const pageThrough = nextFrom && last ? last.day : through.toString();
-            const pageDays = changedSince === null ? withMissingDays(days, from.toString(), pageThrough, timeZone) : days;
+            const days = rows.map(day => dayRecordJson(day, timeZone, settledEmptyStarts));
+            const pageDays = changedSince === null ? withMissingDays(days, from.toString(), windowEnd.toString(), timeZone) : days;
             return json({ version: 1, enabled: true, timeZone, days: pageDays, nextFrom });
         } catch (error) {
             console.error('[site-days] request failed:', error);
