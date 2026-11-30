@@ -17,6 +17,7 @@ import {
   dateBounds,
   datesProblem,
   draftDates,
+  hasMinuteBoundaries,
   manualDraftFromSeasons,
   parseFixedComparisonDraft,
   parseManualDraft,
@@ -83,6 +84,7 @@ export function RatePlanChangeDialog({ timeline, intent, client, onClose, onAppl
   const [manual, setManualState] = useState<ManualPlanDraft>(allDayManualDraft);
   const [fixed, setFixedState] = useState<FixedComparisonDraft>({ name: '', buy: '', sell: '' });
   const [problem, setProblem] = useState<string | null>(null);
+  const [copyNote, setCopyNote] = useState<string | null>(null);
   const [review, dispatch] = useReducer(reviewReducer, { phase: 'idle' });
   const reviewButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -283,7 +285,16 @@ export function RatePlanChangeDialog({ timeline, intent, client, onClose, onAppl
                     currency={timeline.currency}
                     onChange={setManual}
                     copySourceName={currentPlan?.name ?? null}
-                    onCopyFromCurrent={() => currentPlan && setManual(manualDraftFromSeasons(currentPlan.name, currentPlan.seasons))}
+                    copyNote={copyNote}
+                    onCopyFromCurrent={() => {
+                      if (!currentPlan) return;
+                      setManual(manualDraftFromSeasons(currentPlan.name, currentPlan.seasons));
+                      setCopyNote(
+                        hasMinuteBoundaries(currentPlan.seasons)
+                          ? `Times in ${currentPlan.name} that aren’t on the half hour were rounded down, since plans you enter use half-hour periods. Check them against your bill.`
+                          : null
+                      );
+                    }}
                   />
                 )}
               </>

@@ -15,6 +15,7 @@ import {
   datesProblem,
   draftDates,
   fixedComparisonSeasons,
+  hasMinuteBoundaries,
   manualDraftFromSeasons,
   parseFixedComparisonDraft,
   parseManualDraft,
@@ -236,6 +237,30 @@ describe('manual rates', () => {
       ],
     });
     expect(Object.keys(draft)).not.toContain('effectiveFrom');
+  });
+
+  it('rounds minute boundaries down to the half hour when copying, like iOS, and says so', () => {
+    const seasons = [
+      {
+        name: 'All Year',
+        fromMonth: 1,
+        toMonth: 12,
+        weekdayPeriods: [
+          { touName: 'OFF_PEAK' as const, fromHour: 0, fromMinute: 0, toHour: 6, toMinute: 7, buyRate: 0.1, sellRate: 0 },
+          { touName: 'ON_PEAK' as const, fromHour: 6, fromMinute: 7, toHour: 24, toMinute: 0, buyRate: 0.3, sellRate: 0 },
+        ],
+        weekendPeriods: [offPeak(0.1, 0)],
+      },
+    ];
+    expect(hasMinuteBoundaries(seasons)).toBe(true);
+    expect(hasMinuteBoundaries([{ ...seasons[0], weekdayPeriods: [offPeak(0.1, 0)] }])).toBe(false);
+    const draft = manualDraftFromSeasons('Tesla', seasons);
+    expect(draft.seasons[0].weekday).toEqual([
+      { touName: 'OFF_PEAK', from: '00:00', to: '06:00' },
+      { touName: 'ON_PEAK', from: '06:00', to: '00:00' },
+    ]);
+    const parsed = parseManualDraft(draft);
+    expect(parsed.ok && parsed.seasons[0].weekdayPeriods.map(w => [w.toHour, w.toMinute])).toEqual([[6, 0], [24, 0]]);
   });
 
   it('keeps mid-month season boundaries when copying and sending a plan', () => {

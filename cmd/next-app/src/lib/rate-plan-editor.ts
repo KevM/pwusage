@@ -197,8 +197,22 @@ function clock(hour: number, minute: number): string {
   return `${pad2(hour % 24)}:${pad2(minute)}`;
 }
 
+/** Manual plans use half-hour boundaries; like iOS's DayPeriodDraft, a copied 6:07 becomes 6:00. */
+const halfHour = (minute: number) => (minute >= 30 ? 30 : 0);
+
 function slotFromWindow(w: TimePeriodWindowInput): ScheduleSlotDraft {
-  return { touName: w.touName, from: clock(w.fromHour, w.fromMinute), to: clock(w.toHour, w.toMinute) };
+  return {
+    touName: w.touName,
+    from: clock(w.fromHour, halfHour(w.fromMinute)),
+    to: clock(w.toHour, halfHour(w.toMinute)),
+  };
+}
+
+/** True when a plan has boundaries off the half hour, which a copy rounds. */
+export function hasMinuteBoundaries(seasons: TariffSeasonInput[]): boolean {
+  return seasons.some(season =>
+    [...season.weekdayPeriods, ...season.weekendPeriods].some(w => w.fromMinute % 30 !== 0 || w.toMinute % 30 !== 0)
+  );
 }
 
 const sameSlots = (a: ScheduleSlotDraft[], b: ScheduleSlotDraft[]) => JSON.stringify(a) === JSON.stringify(b);

@@ -215,6 +215,7 @@ export function ManualRatePlanFields({
   currency,
   onChange,
   copySourceName,
+  copyNote = null,
   onCopyFromCurrent,
 }: {
   draft: ManualPlanDraft;
@@ -222,6 +223,8 @@ export function ManualRatePlanFields({
   onChange: (draft: ManualPlanDraft) => void;
   /** The plan whose rates "Start from" copies; its dates are never copied. */
   copySourceName: string | null;
+  /** Said after a copy changed something, such as rounding times to the half hour. */
+  copyNote?: string | null;
   onCopyFromCurrent: () => void;
 }) {
   return (
@@ -233,6 +236,11 @@ export function ManualRatePlanFields({
         <Button size="sm" variant="outline" onClick={onCopyFromCurrent}>
           Start from {copySourceName}
         </Button>
+      )}
+      {copyNote && (
+        <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
+          {copyNote}
+        </p>
       )}
       <div className="space-y-1">
         <Label htmlFor="manual-plan-name">Rate plan name</Label>
