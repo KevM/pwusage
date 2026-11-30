@@ -13,7 +13,6 @@ Spec: [docs/superpowers/specs/2026-11-29-day-records-route-design.md](docs/super
 - [ ] **Past days on iOS:** turn on the ‹ › arrows on the day screen (`Views/Day/DayEnergyView.swift`) and add a date picker. The arrows are built but hidden until then.
 - [ ] **Move the fill `POST` beside `/api/site/[id]/days`:** the fill still lives at `/api/mobile/solar-history` and returns the same day shape.
 - [ ] **Rename `MobileSolarHistory*` to day-record names and drop the `enabled` field** from the fill answer.
-- [ ] **Delete `/api/dashboard-data` and `/api/import`** once confirmed to have no callers.
 - [ ] **Move web History onto `/days`:** NILM is dropped or made optional on that move.
 - [ ] **Split `site-live-data` and the remaining `mobile/*` routes** into shared resources.
 

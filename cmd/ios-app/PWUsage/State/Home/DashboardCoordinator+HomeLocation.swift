@@ -63,11 +63,11 @@ extension DashboardCoordinator {
         return .shared
     }
 
-    /// Settings always reads a fresh status when it opens.
+    /// Revalidate setup on entry even if the forecast cannot run for this site.
     func solarSettingsAppeared() async {
-        guard !Task.isCancelled else { return }
+        guard canRequestAccountData, !Task.isCancelled else { return }
         solarSurfaceAppeared(.settings)
-        invalidateSolarLayout()
-        await loadTimingDetailAppeared(surface: nil)
+        guard let scope = solarScope else { return }
+        _ = try? await solarSetup?.refresh(scope: scope)
     }
 }
