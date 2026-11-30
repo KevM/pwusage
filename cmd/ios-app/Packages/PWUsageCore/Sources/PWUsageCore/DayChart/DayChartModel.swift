@@ -27,7 +27,7 @@ public struct DayChartModel: Equatable, Sendable {
     public let axisEnd: Date
     /// One per slot from the start of the day through the last slot with any reading.
     public let points: [DayChartPoint]
-    /// Empty unless the day is today and forecast intervals overlap it.
+    /// Empty unless the day is today and forecast intervals overlap it; never past `axisEnd`.
     public let forecast: [DayChartForecastPoint]
     /// Set only when the day is today.
     public let now: Date?
@@ -45,16 +45,19 @@ public struct DayChartModel: Equatable, Sendable {
         let slotCount = Int((dayEnd.timeIntervalSince(dayStart) / Self.slotSeconds).rounded())
 
         let points = Self.points(day, slotCount: slotCount, dayStart: dayStart)
-        let forecast = isToday ? Self.forecast(intervals, dayStart: dayStart, dayEnd: dayEnd) : []
+        let axisEnd = isToday
+            ? Self.todayAxisEnd(now: now, intervals: intervals, dayStart: dayStart, dayEnd: dayEnd)
+            : dayEnd
+        let forecast = isToday
+            ? Self.forecast(intervals, dayStart: dayStart, dayEnd: dayEnd).filter { $0.time <= axisEnd }
+            : []
 
         self.dayStart = dayStart
         self.points = points
         self.forecast = forecast
         self.now = isToday ? now : nil
         self.totals = DayEnergyTotals.sum(day)
-        self.axisEnd = isToday
-            ? Self.todayAxisEnd(now: now, intervals: intervals, dayStart: dayStart, dayEnd: dayEnd)
-            : dayEnd
+        self.axisEnd = axisEnd
         self.yDomain = Self.yDomain(points: points, forecast: forecast)
     }
 

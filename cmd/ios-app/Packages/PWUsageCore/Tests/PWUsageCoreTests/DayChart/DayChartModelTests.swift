@@ -201,6 +201,78 @@ struct DayChartModelTests {
         #expect(withoutForecast.axisEnd == now)
     }
 
+    @Test("A forecast interval that does not overlap the day is dropped")
+    func forecastOutsideTheDayIsDropped() {
+        let dayStart = Self.localMidnight(2026, 11, 10)
+        let model = DayChartModel(
+            day: Self.flowDay(dayStart: dayStart, solar: [250]),
+            forecast: [
+                Self.interval(
+                    from: Self.localTime(dayStart, hour: -3), to: Self.localTime(dayStart, hour: 0), kw: 1
+                ),
+                Self.interval(
+                    from: Self.localTime(dayStart, hour: 24), to: Self.localTime(dayStart, hour: 25), kw: 1
+                )
+            ],
+            now: Self.localTime(dayStart, hour: 11),
+            timeZone: Self.zone
+        )
+        #expect(model.forecast.isEmpty)
+    }
+
+    @Test("A forecast interval starting before midnight is clipped to the day start")
+    func forecastBeforeMidnightIsClipped() {
+        let dayStart = Self.localMidnight(2026, 11, 10)
+        let model = DayChartModel(
+            day: Self.flowDay(dayStart: dayStart, solar: [250]),
+            forecast: [
+                Self.interval(
+                    from: Self.localTime(dayStart, hour: -1), to: Self.localTime(dayStart, hour: 1), kw: 1.5
+                )
+            ],
+            now: Self.localTime(dayStart, hour: 11),
+            timeZone: Self.zone
+        )
+        #expect(model.forecast == [DayChartForecastPoint(time: dayStart, powerKw: 1.5)])
+    }
+
+    @Test("Today's axis is capped at midnight when the forecast runs past it")
+    func axisEndIsCappedAtMidnight() {
+        let dayStart = Self.localMidnight(2026, 11, 10)
+        let model = DayChartModel(
+            day: Self.flowDay(dayStart: dayStart, solar: [250]),
+            forecast: [
+                Self.interval(
+                    from: Self.localTime(dayStart, hour: 22), to: Self.localTime(dayStart, hour: 27), kw: 1
+                )
+            ],
+            now: Self.localTime(dayStart, hour: 11),
+            timeZone: Self.zone
+        )
+        #expect(model.axisEnd == Self.localMidnight(2026, 11, 11))
+    }
+
+    @Test("No forecast point lies after the axis end")
+    func noForecastPointAfterAxisEnd() {
+        let dayStart = Self.localMidnight(2026, 11, 10)
+        let model = DayChartModel(
+            day: Self.flowDay(dayStart: dayStart, solar: [250]),
+            forecast: [
+                Self.interval(
+                    from: Self.localTime(dayStart, hour: 9), to: Self.localTime(dayStart, hour: 16), kw: 2
+                ),
+                Self.interval(
+                    from: Self.localTime(dayStart, hour: 17), to: Self.localTime(dayStart, hour: 20), kw: 0
+                )
+            ],
+            now: Self.localTime(dayStart, hour: 11),
+            timeZone: Self.zone
+        )
+        #expect(model.axisEnd == Self.localTime(dayStart, hour: 16))
+        #expect(model.forecast == [DayChartForecastPoint(time: Self.localTime(dayStart, hour: 9), powerKw: 2)])
+        #expect(model.forecast.allSatisfy { $0.time <= model.axisEnd })
+    }
+
     @Test("A past day's axis ends at the next site-local midnight")
     func pastDayAxisEndsAtMidnight() {
         let dayStart = Self.localMidnight(2026, 11, 10)
@@ -227,7 +299,7 @@ struct DayChartModelTests {
             now: now,
             timeZone: Self.zone
         )
-        #expect(model.yDomain.lowerBound <= -2)
+        #expect(abs(model.yDomain.lowerBound + 2) < 1e-3)
         #expect(abs(model.yDomain.upperBound - 5.94) < 1e-9)
     }
 

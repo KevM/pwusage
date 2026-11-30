@@ -123,7 +123,7 @@ struct DayEnergyChart: View {
                         AxisGridLine()
                         AxisValueLabel {
                             if let kilowatts = value.as(Double.self) {
-                                Text(kilowatts, format: .number.precision(.fractionLength(0)))
+                                Text(kilowatts, format: .number.precision(.fractionLength(0 ... 1)))
                             }
                         }
                     }
@@ -144,7 +144,7 @@ struct DayEnergyChart: View {
                     }
                 }
             }
-            forecastLine
+            if !compact { forecastLine }
             nowRule
             selectionRule
         }
