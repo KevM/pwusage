@@ -20,6 +20,7 @@ let package = Package(
             exclude: [
                 "BatteryHold/README.md",
                 "BillPricing/README.md",
+                "DayChart/README.md",
                 "LoadTiming/README.md",
                 "Savings/README.md",
                 "SharedModels/README.md",
