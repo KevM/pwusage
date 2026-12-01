@@ -22,6 +22,9 @@ final class FakeDeepHistoryEnvironment: SiteDeepHistoryEnvironment {
     /// The server's solar setup the walk starts from.
     var server: ServerSolarSystem?
     var onFill: (() -> Void)?
+    /// What the server's year files cover; none by default.
+    var coverage = SiteDayYearCoverage.none
+    private(set) var coverageRequests = 0
 
     func fill(siteID _: String, from: String, days: Int) async throws -> SiteDaysFill {
         if let limit, requests.count >= limit { throw CancellationError() }
@@ -50,6 +53,11 @@ final class FakeDeepHistoryEnvironment: SiteDeepHistoryEnvironment {
     }
 
     func siteTimeZone(scope _: SolarForecastSiteScope) async -> TimeZone? { timeZone }
+
+    func yearFileCoverage(scope _: SolarForecastSiteScope) async -> SiteDayYearCoverage {
+        coverageRequests += 1
+        return coverage
+    }
 
     func serverSystem(scope _: SolarForecastSiteScope) async -> ServerSolarSystem? { server }
 

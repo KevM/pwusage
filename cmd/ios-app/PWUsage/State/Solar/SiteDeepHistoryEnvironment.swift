@@ -12,20 +12,33 @@ protocol SiteDeepHistoryEnvironment: AnyObject {
     func siteTimeZone(scope: SolarForecastSiteScope) async -> TimeZone?
     /// The server's solar setup for the site, nil when it cannot be read.
     func serverSystem(scope: SolarForecastSiteScope) async -> ServerSolarSystem?
+    /// Merge the server's settled-year files into the on-device history and say what they hold;
+    /// `.none` when they cannot be read, so the walk fills as before.
+    func yearFileCoverage(scope: SolarForecastSiteScope) async -> SiteDayYearCoverage
 }
 
-/// The app's environment: the fill route, the shared history store and its sync, and the server's
-/// solar setup.
+/// The app's environment: the fill route, settled-year files, the shared history store and its sync,
+/// and the server's solar setup.
 @MainActor
 final class LiveSiteDeepHistoryEnvironment: SiteDeepHistoryEnvironment {
     private let api: any SiteDaysFillAPI
     private let historySync: SolarHistorySync
     private let setup: ServerSolarLayoutRecords
+    private let yearFiles: SiteDayYearFileLoader?
 
-    init(api: any SiteDaysFillAPI, historySync: SolarHistorySync, setup: ServerSolarLayoutRecords) {
+    init(
+        api: any SiteDaysFillAPI, historySync: SolarHistorySync, setup: ServerSolarLayoutRecords,
+        yearFiles: SiteDayYearFileLoader? = nil
+    ) {
         self.api = api
         self.historySync = historySync
         self.setup = setup
+        self.yearFiles = yearFiles
+    }
+
+    func yearFileCoverage(scope: SolarForecastSiteScope) async -> SiteDayYearCoverage {
+        guard let yearFiles else { return .none }
+        do { return try await yearFiles.load(scope: scope) } catch { return .none }
     }
 
     func fill(siteID: String, from: String, days: Int) async throws -> SiteDaysFill {

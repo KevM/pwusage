@@ -69,10 +69,12 @@ final class SiteHistoryLifecycle {
     /// The app's lifecycle over the shared stores. Solar Health and the walk's start read the server's
     /// setup through `setup`.
     static func live(
-        api: any SiteDaysFillAPI, historySync: SolarHistorySync,
+        api: any SiteDaysFillAPI & SiteDayYearFilesAPI, historySync: SolarHistorySync,
         setup: ServerSolarLayoutRecords = .shared
     ) -> SiteHistoryLifecycle {
-        let environment = LiveSiteDeepHistoryEnvironment(api: api, historySync: historySync, setup: setup)
+        let environment = LiveSiteDeepHistoryEnvironment(
+            api: api, historySync: historySync, setup: setup,
+            yearFiles: SiteDayYearFileLoader(api: api, history: historySync.history))
         let lifecycle = SiteHistoryLifecycle(
             deepHistory: SiteDeepHistoryModel(deepHistory: SiteDeepHistory(environment: environment)),
             solarHealth: SolarHealthModel(history: historySync.history, records: setup)
