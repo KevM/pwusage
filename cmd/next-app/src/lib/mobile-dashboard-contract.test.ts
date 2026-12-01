@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildMobileDashboardContract, maxBucketSampleTimestamp, sumBucketedTodayRows, withMobileBillSummary } from './mobile-dashboard-contract';
+import { buildMobileDashboardContract, maxBucketSampleTimestamp, sumBucketedTodayRows } from './mobile-dashboard-contract';
 import { Schedule } from './schedule';
 import { EnergyRepo } from './energy-repo';
 import type { EnergyData, Tariff } from './db-types';
@@ -77,36 +77,6 @@ describe('buildMobileDashboardContract', () => {
         expect(result.sources.energyDataThrough).toBe('2026-09-23T11:55:00.000Z');
         expect(result.currentBill?.cycleStart).toBe('2026-09-01T05:00:00.000Z');
         expect(result.currentBill?.cycleEnd).toBe('2026-10-01T05:00:00.000Z');
-    });
-
-    it('combines the slower exact bill summary only when it belongs to the same site', () => {
-        const dashboard = buildMobileDashboardContract({ ...base, bill: null });
-        const summary = {
-            version: 1,
-            site: { id: 'site-a', name: 'Home', timezone: 'America/Chicago' },
-            currentBill: {
-                estimatedCost: 12.34, currency: 'USD',
-                cycleStart: '2026-09-01T05:00:00.000Z', cycleEnd: '2026-10-01T05:00:00.000Z',
-                periods: [{ tariffName: 'Old tariff', periodName: 'Peak', netGridKwh: -2, cost: 12.34 }],
-            },
-            loadTiming: {
-                hasTariff: true, hasCycleData: true, activeIsCheapest: false,
-                periods: [{ name: 'Peak', marginalCost: 0.4, basis: 'buy' as const, cycleNetExportKwh: -2, isActive: true, nextStartPhrase: null, buyRate: 0.4, sellRate: 0.05 }],
-                pricingPeriods: [], nextCheaper: null, nextCheaperPhrase: null, nextStartPhraseByKey: {},
-            },
-            sources: { calculatedAt: '2026-09-23T12:01:00.000Z', energyDataThrough: '2026-09-23T12:00:00.000Z' },
-        };
-
-        expect(withMobileBillSummary(dashboard, summary).currentBill).toEqual(summary.currentBill);
-        expect(withMobileBillSummary(dashboard, summary).currentBill?.periods).toEqual(summary.currentBill.periods);
-        const combined = withMobileBillSummary(dashboard, summary);
-        expect(combined.sources.energyDataThrough).toBe('2026-09-23T11:55:00.000Z');
-        expect(combined.billSources.energyDataThrough).toBe('2026-09-23T12:00:00.000Z');
-        expect(combined.loadTiming).toEqual(summary.loadTiming);
-        const legacySummary = { ...summary };
-        delete (legacySummary as Partial<typeof legacySummary>).loadTiming;
-        expect(withMobileBillSummary(dashboard, legacySummary)).not.toHaveProperty('loadTiming');
-        expect(() => withMobileBillSummary(dashboard, { ...summary, site: { ...summary.site, id: 'site-b' } })).toThrow(/different sites/);
     });
 
     it('derives only exact today totals from buckets, omitting gross import/export across mixed signs', () => {

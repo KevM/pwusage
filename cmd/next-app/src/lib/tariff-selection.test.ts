@@ -7,7 +7,6 @@ import type {
 } from './tariff-contract';
 import {
   buildTariffSelectionPreview,
-  compareTariffSchedules,
   compareTariffSeasons,
   followsUtilityPlan,
   supersedesFollowedLabel,
@@ -839,7 +838,7 @@ describe('rate and schedule comparison accuracy', () => {
       },
     ];
 
-    const comparison = compareTariffSchedules(allYearBase, renamedSameRates);
+    const [comparison] = compareTariffSeasons(allYearBase, renamedSameRates);
     expect(comparison.hasBuyRateChanges).toBe(false);
     expect(comparison.hasSellRateChanges).toBe(false);
     expect(comparison.hasRateChanges).toBe(false);
@@ -895,13 +894,13 @@ describe('rate and schedule comparison accuracy', () => {
       },
     ];
 
-    const comparison = compareTariffSchedules(allYearBase, higherBuySameNames);
+    const [comparison] = compareTariffSeasons(allYearBase, higherBuySameNames);
     expect(comparison.hasBuyRateChanges).toBe(true);
     expect(comparison.hasSellRateChanges).toBe(false);
     expect(comparison.hasRateChanges).toBe(true);
     expect(comparison.hasPeriodNameChanges).toBe(false);
 
-    const peakRow = comparison.seasons[0].weekdayRows[1];
+    const peakRow = comparison.weekdayRows[1];
     expect(peakRow.before?.touName).toBe('ON_PEAK');
     expect(peakRow.after?.touName).toBe('ON_PEAK');
     expect(peakRow.buyRateDelta).toBe(0.05);

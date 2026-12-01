@@ -271,44 +271,12 @@ func solarLayoutDetect(
     }
 }
 
-private struct SolarLayoutReadinessRequest: Decodable {
+private struct SolarLayoutDaysRequest: Decodable {
     let timestamps: [Double]
     let solarWh: [Double]
     let latitude: Double
     let longitude: Double
     let siteTimeZone: SiteTimeZonePayload
-}
-
-private struct SolarLayoutReadinessResponse: Encodable {
-    let producingDays: Int
-    let isReady: Bool
-    let daysNeeded: Int
-}
-
-@_cdecl("solar_layout_readiness")
-func solarLayoutReadiness(
-    _ input: UnsafeRawPointer,
-    _ byteCount: Int32,
-    _ outPtr: UnsafeMutablePointer<Int32>,
-    _ outBytes: UnsafeMutablePointer<Int32>
-) -> Int32 {
-    runJsonBridge(input, byteCount, outPtr, outBytes) { (req: SolarLayoutReadinessRequest) in
-        let samples = try validateSolarSamples(
-            timestamps: req.timestamps, solarWh: req.solarWh,
-            latitude: req.latitude, longitude: req.longitude
-        )
-        let readiness = SolarLayoutDetector.readiness(
-            samples: samples,
-            latitude: req.latitude,
-            longitude: req.longitude,
-            siteTimeZone: req.siteTimeZone.siteTimeZone
-        )
-        return SolarLayoutReadinessResponse(
-            producingDays: readiness.producingDays,
-            isReady: readiness.isReady,
-            daysNeeded: readiness.daysNeeded
-        )
-    }
 }
 
 private struct SolarLayoutClassifyDaysResponse: Encodable {
@@ -324,7 +292,7 @@ func solarLayoutClassifyDays(
     _ outPtr: UnsafeMutablePointer<Int32>,
     _ outBytes: UnsafeMutablePointer<Int32>
 ) -> Int32 {
-    runJsonBridge(input, byteCount, outPtr, outBytes) { (req: SolarLayoutReadinessRequest) in
+    runJsonBridge(input, byteCount, outPtr, outBytes) { (req: SolarLayoutDaysRequest) in
         let samples = try validateSolarSamples(
             timestamps: req.timestamps, solarWh: req.solarWh,
             latitude: req.latitude, longitude: req.longitude
@@ -706,130 +674,6 @@ func smartShiftEvaluate(
         return SmartShiftEvaluateResponse(
             evaluations: items,
             minorUnit: LoadTimingForecastEstimator.currencyMinorUnit(req.currencyCode)
-        )
-    }
-}
-
-private struct EmptyBridgeRequest: Decodable {}
-
-private struct LoadProfileDefaultsDTO: Encodable {
-    let carCapacityKwh: Double
-    let carInitialSOC: Double
-    let carTargetSOC: Double
-    let carLevel: CarChargingLevel
-    let carEnergyKwh: Double
-    let carDurationHours: Double
-    let dishwasherKwh: Double
-    let dishwasherHours: Double
-    let washerKwh: Double
-    let washerHours: Double
-    let dryerKwh: Double
-    let dryerHours: Double
-    let comboKwh: Double
-    let comboHours: Double
-    let customExampleKwh: Double
-    let customExampleHours: Double
-}
-
-private struct ProfileDraftDTO: Encodable {
-    let name: String
-    let kind: LoadProfileKind
-    let energyKwh: Double
-    let durationHours: Double
-    let carSettings: CarLoadSettings?
-    let size: JobSize?
-    let actionVerb: String?
-    let symbol: String?
-    let energyStepKwh: Double
-    let editorTitle: String
-
-    init(_ draft: ProfileDraft) {
-        name = draft.name
-        kind = draft.kind
-        energyKwh = draft.energyKwh
-        durationHours = draft.durationHours
-        carSettings = draft.carSettings
-        size = draft.size
-        actionVerb = draft.actionVerb
-        symbol = draft.symbol
-        energyStepKwh = draft.energyStepKwh
-        editorTitle = draft.editorTitle
-    }
-}
-
-private struct JobTemplateDTO: Encodable {
-    let id: String
-    let title: String
-    let subtitle: String
-    let symbol: String
-    let draft: ProfileDraftDTO
-
-    init(_ template: JobTemplate) {
-        id = template.id
-        title = template.title
-        subtitle = template.subtitle
-        symbol = template.symbol
-        draft = ProfileDraftDTO(template.draft)
-    }
-}
-
-private struct JobSizePresetDTO: Encodable {
-    let size: JobSize
-    let title: String
-    let defaultEnergyKwh: Double
-    let energyStepKwh: Double
-    let defaultDurationHours: Double
-
-    init(_ size: JobSize) {
-        self.size = size
-        title = size.title
-        defaultEnergyKwh = size.defaultEnergyKwh
-        energyStepKwh = size.energyStepKwh
-        defaultDurationHours = size.defaultDurationHours
-    }
-}
-
-private struct SmartShiftJobMetadataResponse: Encodable {
-    let defaults: LoadProfileDefaultsDTO
-    let defaultProfiles: [LoadProfile]
-    let jobTemplates: [JobTemplateDTO]
-    let jobSizes: [JobSizePresetDTO]
-    let maximumCarCapacityKwh: Double
-    let carChargeStep: Double
-}
-
-@_cdecl("smart_shift_job_metadata")
-func smartShiftJobMetadata(
-    _ input: UnsafeRawPointer,
-    _ byteCount: Int32,
-    _ outPtr: UnsafeMutablePointer<Int32>,
-    _ outBytes: UnsafeMutablePointer<Int32>
-) -> Int32 {
-    runJsonBridge(input, byteCount, outPtr, outBytes) { (_: EmptyBridgeRequest) in
-        SmartShiftJobMetadataResponse(
-            defaults: LoadProfileDefaultsDTO(
-                carCapacityKwh: LoadProfileDefaults.carCapacityKwh,
-                carInitialSOC: LoadProfileDefaults.carInitialSOC,
-                carTargetSOC: LoadProfileDefaults.carTargetSOC,
-                carLevel: LoadProfileDefaults.carLevel,
-                carEnergyKwh: LoadProfileDefaults.carEnergyKwh,
-                carDurationHours: LoadProfileDefaults.carDurationHours,
-                dishwasherKwh: LoadProfileDefaults.dishwasherKwh,
-                dishwasherHours: LoadProfileDefaults.dishwasherHours,
-                washerKwh: LoadProfileDefaults.washerKwh,
-                washerHours: LoadProfileDefaults.washerHours,
-                dryerKwh: LoadProfileDefaults.dryerKwh,
-                dryerHours: LoadProfileDefaults.dryerHours,
-                comboKwh: LoadProfileDefaults.comboKwh,
-                comboHours: LoadProfileDefaults.comboHours,
-                customExampleKwh: LoadProfileDefaults.customExampleKwh,
-                customExampleHours: LoadProfileDefaults.customExampleHours
-            ),
-            defaultProfiles: LoadProfileDefaults.defaultProfiles,
-            jobTemplates: JobTemplates.all.map(JobTemplateDTO.init),
-            jobSizes: JobSize.allCases.map(JobSizePresetDTO.init),
-            maximumCarCapacityKwh: LoadProfile.maximumCarCapacityKwh,
-            carChargeStep: CarChargeSteps.step
         )
     }
 }
