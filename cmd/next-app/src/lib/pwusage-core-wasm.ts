@@ -78,10 +78,69 @@ const transitionCache = new Map<string, WasmSiteTimeZone>();
 
 let coreInstance: Promise<PWUsageCoreExports> | undefined;
 
+function buildWasmFetchUrls(): string[] {
+    const rawBases = [
+        process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : undefined,
+        process.env.NEXT_PUBLIC_APP_URL,
+    ];
+    const version = process.env.VERCEL_DEPLOYMENT_ID ?? process.env.VERCEL_GIT_COMMIT_SHA ?? '';
+    const suffix = version ? `/wasm/pwusage-core.wasm?v=${encodeURIComponent(version)}` : '/wasm/pwusage-core.wasm';
+    const seen = new Set<string>();
+    const urls: string[] = [];
+
+    for (const base of rawBases) {
+        if (!base) continue;
+        const normalized = base.replace(/\/+$/, '');
+        if (!normalized || seen.has(normalized)) continue;
+        seen.add(normalized);
+        urls.push(`${normalized}${suffix}`);
+    }
+    return urls;
+}
+
+async function fetchWasmBytes(): Promise<Uint8Array<ArrayBuffer>> {
+    const urls = buildWasmFetchUrls();
+    if (urls.length === 0) {
+        throw new Error('pwusage-core.wasm not found on disk and no VERCEL_URL or NEXT_PUBLIC_APP_URL is configured');
+    }
+    const bypassSecret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
+    const headers: Record<string, string> = bypassSecret
+        ? { 'x-vercel-protection-bypass': bypassSecret }
+        : {};
+    const errors: string[] = [];
+
+    for (const url of urls) {
+        try {
+            const response = await fetch(url, { headers });
+            if (response.ok) {
+                return new Uint8Array(await response.arrayBuffer());
+            }
+            errors.push(`${url} -> HTTP ${response.status}`);
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : String(error);
+            errors.push(`${url} -> ${message}`);
+        }
+    }
+    throw new Error(`Failed to fetch pwusage-core.wasm: ${errors.join('; ')}`);
+}
+
+async function loadWasmBytes(): Promise<{ bytes: Uint8Array<ArrayBuffer>; source: 'disk' | 'fetch' }> {
+    const file = join(process.cwd(), 'wasm/pwusage-core.wasm');
+    try {
+        const bytes = await readFile(file);
+        return { bytes: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength), source: 'disk' };
+    } catch (error: unknown) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+            throw error;
+        }
+        // Excluded from Vercel serverless function bundles via outputFileTracingExcludes; fetch from CDN.
+        return { bytes: await fetchWasmBytes(), source: 'fetch' };
+    }
+}
+
 async function initializeCore(): Promise<PWUsageCoreExports> {
     const start = performance.now();
-    const file = join(process.cwd(), 'wasm/pwusage-core.wasm');
-    const bytes = await readFile(file);
+    const { bytes, source } = await loadWasmBytes();
     const readMs = performance.now() - start;
     const compiled = await WebAssembly.compile(bytes);
     const compileMs = performance.now() - start - readMs;
@@ -90,6 +149,7 @@ async function initializeCore(): Promise<PWUsageCoreExports> {
     wasi.initialize(instance);
     logEvent('info', 'bill-pricing.wasm.initialized', {
         bytes: bytes.length,
+        source,
         readMs,
         compileMs,
         instantiateMs: performance.now() - start - readMs - compileMs,
