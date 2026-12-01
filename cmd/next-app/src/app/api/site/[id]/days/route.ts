@@ -102,7 +102,8 @@ async function readDays(request: Request, params: Promise<{ id: string }>): Prom
             const { id: siteId } = await params;
             setLogContext({ siteId });
             if (!(await verifySiteAccess(siteId))) return json({ error: 'Unauthorized' }, 401);
-            const site = await new SiteRepo().getSite(siteId);
+            const repo = new SiteRepo();
+            const site = await repo.getSite(siteId);
             if (!site) return json({ error: 'Site not found' }, 404);
             const timeZone = site.timezone;
 
@@ -120,7 +121,9 @@ async function readDays(request: Request, params: Promise<{ id: string }>): Prom
             const changedSince = changedSinceParam === null ? null : parseInstant(changedSinceParam);
             if (changedSinceParam !== null && !changedSince) return json({ error: 'Invalid changedSince' }, 400);
 
-            if (Temporal.PlainDate.compare(from, today) > 0) return json({ version: 1, timeZone, days: [], nextFrom: null });
+            // Days before it are never fetched, so a `missing` day there has no Tesla history.
+            const historyStart = siteHistoryStart(site.installed, await repo.getHistoryBackfillFrom(siteId), timeZone).toString();
+            if (Temporal.PlainDate.compare(from, today) > 0) return json({ version: 1, timeZone, historyStart, days: [], nextFrom: null });
             // The range runs through today's open day, which is archived as it fills.
             const through = to && Temporal.PlainDate.compare(to, today) < 0 ? to : today;
             const incremental = changedSince !== null;
@@ -135,7 +138,7 @@ async function readDays(request: Request, params: Promise<{ id: string }>): Prom
             const nextFrom = Temporal.PlainDate.compare(windowEnd, through) < 0 ? windowEnd.add({ days: 1 }).toString() : null;
             // Row metadata only: enough for the ETag, so a matching revalidation never reads a payload.
             const versions = await new CompactHistoryStore(pool).getDayVersions(siteId, start, end, new Date());
-            const etag = dayRecordsEtag({ siteId, timeZone, from: from.toString(), through: windowEnd.toString(), nextFrom, versions });
+            const etag = dayRecordsEtag({ siteId, timeZone, from: from.toString(), through: windowEnd.toString(), nextFrom, historyStart, versions });
             const cacheHeaders = {
                 'Cache-Control': dayRecordsCacheControl({ from: from.toString(), through: windowEnd.toString(), today: today.toString(), versions }),
                 ETag: etag,
@@ -154,7 +157,7 @@ async function readDays(request: Request, params: Promise<{ id: string }>): Prom
             setRequestMetrics({ days: days.length, storedDays: rows.length });
             // A day rewritten between the two reads: serve this body, but never under an ETag it does not match.
             const consistent = versionsMatchRows(versions, rows);
-            return json({ version: 1, timeZone, days, nextFrom }, 200, consistent ? cacheHeaders : {});
+            return json({ version: 1, timeZone, historyStart, days, nextFrom }, 200, consistent ? cacheHeaders : {});
         } catch (error) {
             console.error('[site-days] request failed:', error);
             return json({ error: 'Failed to fetch day records' }, 500);

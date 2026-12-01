@@ -60,7 +60,8 @@ describe('site day records', () => {
         // 2026-10-27 13:30 in Chicago.
         vi.setSystemTime(new Date('2026-10-27T18:30:00.000Z'));
         verifyAccessMock.mockResolvedValue(true);
-        siteMock.mockResolvedValue({ id: 'site-1', timezone: TZ });
+        siteMock.mockResolvedValue({ id: 'site-1', timezone: TZ, installed: new Date('2024-03-10T17:00:00Z') });
+        boundaryMock.mockResolvedValue(null);
         readDaysMock.mockReset();
         readDaysMock.mockResolvedValue([]);
         emptyDaysMock.mockReset();
@@ -123,7 +124,7 @@ describe('site day records', () => {
         const res = await get('');
         expect(res.status).toBe(200);
         const body = await res.json();
-        expect(body).toEqual({ version: 1, timeZone: TZ, nextFrom: null, days: [
+        expect(body).toEqual({ version: 1, timeZone: TZ, historyStart: '2024-03-10', nextFrom: null, days: [
             expect.objectContaining({ day: '2026-10-27', status: 'missing' }),
         ] });
         expect(body).not.toHaveProperty('enabled');
@@ -160,7 +161,7 @@ describe('site day records', () => {
 
     it('answers no days for a from after today, without reading', async () => {
         const res = await get('from=2026-10-28');
-        expect(await res.json()).toEqual({ version: 1, timeZone: TZ, days: [], nextFrom: null });
+        expect(await res.json()).toEqual({ version: 1, timeZone: TZ, historyStart: '2024-03-10', days: [], nextFrom: null });
         expect(readDaysMock).not.toHaveBeenCalled();
     });
 
@@ -293,6 +294,14 @@ describe('site day records', () => {
         expect(body.days.map((d: { status: string }) => d.status)).toEqual(['missing', 'complete', 'missing']);
     });
 
+    it('answers the history start: the later of the install day and the backfill boundary', async () => {
+        boundaryMock.mockResolvedValueOnce(midnight('2024-03-26'));
+        const body = await (await get('from=2024-03-20&to=2024-03-21')).json();
+        expect(body.historyStart).toBe('2024-03-26');
+        expect(body.days.map((d: { status: string }) => d.status)).toEqual(['missing', 'missing']);
+        expect((await (await get('from=2024-03-20&to=2024-03-21')).json()).historyStart).toBe('2024-03-10');
+    });
+
     it('never adds missing days with changedSince', async () => {
         readDaysMock.mockResolvedValueOnce([]);
         const body = await (await get('from=2026-10-01&to=2026-10-03&changedSince=2026-10-02T00:00:00Z')).json();
@@ -386,7 +395,8 @@ describe('site day records HTTP caching', () => {
         vi.clearAllMocks();
         vi.setSystemTime(new Date('2026-10-27T18:30:00.000Z'));
         verifyAccessMock.mockResolvedValue(true);
-        siteMock.mockResolvedValue({ id: 'site-1', timezone: TZ });
+        siteMock.mockResolvedValue({ id: 'site-1', timezone: TZ, installed: new Date('2024-03-10T17:00:00Z') });
+        boundaryMock.mockResolvedValue(null);
         readDaysMock.mockReset();
         versionsMock.mockReset();
         emptyDaysMock.mockReset();

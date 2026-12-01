@@ -35,13 +35,15 @@ export interface DayRecordsEtagInput {
     /** Last site-local date of the page, inclusive: dates without a version are served as `missing`. */
     through: string;
     nextFrom: string | null;
+    /** First site-local date that can hold data (YYYY-MM-DD); the body carries it. */
+    historyStart?: string;
     versions: readonly DayVersion[];
 }
 
 /** A strong ETag over everything the page's JSON depends on. */
 export function dayRecordsEtag(input: DayRecordsEtagInput): string {
     const hash = createHash('sha256');
-    hash.update(JSON.stringify([ETAG_SCHEME, input.siteId, input.timeZone, input.from, input.through, input.nextFrom]));
+    hash.update(JSON.stringify([ETAG_SCHEME, input.siteId, input.timeZone, input.from, input.through, input.nextFrom, input.historyStart ?? null]));
     for (const v of input.versions) {
         hash.update(JSON.stringify([
             +v.dayStart, v.status, v.fetchedAt ? +v.fetchedAt : null, v.expectedSlots, v.revision, v.payloadChecksum,

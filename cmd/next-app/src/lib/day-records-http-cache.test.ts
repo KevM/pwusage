@@ -42,6 +42,7 @@ describe('dayRecordsEtag', () => {
         ['the range start', { from: '2026-09-30' }],
         ['the range end (missing days)', { through: '2026-10-03' }],
         ['the next page', { nextFrom: '2026-10-03' }],
+        ['the history start', { historyStart: '2026-10-02' }],
     ])('changes with %s', (_name, overrides) => {
         expect(dayRecordsEtag(input(overrides))).not.toBe(dayRecordsEtag(input()));
     });
