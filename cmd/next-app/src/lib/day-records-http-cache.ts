@@ -74,9 +74,10 @@ export function ifNoneMatchMatches(header: string | null, etag: string): boolean
 }
 
 /**
- * Whether the payload read returned exactly the versioned days. A day refetched between the two reads
- * (or a stale server-side month cache) would pair one version's ETag with another's body; such a response
- * is sent uncached instead.
+ * Whether the payload read returned exactly the versioned days. The two reads are separate statements, so a
+ * day refetched between them would pair one version's ETag with another's body; such a response is sent
+ * uncached instead. Every rewrite that changes samples also changes `fetched_at` or `status`, so this
+ * catches it.
  */
 export function versionsMatchRows(
     versions: readonly DayVersion[], rows: readonly Pick<EnergyHistoryDay, 'dayStart' | 'status' | 'fetchedAt' | 'expectedSlots'>[],
