@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { pool } from './db';
 import { addDaysInSiteTimezone, formatSiteDate, getSiteMidnight } from './date-utils';
 import { checkIoDeadline, withIoDeadline } from './io-deadline';
+import { historyReadStatsFields, newHistoryReadStats } from './history-read-stats';
 import { errorFields, logEvent } from './observability';
 import { HAS_SAMPLES_SQL, type EnergyHistoryDay } from './prototypes/compact-history-store';
 import { PWUsageCoreWasmError } from './pwusage-core-wasm';
@@ -259,11 +260,13 @@ async function refresh(claim: SolarAnalysisClaim, now: Date) {
 
     const timeZone = timeline.timezone;
     const daysStart = performance.now();
+    const readStats = newHistoryReadStats();
     const days = history.first && history.last ? await readEnergyDaysWithSettledCache({
         siteId, timeZone, from: history.first, end: addDaysInSiteTimezone(getSiteMidnight(now, timeZone), 1, timeZone),
-        changedSince: null, limit: history.days, now,
+        changedSince: null, limit: history.days, now, stats: readStats,
     }) : [];
     const daysReadMs = performance.now() - daysStart;
+    const readFields = historyReadStatsFields(readStats);
     const first = days.find(day => day.samples.length > 0);
     const last = days.findLast(day => day.samples.length > 0);
     const result: SolarAnalysisSnapshot = {
@@ -316,7 +319,7 @@ async function refresh(claim: SolarAnalysisClaim, now: Date) {
         if (!health.complete) {
             const saved = await finishSolarAnalysis(claim, CHECKPOINT_RETRY_SECONDS, { weather, healthYears });
             logEvent('info', 'solar-analysis.checkpoint', {
-                siteId, saved, durationMs: performance.now() - started, daysReadMs, weatherMs, healthMs,
+                siteId, saved, durationMs: performance.now() - started, daysReadMs, ...readFields, weatherMs, healthMs,
                 archiveDays: days.length, weatherRequests, computedYears, cachedYears, totalYears,
             });
             return;
@@ -351,7 +354,7 @@ async function refresh(claim: SolarAnalysisClaim, now: Date) {
         result, weather, healthYears,
     });
     logEvent('info', 'solar-analysis.refresh', {
-        siteId, saved, durationMs: performance.now() - started, daysReadMs, weatherMs, healthMs, savingsMs,
+        siteId, saved, durationMs: performance.now() - started, daysReadMs, ...readFields, weatherMs, healthMs, savingsMs,
         archiveDays: days.length, weatherRequests, computedYears, cachedYears, totalYears,
         resultBytes: Buffer.byteLength(JSON.stringify(result)),
     });

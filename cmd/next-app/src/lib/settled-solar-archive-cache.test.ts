@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { storeReads, days, cacheStore } = vi.hoisted(() => ({
+const { storeReads, days, cacheStore, readGate } = vi.hoisted(() => ({
   storeReads: vi.fn(),
   days: [] as unknown[],
   cacheStore: new Map<string, { value: unknown; tags: string[] }>(),
+  /** Runs inside every store read, before it answers; lets a test hold reads open or fail one. */
+  readGate: { current: null as null | ((from: Date) => Promise<void>) },
 }));
 
 vi.mock('next/cache', () => ({
@@ -26,6 +28,7 @@ vi.mock('./prototypes/compact-history-store', () => ({
   CompactHistoryStore: class {
     async readEnergyDays(siteId: string, from: Date, end: Date, changedSince: Date | null, limit: number) {
       storeReads(siteId, from, end, changedSince, limit);
+      if (readGate.current) await readGate.current(from);
       return (days as EnergyDay[])
         .filter(d => d.dayStart >= from && d.dayStart < end && (!changedSince || (d.fetchedAt !== null && d.fetchedAt > changedSince)))
         .sort((a, b) => +a.dayStart - +b.dayStart)
@@ -40,6 +43,8 @@ import {
   invalidateSettledSolarArchiveCache,
   readEnergyDaysWithSettledCache,
 } from './settled-solar-archive-cache';
+import { newHistoryReadStats } from './history-read-stats';
+import { ArchiveReadError } from './history-archive/object-store';
 import { parseSiteLocalDateToMidnight } from './date-utils';
 import type { CompactHistoryStore } from './prototypes/compact-history-store';
 
@@ -89,6 +94,7 @@ describe('readEnergyDaysWithSettledCache', () => {
   beforeEach(() => {
     storeReads.mockClear();
     cacheStore.clear();
+    readGate.current = null;
     days.length = 0;
     for (const d of ['2026-03-10', '2026-03-20', '2026-03-31', '2026-04-02', '2026-06-15', '2026-11-10', '2026-11-27']) {
       days.push(dayOf(d, d < '2026-11' ? '2026-05-01T00:00:00Z' : '2026-11-28T00:00:00Z'));
@@ -159,5 +165,42 @@ describe('readEnergyDaysWithSettledCache', () => {
     await read({ from: midnight('2026-03-01'), end: midnight('2026-04-01'), store });
     expect(cacheStore.size).toBe(0);
     expect(store.readEnergyDays).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads months concurrently, at most six at once, and keeps them oldest first', async () => {
+    let inFlight = 0;
+    let peak = 0;
+    readGate.current = async () => {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      inFlight--;
+    };
+    const from = midnight('2025-01-01');
+    const end = midnight('2026-11-29');
+    const result = await read({ from, end, limit: 1000 });
+    // 23 months, so a sequential walk would never have two reads open at once.
+    expect(storeReads.mock.calls.length).toBe(23);
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(6);
+    expect(result).toEqual(await direct(from, end, null, 1000));
+  });
+
+  it('fails the whole read when one month cannot be read, never returning it as empty', async () => {
+    readGate.current = async monthFrom => {
+      if (+monthFrom === +midnight('2026-04-01')) throw new ArchiveReadError('r2 down');
+    };
+    await expect(read({ from: midnight('2026-03-01'), end: midnight('2026-11-29') })).rejects.toBeInstanceOf(ArchiveReadError);
+  });
+
+  it('counts settled-month cache hits and misses and direct reads in the stats it is given', async () => {
+    const window = { from: midnight('2026-03-01'), end: midnight('2026-11-29') };
+    const cold = newHistoryReadStats();
+    await read({ ...window, stats: cold });
+    // March-October are settled (8 months); November is inside the gap-heal window and read directly.
+    expect(cold).toMatchObject({ months: 9, cacheHits: 0, cacheMisses: 8, directReads: 1 });
+    const warm = newHistoryReadStats();
+    await read({ ...window, stats: warm });
+    expect(warm).toMatchObject({ months: 9, cacheHits: 8, cacheMisses: 0, directReads: 1 });
   });
 });

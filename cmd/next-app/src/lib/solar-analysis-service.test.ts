@@ -145,3 +145,19 @@ it('releases the claim with retry backoff even when the parent IoDeadline aborts
     await expect(withIoDeadline(10, () => refreshNextSolarAnalysis(now))).rejects.toThrow();
     expect(mocks.finish).toHaveBeenCalledExactlyOnceWith(claim, 900);
 });
+
+it('logs where the history read spent its time with the refresh', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    mocks.readDays.mockImplementation(async (params: { stats?: { months: number; cacheHits: number; r2Ms: number } }) => {
+        if (params.stats) {
+            params.stats.months = 37;
+            params.stats.cacheHits = 36;
+            params.stats.r2Ms = 12.4;
+        }
+        return [{ dayStart, status: 'open', fetchedAt: now, expectedSlots: 288, samples: [{}] }];
+    });
+    await refreshNextSolarAnalysis(now);
+    const refresh = info.mock.calls.find(([event]) => event === 'solar-analysis.refresh');
+    expect(refresh?.[1]).toMatchObject({ readMonths: 37, readCacheHits: 36, readR2Ms: 12 });
+    info.mockRestore();
+});

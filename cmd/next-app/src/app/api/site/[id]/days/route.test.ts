@@ -532,4 +532,21 @@ describe('site day records fill', () => {
         expect(body.days[0].loadWh[1]).toBeNull();
         expect(body.days[0]).toMatchObject({ final: true, totals: { solarWh: 5, loadWh: 150.3, importWh: 120.5, exportWh: 0, chargeWh: 0, dischargeWh: 25.3 } });
     });
+
+    it('reports the route, days returned and response bytes on request.completed', async () => {
+        const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+        readDaysMock.mockImplementation(sparseRead([midnight('2026-10-20'), midnight('2026-10-21')]));
+        const res = await get('from=2026-10-20&to=2026-10-22');
+        const text = await res.text();
+        expect(res.status).toBe(200);
+        expect(res.headers.get('Content-Type')).toContain('application/json');
+        expect(res.headers.get('Cache-Control')).toBe(NO_STORE);
+        const completed = info.mock.calls.find(([event]) => event === 'request.completed');
+        expect(completed?.[1]).toMatchObject({
+            route: '/api/site/[id]/days', method: 'GET', status: 200, siteId: 'site-1',
+            days: JSON.parse(text).days.length, responseBytes: Buffer.byteLength(text),
+        });
+        expect(JSON.parse(text).days).toHaveLength(3);
+        info.mockRestore();
+    });
 });

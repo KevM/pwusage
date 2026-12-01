@@ -8,6 +8,8 @@ import { Importer, planMissingWindows } from '@/lib/importer';
 import { CompactHistoryStore } from '@/lib/prototypes/compact-history-store';
 import { withRequestContext } from '@/lib/request-context';
 import { readMobileHistoryRevision } from '@/lib/mobile-history-revision';
+import { historyReadStatsFields, newHistoryReadStats } from '@/lib/history-read-stats';
+import { observeRoute, setLogContext, setRequestMetrics } from '@/lib/observability';
 import { readEnergyDaysWithSettledCache } from '@/lib/settled-solar-archive-cache';
 import { SiteRepo } from '@/lib/site-repo';
 import { TeslaRateLimitError } from '@/lib/tesla-client';
@@ -17,6 +19,7 @@ import { isTeslaConnectionRequired, TeslaRefreshBackoffError } from '@/lib/tesla
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
+const ROUTE = '/api/site/[id]/days';
 const PRIVATE_NO_STORE = 'private, no-store, max-age=0';
 /**
  * Days per response. Without `changedSince` a page is a calendar window of this many days. With it a page is
@@ -29,8 +32,13 @@ const FILL_BUDGET = { maxWindows: 3, maxTimeMs: 15000 };
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 
+/** Serializes once, so the response size is known for `request.completed` without a second stringify. */
 function json(body: unknown, status = 200, headers: Record<string, string> = {}): NextResponse {
-    return NextResponse.json(body, { status, headers: { 'Cache-Control': PRIVATE_NO_STORE, ...headers } });
+    const text = JSON.stringify(body);
+    setRequestMetrics({ responseBytes: Buffer.byteLength(text) });
+    return new NextResponse(text, {
+        status, headers: { 'Content-Type': 'application/json', 'Cache-Control': PRIVATE_NO_STORE, ...headers },
+    });
 }
 
 /** Whole seconds until `at`, rounded up so a client never retries early. */
@@ -77,10 +85,15 @@ function parseFill(body: unknown): { from: Temporal.PlainDate; days: number; per
  * `changedSince` keeps only days fetched strictly after it, so sync with an overlap: `fetchedAt` is when
  * the Tesla request started, not when the record committed.
  */
-export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }): Promise<NextResponse> {
+export function GET(request: Request, { params }: { params: Promise<{ id: string }> }): Promise<NextResponse> {
+    return observeRoute(ROUTE, (req: Request) => readDays(req, params))(request);
+}
+
+async function readDays(request: Request, params: Promise<{ id: string }>): Promise<NextResponse> {
     return withRequestContext(async () => {
         try {
             const { id: siteId } = await params;
+            setLogContext({ siteId });
             if (!(await verifySiteAccess(siteId))) return json({ error: 'Unauthorized' }, 401);
             const site = await new SiteRepo().getSite(siteId);
             if (!site) return json({ error: 'Site not found' }, 404);
@@ -111,7 +124,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
             const start = parseSiteLocalDateToMidnight(from.toString(), timeZone);
             const end = parseSiteLocalDateToMidnight(windowEnd.add({ days: 1 }).toString(), timeZone);
             const readLimit = incremental ? PAGE_DAYS + 1 : PAGE_DAYS;
-            const read = await readEnergyDaysWithSettledCache({ siteId, timeZone, from: start, end, changedSince, limit: readLimit });
+            const stats = newHistoryReadStats();
+            const read = await readEnergyDaysWithSettledCache({ siteId, timeZone, from: start, end, changedSince, limit: readLimit, stats });
+            setRequestMetrics(historyReadStatsFields(stats));
             const rows = read.slice(0, PAGE_DAYS);
             let nextFrom: string | null = null;
             if (incremental) {
@@ -127,6 +142,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
             const days = rows.map(day => dayRecordJson(day, timeZone, settledEmptyStarts));
             const pageDays = !incremental ? withMissingDays(days, from.toString(), windowEnd.toString(), timeZone) : days;
+            setRequestMetrics({ days: pageDays.length, storedDays: rows.length });
             return json({ version: 1, timeZone, days: pageDays, nextFrom });
         } catch (error) {
             console.error('[site-days] request failed:', error);
@@ -144,7 +160,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
  * A Tesla throttle stops the fill and answers 529 with Tesla's `Retry-After`; days already
  * written stay written and are skipped on the retry.
  */
-export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }): Promise<NextResponse> {
+export function POST(request: Request, { params }: { params: Promise<{ id: string }> }): Promise<NextResponse> {
+    return observeRoute(ROUTE, (req: Request) => fillDays(req, params))(request);
+}
+
+async function fillDays(request: Request, params: Promise<{ id: string }>): Promise<NextResponse> {
     return withRequestContext(async () => {
         const changedDaysSet = new Set<string>();
         let revisionTarget: { siteId: string; period: { start: Date; end: Date } } | null = null;
@@ -164,6 +184,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         };
         try {
             const { id: siteId } = await params;
+            setLogContext({ siteId });
             if (!(await verifySiteAccess(siteId))) return json({ error: 'Unauthorized' }, 401);
             let body: unknown;
             try { body = await request.json(); } catch { return json({ error: 'Invalid JSON' }, 400); }
@@ -206,7 +227,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
                     }
                 }
             }
-            const rows = await readEnergyDaysWithSettledCache({ siteId, timeZone, from: start, end, changedSince: null, limit: days });
+            const stats = newHistoryReadStats();
+            const rows = await readEnergyDaysWithSettledCache({ siteId, timeZone, from: start, end, changedSince: null, limit: days, stats });
+            setRequestMetrics({ ...historyReadStatsFields(stats), days: rows.length, changedDays: changedDaysSet.size });
             const states = await new CompactHistoryStore(pool).getEmptyDays(siteId, start, end, new Date());
             const settledEmptyStarts = new Set(states.filter(state => state.settled).map(state => +state.dayStart));
             return json({

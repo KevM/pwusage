@@ -15,6 +15,7 @@ import {beginTransaction} from '../pg-transaction';
 import { ArchiveReadError, type ArchiveObjectStore } from '../history-archive/object-store';
 import { objectStoreFromEnv } from '../history-archive/config';
 import { POINTER_COLUMNS_SQL, resolveArchivedPayloads, type PointerColumns } from '../history-archive/payload-resolver';
+import type { HistoryReadStats } from '../history-read-stats';
 import type { ScalarHistoryMode, ScalarHistorySnapshot, AggregateHistorySnapshot, FinalizedHistoryDay, HistorySnapshot, HistorySnapshotStore } from './compact-history-reader';
 import { siteAuthRestoredSql, siteConnectionUserSql } from '../site-outage-sql';
 import { siteLocalDateString } from '../tariff-timeline';
@@ -635,37 +636,48 @@ export class CompactHistoryStore implements HistorySnapshotStore {
         changedSince:Date|null,
         limit:number,
         decodeSamples:(archive:DayArchive,identity:{siteId:string;start:Date;end:Date})=>T[],
+        stats?:HistoryReadStats,
     ):Promise<{dayStart:Date;status:DayRecordStatus;fetchedAt:Date|null;expectedSlots:number;samples:T[]}[]> {
         if(!siteId||!Number.isSafeInteger(+from)||!Number.isSafeInteger(+end)||!Number.isSafeInteger(limit)||limit<1)throw new Error('Invalid solar history request');
         const params:unknown[]=changedSince?[siteId,from,end,changedSince,limit]:[siteId,from,end,limit];
+        const dbStart=performance.now();
         const found=(await this.pool.query<SolarArchiveRecord>(`SELECT site_id,day_start,day_end,status,fetched_at,codec,axis,checksum,payload,expected_slots,${POINTER_COLUMNS_SQL}
             FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start>=$2 AND day_start<$3 AND status IS NOT NULL${changedSince?' AND fetched_at>$4':''}
             ORDER BY day_start LIMIT $${params.length}`,params)).rows;
         // An empty day has no payload and no pointer, so it passes through; every other day must resolve to one.
+        const r2Start=performance.now();
         const rows=await resolveArchivedPayloads(found,this.objectStore);
-        return rows.map(a=>{
+        const decodeStart=performance.now();
+        const days=rows.map(a=>{
             const base={dayStart:new Date(a.day_start),status:a.status,fetchedAt:a.fetched_at,expectedSlots:a.expected_slots};
             if(a.status==='empty')return {...base,samples:[]};
             if(!hasPayload(a))throw new ArchiveReadError('Day record has neither a payload nor an archive pointer');
             return {...base,samples:decodeSamples({codec:a.codec!,axis:a.axis!,sha256:a.checksum!,data:a.payload,expectedSlots:a.expected_slots},
                 {siteId:a.site_id,start:new Date(a.day_start),end:new Date(a.day_end)})};
         });
+        if(stats){
+            stats.dbMs+=r2Start-dbStart;
+            stats.r2Ms+=decodeStart-r2Start;
+            stats.decodeMs+=performance.now()-decodeStart;
+            stats.r2Days+=found.filter(a=>!a.payload&&a.archive_object!==null).length;
+        }
+        return days;
     }
 
     /**
      * Solar samples of archived days for the phone's on-device layout detection: one read, decoding only the solar channel.
      * `changedSince` keeps days whose fetch is strictly newer (a sync watermark); days come oldest first, at most `limit`.
      */
-    async readSolarDays(siteId:string,from:Date,end:Date,changedSince:Date|null,limit:number):Promise<SolarHistoryDay[]> {
-        return this.readArchivedDays(siteId,from,end,changedSince,limit,decodeDaySolar);
+    async readSolarDays(siteId:string,from:Date,end:Date,changedSince:Date|null,limit:number,stats?:HistoryReadStats):Promise<SolarHistoryDay[]> {
+        return this.readArchivedDays(siteId,from,end,changedSince,limit,decodeDaySolar,stats);
     }
 
     /**
      * Flow samples (solar, load, grid, battery, battery SoC) of archived days for the phone's on-device history & bill pricing.
      * `changedSince` keeps days whose fetch is strictly newer (a sync watermark); days come oldest first, at most `limit`.
      */
-    async readEnergyDays(siteId:string,from:Date,end:Date,changedSince:Date|null,limit:number):Promise<EnergyHistoryDay[]> {
-        return this.readArchivedDays(siteId,from,end,changedSince,limit,decodeDayFlows);
+    async readEnergyDays(siteId:string,from:Date,end:Date,changedSince:Date|null,limit:number,stats?:HistoryReadStats):Promise<EnergyHistoryDay[]> {
+        return this.readArchivedDays(siteId,from,end,changedSince,limit,decodeDayFlows,stats);
     }
 
     /** A day record's status (`empty` when Tesla answered with no samples) and fetch time, for deciding whether Tesla's answer for it is final. */
