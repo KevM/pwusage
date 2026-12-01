@@ -8,6 +8,8 @@ export interface HistoryTabProps {
     siteName: string;
     defaultDate: string;
     siteTimezone: string;
+    /** First date the picker offers (YYYY-MM-DD): the site's install day. */
+    earliestDate: string;
     displayMode: 'SITE' | 'BROWSER';
 }
 

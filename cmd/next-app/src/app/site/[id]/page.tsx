@@ -33,6 +33,7 @@ import { parseSiteSettingsSection } from '@/lib/site-settings';
 import { buildSmartShiftPresentation } from '@/lib/smart-shift-presentation';
 import { evaluateSmartShiftForSite } from '@/lib/smart-shift-service';
 import { parseSiteTab, type SiteTabId } from '@/lib/site-tabs';
+import { historyEarliestDate } from '@/lib/history-days-urls';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { PageShell } from '@/components/ui/PageShell';
@@ -169,6 +170,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 siteName={site.name}
                 defaultDate={dateStr}
                 siteTimezone={site.timezone}
+                earliestDate={historyEarliestDate(site.installed, site.timezone)}
                 displayMode={site.timezone_display_mode || 'SITE'}
             />
         );

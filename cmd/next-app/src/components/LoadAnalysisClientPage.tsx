@@ -10,7 +10,7 @@ import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import { todayDateStrInTimeZone } from '@/lib/format-utils';
 import { useDeferredCommit } from '@/lib/use-deferred-commit';
 import { HISTORY_CHANGED_EVENT, changedDaysTouchDate, type HistoryChangedDetail } from '@/lib/data-sync-client';
-import { HISTORY_EARLIEST_DATE, historyDaysUrl, neighbourHistoryDaysUrls } from '@/lib/history-days-urls';
+import { historyDaysUrl, historyPickerMinDate, neighbourHistoryDaysUrls } from '@/lib/history-days-urls';
 import { energyToAveragePower } from '@/lib/energy-utils';
 import type { DayEnergyTotals, DayRecordJson } from '@/lib/day-records';
 
@@ -19,6 +19,8 @@ interface LoadAnalysisClientPageProps {
     siteName: string;
     defaultDate?: string;
     siteTimezone: string;
+    /** First date the picker offers (YYYY-MM-DD): the site's install day. */
+    earliestDate: string;
     displayMode: 'SITE' | 'BROWSER';
 }
 
@@ -27,6 +29,8 @@ interface SiteDaysResponse {
     timeZone: string;
     days: DayRecordJson[];
     nextFrom: string | null;
+    /** First site-local day that can hold data; Tesla has nothing before it. */
+    historyStart?: string;
 }
 
 const SLOT_MS = 5 * 60 * 1000;
@@ -171,11 +175,21 @@ function prefetchDays(url: string): void {
         .catch(() => undefined);
 }
 
-function emptyMessageForStatus(status: DayRecordJson['status'] | null): string {
+function formatYmd(ymd: string): string {
+    const [y, m, d] = ymd.split('-').map(Number);
+    return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+        .format(new Date(Date.UTC(y, m - 1, d)));
+}
+
+/** The chart's empty-state message for a day, given the site's history start (YYYY-MM-DD). */
+export function emptyMessageForDay(status: DayRecordJson['status'] | null, date: string, historyStart: string | null): string {
     switch (status) {
         case 'empty':
             return 'No energy readings were recorded by Tesla for this day.';
         case 'missing':
+            if (historyStart && date < historyStart) {
+                return `Tesla has no history for this day. History for this system starts ${formatYmd(historyStart)}.`;
+            }
             return 'History for this day has not been imported yet.';
         case 'open':
             return 'Waiting for today’s first energy readings.';
@@ -188,7 +202,7 @@ function formatKwh(wh: number): string {
     return `${(wh / 1000).toFixed(1)} kWh`;
 }
 
-export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezone, displayMode }: LoadAnalysisClientPageProps) {
+export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezone, earliestDate, displayMode }: LoadAnalysisClientPageProps) {
     const router = useRouter();
     const pathname = usePathname();
     const searchParams = useSearchParams();
@@ -196,6 +210,7 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
     const initialDate = searchParams.get('date') || defaultDate || todayDateStrInTimeZone(siteTimezone);
 
     const [date, setDate] = useState<string>(initialDate);
+    const minDate = historyPickerMinDate(earliestDate, displayMode);
 
     // Sync state with URL using the render-phase pattern:
     // https://react.dev/reference/react/useState#storing-information-from-previous-renders
@@ -217,6 +232,7 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
     const [loadedKey, setLoadedKey] = useState<string | null>(null);
     const [data, setData] = useState<HistoryPowerPoint[]>([]);
     const [dayStatus, setDayStatus] = useState<DayRecordJson['status'] | null>(null);
+    const [historyStart, setHistoryStart] = useState<string | null>(null);
     const [totals, setTotals] = useState<DayEnergyTotals | null>(null);
     const requestKey = `${siteId}|${date}|${displayMode}`;
     const loading = loadedKey !== requestKey;
@@ -261,6 +277,7 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
             const view = mapDaysToHistoryView(json.days ?? [], date, displayMode);
             setData(view.points);
             setDayStatus(view.status);
+            setHistoryStart(json.historyStart ?? null);
             setTotals(view.totals);
         } catch (err) {
             console.error(err);
@@ -283,10 +300,11 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
                 const view = mapDaysToHistoryView(json.days ?? [], date, displayMode);
                 setData(view.points);
                 setDayStatus(view.status);
+                setHistoryStart(json.historyStart ?? null);
                 setTotals(view.totals);
                 setLoadedKey(`${siteId}|${date}|${displayMode}`);
                 // Arrow navigation then reads finished neighbours from the browser cache.
-                for (const neighbour of neighbourHistoryDaysUrls(siteId, date, displayMode, todayDateStrInTimeZone(siteTimezone))) {
+                for (const neighbour of neighbourHistoryDaysUrls(siteId, date, displayMode, todayDateStrInTimeZone(siteTimezone), minDate)) {
                     prefetchDays(neighbour);
                 }
             })
@@ -298,7 +316,7 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
         return () => {
             cancelled = true;
         };
-    }, [siteId, date, displayMode, siteTimezone]);
+    }, [siteId, date, displayMode, siteTimezone, minDate]);
 
     // The page's sync imported days near this one: re-read the chart. History
     // fetches on the client, so a server refresh alone would not update it.
@@ -329,7 +347,7 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
             updateUrl(next);
         },
         // A year still being typed reads as 0002, 0020, ...
-        (next) => next >= HISTORY_EARLIEST_DATE && next <= todayDateStrInTimeZone(siteTimezone),
+        (next) => next >= minDate && next <= todayDateStrInTimeZone(siteTimezone),
     );
 
     const changeDate = (days: number) => {
@@ -354,7 +372,7 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
                             <DateNavigatorButton
                                 onClick={() => changeDate(-1)}
                                 direction="prev"
-                                disabled={loading}
+                                disabled={loading || date <= minDate}
                             />
 
                             <DateNavigatorContent>
@@ -369,7 +387,7 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
                                     aria-describedby="history-date-hint"
                                     title="Click to pick a date, or type one and press Enter"
                                     className="absolute inset-0 w-full h-full cursor-pointer z-10 rounded bg-bg-base text-center text-sm text-foreground opacity-0 focus:opacity-100"
-                                    min={HISTORY_EARLIEST_DATE}
+                                    min={minDate}
                                     max={todayDateStrInTimeZone(siteTimezone)}
                                     {...dateField}
                                     onClick={(e) => {
@@ -435,7 +453,7 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
                             isDarkMode={isDarkMode}
                             siteTimezone={siteTimezone}
                             displayMode={displayMode}
-                            emptyMessage={emptyMessageForStatus(dayStatus)}
+                            emptyMessage={emptyMessageForDay(dayStatus, date, historyStart)}
                         />
                     )}
                 </CardContent>

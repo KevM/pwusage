@@ -55,7 +55,7 @@ import SitePage from './page';
 function readyResult(view: string) {
     return {
         status: 'ready',
-        site: { id: 's1', name: 'Home', timezone: 'UTC', timezone_display_mode: 'SITE', tariffs: [] },
+        site: { id: 's1', name: 'Home', timezone: 'UTC', timezone_display_mode: 'SITE', installed: new Date('2023-11-14T17:09:47Z'), tariffs: [] },
         installation: undefined,
         installations: view === 'settings' ? [] : null,
         billingDay: 1, prevDateStr: '2026-10-01', nextDateStr: '2026-12-01', isCurrentPeriod: true,
@@ -201,9 +201,10 @@ describe('site page tabs', () => {
     });
 
     it('history renders the lazily loaded chart and no Settings reads', async () => {
-        const { tabs, panelName } = await render('history');
+        const { tabs, panelName, panelProps } = await render('history');
         expect(tabs?.props.activeTab).toBe('history');
         expect(panelName).toBe('LazyHistoryTab');
+        expect(panelProps).toMatchObject({ earliestDate: '2023-11-14' });
         expect(memberEmailsMock).not.toHaveBeenCalled();
         expect(timelineMock).not.toHaveBeenCalled();
     });
