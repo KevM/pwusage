@@ -11,6 +11,14 @@ export function historyEarliestDate(installed: Date | null | undefined, timeZone
 
 export type HistoryDisplayMode = 'SITE' | 'BROWSER';
 
+/**
+ * The first date History lets you pick. In browser mode a browser behind the site's timezone sees the
+ * install day's first readings on the day before it, so that day is allowed too.
+ */
+export function historyPickerMinDate(earliestDate: string, displayMode: HistoryDisplayMode): string {
+    return displayMode === 'BROWSER' ? addDaysYmd(earliestDate, -1) : earliestDate;
+}
+
 function historyDaysRange(date: string, displayMode: HistoryDisplayMode): { from: string; to: string } {
     // A browser-local day can straddle two site-local days, so browser mode reads one either side.
     return displayMode === 'BROWSER' ? { from: addDaysYmd(date, -1), to: addDaysYmd(date, 1) } : { from: date, to: date };

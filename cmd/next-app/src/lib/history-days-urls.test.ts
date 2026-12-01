@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HISTORY_EARLIEST_DATE, historyDaysUrl, historyEarliestDate, neighbourHistoryDaysUrls } from './history-days-urls';
+import { HISTORY_EARLIEST_DATE, historyDaysUrl, historyEarliestDate, historyPickerMinDate, neighbourHistoryDaysUrls } from './history-days-urls';
 
 describe('historyDaysUrl', () => {
     it('reads the one site-local day in site mode', () => {
@@ -32,6 +32,16 @@ describe('neighbourHistoryDaysUrls', () => {
     it('never prefetches before the earliest date', () => {
         expect(neighbourHistoryDaysUrls('s1', '2015-01-01', 'SITE', today)).toEqual([historyDaysUrl('s1', '2015-01-02', 'SITE')]);
         expect(neighbourHistoryDaysUrls('s1', '2023-11-14', 'SITE', today, '2023-11-14')).toEqual([historyDaysUrl('s1', '2023-11-15', 'SITE')]);
+    });
+});
+
+describe('historyPickerMinDate', () => {
+    it('is the install day in site mode', () => {
+        expect(historyPickerMinDate('2023-11-14', 'SITE')).toBe('2023-11-14');
+    });
+
+    it('allows the day before in browser mode: a browser behind the site sees the first readings a day earlier', () => {
+        expect(historyPickerMinDate('2023-11-14', 'BROWSER')).toBe('2023-11-13');
     });
 });
 

@@ -10,7 +10,7 @@ import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import { todayDateStrInTimeZone } from '@/lib/format-utils';
 import { useDeferredCommit } from '@/lib/use-deferred-commit';
 import { HISTORY_CHANGED_EVENT, changedDaysTouchDate, type HistoryChangedDetail } from '@/lib/data-sync-client';
-import { historyDaysUrl, neighbourHistoryDaysUrls } from '@/lib/history-days-urls';
+import { historyDaysUrl, historyPickerMinDate, neighbourHistoryDaysUrls } from '@/lib/history-days-urls';
 import { energyToAveragePower } from '@/lib/energy-utils';
 import type { DayEnergyTotals, DayRecordJson } from '@/lib/day-records';
 
@@ -210,6 +210,7 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
     const initialDate = searchParams.get('date') || defaultDate || todayDateStrInTimeZone(siteTimezone);
 
     const [date, setDate] = useState<string>(initialDate);
+    const minDate = historyPickerMinDate(earliestDate, displayMode);
 
     // Sync state with URL using the render-phase pattern:
     // https://react.dev/reference/react/useState#storing-information-from-previous-renders
@@ -303,7 +304,7 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
                 setTotals(view.totals);
                 setLoadedKey(`${siteId}|${date}|${displayMode}`);
                 // Arrow navigation then reads finished neighbours from the browser cache.
-                for (const neighbour of neighbourHistoryDaysUrls(siteId, date, displayMode, todayDateStrInTimeZone(siteTimezone), earliestDate)) {
+                for (const neighbour of neighbourHistoryDaysUrls(siteId, date, displayMode, todayDateStrInTimeZone(siteTimezone), minDate)) {
                     prefetchDays(neighbour);
                 }
             })
@@ -315,7 +316,7 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
         return () => {
             cancelled = true;
         };
-    }, [siteId, date, displayMode, siteTimezone, earliestDate]);
+    }, [siteId, date, displayMode, siteTimezone, minDate]);
 
     // The page's sync imported days near this one: re-read the chart. History
     // fetches on the client, so a server refresh alone would not update it.
@@ -346,7 +347,7 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
             updateUrl(next);
         },
         // A year still being typed reads as 0002, 0020, ...
-        (next) => next >= earliestDate && next <= todayDateStrInTimeZone(siteTimezone),
+        (next) => next >= minDate && next <= todayDateStrInTimeZone(siteTimezone),
     );
 
     const changeDate = (days: number) => {
@@ -371,7 +372,7 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
                             <DateNavigatorButton
                                 onClick={() => changeDate(-1)}
                                 direction="prev"
-                                disabled={loading || date <= earliestDate}
+                                disabled={loading || date <= minDate}
                             />
 
                             <DateNavigatorContent>
@@ -386,7 +387,7 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
                                     aria-describedby="history-date-hint"
                                     title="Click to pick a date, or type one and press Enter"
                                     className="absolute inset-0 w-full h-full cursor-pointer z-10 rounded bg-bg-base text-center text-sm text-foreground opacity-0 focus:opacity-100"
-                                    min={earliestDate}
+                                    min={minDate}
                                     max={todayDateStrInTimeZone(siteTimezone)}
                                     {...dateField}
                                     onClick={(e) => {
