@@ -3,7 +3,7 @@ import { observePage } from '@/lib/observability';
 import { APP_TITLE, DEFAULT_DESCRIPTION, socialMetadata } from '@/lib/social-metadata';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
-import Image from 'next/image';
+import { getImageProps } from 'next/image';
 import { redirect } from 'next/navigation';
 import { getAuthorizedSites } from '@/lib/auth-checks';
 import { resolveReauthReason } from '@/lib/reauth';
@@ -31,6 +31,18 @@ export default observePage('/', async function Home() {
   if (!siteAuthToken) {
     // Only the login screen shows the announcement.
     const latestAnnouncement = await new AnnouncementRepo().getLatest();
+    const heroCommon = {
+      alt: 'Monitor Usage, Track Costs, Maximize Savings',
+      width: 930,
+      height: 375,
+      sizes: '(max-width: 896px) 100vw, 896px',
+    };
+    const {
+      props: { srcSet: darkHeroSrcSet },
+    } = getImageProps({ ...heroCommon, src: '/login-summary-dark-v2.png' });
+    const {
+      props: { srcSet: lightHeroSrcSet, alt: heroAlt, ...lightHeroRest },
+    } = getImageProps({ ...heroCommon, src: '/login-summary-v2.png' });
     return (
       <div className="bg-bg-muted/30">
         <PageShell
@@ -43,22 +55,17 @@ export default observePage('/', async function Home() {
               <h1 className="text-3xl font-bold tracking-tight text-primary sm:text-4xl">
                 Powerwall Usage
               </h1>
-              <Image
-                src="/login-summary-v2.png"
-                alt="Monitor Usage, Track Costs, Maximize Savings"
-                width={930}
-                height={375}
-                className="block w-full rounded-md border dark:hidden"
-                priority
-              />
-              <Image
-                src="/login-summary-dark-v2.png"
-                alt="Monitor Usage, Track Costs, Maximize Savings"
-                width={930}
-                height={375}
-                className="hidden w-full rounded-md border dark:block"
-                priority
-              />
+              <picture className="block w-full">
+                <source media="(prefers-color-scheme: dark)" srcSet={darkHeroSrcSet} />
+                <img
+                  {...lightHeroRest}
+                  srcSet={lightHeroSrcSet}
+                  alt={heroAlt}
+                  loading="eager"
+                  fetchPriority="high"
+                  className="block w-full h-auto rounded-md border"
+                />
+              </picture>
               <div className="flex flex-col items-center gap-3 sm:flex-row">
                 <a tabIndex={0} href="/login">
                   <Button renderAs="span" size="lg">

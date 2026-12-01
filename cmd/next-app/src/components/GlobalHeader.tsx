@@ -4,11 +4,9 @@ import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useParams, usePathname } from 'next/navigation';
-// SiteSwitcher import removed
 import { HeaderLiveStats } from './HeaderLiveStats';
 import { NewsNotificationIcon } from './NewsNotificationIcon';
 import { Button } from '@/components/ui/Button';
-import { useEscapeKey } from '@/lib/use-escape-key';
 
 interface GlobalHeaderProps {
     showStyleGuide?: boolean;
@@ -24,49 +22,30 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
 
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const menuRef = useRef<HTMLDivElement>(null);
-    const buttonRef = useRef<HTMLButtonElement>(null);
 
-    // Close menu when navigating (state synchronization during render to avoid cascading effect renders)
-    const [prevPathname, setPrevPathname] = useState(pathname);
-    if (pathname !== prevPathname) {
-        setPrevPathname(pathname);
+    const closeMenu = () => {
+        const menu = menuRef.current;
+        if (menu && typeof menu.hidePopover === 'function') {
+            try {
+                if (menu.matches(':popover-open')) menu.hidePopover();
+            } catch {
+                // Ignore if already closed or unsupported in test DOM.
+            }
+        }
         setIsMenuOpen(false);
-    }
+    };
 
-    useEscapeKey(isMenuOpen, () => {
-        setIsMenuOpen(false);
-        buttonRef.current?.focus();
-    });
-
-    // Close menu when clicking outside
+    // Close menu when navigating
     useEffect(() => {
-        if (!isMenuOpen) return;
-
-        const handleClickOutside = (event: MouseEvent) => {
-            if (
-                menuRef.current && !menuRef.current.contains(event.target as Node) &&
-                buttonRef.current && !buttonRef.current.contains(event.target as Node)
-            ) {
-                setIsMenuOpen(false);
+        const menu = menuRef.current;
+        if (menu && typeof menu.hidePopover === 'function') {
+            try {
+                if (menu.matches(':popover-open')) menu.hidePopover();
+            } catch {
+                // Ignore if already closed.
             }
-        };
-
-        const handleTouchOutside = (event: TouchEvent) => {
-            if (
-                menuRef.current && !menuRef.current.contains(event.target as Node) &&
-                buttonRef.current && !buttonRef.current.contains(event.target as Node)
-            ) {
-                setIsMenuOpen(false);
-            }
-        };
-
-        document.addEventListener('mousedown', handleClickOutside);
-        document.addEventListener('touchstart', handleTouchOutside);
-        return () => {
-            document.removeEventListener('mousedown', handleClickOutside);
-            document.removeEventListener('touchstart', handleTouchOutside);
-        };
-    }, [isMenuOpen]);
+        }
+    }, [pathname]);
 
     return (
         <header data-site-chrome className="w-full bg-white dark:bg-slate-900 p-4 md:px-8 shadow-sm relative">
@@ -109,12 +88,12 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
                         {/* Hamburger Menu Toggle Button (only when live chip is present) */}
                         <button
                             tabIndex={0}
-                            ref={buttonRef}
-                            onClick={() => setIsMenuOpen(!isMenuOpen)}
+                            type="button"
+                            popoverTarget="mobile-menu"
                             aria-expanded={isMenuOpen}
                             aria-controls="mobile-menu"
                             aria-label="Toggle navigation menu"
-                            className={`${showLiveStats ? 'inline-flex md:hidden' : 'hidden'} items-center justify-center rounded-full text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-800 h-10 w-10 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer active:scale-95`}
+                            className={`mobile-menu-trigger ${showLiveStats ? 'inline-flex md:hidden' : 'hidden'} items-center justify-center rounded-full text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-800 h-10 w-10 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer active:scale-95`}
                         >
                             {isMenuOpen ? (
                                 <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
@@ -174,22 +153,23 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
                     </nav>
                 </div>
 
-                {/* Animated Mobile Dropdown Menu (disclosed right under the hamburger button, visible below md) */}
+                {/* Mobile Dropdown Menu (native top-layer popover, visible below md) */}
                 <div
                     id="mobile-menu"
                     ref={menuRef}
-                    className={`absolute top-[calc(100%-4px)] right-4 z-50 bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 shadow-lg md:hidden p-1.5 rounded-2xl flex flex-col gap-1.5 items-center transition-all duration-200 ease-in-out ${
-                        isMenuOpen
-                            ? 'opacity-100 translate-y-2 visible scale-100'
-                            : 'opacity-0 translate-y-0 invisible pointer-events-none scale-95'
-                    }`}
+                    popover="auto"
+                    onToggle={(event) => {
+                        const toggleEvent = event.nativeEvent as ToggleEvent;
+                        setIsMenuOpen(toggleEvent.newState === 'open');
+                    }}
+                    className="mobile-menu-popover bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 shadow-lg p-1.5 rounded-2xl flex-col gap-1.5 items-center"
                 >
                     {showStyleGuide && (
                         <Link
                             tabIndex={0}
                             href="/styleguide"
                             title="Style Guide" aria-label="Style Guide"
-                            onClick={() => setIsMenuOpen(false)}
+                            onClick={closeMenu}
                         >
                             <Button appearance="glyph" renderAs="span" className="hover:text-indigo-600 dark:hover:text-indigo-400">
                                 <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
@@ -203,7 +183,7 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
                         tabIndex={0}
                         href="/profile"
                         title="User Profile" aria-label="User Profile"
-                        onClick={() => setIsMenuOpen(false)}
+                        onClick={closeMenu}
                     >
                         <Button appearance="glyph" renderAs="span" className="hover:text-blue-600 dark:hover:text-blue-400">
                             <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
@@ -212,9 +192,9 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
                         </Button>
                     </Link>
 
-                    <NewsNotificationIcon onClick={() => setIsMenuOpen(false)} />
+                    <NewsNotificationIcon onClick={closeMenu} />
 
-                    <form action="/logout" method="POST" onSubmit={() => setIsMenuOpen(false)}>
+                    <form action="/logout" method="POST" onSubmit={closeMenu}>
                         <Button
                             type="submit"
                             appearance="glyph"

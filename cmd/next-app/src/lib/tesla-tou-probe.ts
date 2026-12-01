@@ -41,7 +41,7 @@ export interface PrecisionProbe {
  * shows whether Tesla keeps five decimal places or rounds them away.
  */
 export function buildPrecisionProbe(tariff: TariffV2): PrecisionProbe | null {
-  const candidate = JSON.parse(JSON.stringify(tariff)) as TariffV2;
+  const candidate = structuredClone(tariff);
   for (const [group, charge] of Object.entries(candidate.energy_charges ?? {})) {
     // 'ALL' is Tesla's catch-all placeholder (usually 0); nothing is billed on it, so a
     // change there could be ignored and read as Tesla refusing precision.

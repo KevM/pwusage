@@ -7,7 +7,6 @@ import { DateNavigator, DateNavigatorButton, DateNavigatorContent, DateNavigator
 import { Button } from './ui/Button';
 import { Input, Label } from './ui/Form';
 import { useDeferredCommit } from '@/lib/use-deferred-commit';
-import { useEscapeKey } from '@/lib/use-escape-key';
 
 interface BillDateNavProps {
     siteId: string;
@@ -43,13 +42,31 @@ export function BillDateNav({
     const [startDate, setStartDate] = useState(customStart);
     const [endDate, setEndDate] = useState(customEnd);
     const id = useId();
-    const pickerTrigger = useRef<HTMLButtonElement>(null);
+    const pickerId = `${id}-picker`;
+    const anchorName = `--bill-date-${id.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+    const pickerRef = useRef<HTMLDialogElement>(null);
+    const startInputRef = useRef<HTMLInputElement>(null);
 
     const closePicker = () => {
+        const picker = pickerRef.current;
+        if (picker && typeof picker.hidePopover === 'function') {
+            try {
+                if (picker.matches(':popover-open')) picker.hidePopover();
+            } catch {
+                // Ignore if already closed or unsupported in test DOM.
+            }
+        }
         setShowCustomPicker(false);
-        pickerTrigger.current?.focus();
     };
-    useEscapeKey(showCustomPicker, closePicker);
+
+    const togglePicker = () => {
+        const picker = pickerRef.current;
+        if (picker && typeof picker.togglePopover === 'function') {
+            picker.togglePopover();
+        } else {
+            setShowCustomPicker((prev) => !prev);
+        }
+    };
 
     // Sync state with props if they change (e.g. navigation).
     // Uses the React-documented render-phase pattern instead of useEffect:
@@ -103,7 +120,7 @@ export function BillDateNav({
                 <DateNavigatorContent>
                     <DateNavigatorLabel
                         // In month view the select over this label is the control.
-                        onClick={isCustomRange || showCustomPicker ? () => setShowCustomPicker(!showCustomPicker) : undefined}
+                        onClick={isCustomRange || showCustomPicker ? togglePicker : undefined}
                         isCustom={isCustomRange}
                     >
                         {dateRangeLabel}
@@ -147,12 +164,14 @@ export function BillDateNav({
             {/* Action Buttons */}
             <div className='shrink-0 flex items-center'>
                 <Button
-                    onClick={() => setShowCustomPicker(!showCustomPicker)}
-                    ref={pickerTrigger}
+                    type="button"
+                    popoverTarget={pickerId}
                     aria-label="Custom Date Range"
                     aria-expanded={showCustomPicker}
+                    aria-controls={pickerId}
                     appearance="glyph"
                     size="md"
+                    style={{ anchorName } as React.CSSProperties}
                     className={isCustomRange ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30' : ''}
                     title="Custom Date Range"
                 >
@@ -164,67 +183,75 @@ export function BillDateNav({
                     </svg>
                 </Button>
 
-                {/* Custom Picker Popover */}
-                {showCustomPicker && (
-                    <div role="dialog" aria-labelledby={`${id}-title`} className="absolute top-full left-0 mt-2 p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-xl z-50 w-[300px]">
-                        <h4 id={`${id}-title`} className="font-semibold mb-3 text-sm text-slate-900 dark:text-slate-100">Select Date Range</h4>
-                        <div className="space-y-3">
-                            <div>
-                                <Label htmlFor={`${id}-start`} className="block text-xs text-slate-500 dark:text-gray-400 mb-1">Start Date</Label>
-                                <Input
-                                    id={`${id}-start`}
-                                    autoFocus
-                                    type="date"
-                                    value={startDate || ''}
-                                    onChange={(e) => setStartDate(e.target.value)}
-                                    className="w-full h-9 text-sm bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700"
-                                />
-                            </div>
-                            <div>
-                                <Label htmlFor={`${id}-end`} className="block text-xs text-slate-500 dark:text-gray-400 mb-1">End Date</Label>
-                                <Input
-                                    id={`${id}-end`}
-                                    type="date"
-                                    value={endDate || ''}
-                                    onChange={(e) => setEndDate(e.target.value)}
-                                    className="w-full h-9 text-sm bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700"
-                                />
-                            </div>
-                            <div className="flex gap-2 pt-2">
+                {/* Custom Picker Popover (native top-layer <dialog popover="auto">) */}
+                <dialog
+                    id={pickerId}
+                    ref={pickerRef}
+                    popover="auto"
+                    aria-labelledby={`${id}-title`}
+                    style={{ positionAnchor: anchorName } as React.CSSProperties}
+                    onToggle={(event) => {
+                        const isOpen = (event.nativeEvent as ToggleEvent).newState === 'open';
+                        setShowCustomPicker(isOpen);
+                        if (isOpen) startInputRef.current?.focus();
+                    }}
+                    className="bill-date-popover p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-xl w-[300px] text-left text-foreground"
+                >
+                    <h4 id={`${id}-title`} className="font-semibold mb-3 text-sm text-slate-900 dark:text-slate-100">Select Date Range</h4>
+                    <div className="space-y-3">
+                        <div>
+                            <Label htmlFor={`${id}-start`} className="block text-xs text-slate-500 dark:text-gray-400 mb-1">Start Date</Label>
+                            <Input
+                                ref={startInputRef}
+                                id={`${id}-start`}
+                                type="date"
+                                value={startDate || ''}
+                                onChange={(e) => setStartDate(e.target.value)}
+                                className="w-full h-9 text-sm bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700"
+                            />
+                        </div>
+                        <div>
+                            <Label htmlFor={`${id}-end`} className="block text-xs text-slate-500 dark:text-gray-400 mb-1">End Date</Label>
+                            <Input
+                                id={`${id}-end`}
+                                type="date"
+                                value={endDate || ''}
+                                onChange={(e) => setEndDate(e.target.value)}
+                                className="w-full h-9 text-sm bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700"
+                            />
+                        </div>
+                        <div className="flex gap-2 pt-2">
+                            <Button
+                                type="button"
+                                onClick={applyCustomRange}
+                                disabled={!startDate || !endDate}
+                                className="flex-1"
+                            >
+                                Apply
+                            </Button>
+                            {isCustomRange && (
                                 <Button
-                                    onClick={applyCustomRange}
-                                    disabled={!startDate || !endDate}
+                                    type="button"
+                                    onClick={clearCustomRange}
+                                    variant="secondary"
                                     className="flex-1"
                                 >
-                                    Apply
+                                    Reset
                                 </Button>
-                                {isCustomRange && (
-                                    <Button
-                                        onClick={clearCustomRange}
-                                        variant="secondary"
-                                        className="flex-1"
-                                    >
-                                        Reset
-                                    </Button>
-                                )}
-                                {!isCustomRange && (
-                                    <Button
-                                        onClick={closePicker}
-                                        variant="outline"
-                                        className="flex-1"
-                                    >
-                                        Cancel
-                                    </Button>
-                                )}
-                            </div>
+                            )}
+                            {!isCustomRange && (
+                                <Button
+                                    type="button"
+                                    onClick={closePicker}
+                                    variant="outline"
+                                    className="flex-1"
+                                >
+                                    Cancel
+                                </Button>
+                            )}
                         </div>
                     </div>
-                )}
-
-                {/* Overlay to close picker when clicking outside */}
-                {showCustomPicker && (
-                    <div aria-hidden="true" className="fixed inset-0 z-40 bg-transparent" onClick={() => setShowCustomPicker(false)} />
-                )}
+                </dialog>
 
                 <Link
                     tabIndex={0}

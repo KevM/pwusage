@@ -50,7 +50,7 @@ export function Dialog({ onClose, labelledBy, dismissible = true, className = 'm
                 if (dismissible) onClose();
                 else dialog.showModal();
             }}
-            className={`m-auto max-h-[90vh] w-[calc(100%-2rem)] overflow-y-auto rounded-xl border border-gray-200 bg-bg-base text-left text-foreground shadow-2xl backdrop:bg-black/50 dark:border-gray-700 dark:bg-gray-900 ${className}`}
+            className={`m-auto max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-xl border border-gray-200 bg-bg-base text-left text-foreground shadow-2xl backdrop:bg-black/50 dark:border-gray-700 dark:bg-gray-900 ${className}`}
         >
             {children}
         </dialog>
