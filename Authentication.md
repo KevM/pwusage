@@ -310,7 +310,7 @@ same check and answers 204 when the session and Tesla connection are good, 401 f
 The client provider (`cmd/next-app/src/components/auth/AuthRequiredProvider.tsx`,
 logic in `cmd/next-app/src/lib/auth-required-client.ts`) wraps `window.fetch` for the
 current page. When a `/api/site/*` or `/api/sites` request returns 401, 403 (with
-`Unauthorized`) or 409, it probes `/api/auth/status` once and swaps the page to
+`Unauthorized`), or 409 with code `TESLA_CONNECTION_REQUIRED` or error `needs_reauth`, it probes `/api/auth/status` once and swaps the page to
 `SignInRequired` only if that probe confirms a reason. A site API failure without
 an auth signal leaves the page and its error message in place.
 
