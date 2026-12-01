@@ -1,7 +1,9 @@
+import PWUsageCore
 import SwiftUI
 
 struct LivePowerFlowCards: View {
     let flow: DashboardPresentation.PowerFlow
+    var sparklines = PowerSparklines.empty
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -54,9 +56,20 @@ struct LivePowerFlowCards: View {
                           detail: card.detail, symbol: symbol, tint: tint,
                           showsDetail: card.role != .unknown,
                           isMuted: card.role == .idle || card.role == .unknown,
-                          numericValue: card.watts, spokenRole: role)
+                          numericValue: card.watts, spokenRole: role,
+                          sparkline: sparkline(for: card))
             .accessibilitySortPriority(flow.supplying.firstIndex(of: card).map { Double(99 - $0) }
                 ?? Double(49 - (flow.receiving.firstIndex(of: card) ?? 0)))
+    }
+
+    private func sparkline(for card: DashboardPresentation.PowerCard) -> [Double]? {
+        guard card.role != .unknown else { return nil }
+        switch card.id {
+        case .solar: return sparklines.solar?.values
+        case .home: return sparklines.home?.values
+        case .grid: return sparklines.grid?.values
+        case .battery: return sparklines.battery?.values
+        }
     }
 }
 

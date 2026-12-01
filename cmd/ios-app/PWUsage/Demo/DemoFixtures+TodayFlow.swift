@@ -36,11 +36,17 @@ extension DemoFixtures {
     static func todayFlowDay(asOf: Date) -> EnergyFlowDay {
         let dayStart = calendar.startOfDay(for: asOf)
         let slots = todayFlowSlots(asOf: asOf)
+        var soc = 32.0
+        let batterySoc: [Float?] = slots.map { slot in
+            // Integrate against a 13.5 kWh Powerwall so the demo charge curve matches the power flows.
+            soc = min(max(soc + (slot.batteryWh / 13_500) * 100, 15), 100)
+            return Float(soc)
+        }
         return EnergyFlowDay(
             day: localDateText(dayStart), dayStart: dayStart,
             solarWh: slots.map { Float($0.solarWh) }, loadWh: slots.map { Float($0.loadWh) },
             gridWh: slots.map { Float($0.gridWh) }, batteryWh: slots.map { Float($0.batteryWh) },
-            batterySoc: []
+            batterySoc: batterySoc
         )
     }
 

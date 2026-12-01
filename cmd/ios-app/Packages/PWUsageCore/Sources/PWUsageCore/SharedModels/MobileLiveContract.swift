@@ -59,6 +59,13 @@ public struct MobileLiveResponse: Codable, Equatable, Sendable {
         /// left alone, because negative grid and battery power are legitimate.
         public static func finiteOrZero(_ value: Double) -> Double { value.isFinite ? value : 0 }
 
+        public init(solarPower: Double, loadPower: Double, batteryPower: Double, gridPower: Double) {
+            self.solarPower = Self.finiteOrZero(solarPower)
+            self.loadPower = Self.finiteOrZero(loadPower)
+            self.batteryPower = Self.finiteOrZero(batteryPower)
+            self.gridPower = Self.finiteOrZero(gridPower)
+        }
+
         public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: LiveCodingKeys.self)
             solarPower = Self.finiteOrZero(try container.decode(Double.self, forKey: .solarPower))

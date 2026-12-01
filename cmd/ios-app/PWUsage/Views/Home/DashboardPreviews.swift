@@ -121,9 +121,11 @@ import PWUsageCore
     @MainActor
     private struct DashboardPreview: View {
         @StateObject private var coordinator: DashboardCoordinator
+        private let mode: DashboardPreviewMode
         private let site = MobileSite(id: "preview-home", name: "Cedar House", utility: "Demo utility")
 
         init(mode: DashboardPreviewMode) {
+            self.mode = mode
             let api = DashboardPreviewAPI(mode: mode)
             _coordinator = StateObject(
                 wrappedValue: DashboardCoordinator(siteID: "preview-home", api: api, timerInterval: nil))
@@ -136,6 +138,10 @@ import PWUsageCore
             .task {
                 coordinator.scenePhaseChanged(isActive: true)
                 await coordinator.refreshDue()
+                if mode == .normal {
+                    let midday = Calendar.current.date(bySettingHour: 13, minute: 30, second: 0, of: .now) ?? .now
+                    coordinator.todayFlowDay = DemoFixtures.todayFlowDay(asOf: midday)
+                }
             }
         }
     }
