@@ -9,10 +9,9 @@ export interface AuthRequiredSnapshot {
 interface FetchInstallation {
     readonly win: Window;
     readonly path: string;
-    readonly originalFetch: typeof window.fetch;
     readonly rawFetch: typeof window.fetch;
     readonly wrappedFetch: typeof window.fetch;
-    readonly statusChecks: Map<string, Promise<void>>;
+    statusCheck?: Promise<void>;
     active: boolean;
     uninstall: () => void;
 }
@@ -40,10 +39,6 @@ function clearSnapshot(path?: string): void {
 
 export function getAuthRequired(): ReauthReason | null {
     return requiredSnapshot?.reason ?? null;
-}
-
-export function getAuthRequiredPath(): string | null {
-    return requiredSnapshot?.path ?? null;
 }
 
 export function getAuthRequiredSnapshot(): AuthRequiredSnapshot | null {
@@ -96,9 +91,7 @@ export function installAuthFetchInterceptor(win: Window): () => void {
     const installation: FetchInstallation = {
         win,
         path,
-        originalFetch,
         rawFetch,
-        statusChecks: new Map(),
         active: true,
         wrappedFetch: async (input, init) => {
             const requestURL = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -120,7 +113,6 @@ export function installAuthFetchInterceptor(win: Window): () => void {
         uninstall: () => {
             if (!installation.active) return;
             installation.active = false;
-            installation.statusChecks.clear();
             if (win.fetch === installation.wrappedFetch) win.fetch = originalFetch;
             if (installed.get(win) === installation) installed.delete(win);
             activeInstallations.delete(installation);
@@ -136,25 +128,13 @@ export function installAuthFetchInterceptor(win: Window): () => void {
 export async function checkAuthAfterFailure(): Promise<void> {
     if (typeof window === 'undefined') return;
     const installation = installed.get(window);
-    if (installation?.active) {
-        await probeAuthStatus(installation);
-        return;
-    }
-    const path = window.location.pathname;
-    try {
-        const response = await window.fetch('/api/auth/status', { cache: 'no-store' });
-        const reason = await classifyAuthResponse('/api/auth/status', response);
-        if (window.location.pathname === path && reason) reportForPath(reason, path);
-    } catch {
-        // The explicit status check is best effort.
-    }
+    if (installation) await probeAuthStatus(installation);
 }
 
 async function probeAuthStatus(installation: FetchInstallation): Promise<void> {
-    const { statusChecks, path, win, rawFetch } = installation;
-    const inFlight = statusChecks.get(path);
-    if (inFlight) return inFlight;
-    const check = (async () => {
+    const { path, win, rawFetch } = installation;
+    if (!installation.active || win.location.pathname !== path || requiredSnapshot?.path === path) return;
+    installation.statusCheck ??= (async () => {
         try {
             const response = await rawFetch('/api/auth/status', { cache: 'no-store' });
             const reason = await classifyAuthResponse('/api/auth/status', response);
@@ -163,9 +143,8 @@ async function probeAuthStatus(installation: FetchInstallation): Promise<void> {
         } catch {
             // A status probe is best effort; the original request remains usable.
         }
-    })().finally(() => { statusChecks.delete(path); });
-    statusChecks.set(path, check);
-    return check;
+    })().finally(() => { installation.statusCheck = undefined; });
+    return installation.statusCheck;
 }
 
 export function __resetAuthRequiredForTests(): void {
