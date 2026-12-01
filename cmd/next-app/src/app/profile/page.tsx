@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { observePage } from '@/lib/observability';
+import { observePage, logSessionRejection } from '@/lib/observability';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import Image from 'next/image';
@@ -24,7 +24,10 @@ export const dynamic = 'force-dynamic';
 
 export default observePage('/profile', async function ProfilePage() {
     const reason = await resolveReauthReason();
-    if (reason) return <SignInRequired reason={reason} callbackPath="/profile" />;
+    if (reason) {
+        if (reason === 'signed-out') logSessionRejection('missing-cookie');
+        return <SignInRequired reason={reason} callbackPath="/profile" />;
+    }
 
     const defaultSiteId = await getDefaultSiteId();
     if (!defaultSiteId) {
