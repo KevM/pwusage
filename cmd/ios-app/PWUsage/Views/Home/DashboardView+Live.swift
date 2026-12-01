@@ -90,6 +90,8 @@ extension DashboardView {
                 Text(charge.map { "\(Int($0.rounded()))%" } ?? "--")
                     .font(.system(.largeTitle, design: .rounded, weight: .bold))
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .contentTransition(reduceMotion ? .identity : .numericText())
                     .accessibilityLabel(
                         charge.map { "Battery charge \(Int($0.rounded())) percent" }
@@ -113,7 +115,9 @@ extension DashboardView {
                             .transition(.opacity.combined(with: .scale(scale: 0.85)))
                     }
                 }
+                .fixedSize()
             }
+            .layoutPriority(1)
             if let chargeSparkline {
                 Spacer(minLength: 8)
                 BatteryChargeSparkline(values: chargeSparkline.values, isMuted: charge == nil)

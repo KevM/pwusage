@@ -15,7 +15,7 @@ struct BatteryChargeSparkline: View {
     var body: some View {
         if !dynamicTypeSize.isAccessibilitySize, values.count >= 2 {
             sparklineCanvas
-                .frame(maxWidth: 200, minHeight: 40, maxHeight: 44)
+                .frame(minWidth: 48, maxWidth: 180, minHeight: 40, maxHeight: 44)
                 .accessibilityHidden(true)
         }
     }

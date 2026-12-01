@@ -70,12 +70,18 @@ struct LivePowerFlowLayoutTests {
         let card = StatusCard {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .center, spacing: 12) {
-                    Text("72%")
-                        .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                        .monospacedDigit()
-                    Image(systemName: "battery.75percent")
-                        .font(.system(size: 44, weight: .bold))
-                        .foregroundStyle(Color.green)
+                    HStack(alignment: .center, spacing: 12) {
+                        Text("100%")
+                            .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                        Image(systemName: "battery.100percent")
+                            .font(.system(size: 44, weight: .bold))
+                            .foregroundStyle(Color.green)
+                            .fixedSize()
+                    }
+                    .layoutPriority(1)
                     Spacer(minLength: 8)
                     BatteryChargeSparkline(values: chargeSparkline.values)
                 }
