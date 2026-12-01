@@ -113,7 +113,9 @@ refresh), which keeps quota for users who use the app.
 - **Days to fetch**: ≈ 49.5k (44.2k before the oldest day + 5.4k holes) for the 53 sites with data.
 - **Tesla calls**: two per day (energy history + SOE, in parallel) ≈ 100k calls, plus a token refresh
   per site run when needed. Settled empty days are asked once.
-- **Supabase**: ≈ 2.25 KB per archived day (row + summaries + index) ≈ **110 MB per database**. The Dev
+- **Supabase**: ≈ 2.25 KB per archived day (row + summaries + index) ≈ **110 MB per database**. Since
+  [day-row-footprint](./2026-12-01-day-row-footprint-design.md) an archived day is ≈ 1.5 KB, so ≈ 74 MB per
+  database and ≈ 305 MB of the shared 500 MB.. The Dev
   copy carries full history, so the shared quota grows ≈ 220 MB: from ≈ 157 MB (Prod 83 + Dev 74) to
   ≈ 380 MB of 500. The `db-size` gate (220 MB per database) stops it before Prod alone crowds the quota;
   inline payloads (≈ 2.8 KB per day) are bounded by the backlog gate to ≈ 4 MB.

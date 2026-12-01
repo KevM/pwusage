@@ -631,7 +631,8 @@ back to its first real data. Several parts look removable but are not:
   accounts, and a refresh from Dev would spend a single-use grant Prod still holds (see "Cross-instance
   claim pattern"). The flag alone is not enough: a copied env or a restored token must still not fetch.
 - **It needs the archive on, and waits on the inline backlog and the database size.** A backfilled day is
-  ≈ 2.8 KB inline until the archive pass moves its payload to R2, then ≈ 2.25 KB with its summaries. The
+  ≈ 2.8 KB inline until the archive pass moves its payload to R2, then ≈ 1.5 KB with its summaries (≈ 2.25 KB
+  before the shared timelines below). The
   500 MB Supabase quota is shared by Prod and a Dev copy that carries the whole history, so every
   backfilled day costs twice. Don't drop the gates to "go faster"; raise the archive cadence instead.
 - **Backfilled days take the ordinary path** (heal → month object → year roll-up → year file). No
@@ -646,3 +647,23 @@ back to its first real data. Several parts look removable but are not:
   moves the cursor but writes nothing, so it can't fake an empty run. The boundary is recorded only
   when every day below it has a record, and unverified days send the walk back to its start (bounded
   revisits) before it finishes. Don't "simplify" this to cursor arithmetic (Codex P1 on #516).
+
+## Day rows: shared timelines, no projection once archived
+
+`EnergyDayArchive` rows point at their segment timeline in `DayAttribution` by `attribution_id`, and an
+archived row keeps no latest-sample projection (spec
+`docs/superpowers/specs/2026-12-01-day-row-footprint-design.md`). Together that took an archived day from
+≈ 2.25 KB to ≈ 1.5 KB before the history backfill.
+
+- **The id is a content hash, not a sequence.** It's the first 8 bytes of SHA-256 over the jsonb text, so the
+  same timeline has the same id in Prod, in every Dev copy and in a dev-history snapshot. A sequence would
+  need remapping on every copy or restore, and an id Dev wrote could later name a different Prod timeline.
+  `intern_day_attribution` raises on a collision instead of sharing the wrong timeline.
+- **Read a timeline only through `day_attribution_of(attribution, attribution_id)`** (`DAY_ATTRIBUTION_SQL`
+  in TypeScript). Older rows and legacy `v1-conversion:` timelines (one per day, so sharing saves nothing)
+  stay inline, and the digest functions hash whichever form a row has.
+- **The schema change only expands; the cron compacts.** The old code keeps running between the migration
+  and the deploy, so the migration rewrites no row. `compactDayRows` in the archive pass moves existing rows
+  over in bounded, resumable batches. Don't fold the backfill into a migration.
+- **Checksums stay hex text for now.** Converting them to `bytea` in place would break the old code's reads
+  and writes during that same window. Do it as its own expand-then-contract change.

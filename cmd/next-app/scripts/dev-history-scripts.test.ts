@@ -18,6 +18,7 @@ CREATE TABLE public."Site" (
     history_backfill_from timestamptz, history_migrated_at timestamptz);
 CREATE TABLE public."Tariff" (id serial PRIMARY KEY);
 CREATE TABLE public."TariffSchedule" (id serial PRIMARY KEY);
+CREATE TABLE public."DayAttribution" (id bigint PRIMARY KEY, attribution jsonb NOT NULL);
 CREATE TABLE public."EnergyDayArchive" (
     site_id text NOT NULL REFERENCES public."Site"(id) ON DELETE CASCADE,
     day_start timestamptz NOT NULL,
@@ -25,6 +26,7 @@ CREATE TABLE public."EnergyDayArchive" (
     payload bytea,
     attribution jsonb,
     status text,
+    attribution_id bigint REFERENCES public."DayAttribution"(id),
     PRIMARY KEY (site_id, day_start),
     UNIQUE (site_id, day_start, revision));
 CREATE TABLE public."EnergyDaySummary" (
@@ -44,6 +46,12 @@ SELECT site, timestamptz '2026-10-01T05:00:00Z' + day * interval '1 day', gen_ra
        decode(md5(site || day), 'hex'), jsonb_build_object('segments', jsonb_build_array(day), 'note', 'a "quoted", line\\n'),
        'complete'
 FROM (VALUES ('s1'), ('s2')) sites(site), generate_series(0, 4) day;
+-- Shared timelines: s1's first two days point at one, s2's first day at another.
+INSERT INTO public."DayAttribution" VALUES (101, '{"segments": [1], "shared": "s1"}'), (202, '{"segments": [2], "shared": "s2"}');
+UPDATE public."EnergyDayArchive" SET attribution = NULL, attribution_id = 101
+WHERE site_id = 's1' AND day_start < '2026-10-03T05:00:00Z';
+UPDATE public."EnergyDayArchive" SET attribution = NULL, attribution_id = 202
+WHERE site_id = 's2' AND day_start = '2026-10-01T05:00:00Z';
 INSERT INTO public."EnergyDaySummary"
 SELECT site_id, day_start, revision, 1, 1, 288 FROM public."EnergyDayArchive"
 UNION ALL
@@ -78,6 +86,7 @@ describe.skipIf(!safeSocket)('dev history reset and restore against isolated Pos
         archive: await rows(`SELECT a::text AS row FROM public."EnergyDayArchive" a ORDER BY a::text`),
         summary: await rows(`SELECT s::text AS row FROM public."EnergyDaySummary" s ORDER BY s::text`),
         sites: await rows(`SELECT s::text AS row FROM public."Site" s ORDER BY id`),
+        attribution: await rows(`SELECT d::text AS row FROM public."DayAttribution" d ORDER BY id`),
     });
     const siteRows = async (site: string) =>
         (await rows(`SELECT count(*)::int AS n FROM public."EnergyDayArchive" WHERE site_id = '${site}'`))[0].n;
@@ -179,6 +188,22 @@ describe.skipIf(!safeSocket)('dev history reset and restore against isolated Pos
             const result = await restore();
             expect(result.code, result.out).toBe(0);
             expect(await state()).toEqual(original);
+        });
+
+        it('puts back a shared timeline a fresh Dev copy no longer holds', async () => {
+            await target!.query(`DELETE FROM public."DayAttribution" WHERE id = 101`);
+            const result = await restore();
+            expect(result.code, result.out).toBe(0);
+            expect(await state()).toEqual(original);
+        });
+
+        it('refuses a shared timeline stored differently under the same id', async () => {
+            await target!.query(`UPDATE public."DayAttribution" SET attribution = '{"segments": [9]}' WHERE id = 101`);
+            const before = await state();
+            const result = await restore();
+            expect(result.code).not.toBe(0);
+            expect(result.out).toContain('differs from the one stored under its id');
+            expect(await state()).toEqual(before);
         });
 
         it('refuses to touch history imported since the reset unless told how', async () => {

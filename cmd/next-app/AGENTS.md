@@ -116,7 +116,8 @@ Tables use PascalCase quoted identifiers.
   with buy/sell rates.
 - `EnergyDayArchive` — one compact record per `(site_id, day_start)` (site-local midnight) and the
   only energy history: the day's 5-minute Tesla samples (`load_power, solar_power, grid_power,
-  battery_power, battery_soc`) as a compressed payload, a tariff segment timeline (`attribution`),
+  battery_power, battery_soc`) as a compressed payload, a tariff segment timeline (shared by content in
+  `DayAttribution`; read it with `day_attribution_of`),
   `status` (`open`/`complete`/`gapped`/`empty`) and `fetched_at`. Each fetch replaces the record;
   only a newer fetch wins. See
   [`docs/plans/2026-10-24-day-record-v2.md`](../../docs/plans/2026-10-24-day-record-v2.md).

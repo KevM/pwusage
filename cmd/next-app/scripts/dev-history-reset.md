@@ -23,7 +23,7 @@ The reset refuses when:
 - an import holds the site's lock;
 - the snapshot path already exists, or git would track it (keep snapshots outside the repository or in an ignored path).
 
-It holds the site row and write-locks the two day tables while it works, so imports and gap healing wait instead of racing it. It writes `archive.csv`, `summary.csv` and `manifest.json`, then reloads the files inside the transaction and proves they match the rows exactly before deleting anything.
+It holds the site row and write-locks the two day tables while it works, so imports and gap healing wait instead of racing it. It writes `archive.csv`, `summary.csv`, `attribution.csv` (the shared segment timelines the site's days point at) and `manifest.json`, then reloads the files inside the transaction and proves they match the rows exactly before deleting anything.
 
 The manifest records:
 - the Supabase project ref, database name and server version;

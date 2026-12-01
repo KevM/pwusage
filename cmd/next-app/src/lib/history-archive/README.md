@@ -74,8 +74,12 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   `User.tesla_history_retry_after`; no tokens wait a day; neither moves the cursor. `createBackfillStore` is the SQL;
   `defaultBackfillTesla` the importer wiring. Filled months go through this folder's ordinary archive path.
   Design: `docs/superpowers/specs/2026-12-01-history-to-install-backfill-design.md`.
+- `compact-day-rows.ts` — `compactDayRows`, one bounded statement (`FOR UPDATE SKIP LOCKED`) that moves
+  inline segment timelines into the shared `DayAttribution` table (legacy `v1-conversion:` ones stay inline)
+  and drops the latest-sample projection of archived days. Idempotent; the archive pass runs it once with
+  `COMPACT_ROW_LIMIT` (1,000). Design: `docs/superpowers/specs/2026-12-01-day-row-footprint-design.md`.
 - `run-archive-pass.ts` — `runArchivePass`, the one entry point for the cron and the manual script.
-  Order per pass: sweep tombstones, re-auth refetches, archive months (limit 20), year roll-ups
+  Order per pass: sweep tombstones, compact a batch of day rows, re-auth refetches, archive months (limit 20), year roll-ups
   (limit 5) when enabled, then year day files (limit 10). Stops at its time budget (a year roll-up needs
   25 s left, a year file 10 s); a failing candidate is logged and skipped.
 
@@ -102,6 +106,9 @@ Outside this folder:
   per-site outcomes).
 - `db-migrations/20261201080355_history_backfill.sql` — the `SiteHistoryBackfill` table and the backfill
   pg_cron schedule.
+- `db-migrations/20261201120542_day_row_footprint.sql` — `DayAttribution` (segment timelines shared by
+  content hash), `EnergyDayArchive.attribution_id`, `intern_day_attribution` / `day_attribution_of`, and
+  the dropped SOC index.
 - `scripts/archive-history.ts` — manual archive pass (`--site`, `--rollup`), ignores the enabled flag.
 - `scripts/measure-archive-latency.ts` — p50/p95 of a day, a month and a whole-object read for one key.
 - `scripts/copy-dev-archive-objects.ts` — Dev-copy step: copies referenced objects from the prod bucket

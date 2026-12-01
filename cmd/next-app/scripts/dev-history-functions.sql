@@ -21,6 +21,16 @@ CREATE FUNCTION pg_temp.summary_digest(site text) RETURNS text LANGUAGE sql AS $
     SELECT pg_temp.rows_digest(format('SELECT * FROM public."EnergyDaySummary" WHERE site_id = %L', site))
 $$;
 
+-- The shared timelines the site's days point at (DayAttribution rows are shared, so only those).
+CREATE FUNCTION pg_temp.attribution_digest(site text) RETURNS text LANGUAGE sql AS $$
+    SELECT pg_temp.rows_digest(format('SELECT d.* FROM public."DayAttribution" d WHERE d.id IN
+        (SELECT attribution_id FROM public."EnergyDayArchive" WHERE site_id = %L)', site))
+$$;
+
+CREATE FUNCTION pg_temp.reloaded_attribution_digest() RETURNS text LANGUAGE sql AS $$
+    SELECT pg_temp.rows_digest('SELECT * FROM reloaded_attribution')
+$$;
+
 CREATE FUNCTION pg_temp.reloaded_archive_digest() RETURNS text LANGUAGE sql AS $$
     SELECT pg_temp.rows_digest('SELECT * FROM reloaded_archive')
 $$;

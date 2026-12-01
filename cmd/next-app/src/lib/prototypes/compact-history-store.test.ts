@@ -20,6 +20,7 @@ import { newHistoryReadStats } from '../history-read-stats';
 import { packArchiveObject } from '../history-archive/archive-object';
 import type { Tariff } from '../db-types';
 import { ArchiveReadError } from '../history-archive/object-store';
+import { compactDayRows } from '../history-archive/compact-day-rows';
 
 const socket = process.env.COMPACT_HISTORY_TEST_SOCKET;
 const start = new Date('2026-01-01T06:00:00Z');
@@ -34,6 +35,7 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
     const database = `compact_history_test_${randomUUID().replaceAll('-','')}`;
     let store: CompactHistoryStore;
     let archiveR2Sql = '';
+    let footprintSql = '';
     beforeAll(async () => {
         if (!socket || !/^\/(?:private\/)?tmp\/compact-energy-pg-[A-Za-z0-9-]+$/.test(socket)
             || (statSync(socket).mode & 0o777) !== 0o700) throw new Error('Unsafe integration socket');
@@ -87,10 +89,14 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
         if (!archiveR2) throw new Error('Missing migration _history_archive_r2.sql');
         archiveR2Sql = readFileSync(new URL(archiveR2, migrationDir), 'utf8');
         for (let run = 0; run < 2; run++) await pool.query(archiveR2Sql);
+        const footprint = migrations.find(file => file.endsWith('_day_row_footprint.sql'));
+        if (!footprint) throw new Error('Missing migration _day_row_footprint.sql');
+        footprintSql = readFileSync(new URL(footprint, migrationDir), 'utf8');
+        for (let run = 0; run < 2; run++) await pool.query(footprintSql);
         store = new CompactHistoryStore(pool,15000,async client=>{await client.query('SELECT 1');});
     });
     beforeEach(async () => {
-        await pool.query('TRUNCATE "EnergyDayArchive" CASCADE');
+        await pool.query('TRUNCATE "EnergyDayArchive", "DayAttribution" CASCADE');
         await pool.query(`UPDATE "Site" SET timezone='America/Chicago' WHERE id='site'`);
         await pool.query(`UPDATE "User" SET auth_restored_at=NULL`);
     });
@@ -243,7 +249,7 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             const morning=new Date(+start+6*3600000+90000);
             const first=await store.writeDay('site',start,samplesAt(start,72),morning,morning);
             expect(first).toMatchObject({status:'written',dayStatus:'open',attributionComplete:true});
-            const row=(await pool.query('SELECT status,sample_count,expected_slots,attribution,fetched_at FROM "EnergyDayArchive"')).rows[0];
+            const row=(await pool.query('SELECT status,sample_count,expected_slots,public.day_attribution_of(attribution,attribution_id) AS attribution,fetched_at FROM "EnergyDayArchive"')).rows[0];
             expect(row).toEqual({status:'open',sample_count:72,expected_slots:288,fetched_at:morning,
                 attribution:{timelineRevision:'effective-tariff:1',segments:[{offset:0,tariffId:1,scheduleId:2}]}});
             expect(await reader.getRawEnergyData('site',start,morning)).toHaveLength(72);
@@ -353,7 +359,7 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             const dayEnd=addDaysInSiteTimezone(day,1,'America/Chicago');
             const samples=samplesAt(day,slots,3,'tou');
             expect(await store.writeDay('tou',day,samples,dayEnd,dayEnd)).toMatchObject({status:'written',dayStatus:'complete',attributionComplete:true});
-            const row=(await pool.query('SELECT expected_slots,attribution FROM "EnergyDayArchive" WHERE site_id=$1',['tou'])).rows[0];
+            const row=(await pool.query('SELECT expected_slots,public.day_attribution_of(attribution,attribution_id) AS attribution FROM "EnergyDayArchive" WHERE site_id=$1',['tou'])).rows[0];
             expect(row).toEqual({expected_slots:slots,attribution:{timelineRevision:'effective-tariff:3',segments}});
             const reader=new CompactHistoryReader(store,'America/Chicago');
             const rows=await reader.getRawEnergyData('tou',day,dayEnd);
@@ -367,7 +373,7 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             await pool.query(`INSERT INTO "Tariff" (id,site_id,name,updated,is_current) VALUES (9,'site','Old',now(),false) ON CONFLICT DO NOTHING`);
             try {
                 await store.writeDay('site',start,samplesAt(start,10),fetched,jobOptions.now);
-                expect((await pool.query('SELECT attribution FROM "EnergyDayArchive"')).rows[0].attribution.timelineRevision).toBe('effective-tariff:1');
+                expect((await pool.query('SELECT public.day_attribution_of(attribution,attribution_id) AS attribution FROM "EnergyDayArchive"')).rows[0].attribution.timelineRevision).toBe('effective-tariff:1');
             } finally {await pool.query('DELETE FROM "Tariff" WHERE id=9');}
         });
         it('never replaces stored SOC when the SOE request fails',async()=>{
@@ -455,7 +461,7 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
         const utcDay=(iso:string)=>new Date(`${iso}T00:00:00Z`);
         const samples=(from:Date,count:number)=>Array.from({length:count},(_,n)=>({site_id:'moved',timestamp:new Date(+from+n*300000),
             load_power:20+n%7,solar_power:n%5,grid_power:(n%9)-4.5,battery_power:(n%3)-1,battery_soc:n%4===0?40+n/10:null}));
-        const rows=async()=>(await pool.query(`SELECT day_start,day_end,sample_count,expected_slots,status,fetched_at,attribution,
+        const rows=async()=>(await pool.query(`SELECT day_start,day_end,sample_count,expected_slots,status,fetched_at,public.day_attribution_of(attribution,attribution_id) AS attribution,
             public.verify_compact_day_metadata(site_id,day_start,false) AS verified FROM "EnergyDayArchive" WHERE site_id='moved' AND status IS DISTINCT FROM 'empty' ORDER BY day_start`)).rows;
         const later=new Date('2026-12-01T00:00:00Z');
         beforeAll(async()=>{
@@ -494,6 +500,7 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
         await pool.query(readFileSync(new URL('../../../db-migrations/20261027180001_drop_legacy_day_record_state.sql',import.meta.url),'utf8'));
         // That older migration restores the pre-archive row check; later migrations replace it again.
         await pool.query(archiveR2Sql);
+        await pool.query(footprintSql);
         expect((await pool.query('SELECT * FROM "EnergyDayArchive"')).rows).toEqual(before);
         expect(await new CompactHistoryReader(store,'America/Chicago').getRawEnergyData('site',start,end)).toEqual(daySamples());
         expect((await store.readScalarSnapshot('site',start,end,{billing:true,coverage:true})).coverage[0].count).toBe(288);
@@ -904,6 +911,108 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             expect(row).toEqual({inline:true,archive_bucket:null,archive_object:null,archive_offset:null,archive_length:null});
             // It was the last reference to the object.
             expect(await tombstones()).toEqual([{bucket:'test-bucket',object_key:prefix}]);
+        });
+        describe('compact day rows',()=>{
+            const rowShape=async()=>(await pool.query(`SELECT day_start,attribution IS NOT NULL AS inline_timeline,attribution_id IS NOT NULL AS shared_timeline,
+                latest_metadata IS NOT NULL AS latest,latest_checksum IS NOT NULL AS latest_checksum FROM "EnergyDayArchive" ORDER BY day_start`)).rows;
+            const sharedTimelines=async()=>(await pool.query('SELECT count(*)::int AS n FROM "DayAttribution"')).rows[0].n;
+            /** Rows as the code before this change wrote them: the timeline inline. */
+            const inlineTimelines=()=>pool.query(`UPDATE "EnergyDayArchive" SET attribution=public.day_attribution_of(attribution,attribution_id),attribution_id=NULL
+                WHERE status IS DISTINCT FROM 'empty'`);
+            /** Every read a client can make of the three seeded days. */
+            const reads=async(s:CompactHistoryStore)=>{
+                const mid=new Date(+day(1)+3600000*5),reader=new CompactHistoryReader(s,tz);
+                return {raw:await reader.getRawEnergyData('site',day(0),day(3)),snap:await s.readSnapshot('site',day(0),day(3)),
+                    agg:await s.readAggregateSnapshot('site',mid,day(3)),aggWhole:await s.readAggregateSnapshot('site',day(0),day(3)),
+                    scalar:await s.readScalarSnapshot('site',day(0),day(3),{billing:true,coverage:true}),
+                    partial:await s.readScalarSnapshot('site',mid,day(3),{billing:true,coverage:true}),
+                    energy:await s.readEnergyDays('site',day(0),day(3),null,10),solar:await s.readSolarDays('site',day(0),day(3),null,10),
+                    versions:await s.getDayVersions('site',day(0),day(3),jobOptions.now),
+                    latestMid:await s.getLatestEnergyData('site',mid),latestNow:await s.getLatestEnergyData('site',jobOptions.now),
+                    socMid:await s.getLatestBatterySoc('site',day(1),mid),socNow:await s.getLatestBatterySoc('site',day(0),jobOptions.now),
+                    tsMid:await s.getLatestTimestamp('site',mid),tsNow:await s.getLatestTimestamp('site',jobOptions.now)};
+            };
+            it('moves timelines to shared rows and drops the latest projection of archived days, with every read unchanged',async()=>{
+                await seed();
+                await inlineTimelines();
+                const objects=new MemoryObjectStore('test-bucket');
+                await archive(objects,[day(0),day(1)]);
+                const archived=storeWith(objects);
+                const before=await reads(archived);
+                expect(await compactDayRows(pool,{limit:1000})).toBe(3);
+                expect(await rowShape()).toEqual([0,1,2].map(n=>({day_start:day(n),inline_timeline:false,shared_timeline:true,
+                    latest:n===2,latest_checksum:n===2})));
+                // Three days under one all-day schedule share one timeline.
+                expect(await sharedTimelines()).toBe(1);
+                expect(await reads(archived)).toEqual(before);
+                // Idempotent: nothing is left to compact.
+                expect(await compactDayRows(pool,{limit:1000})).toBe(0);
+            });
+            it('compacts in batches of at most the limit',async()=>{
+                await seed();
+                await inlineTimelines();
+                expect(await compactDayRows(pool,{limit:2})).toBe(2);
+                expect(await compactDayRows(pool,{limit:2})).toBe(1);
+                expect(await compactDayRows(pool,{limit:2})).toBe(0);
+            });
+            it('leaves a legacy per-day timeline inline, where sharing saves nothing',async()=>{
+                await seed();
+                await inlineTimelines();
+                await pool.query(`UPDATE "EnergyDayArchive" SET attribution=jsonb_set(attribution,'{timelineRevision}','"v1-conversion:0e3e4a39-1cd0-4450-bc48-d3cb702555d7"') WHERE day_start=$1`,[day(0)]);
+                expect(await compactDayRows(pool,{limit:1000})).toBe(2);
+                expect((await rowShape())[0]).toMatchObject({inline_timeline:true,shared_timeline:false});
+                expect(await compactDayRows(pool,{limit:1000})).toBe(0);
+            });
+            it('writes new days with a shared timeline and archives them without the latest projection',async()=>{
+                await seed();
+                expect(await rowShape()).toEqual([0,1,2].map(n=>({day_start:day(n),inline_timeline:false,shared_timeline:true,latest:true,latest_checksum:true})));
+                const objects=new MemoryObjectStore('test-bucket'),archived=storeWith(objects);
+                const before=await reads(archived);
+                const rows=await archived.readMonthForArchive('site',day(0),day(2));
+                const {body,entries}=packArchiveObject(rows.map(r=>({dayStart:r.dayStart,payload:r.payload,payloadChecksum:r.payloadChecksum})));
+                await objects.put(prefix,body);
+                expect(await archived.attachArchivePointers('site',entries.map((e,i)=>({dayStart:e.dayStart,revision:rows[i].revision,
+                    pointer:{bucket:objects.bucket,object:prefix,offset:e.offset,length:e.length}})))).toEqual({attached:2,skipped:0});
+                expect((await rowShape()).map(r=>r.latest)).toEqual([false,false,true]);
+                expect(await reads(archived)).toEqual(before);
+                expect(await compactDayRows(pool,{limit:1000})).toBe(0);
+            });
+            it('keeps the revision of an identical refetch of a compacted archived day',async()=>{
+                await seed();
+                const objects=new MemoryObjectStore('test-bucket');
+                await archive(objects,[day(0)]);
+                await compactDayRows(pool,{limit:1000});
+                const before=await pointerOf();
+                expect(await storeWith(objects).writeDay('site',day(0),slots(day(0),1),new Date(+t0+60000),jobOptions.now))
+                    .toMatchObject({status:'unchanged',revision:before[0].revision});
+                expect((await rowShape())[0]).toMatchObject({shared_timeline:true,latest:false});
+            });
+            it('re-attribution repoints a compacted archived day at its new shared timeline',async()=>{
+                // An earlier test splits the seeded schedule; start from the all-day one.
+                await pool.query('UPDATE "TariffSchedule" SET to_hour=24 WHERE id=2');
+                await seed();
+                const objects=new MemoryObjectStore('test-bucket');
+                await archive(objects,[day(0),day(1),day(2)]);
+                await compactDayRows(pool,{limit:1000});
+                const ids=async()=>(await pool.query('SELECT DISTINCT attribution_id::text AS id FROM "EnergyDayArchive"')).rows.map(r=>r.id);
+                const [old]=await ids();
+                const archived=storeWith(objects);
+                expect(await reattribute(archived,[await splitTariff()])).toEqual({status:'committed',rewrittenDays:3});
+                const now=await ids();
+                expect(now).toHaveLength(1);
+                expect(now[0]).not.toBe(old);
+                expect(await rowShape()).toEqual([0,1,2].map(n=>({day_start:day(n),inline_timeline:false,shared_timeline:true,latest:false,latest_checksum:false})));
+                const timeline=(await pool.query('SELECT attribution FROM "DayAttribution" WHERE id=$1::bigint',[now[0]])).rows[0].attribution;
+                expect(timeline.segments.map((s:{scheduleId:number})=>s.scheduleId)).toEqual([2,8]);
+                expect((await archived.readScalarSnapshot('site',day(0),day(3),{billing:true,coverage:true})).aggregates).toHaveLength(6);
+            });
+            it('refuses a shared id whose stored timeline differs, instead of sharing the wrong one',async()=>{
+                const timeline={timelineRevision:'effective-tariff:1',segments:[{offset:0,tariffId:1,scheduleId:2}]};
+                const id=(await pool.query('SELECT public.intern_day_attribution($1::jsonb)::text AS id',[JSON.stringify(timeline)])).rows[0].id;
+                expect((await pool.query('SELECT public.intern_day_attribution($1::jsonb)::text AS id',[JSON.stringify(timeline)])).rows[0].id).toBe(id);
+                await pool.query(`UPDATE "DayAttribution" SET attribution=jsonb_set(attribution,'{timelineRevision}','"other"') WHERE id=$1::bigint`,[id]);
+                await expect(pool.query('SELECT public.intern_day_attribution($1::jsonb)',[JSON.stringify(timeline)])).rejects.toThrow('Day attribution hash collision');
+            });
         });
         it('does not hold a pooled connection while reading from the object store',async()=>{
             await seed();

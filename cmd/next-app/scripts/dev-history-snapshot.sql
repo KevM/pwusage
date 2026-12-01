@@ -42,16 +42,25 @@ TO STDOUT WITH (FORMAT csv, HEADER true) \g archive.csv
 COPY (SELECT s.* FROM public."EnergyDaySummary" s WHERE s.site_id = :'site'
       ORDER BY s.day_start, s.tariff_id, s.tariff_schedule_id NULLS FIRST)
 TO STDOUT WITH (FORMAT csv, HEADER true) \g summary.csv
+-- Shared segment timelines the site's days point at. They stay in the database (other days may
+-- share them), but a later Dev copy from Prod may not hold the ones Dev wrote itself.
+COPY (SELECT d.* FROM public."DayAttribution" d
+      WHERE d.id IN (SELECT attribution_id FROM public."EnergyDayArchive" WHERE site_id = :'site')
+      ORDER BY d.id)
+TO STDOUT WITH (FORMAT csv, HEADER true) \g attribution.csv
 
 -- The files must reload to exactly the rows about to be deleted.
 CREATE TEMP TABLE reloaded_archive (LIKE public."EnergyDayArchive") ON COMMIT DROP;
 CREATE TEMP TABLE reloaded_summary (LIKE public."EnergyDaySummary") ON COMMIT DROP;
+CREATE TEMP TABLE reloaded_attribution (LIKE public."DayAttribution") ON COMMIT DROP;
 \copy reloaded_archive FROM 'archive.csv' WITH (FORMAT csv, HEADER MATCH)
 \copy reloaded_summary FROM 'summary.csv' WITH (FORMAT csv, HEADER MATCH)
+\copy reloaded_attribution FROM 'attribution.csv' WITH (FORMAT csv, HEADER MATCH)
 DO $$
 BEGIN
     IF pg_temp.archive_digest(current_setting('dev_history.site')) IS DISTINCT FROM pg_temp.reloaded_archive_digest()
-       OR pg_temp.summary_digest(current_setting('dev_history.site')) IS DISTINCT FROM pg_temp.reloaded_summary_digest() THEN
+       OR pg_temp.summary_digest(current_setting('dev_history.site')) IS DISTINCT FROM pg_temp.reloaded_summary_digest()
+       OR pg_temp.attribution_digest(current_setting('dev_history.site')) IS DISTINCT FROM pg_temp.reloaded_attribution_digest() THEN
         RAISE EXCEPTION 'Refusing: the saved files do not reload to the same rows; nothing was deleted';
     END IF;
 END
@@ -80,7 +89,10 @@ SELECT json_build_object(
         'digest', pg_temp.reloaded_archive_digest()) FROM reloaded_archive),
     'summary', json_build_object(
         'rows', (SELECT count(*) FROM reloaded_summary),
-        'digest', pg_temp.reloaded_summary_digest())
+        'digest', pg_temp.reloaded_summary_digest()),
+    'attribution', json_build_object(
+        'rows', (SELECT count(*) FROM reloaded_attribution),
+        'digest', pg_temp.reloaded_attribution_digest())
 ) \g manifest.json
 \pset tuples_only off
 \pset format aligned

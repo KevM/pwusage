@@ -61,10 +61,20 @@ export interface EnergyHistorySample { timestamp:Date; solarWh:number; loadWh:nu
 export interface EnergyHistoryDay { dayStart:Date; status:DayRecordStatus; fetchedAt:Date|null; expectedSlots:number; samples:EnergyHistorySample[] }
 /** A stored day's identity without its samples: `revision` and `payloadChecksum` change whenever the samples do. */
 export interface DayVersion { dayStart:Date; status:DayRecordStatus; fetchedAt:Date|null; expectedSlots:number; revision:string; payloadChecksum:string|null; settledEmpty:boolean }
-const detailColumns = 'site_id,day_start,day_end,revision,format_version,metadata_version,codec,axis,checksum,payload,expected_slots,attribution_complete,attribution,'+POINTER_COLUMNS_SQL;
+/**
+ * A row's segment timeline: inline on rows written before `DayAttribution`, otherwise shared by content
+ * through `attribution_id` (migration 20261201120542_day_row_footprint). Read it only through this.
+ */
+export const DAY_ATTRIBUTION_SQL=(alias='')=>`public.day_attribution_of(${alias}attribution,${alias}attribution_id)`;
+const detailColumns = `site_id,day_start,day_end,revision,format_version,metadata_version,codec,axis,checksum,payload,expected_slots,attribution_complete,${DAY_ATTRIBUTION_SQL()} AS attribution,`+POINTER_COLUMNS_SQL;
 const archiveOf=(a:ResolvedDetail):DayArchive=>({codec:a.codec,axis:a.axis,sha256:a.checksum,data:a.payload,expectedSlots:a.expected_slots});
-type LatestArchiveRecord=Pick<ArchiveRecord,'site_id'|'day_start'|'day_end'|'format_version'|'metadata_version'|'checksum'|'latest_metadata'|'latest_checksum'>;
-const latestColumns='site_id,day_start,day_end,format_version,metadata_version,checksum,latest_metadata,latest_checksum';
+type LatestArchiveRecord=Pick<ArchiveRecord,'site_id'|'day_start'|'day_end'|'format_version'|'metadata_version'|'checksum'|'latest_metadata'|'latest_checksum'|'archive_object'>;
+const latestColumns='site_id,day_start,day_end,format_version,metadata_version,checksum,latest_metadata,latest_checksum,archive_object';
+/**
+ * An archived day keeps no latest-sample projection (dropped when its payload moves to the object
+ * store, to save ~330 B a row); its latest sample comes from decoding the payload instead.
+ */
+const projectionDropped=(a:LatestArchiveRecord):boolean=>a.latest_metadata===null&&a.latest_checksum===null&&a.archive_object!==null;
 const projectedEnergy=(s:LatestSample):LatestEnergySnapshot=>({...s,timestamp:new Date(s.timestamp)});
 function verifyLatest(a:LatestArchiveRecord):LatestMetadata {
     if((a.format_version!==2||a.metadata_version!==3)||!a.latest_metadata||!a.latest_checksum)throw new Error('Latest metadata mismatch');
@@ -185,8 +195,8 @@ export class CompactHistoryStore implements HistorySnapshotStore {
                 AND ${HAS_SAMPLES_SQL()} ORDER BY day_start DESC LIMIT 1 OFFSET $3`,[siteId,asOf,index])).rows[0];
             let candidate:{projected:LatestEnergySnapshot}|{detail:DetailArchiveRecord}|null=null;
             if(a) {
-                const latest=verifyLatest(a);
-                if(latest.sample.timestamp<=+asOf)candidate={projected:projectedEnergy(latest.sample)};
+                const latest=projectionDropped(a)?null:verifyLatest(a);
+                if(latest&&latest.sample.timestamp<=+asOf)candidate={projected:projectedEnergy(latest.sample)};
                 else candidate={detail:(await client.query<DetailArchiveRecord>(`SELECT ${detailColumns} FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start=$2`,[siteId,a.day_start])).rows[0]};
             }
             await client.query('COMMIT');
@@ -196,38 +206,49 @@ export class CompactHistoryStore implements HistorySnapshotStore {
 
     async getLatestBatterySoc(siteId:string,since:Date,now=new Date()):Promise<LatestBatterySoc|null> {
         const read=await this.latestBatterySocRows(siteId,since,now);
-        if(!read.cutDetail)return read.result;
-        const [detail]=await this.withPayloads([read.cutDetail]);
-        const sample=this.decodeSamples(detail).findLast(s=>s.battery_soc!==null&&s.timestamp>=since&&s.timestamp<=now);
-        if(sample&&(!read.result||+sample.timestamp>+read.result.timestamp))return {timestamp:new Date(+sample.timestamp),value:sample.battery_soc!};
-        return read.result;
+        if(!read.details.length)return read.result;
+        let result=read.result;
+        for(const detail of await this.withPayloads(read.details)) {
+            const sample=this.decodeSamples(detail).findLast(s=>s.battery_soc!==null&&s.timestamp>=since&&s.timestamp<=now);
+            if(sample&&(!result||+sample.timestamp>+result.timestamp))result={timestamp:new Date(+sample.timestamp),value:sample.battery_soc!};
+        }
+        return result;
     }
-    private async latestBatterySocRows(siteId:string,since:Date,now:Date):Promise<{result:LatestBatterySoc|null;cutDetail:DetailArchiveRecord|undefined}> {
+    /**
+     * The newest projected SOC in the window, plus the days whose payload must be decoded after the
+     * commit: the day containing a historical cutoff (its projection may be later than `now`), and
+     * archived days, which keep no projection.
+     */
+    private async latestBatterySocRows(siteId:string,since:Date,now:Date):Promise<{result:LatestBatterySoc|null;details:DetailArchiveRecord[]}> {
         if(!siteId||!Number.isSafeInteger(+since)||!Number.isSafeInteger(+now)||+now-+since>366*86400000)throw new Error('Invalid SOC window or exceeds 366 days');
-        if(since>now)return {result:null,cutDetail:undefined};
+        if(since>now)return {result:null,details:[]};
         const client=await this.pool.connect();
         try {
             await beginTransaction(client,'ISOLATION LEVEL REPEATABLE READ READ ONLY');await client.query("SET LOCAL statement_timeout='15s'");
-            const guard=(await client.query<{verified:boolean;missing:boolean;cut:boolean}>(`SELECT COALESCE(bool_and(CASE WHEN format_version=2 AND metadata_version=3 AND latest_metadata IS NOT NULL THEN public.verify_compact_latest_metadata(site_id,day_start) ELSE false END),true) AS verified,
-                COALESCE(bool_or(latest_metadata IS NULL),false) AS missing,
+            const guard=(await client.query<{verified:boolean;missing:boolean;cut:boolean}>(`SELECT COALESCE(bool_and(CASE WHEN latest_metadata IS NULL THEN true
+                    WHEN format_version=2 AND metadata_version=3 THEN public.verify_compact_latest_metadata(site_id,day_start) ELSE false END),true) AS verified,
+                COALESCE(bool_or(latest_metadata IS NULL AND archive_object IS NULL),false) AS missing,
                 COALESCE(bool_or(day_end>$3 AND (latest_metadata->'soc'->>'timestamp')::bigint>$4),false) AS cut
                 FROM "EnergyDayArchive" WHERE site_id=$1 AND day_end>$2 AND day_start<=$3 AND ${HAS_SAMPLES_SQL()}`,[siteId,since,now,+now])).rows[0];
             if(!guard.verified)throw new Error('Latest metadata mismatch');
             if(guard.missing)throw new Error('Latest SOC metadata missing');
-            const archive=(await client.query<LatestArchiveRecord>(`SELECT ${latestColumns} FROM "EnergyDayArchive" WHERE site_id=$1 AND latest_metadata IS NOT NULL
+            // A projected SOC lies inside its own day, so the window's days bound the scan (primary key).
+            const archive=(await client.query<LatestArchiveRecord>(`SELECT ${latestColumns} FROM "EnergyDayArchive" WHERE site_id=$1 AND day_end>$4 AND day_start<=$5
+                AND latest_metadata IS NOT NULL
                 AND (latest_metadata->'soc'->>'timestamp')::bigint >= $2 AND (latest_metadata->'soc'->>'timestamp')::bigint <= $3
-                ORDER BY (latest_metadata->'soc'->>'timestamp')::bigint DESC LIMIT 1`,[siteId,+since,+now])).rows[0];
+                ORDER BY (latest_metadata->'soc'->>'timestamp')::bigint DESC LIMIT 1`,[siteId,+since,+now,since,now])).rows[0];
             let result:LatestBatterySoc|null=null;
-            const consider=(timestamp:number,value:number)=>{if(!result||timestamp>+result.timestamp)result={timestamp:new Date(timestamp),value};};
             if(archive) {
                 const charge=verifyLatest(archive).soc;
-                if(charge)consider(charge.timestamp,charge.value);
+                if(charge)result={timestamp:new Date(charge.timestamp),value:charge.value};
             }
             // Only the day containing the cutoff can project a SOC after it while holding earlier SOC
-            // samples (a historical cutoff); its payload is read just then.
-            const cutDetail=guard.cut?(await client.query<DetailArchiveRecord>(`SELECT ${detailColumns} FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start<=$2 AND day_end>$2 AND ${HAS_SAMPLES_SQL()}`,[siteId,now])).rows[0]:undefined;
+            // samples (a historical cutoff); archived days have no projection. Their payloads are read just then.
+            const details=(await client.query<DetailArchiveRecord>(`SELECT ${detailColumns} FROM "EnergyDayArchive" WHERE site_id=$1 AND day_end>$2 AND day_start<=$3
+                AND ${HAS_SAMPLES_SQL()} AND ((latest_metadata IS NULL AND archive_object IS NOT NULL)${guard.cut?' OR (day_start<=$3 AND day_end>$3)':''})
+                ORDER BY day_start`,[siteId,since,now])).rows;
             await client.query('COMMIT');
-            return {result,cutDetail};
+            return {result,details};
         }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
     }
 
@@ -303,7 +324,7 @@ export class CompactHistoryStore implements HistorySnapshotStore {
             const site=await client.query<{timezone:string}>('SELECT timezone FROM "Site" WHERE id=$1',[siteId]);
             // Deliberately omit payload: complete modern days require only scalar metadata.
             const full=await client.query<Omit<ArchiveRecord,'payload'>>(`SELECT site_id,day_start,day_end,revision,format_version,codec,axis,checksum,
-                expected_slots,sample_count,attribution_complete,first_timestamp,last_timestamp,max_interior_gap_ms,metadata_checksum,metadata_version,attribution
+                expected_slots,sample_count,attribution_complete,first_timestamp,last_timestamp,max_interior_gap_ms,metadata_checksum,metadata_version,${DAY_ATTRIBUTION_SQL()} AS attribution
                 FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start >= $2 AND day_end <= $3 AND metadata_checksum IS NOT NULL ORDER BY day_start`,[siteId,start,end]);
             const partial=await client.query<DetailArchiveRecord>(`SELECT ${detailColumns} FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start<$3 AND day_end>$2
                 AND NOT (day_start >= $2 AND day_end <= $3 AND metadata_checksum IS NOT NULL) AND ${HAS_SAMPLES_SQL()} ORDER BY day_start`,[siteId,start,end]);
@@ -341,7 +362,7 @@ export class CompactHistoryStore implements HistorySnapshotStore {
                         AND a.day_start >= $2 AND a.day_start < $4 AND ${HAS_SAMPLES_SQL('a.')}
                         AND (a.day_start = $2 AND a.day_end = $3 AND ${MODERN_METADATA_SQL('a.')}
                             AND a.axis='grid' AND a.last_timestamp < $4 AND a.attribution_complete
-                            AND a.attribution->'segments' = $5::jsonb) IS NOT TRUE
+                            AND ${DAY_ATTRIBUTION_SQL('a.')}->'segments' = $5::jsonb) IS NOT TRUE
                 ) AS compatible`, [siteId, currentDay.start, end, currentDay.cutoff, JSON.stringify(currentDay.segments)]);
                 if (!guard.rows[0]?.compatible) {
                     await client.query('COMMIT');
@@ -571,7 +592,8 @@ export class CompactHistoryStore implements HistorySnapshotStore {
     }
 
     /**
-     * Points days at their packed object and drops the inline payload. A day whose revision changed
+     * Points days at their packed object and drops the inline payload and the latest-sample projection
+     * (an archived day is settled; the latest readers decode its payload if they ever reach it). A day whose revision changed
      * since it was packed is skipped and keeps its payload. Throws ArchiveBusyError when the site's writer lock is held.
      */
     async attachArchivePointers(siteId: string, entries: Array<{ dayStart: Date; revision: string; pointer: ArchivePointer }>): Promise<{ attached: number; skipped: number }> {
@@ -590,7 +612,8 @@ export class CompactHistoryStore implements HistorySnapshotStore {
             let attached = 0;
             for (const e of entries) {
                 const result = await client.query(
-                    `UPDATE "EnergyDayArchive" SET payload=NULL,archive_bucket=$4,archive_object=$5,archive_offset=$6,archive_length=$7
+                    `UPDATE "EnergyDayArchive" SET payload=NULL,archive_bucket=$4,archive_object=$5,archive_offset=$6,archive_length=$7,
+                        latest_metadata=NULL,latest_checksum=NULL
                      WHERE site_id=$1 AND day_start=$2 AND revision=$3 AND ${HAS_SAMPLES_SQL()} AND payload_checksum IS NOT NULL`,
                     [siteId, e.dayStart, e.revision, e.pointer.bucket, e.pointer.object, e.pointer.offset, e.pointer.length]);
                 attached += result.rowCount ?? 0;
@@ -743,12 +766,14 @@ export class CompactHistoryStore implements HistorySnapshotStore {
             const result = await client.query(`
                 UPDATE "EnergyDayArchive" SET fetched_at=$3,status=$4
                 WHERE site_id=$1 AND day_start=$2 AND format_version=2 AND metadata_version=3
-                    AND checksum=$5 AND metadata_checksum=$6 AND latest_checksum=$7
+                    AND checksum=$5 AND metadata_checksum=$6
+                    -- An archived day keeps no latest projection; its payload checksum still pins the samples.
+                    AND (latest_checksum=$7 OR latest_metadata IS NULL AND latest_checksum IS NULL AND archive_object IS NOT NULL)
                     AND payload_checksum=$8
                     AND (payload IS NULL AND archive_object IS NOT NULL OR encode(sha256(payload),'hex')=$8)
-                    AND attribution=$9::jsonb
+                    AND ${DAY_ATTRIBUTION_SQL()}=$9::jsonb
                     AND public.verify_compact_day_metadata(site_id,day_start,false)
-                    AND public.verify_compact_latest_metadata(site_id,day_start)
+                    AND CASE WHEN latest_metadata IS NULL THEN true ELSE public.verify_compact_latest_metadata(site_id,day_start) END
             `, [siteId,start,record.fetchedAt,record.status,archive.sha256,metadata.checksum,
                 latest.checksum,payloadChecksum,JSON.stringify(record.attribution)]);
             return result.rowCount === 1;
@@ -765,8 +790,9 @@ export class CompactHistoryStore implements HistorySnapshotStore {
         const {archive,summaries,attributionComplete,metadata,payloadChecksum,latest,record}=day;
         const revision = randomUUID();
         await client.query('DELETE FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start=$2',[siteId,start]);
-        await client.query(`INSERT INTO "EnergyDayArchive" (site_id,day_start,day_end,revision,format_version,codec,axis,checksum,payload,sample_count,expected_slots,attribution_complete,first_timestamp,last_timestamp,max_interior_gap_ms,metadata_checksum,metadata_version,latest_metadata,latest_checksum,payload_checksum,attribution,status,fetched_at,archive_bucket,archive_object,archive_offset,archive_length)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)`,[siteId,start,end,revision,2,archive.codec,archive.axis,archive.sha256,pointer?null:archive.data,sampleCount,archive.expectedSlots,attributionComplete,metadata.first,metadata.last,metadata.maxInteriorGapMs,metadata.checksum,3,JSON.stringify(latest.data),latest.checksum,payloadChecksum,
+        // The timeline is shared by content (DayAttribution); an archived day keeps no latest projection.
+        await client.query(`INSERT INTO "EnergyDayArchive" (site_id,day_start,day_end,revision,format_version,codec,axis,checksum,payload,sample_count,expected_slots,attribution_complete,first_timestamp,last_timestamp,max_interior_gap_ms,metadata_checksum,metadata_version,latest_metadata,latest_checksum,payload_checksum,attribution_id,status,fetched_at,archive_bucket,archive_object,archive_offset,archive_length)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,public.intern_day_attribution($21::jsonb),$22,$23,$24,$25,$26,$27)`,[siteId,start,end,revision,2,archive.codec,archive.axis,archive.sha256,pointer?null:archive.data,sampleCount,archive.expectedSlots,attributionComplete,metadata.first,metadata.last,metadata.maxInteriorGapMs,metadata.checksum,3,pointer?null:JSON.stringify(latest.data),pointer?null:latest.checksum,payloadChecksum,
             JSON.stringify(record.attribution),record.status,record.fetchedAt,
             pointer?.bucket??null,pointer?.object??null,pointer?.offset??null,pointer?.length??null]);
         // One statement for all of the day's summary rows.
