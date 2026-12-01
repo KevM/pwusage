@@ -6,6 +6,9 @@ import { logEvent } from './observability';
 export type PWUsageCoreJsonExport =
     | 'bill_outlook_evaluate'
     | 'savings_evaluate'
+    | 'savings_cycles'
+    | 'savings_price_run'
+    | 'savings_finish'
     | 'solar_health_evaluate'
     | 'solar_health_evaluate_year'
     | 'solar_health_finish'
@@ -28,6 +31,9 @@ export type PWUsageCoreExports = WebAssembly.Exports & {
     solar_health_evaluate_year: (input: number, inputBytes: number, outPtr: number, outBytes: number) => number;
     solar_health_finish: (input: number, inputBytes: number, outPtr: number, outBytes: number) => number;
     savings_evaluate: (input: number, inputBytes: number, outPtr: number, outBytes: number) => number;
+    savings_cycles: (input: number, inputBytes: number, outPtr: number, outBytes: number) => number;
+    savings_price_run: (input: number, inputBytes: number, outPtr: number, outBytes: number) => number;
+    savings_finish: (input: number, inputBytes: number, outPtr: number, outBytes: number) => number;
     bill_outlook_evaluate: (input: number, inputBytes: number, outPtr: number, outBytes: number) => number;
     solar_layout_detect: (input: number, inputBytes: number, outPtr: number, outBytes: number) => number;
     solar_layout_readiness: (input: number, inputBytes: number, outPtr: number, outBytes: number) => number;

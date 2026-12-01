@@ -38,9 +38,11 @@ Spec: [docs/superpowers/specs/2026-12-01-history-to-install-backfill-design.md](
   the Dev copy to recent years.
 - [ ] **Measure per-day fetch time:** the spec's 25–30 day estimate assumes 2–3 s per Tesla day. Compare
   `daysFilled` and `durationMs` per run and retune `SITE_MAX_TESLA_DAYS` / the 10-minute schedule.
-- [ ] **Solar analysis budget with full history:** sites going from one year to five or more add Savings and
-  Solar Health compute (see "Solar analysis compute budget" below); check `solar-analysis.refresh` timings as
-  sites finish.
+- [ ] **Solar analysis budget with full history:** Savings is now cached per billing cycle and the refresh is
+  time-budgeted (`perf/solar-analysis-years`). As sites finish the backfill, check `solar-analysis.refresh`
+  and `.checkpoint`: `durationMs` should stay under ~30 s, `savingsCyclesComputed` should be 1–2 on a normal
+  day, and `yearFileLoads`/`yearReaderLoads` should show settled years coming from year files. While a
+  backfill is still moving the first day back, expect Savings to re-price from there each time.
 
 ## Day row footprint follow-ups (2026-12-01, branch `perf/day-row-footprint`)
 
@@ -229,7 +231,10 @@ Results: 7,008 day records from 50 sites archived; `EnergyDayArchive` went from 
 - [ ] **Time a full-year read:** only one-day reads were timed in Prod (and up to three months on Dev, through the store rather than a route). The spec's bar is a cold year no more than about 300 ms slower than before.
 - [ ] **Check the first full-history Dev copy (`chore/dev-copy-full-history`):** in that PR's `verify-db`, confirm "Copy Archive Objects to Dev Bucket" copies ~210 objects and passes, "Report Dev DB Size" shows about 60 MB, and a multi-year Harrison read works on beta. The 45-day copy already ran it once (Dev's archived rows point at `pwusage-history-dev`).
 - [ ] **Confirm the uncached history read in Prod (`perf/archive-month-cache`):** the settled-month data cache is gone and reads go straight to Postgres and R2. After deploy, compare `solar-analysis.refresh` `daysReadMs` for Harrison (~3.3 s sequential before #505; estimated ~0.5 s now) and check `readDbMs`/`readR2Ms`/`readR2Requests`/`readR2Bytes`/`readDecodeMs`, plus `request.completed` for `/api/site/[id]/days` (and the share of `status: 304` / `notModified` revalidations since `perf/days-client-cache`). Expect a few GETs per multi-year read once years are rolled up. If `readR2Ms` dominates, cache compressed payloads (not decoded JSON); see `DesignDecisions.md`, "Day-record archive in R2".
-- [ ] **Solar analysis compute budget:** for Harrison, `healthMs` (~20 s for the one recomputed year) and `savingsMs` (~10 s) are ~80% of a ~37 s refresh against the 60 s cap; the history read was ~3.3 s. Savings needs every day's flow slots (`makeSavingsWasmInput`), so the read cannot be narrowed to recomputed years until Savings is checkpointed per settled year (or month) the way Solar Health is.
+- [ ] **Solar Health current year (~20 s on Vercel):** Savings is now per-cycle cached and reads only the years it
+  prices (`perf/solar-analysis-years`), so Solar Health's current year, recomputed whenever today's data
+  changes, is the floor of a refresh (`healthMs`, `healthFinishMs`). Splitting the current year by month or
+  skipping it while only today changed would be the next step if refreshes creep toward the budget.
 
 ## DB egress: remaining reduction candidates
 

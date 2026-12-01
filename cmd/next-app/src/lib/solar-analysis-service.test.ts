@@ -2,27 +2,31 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
     query: vi.fn(), timeline: vi.fn(), layout: vi.fn(), readDays: vi.fn(),
-    claim: vi.fn(), finish: vi.fn(), savings: vi.fn(),
+    claim: vi.fn(), finish: vi.fn(), savings: vi.fn(), savingsCycles: vi.fn(),
     healthYear: vi.fn(), healthFinish: vi.fn(), weather: vi.fn(),
 }));
 vi.mock('./db', () => ({ pool: { query: mocks.query } }));
 vi.mock('./tariff-timeline-repo', () => ({ TariffTimelineRepo: class { getTimeline = mocks.timeline; } }));
 vi.mock('./solar-layout-repo', () => ({ SolarLayoutRepo: class { getBySiteId = mocks.layout; } }));
 vi.mock('./history-day-reads', () => ({ readEnergyHistoryDays: mocks.readDays }));
-vi.mock('./solar-analysis-repo', () => ({ claimSolarAnalysis: mocks.claim, finishSolarAnalysis: mocks.finish }));
-vi.mock('./savings-wasm', () => ({ makeSavingsWasmInput: vi.fn(), evaluateSavingsWasm: mocks.savings }));
+vi.mock('./history-archive/config', () => ({ objectStoreFromEnv: () => null }));
+vi.mock('./solar-analysis-repo', () => ({
+    claimSolarAnalysis: mocks.claim, finishSolarAnalysis: mocks.finish, readSolarAnalysisSavingsCycles: mocks.savingsCycles,
+}));
+vi.mock('./solar-analysis-savings', () => ({ evaluateSavingsIncremental: mocks.savings }));
 vi.mock('./solar-analysis-weather', () => ({
     weatherLocation: vi.fn(() => '30.00|-97.00|America/Chicago'),
     refreshSolarAnalysisWeather: mocks.weather,
 }));
 vi.mock('./solar-health-wasm', () => ({
-    makeSolarHealthYearWasmInput: vi.fn((year: number) => ({ year })),
+    makeSolarHealthYearWasmInputFromFlows: vi.fn((year: number) => ({ year })),
     evaluateSolarHealthYearWasm: mocks.healthYear,
     makeSolarHealthFinishWasmInput: vi.fn((years: unknown[]) => ({ years })),
     finishSolarHealthWasm: mocks.healthFinish,
 }));
 
 import { IoDeadlineError, ioSignal, withIoDeadline } from './io-deadline';
+import { PWUsageCoreWasmError } from './pwusage-core-wasm';
 import { refreshNextSolarAnalysis } from './solar-analysis-service';
 
 const now = new Date('2026-11-29T22:10:00Z');
@@ -37,14 +41,30 @@ const layout = {
 };
 const claim = { site_id: 'site-1', lease_until: now, revision: null, result: null, weather: null, health_years: null };
 
+/** Month digests for the analysed months; the history row for everything else. */
+let digestRows: { month: string; digest: string }[] = [{ month: '2026-11', digest: 'm-2026-11' }];
+function answer(row: typeof history) {
+    return async (sql: string) => ({ rows: sql.includes("to_char(") ? digestRows : [row] });
+}
+/** A Savings evaluation that reads its days through the refresh's loader. */
+const savingsReading = () => async (params: { loadDays: (from: Date, to: Date) => Promise<unknown> }) => {
+    await params.loadDays(dayStart, now);
+    return savingsDone();
+};
+const savingsDone = (savings: unknown = { lifetime: { daysWithData: 1 } }) => ({
+    complete: true, savings, cache: { version: 1, cycles: {} }, computed: 1, cached: 0, total: 1, finishMs: 1,
+});
+
 beforeEach(() => {
     vi.resetAllMocks();
-    mocks.query.mockResolvedValue({ rows: [history] });
+    digestRows = [{ month: '2026-11', digest: 'm-2026-11' }];
+    mocks.query.mockImplementation(answer(history));
     mocks.layout.mockResolvedValue(null);
     mocks.timeline.mockResolvedValue(timeline);
     mocks.claim.mockResolvedValue(claim);
     mocks.readDays.mockResolvedValue([{ dayStart, status: 'open', fetchedAt: now, expectedSlots: 288, samples: [{}] }]);
-    mocks.savings.mockResolvedValue({ lifetime: { daysWithData: 1 } });
+    mocks.savings.mockResolvedValue(savingsDone());
+    mocks.savingsCycles.mockResolvedValue(null);
     mocks.weather.mockResolvedValue({
         weather: { location: '30.00|-97.00|America/Chicago', from: '2025-01-01', through: '2026-11-22', rainDays: [], snowDays: [] },
         requests: 0,
@@ -56,11 +76,18 @@ beforeEach(() => {
 });
 
 it('discards a computation when a history backfill changes the revision during refresh', async () => {
-    mocks.query.mockResolvedValueOnce({ rows: [history] })
-        .mockResolvedValueOnce({ rows: [{ ...history, revision: 'history-2' }] });
+    let inputs = 0;
+    mocks.query.mockImplementation(async (sql: string) => {
+        if (sql.includes('to_char(')) return { rows: digestRows };
+        return { rows: [++inputs === 1 ? history : { ...history, revision: 'history-2' }] };
+    });
     await refreshNextSolarAnalysis(now);
     expect(mocks.savings).toHaveBeenCalledOnce();
-    expect(mocks.finish).toHaveBeenCalledExactlyOnceWith(claim, 60);
+    // The snapshot is dropped; the caches, keyed by what was read, are kept.
+    expect(mocks.finish).toHaveBeenCalledExactlyOnceWith(claim, 60, expect.objectContaining({
+        savingsCycles: { version: 1, cycles: {} },
+    }));
+    expect(mocks.finish.mock.calls[0][2]).not.toHaveProperty('result');
 });
 
 it('checks an unchanged snapshot without reading history again', async () => {
@@ -90,6 +117,10 @@ it('reuses cached years and checkpoints when the per-run year budget is exceeded
     const day2025 = new Date('2025-06-01T05:00:00Z');
     const day2026 = new Date('2026-06-01T05:00:00Z');
     mocks.layout.mockResolvedValue(layout);
+    mocks.query.mockImplementation(answer({ ...history, first: day2024, days: 3 }));
+    digestRows = [
+        { month: '2024-06', digest: 'a' }, { month: '2025-06', digest: 'b' }, { month: '2026-06', digest: 'c' },
+    ];
     mocks.readDays.mockResolvedValue([
         { dayStart: day2024, status: 'complete', fetchedAt: day2024, expectedSlots: 288, samples: [{}] },
         { dayStart: day2025, status: 'complete', fetchedAt: day2025, expectedSlots: 288, samples: [{}] },
@@ -123,6 +154,7 @@ it('reuses cached years and checkpoints when the per-run year budget is exceeded
             fakeNow += 5_000;
             return { year: { year }, clippedInputs: undefined };
         });
+        // 2024 took 25 s last time; that estimate no longer matters because it is cached.
         mocks.claim.mockResolvedValue({ ...claim, health_years: checkpointUpdate.healthYears });
 
         await refreshNextSolarAnalysis(now);
@@ -136,6 +168,7 @@ it('reuses cached years and checkpoints when the per-run year budget is exceeded
 });
 
 it('releases the claim with retry backoff even when the parent IoDeadline aborts', async () => {
+    mocks.savings.mockImplementation(savingsReading());
     mocks.readDays.mockImplementation(
         () => new Promise((_, reject) => {
             const signal = ioSignal();
@@ -147,6 +180,7 @@ it('releases the claim with retry backoff even when the parent IoDeadline aborts
 });
 
 it('logs where the history read spent its time with the refresh', async () => {
+    mocks.savings.mockImplementation(savingsReading());
     const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
     mocks.readDays.mockImplementation(async (params: { stats?: { r2Requests: number; r2Days: number; r2Ms: number } }) => {
         if (params.stats) {
@@ -158,7 +192,85 @@ it('logs where the history read spent its time with the refresh', async () => {
     });
     await refreshNextSolarAnalysis(now);
     const refresh = info.mock.calls.find(([event]) => event === 'solar-analysis.refresh');
-    expect(refresh?.[1]).toMatchObject({ readR2Requests: 3, readR2Days: 1090, readR2Ms: 12 });
+    expect(refresh?.[1]).toMatchObject({
+        readR2Requests: 3, readR2Days: 1090, readR2Ms: 12, yearReaderLoads: 1, yearFileLoads: 0,
+        savingsCyclesComputed: 1, savingsCyclesTotal: 1,
+    });
     expect(refresh?.[1]).not.toHaveProperty('readCacheHits');
     info.mockRestore();
+});
+
+it('checkpoints without publishing when Savings runs out of budget', async () => {
+    mocks.savings.mockResolvedValue({ complete: false, cache: { version: 1, cycles: { '1': {} } }, computed: 3, cached: 2, total: 9 });
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    await refreshNextSolarAnalysis(now);
+    expect(mocks.finish).toHaveBeenCalledExactlyOnceWith(claim, 10, expect.objectContaining({
+        savingsCycles: { version: 1, cycles: { '1': {} } },
+    }));
+    const update = mocks.finish.mock.calls[0][2];
+    expect(update.result).toBeUndefined();
+    expect(update.revision).toBeUndefined();
+    const checkpoint = info.mock.calls.find(([event]) => event === 'solar-analysis.checkpoint');
+    expect(checkpoint?.[1]).toMatchObject({ savingsCyclesComputed: 3, savingsCyclesCached: 2, savingsCyclesTotal: 9 });
+    info.mockRestore();
+});
+
+it('leaves Savings for the next run while Solar Health is checkpointed', async () => {
+    mocks.layout.mockResolvedValue(layout);
+    digestRows = [{ month: '2025-06', digest: 'b' }, { month: '2026-06', digest: 'c' }];
+    let fakeNow = 0;
+    const perfSpy = vi.spyOn(performance, 'now').mockImplementation(() => fakeNow);
+    mocks.healthYear.mockImplementation(async ({ year }: { year: number }) => {
+        fakeNow += 26_000;
+        return { year: { year }, clippedInputs: undefined };
+    });
+    try {
+        await refreshNextSolarAnalysis(now);
+    } finally {
+        perfSpy.mockRestore();
+    }
+    expect(mocks.savings).not.toHaveBeenCalled();
+    expect(mocks.finish).toHaveBeenCalledExactlyOnceWith(claim, 10, expect.objectContaining({ healthYears: expect.anything() }));
+    expect(mocks.finish.mock.calls[0][2].savingsCycles).toBeUndefined();
+});
+
+it('resumes after a Solar Health year without usable history', async () => {
+    mocks.layout.mockResolvedValue(layout);
+    digestRows = [{ month: '2025-06', digest: 'b' }, { month: '2026-06', digest: 'c' }];
+    let fakeNow = 0;
+    const perfSpy = vi.spyOn(performance, 'now').mockImplementation(() => fakeNow);
+    mocks.healthYear.mockImplementation(async ({ year }: { year: number }) => {
+        if (year === 2025) {
+            fakeNow += 25_000;
+            throw new PWUsageCoreWasmError('solar_health_evaluate_year', 1, 'no_history', 'No usable solar history');
+        }
+        return { year: { year } };
+    });
+    try {
+        await refreshNextSolarAnalysis(now);
+        const checkpoint = mocks.finish.mock.calls[0][2];
+        expect(checkpoint.result).toBeUndefined();
+
+        fakeNow = 0;
+        mocks.healthYear.mockClear();
+        mocks.finish.mockClear();
+        mocks.claim.mockResolvedValue({ ...claim, health_years: checkpoint.healthYears });
+        await refreshNextSolarAnalysis(now);
+
+        expect(mocks.healthYear.mock.calls.map(([input]) => input.year)).toEqual([2026]);
+        expect(mocks.healthFinish).toHaveBeenCalledExactlyOnceWith({ years: [{ year: { year: 2026 } }] });
+        expect(mocks.finish.mock.calls[0][2].result).toBeDefined();
+    } finally {
+        perfSpy.mockRestore();
+    }
+});
+
+it('passes the month digests, first day and saved cycles to Savings', async () => {
+    mocks.savingsCycles.mockResolvedValue({ version: 1, cycles: { x: {} } });
+    await refreshNextSolarAnalysis(now);
+    const params = mocks.savings.mock.calls[0][0];
+    expect(params.first).toEqual(dayStart);
+    expect(params.billingDay).toBe(11);
+    expect(params.digests).toEqual(new Map([['2026-11', 'm-2026-11']]));
+    expect(params.cache).toEqual({ version: 1, cycles: { x: {} } });
 });

@@ -42,7 +42,7 @@ trap 'rm -rf "$build_dir"' EXIT
 mkdir -p "$build_dir/Sources/PWUsageCoreWasm"
 cp "$app_dir/wasm/PWUsageCoreBridge.swift" "$build_dir/Sources/PWUsageCoreWasm/"
 cp "$core_dir"/BillPricing/{BillOutlook,BillOutlookShift,BillPricing,BillingCycle,RatePeriodResolver,RatePlanCalendarDays}.swift \
-   "$core_dir"/Savings/{PaybackCalculator,PaybackCalculator+Projection,RateGrowth,SavingsCalculator,SavingsFigures,SavingsReport,SavingsScenarioFlows}.swift \
+   "$core_dir"/Savings/{PaybackCalculator,PaybackCalculator+Projection,RateGrowth,SavingsCalculator,SavingsCalculator+Runs,SavingsCycleResult,SavingsFigures,SavingsReport,SavingsScenarioFlows}.swift \
    "$core_dir"/SharedModels/{BillOutlookModels,EnergyFlowDay,LoadTimingTimelineModels,SiteTimeZone,SolarHealthWeather,TariffMetadataDTOs,TariffTimelineDTOs}.swift \
    "$core_dir"/SolarLayout/{LayoutFit,LayoutFit+PlaneCount,LayoutFit+Refine,LayoutPOA,LayoutSelection,LayoutSunSample,MobileSolarLayout,ShadeMask,SiteHistoryCheckpoints,SolarLayoutDetector,SolarLayoutDetector+ClearDays,SolarLayoutDetector+Support,SolarLayoutReadiness,SolarPosition}.swift \
    "$core_dir"/SolarHealth/{OpenMeteoArrayModel,ManualSolarLayout,ManualSolarLayout+Model,SolarHealthBaseline,SolarHealthBaseline+Score,SolarHealthClassifier,SolarHealthClassifier+Aging,SolarHealthClassifier+Rules,SolarHealthFindings,SolarHealthFit,SolarHealthPass,SolarHealthReference,SolarHealthYear,SolarHealthYearFit,SolarHealthYearFit+Reference}.swift \
@@ -68,6 +68,9 @@ build_args=(--package-path "$build_dir" -c release --swift-sdk "$sdk"
     -Xlinker --export=bill_price
     -Xlinker --export=bill_outlook_evaluate
     -Xlinker --export=savings_evaluate
+    -Xlinker --export=savings_cycles
+    -Xlinker --export=savings_price_run
+    -Xlinker --export=savings_finish
     -Xlinker --export=solar_health_evaluate
     -Xlinker --export=solar_health_evaluate_year
     -Xlinker --export=solar_health_finish

@@ -8,19 +8,8 @@ public enum SavingsCalculator {
         let sellRate: Double
     }
 
-    private enum DayStatus {
-        case counted
-        case uncounted(missingRatePlan: Bool, missingFixedRatePlan: Bool)
-    }
-
-    private struct CycleResult {
-        let start: Date
-        let end: Date
-        let costs: ScenarioCosts
-        let daysWithData: Int
-        let estimatedDays: Int
-        let dayStatuses: [String: DayStatus]
-    }
+    private typealias DayStatus = SavingsDayStatus
+    private typealias CycleResult = SavingsCycleResult
 
     private struct CycleBuckets {
         let recorded = BucketMap()
@@ -38,7 +27,7 @@ public enum SavingsCalculator {
         var usesEstimate = false
     }
 
-    private struct CyclePricingContext {
+    struct CyclePricingContext {
         let scenarios: SavingsScenarioDays
         let actual: RatePeriodResolver
         let reference: RatePeriodResolver
@@ -86,18 +75,30 @@ public enum SavingsCalculator {
         now: Date,
         starts: ComponentStarts = .make(solarDay: nil, powerwallDay: nil, timeZone: .gmt)
     ) -> SavingsReport {
+        let firstStoredDay = scenarios.recorded.first?.dayStart
+        let allCycles = cycles(
+            billingDay: billingDay, firstDayStart: firstStoredDay, now: now, timeZone: actual.siteTimeZone
+        )
+        let context = CyclePricingContext(scenarios: scenarios, actual: actual, reference: reference, now: now)
+        return report(
+            cycleResults: priceAllCycles(allCycles.map { ($0.start, $0.end) }, context: context),
+            rates: SavingsRates(actual: actual, reference: reference, now: now), billingDay: billingDay,
+            firstStoredDay: firstStoredDay, batteryStartDay: scenarios.batteryStartDay, starts: starts
+        )
+    }
+
+    /// The report from every cycle's result, oldest first, as `cycles` lists them.
+    public static func report(
+        cycleResults: [SavingsCycleResult],
+        rates: SavingsRates,
+        billingDay: Int,
+        firstStoredDay: Date?,
+        batteryStartDay: String?,
+        starts: ComponentStarts = .make(solarDay: nil, powerwallDay: nil, timeZone: .gmt)
+    ) -> SavingsReport {
+        let (actual, reference, now) = (rates.actual, rates.reference, rates.now)
         let timeZone = actual.siteTimeZone
         let currentCycle = BillingCycle.current(billingDay: billingDay, now: now, timeZone: timeZone)
-        let firstDayStart = scenarios.recorded.first?.dayStart ?? currentCycle.start
-        let allCycles = BillingCycle.cycles(
-            billingDay: billingDay,
-            from: firstDayStart,
-            through: now,
-            timeZone: timeZone
-        )
-
-        let context = CyclePricingContext(scenarios: scenarios, actual: actual, reference: reference, now: now)
-        let cycleResults = priceAllCycles(allCycles, context: context)
         let currentResult = cycleResults.last ?? CycleResult(
             start: currentCycle.start,
             end: currentCycle.end,
@@ -109,7 +110,6 @@ public enum SavingsCalculator {
 
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
-        let firstStoredDay = scenarios.recorded.first?.dayStart
 
         let yearResults = Array(cycleResults.suffix(12))
         func figures(_ results: [CycleResult]) -> SavingsFigures {
@@ -128,7 +128,7 @@ public enum SavingsCalculator {
             powerwallSinceInstall: starts.powerwall.map { figures(resultsSince($0, in: cycleResults)) },
             cycles: cycleResults.map { cycleSavings($0, in: timeZone) },
             recentCycles: yearResults.map { cycleSavings($0, in: timeZone) },
-            batteryStartDay: scenarios.batteryStartDay,
+            batteryStartDay: batteryStartDay,
             rateGrowth: rateGrowth(actual: actual, firstStoredDay: firstStoredDay, now: now),
             firstStoredDay: firstStoredDay
         )
@@ -177,11 +177,11 @@ public enum SavingsCalculator {
         return results
     }
 
-    private static func priceCycle(
+    static func priceCycle(
         cycle: (start: Date, end: Date),
         startIndex: Int,
         context: CyclePricingContext
-    ) -> CycleResult {
+    ) -> SavingsCycleResult {
         let buckets = CycleBuckets()
         var daysWithData = 0
         var estimatedDays = 0

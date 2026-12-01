@@ -744,6 +744,49 @@ private struct SavingsEvaluateResponse: Encodable {
     let payback: PaybackResult?
 }
 
+private func savingsResolvers(_ timeline: SiteTariffsTimelineResponse) throws -> (RatePeriodResolver, RatePeriodResolver) {
+    guard !timeline.periods.isEmpty, let actual = RatePeriodResolver(timeline: timeline) else {
+        throw BridgeError(code: "no_rate_plan", message: "Savings requires a site rate plan")
+    }
+    guard let reference = RatePeriodResolver(referenceOf: timeline) else {
+        throw BridgeError(code: "no_fixed_comparison_plan", message: "Savings requires a fixed comparison plan")
+    }
+    return (actual, reference)
+}
+
+/// The report, payback and response from priced cycles; shared by the all-days and the cached paths.
+private func savingsResponse(
+    cycleResults: [SavingsCycleResult],
+    firstStoredDay: Date?,
+    batteryStartDay: String?,
+    timeline: SiteTariffsTimelineResponse,
+    resolvers: (actual: RatePeriodResolver, reference: RatePeriodResolver),
+    billingDay: Int,
+    now: Date,
+    measuredAgingPercentPerYear: Double?
+) -> SavingsEvaluateResponse {
+    let costs = timeline.systemCosts
+    let starts = ComponentStarts.make(
+        solarDay: costs.map { $0.solar?.installDate ?? $0.siteInstalled },
+        powerwallDay: costs?.powerwall?.installDate ?? batteryStartDay,
+        timeZone: resolvers.actual.siteTimeZone
+    )
+    let report = SavingsCalculator.report(
+        cycleResults: cycleResults, rates: SavingsRates(actual: resolvers.actual, reference: resolvers.reference, now: now),
+        billingDay: billingDay, firstStoredDay: firstStoredDay, batteryStartDay: batteryStartDay, starts: starts
+    )
+    let payback = costs.flatMap {
+        PaybackCalculator.compute(
+            report: report, costs: $0, measuredAgingPercentPerYear: measuredAgingPercentPerYear,
+            timeZone: resolvers.actual.siteTimeZone, now: now
+        )
+    }
+    return SavingsEvaluateResponse(
+        cycle: report.cycle, year: report.year, lifetime: report.lifetime,
+        firstStoredDay: report.firstStoredDay, batteryStartDay: report.batteryStartDay, payback: payback
+    )
+}
+
 @_cdecl("savings_evaluate")
 func savingsEvaluate(
     _ input: UnsafeRawPointer,
@@ -752,12 +795,7 @@ func savingsEvaluate(
     _ outBytes: UnsafeMutablePointer<Int32>
 ) -> Int32 {
     runJsonBridge(input, byteCount, outPtr, outBytes) { (req: SavingsEvaluateRequest) in
-        guard !req.timeline.periods.isEmpty, let actual = RatePeriodResolver(timeline: req.timeline) else {
-            throw BridgeError(code: "no_rate_plan", message: "Savings requires a site rate plan")
-        }
-        guard let reference = RatePeriodResolver(referenceOf: req.timeline) else {
-            throw BridgeError(code: "no_fixed_comparison_plan", message: "Savings requires a fixed comparison plan")
-        }
+        let resolvers = try savingsResolvers(req.timeline)
         guard !req.days.isEmpty else {
             throw BridgeError(code: "no_history", message: "Savings requires energy flow history")
         }
@@ -768,21 +806,109 @@ func savingsEvaluate(
         let starts = ComponentStarts.make(
             solarDay: costs.map { $0.solar?.installDate ?? $0.siteInstalled },
             powerwallDay: costs?.powerwall?.installDate ?? scenarios.batteryStartDay,
-            timeZone: actual.siteTimeZone
+            timeZone: resolvers.0.siteTimeZone
         )
         let report = SavingsCalculator.compute(
-            scenarios: scenarios, actual: actual, reference: reference, billingDay: req.billingDay,
+            scenarios: scenarios, actual: resolvers.0, reference: resolvers.1, billingDay: req.billingDay,
             now: req.now, starts: starts
         )
         let payback = costs.flatMap {
             PaybackCalculator.compute(
                 report: report, costs: $0, measuredAgingPercentPerYear: req.measuredAgingPercentPerYear,
-                timeZone: actual.siteTimeZone, now: req.now
+                timeZone: resolvers.0.siteTimeZone, now: req.now
             )
         }
         return SavingsEvaluateResponse(
             cycle: report.cycle, year: report.year, lifetime: report.lifetime,
             firstStoredDay: report.firstStoredDay, batteryStartDay: report.batteryStartDay, payback: payback
+        )
+    }
+}
+
+private struct SavingsCyclesRequest: Decodable {
+    let timeline: SiteTariffsTimelineResponse
+    let billingDay: Int
+    let now: Date
+    let firstDayStart: Date
+}
+
+private struct SavingsCyclesResponse: Encodable {
+    let cycles: [SavingsCycle]
+}
+
+/// The billing cycles a Savings evaluation prices, oldest first: the units the server caches.
+@_cdecl("savings_cycles")
+func savingsCycles(
+    _ input: UnsafeRawPointer,
+    _ byteCount: Int32,
+    _ outPtr: UnsafeMutablePointer<Int32>,
+    _ outBytes: UnsafeMutablePointer<Int32>
+) -> Int32 {
+    runJsonBridge(input, byteCount, outPtr, outBytes) { (req: SavingsCyclesRequest) in
+        let resolvers = try savingsResolvers(req.timeline)
+        return SavingsCyclesResponse(cycles: SavingsCalculator.cycles(
+            billingDay: req.billingDay, firstDayStart: req.firstDayStart, now: req.now,
+            timeZone: resolvers.0.siteTimeZone
+        ))
+    }
+}
+
+private struct SavingsPriceRunRequest: Decodable {
+    let days: [EnergyFlowDay]
+    let cycles: [SavingsCycle]
+    let carry: SavingsBatteryCarry
+    let timeline: SiteTariffsTimelineResponse
+    let now: Date
+}
+
+private struct SavingsPriceRunResponse: Encodable {
+    let cycles: [SavingsPricedCycle]
+}
+
+/// Prices consecutive cycles from their days and the battery carry before them.
+@_cdecl("savings_price_run")
+func savingsPriceRun(
+    _ input: UnsafeRawPointer,
+    _ byteCount: Int32,
+    _ outPtr: UnsafeMutablePointer<Int32>,
+    _ outBytes: UnsafeMutablePointer<Int32>
+) -> Int32 {
+    runJsonBridge(input, byteCount, outPtr, outBytes) { (req: SavingsPriceRunRequest) in
+        let resolvers = try savingsResolvers(req.timeline)
+        return SavingsPriceRunResponse(cycles: SavingsCalculator.priceRun(
+            days: req.days, cycles: req.cycles, carry: req.carry,
+            battery: SavingsBattery(
+                battery: req.timeline.battery, startOverride: req.timeline.systemCosts?.powerwall?.installDate
+            ),
+            rates: SavingsRates(actual: resolvers.0, reference: resolvers.1, now: req.now)
+        ))
+    }
+}
+
+private struct SavingsFinishRequest: Decodable {
+    let cycles: [SavingsCycleResult]
+    let firstStoredDay: Date
+    let batteryStartDay: String?
+    let timeline: SiteTariffsTimelineResponse
+    let billingDay: Int
+    let now: Date
+    let measuredAgingPercentPerYear: Double?
+}
+
+/// The `savings_evaluate` response from every cycle's result.
+@_cdecl("savings_finish")
+func savingsFinish(
+    _ input: UnsafeRawPointer,
+    _ byteCount: Int32,
+    _ outPtr: UnsafeMutablePointer<Int32>,
+    _ outBytes: UnsafeMutablePointer<Int32>
+) -> Int32 {
+    runJsonBridge(input, byteCount, outPtr, outBytes) { (req: SavingsFinishRequest) in
+        let resolvers = try savingsResolvers(req.timeline)
+        return savingsResponse(
+            cycleResults: req.cycles, firstStoredDay: req.firstStoredDay, batteryStartDay: req.batteryStartDay,
+            timeline: req.timeline, resolvers: resolvers, billingDay: req.billingDay, now: req.now,
+            measuredAgingPercentPerYear: req.measuredAgingPercentPerYear
         )
     }
 }

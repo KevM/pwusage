@@ -667,3 +667,38 @@ archived row keeps no latest-sample projection (spec
   over in bounded, resumable batches. Don't fold the backfill into a migration.
 - **Checksums stay hex text for now.** Converting them to `bytea` in place would break the old code's reads
   and writes during that same window. Do it as its own expand-then-contract change.
+
+## Solar analysis: Savings cached per billing cycle, keyed by the battery carry
+
+The solar-analysis refresh caches Savings one billing cycle at a time
+(`src/lib/solar-analysis-savings.ts`, `SolarAnalysisSnapshot.savings_cycles`; spec
+`docs/superpowers/specs/2026-12-01-solar-analysis-checkpoints-design.md`) so 8+ years stay under the
+60 s Hobby cap. Each piece looks reducible; none is.
+
+- **The cycle is the smallest exact unit, not the year.** A cycle's costs come from `BillPricing.costs`
+  over its buckets' net energy, which is not linear in days, and floating-point sums depend on order.
+  Pricing part of a cycle and merging changes the result, so cycles that cross Jan 1 are never split.
+  Published Savings must equal `savings_evaluate` over all days bit for bit; the Postgres harness
+  (`solar-analysis-service.postgres.test.ts`) checks that.
+- **The battery carry is part of the key.** The fixed-rate battery scenario simulates the Powerwall's
+  charge from day to day, so a cycle depends on every earlier day through `(startDay, stateWh)`. The
+  key holds the exact carry entering the cycle; a match on days and prices with a different carry is
+  re-priced. Quantizing the state, or keying on the previous cycle's key, would break exactness or
+  re-price everything after any change. In practice the state lands on the same value within a cycle
+  or two (a one-day change re-priced 2 of 106 cycles in the harness).
+- **Keys come from row-metadata digests read before any day.** `readMonthDigests` hashes each
+  site-local month's rows (start, status, slots, payload checksum, fetch time). Reading keys first means
+  a day changing mid-run can leave newer numbers under an older key, which misses on the next refresh.
+  Don't derive keys from the days read, which forces reading every day again.
+- **The pricing key hashes the timeline's pricing inputs, not the whole timeline.** Periods, reference
+  periods, battery, holidays, time zone, billing day and the Powerwall install day. `teslaSync`,
+  `reattribution` and the cost figures can change without changing prices. Savings prices raw flows
+  directly against the timeline, so an attribution-only rewrite needs no re-price. `holidayDates`
+  covers only this year and next, so every cycle re-prices once a year when it rolls over.
+- **A partial refresh is a checkpoint, never a snapshot.** Work stops at a time budget; caches are saved,
+  the snapshot and revision are not, and the next run resumes 10 s later. Each phase may price one cycle
+  even past the budget so Solar Health's current year (≈ 20 s on Vercel) can't starve Savings forever.
+  A health year with no usable samples is also checkpointed so the next run can move past it.
+- **Year day files are a read path, not a cache.** A year is read from its `SiteDayYearFile` only while
+  the file's digest matches the year's rows (`readCurrentYearFiles`); its flow slots are exactly what the
+  core reads from the day reader (`-0` aside, which JSON drops). Any read failure falls back.
