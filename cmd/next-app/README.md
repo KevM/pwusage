@@ -159,7 +159,7 @@ metadata, System Costs, and location and layout. Model changes bump
 rejects a write from an expired or replaced lease. An unchanged revision
 preserves the original result and computation time.
 
-Settled history reads reuse the archive cache. Historical precipitation covers
+History reads go straight to Postgres and R2 (no data cache). Historical precipitation covers
 the model's dates through seven days ago and extends by one missing range per
 refresh. Weather failures retain the matching cached range and retry after
 15 minutes. This worker makes no operational forecast requests.

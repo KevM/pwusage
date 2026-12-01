@@ -512,7 +512,6 @@ async function executeClaimedStep(params: {
         timeZone,
         fromDay: nextOldestChecked,
         endDay: claimed.checkedUntil,
-        now: deps.now(),
       });
       daysWithData = solarDays.filter(day => day.samples.length > 0).length;
       if (readyCoords) {
@@ -538,7 +537,6 @@ async function executeClaimedStep(params: {
         timeZone,
         fromDay: nextOldestChecked,
         endDay: claimed.checkedUntil,
-        now: deps.now(),
       });
       daysWithData = solarDays.filter(day => day.samples.length > 0).length;
       finishReason = 'location_needed';
@@ -551,7 +549,6 @@ async function executeClaimedStep(params: {
         timeZone,
         fromDay: nextOldestChecked,
         endDay: claimed.checkedUntil,
-        now: deps.now(),
       });
       daysWithData = solarDays.filter(day => day.samples.length > 0).length;
       const samples = toWasmSamples(solarDays);

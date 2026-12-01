@@ -33,7 +33,8 @@ main win is egress, which grows with every history-heavy read.
 - Reads that span archived periods cost no Supabase egress for the day data.
 - Billing and coverage reads that work from metadata and summaries are unchanged.
 - Routes that read archived data stay fast enough for their screens, with the existing settled
-  month cache absorbing repeat reads.
+  month cache absorbing repeat reads. *(Superseded 2026-11-30: the month cache was removed and reads go
+  straight to R2; see `DesignDecisions.md`, "Day-record archive in R2".)*
 - Harrison is the first site archived, end to end, before any other site.
 
 ## Non-goals
@@ -96,8 +97,8 @@ egress quota, so it fixes nothing. Vercel Blob's Hobby transfer limits are tight
 ### What gets archived, and when
 
 - **Months only once they've ended.** A month is eligible once its last day ends at or before the
-  site midnight `DAY_GAP_HEAL_DAYS` (14) days ago. This is the same rule the settled-month cache
-  uses (`settled-solar-archive-cache.ts`), so "settled" means one thing everywhere.
+  site midnight `DAY_GAP_HEAL_DAYS` (14) days ago. This was also the settled-month cache's rule
+  (that cache has since been removed), so "settled" means one thing everywhere.
 - **Heal before archiving.** For an eligible month, any day that's missing, `open` or `gapped` is
   refetched from Tesla first (`Importer.refetchDays`, `importer/index.ts:206`), if the site has a
   working token. If a day still can't be filled (Tesla returns nothing, or the token is revoked),
@@ -204,7 +205,7 @@ selects the pointer columns. A new resolver then fills in missing payloads:
   `readEnergyDays` (used by `/api/mobile/solar-history`, the detector's year read) or the analysis
   route. This project adds the same per-settled-month cache to `readEnergyDays` before any site
   other than Harrison is archived. Measure the analysis route and decide whether it needs one too.
-  *(Builder-check call.)*
+  *(Builder-check call.)* *(Superseded 2026-11-30: both caches were removed; reads go straight to R2.)*
 - An R2 failure fails the read loudly (as a Postgres failure would), never as an empty day.
 
 `getLatest*` paths only touch recent days, which are never archived, but they go through the

@@ -263,7 +263,7 @@ async function refresh(claim: SolarAnalysisClaim, now: Date) {
     const readStats = newHistoryReadStats();
     const days = history.first && history.last ? await readEnergyDaysWithSettledCache({
         siteId, timeZone, from: history.first, end: addDaysInSiteTimezone(getSiteMidnight(now, timeZone), 1, timeZone),
-        changedSince: null, limit: history.days, now, stats: readStats,
+        changedSince: null, limit: history.days, stats: readStats,
     }) : [];
     const daysReadMs = performance.now() - daysStart;
     const readFields = historyReadStatsFields(readStats);

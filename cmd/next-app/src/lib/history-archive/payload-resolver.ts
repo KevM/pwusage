@@ -15,6 +15,14 @@ export interface PointerColumns {
   archive_length: number | null;
 }
 
+/** Request counts a caller can collect for its logs; `HistoryReadStats` has these fields. */
+export interface ResolveCounters {
+  /** Ranged GETs sent (one per coalesced range). */
+  r2Requests: number;
+  /** Bytes those GETs asked for. */
+  r2Bytes: number;
+}
+
 interface Pending {
   index: number;
   offset: number;
@@ -51,6 +59,7 @@ function coalesce(ranges: Pending[]): Group[] {
 export async function resolveArchivedPayloads<T extends PointerColumns>(
   rows: T[],
   store: ArchiveObjectStore | null,
+  counters?: ResolveCounters,
 ): Promise<T[]> {
   const byObject = new Map<string, Pending[]>();
   rows.forEach((row, index) => {
@@ -85,6 +94,10 @@ export async function resolveArchivedPayloads<T extends PointerColumns>(
   const fetches: Promise<void>[] = [];
   for (const [key, ranges] of byObject) {
     for (const group of coalesce(ranges)) {
+      if (counters) {
+        counters.r2Requests++;
+        counters.r2Bytes += group.end - group.offset;
+      }
       fetches.push(
         (async () => {
           const bytes = await source.getRange(key, group.offset, group.end - group.offset);

@@ -6,7 +6,6 @@ import {
   isNextCacheUnavailableError,
   readSolarDaysWithSettledCache,
   solarActualsClosedTag,
-  solarArchiveSiteTag,
 } from './settled-solar-archive-cache';
 import type { SolarActualsHourDTO } from './solar-forecast-wasm';
 
@@ -70,7 +69,6 @@ async function loadClosedSolarActualsDirect(
     timeZone,
     fromDay,
     endDay: todayDay,
-    now: new Date(todayMidnightMs),
   });
   return buildClosedSolarActualsPayload(days, new Date(windowStartMs), new Date(todayMidnightMs));
 }
@@ -95,7 +93,7 @@ async function readClosedSolarActualsCached(
       ),
     ['solar-actuals-closed', siteId, timeZone, fromDay, todayDay],
     {
-      tags: [solarArchiveSiteTag(siteId), solarActualsClosedTag(siteId)],
+      tags: [solarActualsClosedTag(siteId)],
       revalidate: CLOSED_ACTUALS_REVALIDATE_SECONDS,
     },
   );

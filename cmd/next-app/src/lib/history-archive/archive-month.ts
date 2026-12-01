@@ -20,7 +20,7 @@ const DAY_MS = 86_400_000;
 
 /**
  * Site-local months that still hold an inline payload and ended on or before the site midnight
- * DAY_GAP_HEAL_DAYS ago (the settled-month rule of settled-solar-archive-cache), oldest first.
+ * DAY_GAP_HEAL_DAYS ago (past the gap-heal window, so no refetch rewrites them), oldest first.
  * One query: the cron runs it every tick, so it reads no payload bytes.
  */
 export async function findArchiveCandidates(

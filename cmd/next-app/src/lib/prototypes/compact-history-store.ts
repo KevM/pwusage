@@ -20,10 +20,7 @@ import type { ScalarHistoryMode, ScalarHistorySnapshot, AggregateHistorySnapshot
 import { siteAuthRestoredSql, siteConnectionUserSql } from '../site-outage-sql';
 import { siteLocalDateString } from '../tariff-timeline';
 import { TariffTimelineRepo } from '../tariff-timeline-repo';
-import {
-    invalidateClosedDayDerivedCaches,
-    invalidateSettledSolarArchiveCache,
-} from '../settled-solar-archive-cache';
+import { invalidateClosedDayDerivedCaches } from '../settled-solar-archive-cache';
 
 type ArchiveRecord=EnergyDayRecord;
 /**
@@ -428,7 +425,6 @@ export class CompactHistoryStore implements HistorySnapshotStore {
                     WHERE "EnergyDayArchive".status='empty' AND "EnergyDayArchive".fetched_at<EXCLUDED.fetched_at`,
                 [siteId,start,end,randomUUID(),Math.ceil((+end-+start)/300000),fetchedAt]);
                 await client.query('COMMIT');
-                if(!kept)this.invalidateSettledDay(siteId,start,timezone,now);
                 return {status:kept?'empty':'checked-empty'};
             }
             const stored=(await client.query<{revision:string;fetched_at:Date|null;status:DayRecordStatus|null;payload_checksum:string|null;
@@ -446,7 +442,6 @@ export class CompactHistoryStore implements HistorySnapshotStore {
             const pointerReadable=sameArchivedBytes&&await this.archivedPayloadReadable(stored);
             if (stored && (!stored.archive_object || pointerReadable) && await this.updateUnchangedDay(client, siteId, start, prepared)) {
                 await client.query('COMMIT');
-                this.invalidateSettledDay(siteId,start,timezone,now);
                 return {status:'unchanged',revision:stored.revision,attributionComplete:prepared.attributionComplete,
                     dayStatus:prepared.record.status};
             }
@@ -456,7 +451,6 @@ export class CompactHistoryStore implements HistorySnapshotStore {
                 :undefined;
             const revision=await this.replaceDay(client,siteId,start,end,sorted.length,prepared,pointer);
             await client.query('COMMIT');
-            invalidateSettledSolarArchiveCache(siteId, siteLocalDate.slice(0, 7));
             if (siteLocalDate < siteLocalDateString(now, timezone)) {
                 invalidateClosedDayDerivedCaches(siteId);
             }
@@ -474,16 +468,6 @@ export class CompactHistoryStore implements HistorySnapshotStore {
             if(error instanceof ArchiveReadError)return false;
             throw error;
         }
-    }
-
-    /**
-     * Writes that keep the revision (an empty check, a finality-only update) still change what a
-     * cached settled month returns. Days inside the gap-heal window are never in a settled month,
-     * so frequent recent writes skip the invalidation.
-     */
-    private invalidateSettledDay(siteId:string,start:Date,timezone:string,now:Date):void {
-        if(+start>=+addDaysInSiteTimezone(getSiteMidnight(now,timezone),-DAY_GAP_HEAL_DAYS,timezone))return;
-        invalidateSettledSolarArchiveCache(siteId,siteLocalDateString(start,timezone).slice(0,7));
     }
 
     /** Re-attribute changed archive days and commit the fenced re-attribution checkpoint atomically. */
@@ -646,7 +630,7 @@ export class CompactHistoryStore implements HistorySnapshotStore {
             ORDER BY day_start LIMIT $${params.length}`,params)).rows;
         // An empty day has no payload and no pointer, so it passes through; every other day must resolve to one.
         const r2Start=performance.now();
-        const rows=await resolveArchivedPayloads(found,this.objectStore);
+        const rows=await resolveArchivedPayloads(found,this.objectStore,stats);
         const decodeStart=performance.now();
         const days=rows.map(a=>{
             const base={dayStart:new Date(a.day_start),status:a.status,fetchedAt:a.fetched_at,expectedSlots:a.expected_slots};
