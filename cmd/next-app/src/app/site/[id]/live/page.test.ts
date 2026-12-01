@@ -6,10 +6,13 @@ const m = vi.hoisted(() => ({
     getRaw: vi.fn(),
     getLatest: vi.fn(),
     teslaLive: vi.fn(),
+    reauth: vi.fn(),
+    verifyAccess: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({ redirect: vi.fn() }));
-vi.mock('@/lib/auth-checks', () => ({ verifySiteAccess: async () => true, getCurrentUser: async () => ({ id: 'u1' }) }));
+vi.mock('@/lib/auth-checks', () => ({ verifySiteAccess: m.verifyAccess, getCurrentUser: async () => ({ id: 'u1' }) }));
+vi.mock('@/lib/reauth', () => ({ resolveReauthReason: m.reauth }));
 vi.mock('@/lib/site-repo', () => ({
     SiteRepo: class {
         getSite = async () => ({
@@ -38,6 +41,8 @@ vi.mock('@/components/site/live/LiveDetailView', () => ({ LiveDetailView: functi
 vi.mock('@/components/site/live/RefreshWhenChanged', () => ({ RefreshWhenChanged: function RefreshWhenChanged() { return null; } }));
 vi.mock('@/components/PageBreadcrumbs', () => ({ PageBreadcrumbs: () => null }));
 
+import { renderToStaticMarkup } from 'react-dom/server';
+import { SignInRequired } from '@/components/auth/SignInRequired';
 import SiteLivePage from './page';
 
 type Element = ReactElement<{ children?: ReactNode; [key: string]: unknown }>;
@@ -58,6 +63,8 @@ function find(node: ReactNode, name: string): Element | null {
 describe('Live page', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        m.reauth.mockResolvedValue(null);
+        m.verifyAccess.mockResolvedValue(true);
         m.getRaw.mockResolvedValue([]);
         m.getLatest.mockResolvedValue(null);
     });
@@ -99,5 +106,20 @@ describe('Live page', () => {
         m.refreshLivePage.mockResolvedValue({ changed: false });
         await SiteLivePage({ params: Promise.resolve({ id: 's1' }), searchParams: Promise.resolve({}) });
         expect(m.getRaw).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['signed-out', 'session-expired', 'tesla-reconnect'] as const)('shows the %s sign-in screen before any site access check', async (reason) => {
+        m.reauth.mockResolvedValue(reason);
+        const tree = await SiteLivePage({ params: Promise.resolve({ id: 's1' }), searchParams: Promise.resolve({ action: 'charge' }) });
+        expect(tree).toMatchObject({ type: SignInRequired, props: { reason, callbackPath: '/site/s1/live?action=charge' } });
+        expect(m.verifyAccess).not.toHaveBeenCalled();
+        expect(m.refreshLivePage).not.toHaveBeenCalled();
+    });
+
+    it('renders Access denied for a signed-in viewer without access to the site', async () => {
+        m.verifyAccess.mockResolvedValue(false);
+        const html = renderToStaticMarkup(await SiteLivePage({ params: Promise.resolve({ id: 's1' }), searchParams: Promise.resolve({}) }));
+        expect(html).toContain('Access denied');
+        expect(html).not.toContain('Sign in with Tesla');
     });
 });

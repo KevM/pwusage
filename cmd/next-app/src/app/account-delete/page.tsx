@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import { redirect } from 'next/navigation';
 import { AccountDeleteForm } from '@/components/account/AccountDeleteForm';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -7,6 +6,8 @@ import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { getAccountDeletionSites } from '@/lib/account-deletion-service';
 import { getCurrentUser } from '@/lib/auth-checks';
+import { resolveReauthReason } from '@/lib/reauth';
+import { SignInRequired } from '@/components/auth/SignInRequired';
 import { accountFingerprint, logEvent, observePage } from '@/lib/observability';
 
 export const dynamic = 'force-dynamic';
@@ -17,8 +18,12 @@ export const metadata: Metadata = {
 };
 
 export default observePage('/account-delete', async function AccountDeletePage() {
+    // Deleting the account only needs a valid session, so a Tesla connection
+    // that needs reconnecting does not block it.
+    const reason = await resolveReauthReason({ requireTesla: false });
+    if (reason) return <SignInRequired reason={reason} callbackPath="/account-delete" />;
     const user = await getCurrentUser();
-    if (!user) redirect('/login?callback=/account-delete');
+    if (!user) return <SignInRequired reason="session-expired" callbackPath="/account-delete" />;
 
     const sites = await getAccountDeletionSites(user.id);
     const soleSites = sites.filter(site => !site.shared);

@@ -3,13 +3,15 @@ import { randomUUID } from 'node:crypto';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { after } from 'next/server';
-import { redirect } from 'next/navigation';
 import { createEnergyRepo } from '@/lib/energy-repo-factory';
 import { EnergyRepo } from '@/lib/energy-repo';
 import { BatteryHoldRepo } from '@/lib/battery-hold-repo';
 import { SiteRepo } from '@/lib/site-repo';
 import { Schedule } from '@/lib/schedule';
-import { verifySiteAccess, getCurrentUser } from '@/lib/auth-checks';
+import { verifySiteAccess } from '@/lib/auth-checks';
+import { resolveReauthReason } from '@/lib/reauth';
+import { callbackPathWithQuery } from '@/lib/callback-path';
+import { SignInRequired } from '@/components/auth/SignInRequired';
 import { getCurrentCycleStart } from '@/lib/billing-cycle';
 import { LiveDetailView } from '@/components/site/live/LiveDetailView';
 import type { ActivePeriod } from '@/components/site/live/PeriodCardRow';
@@ -60,16 +62,14 @@ export default async function SiteLivePage({
     searchParams: Promise<{ action?: string }>;
 }) {
     const { id } = await params;
+    const query = await searchParams;
+    const reason = await resolveReauthReason();
+    if (reason) {
+        return <SignInRequired reason={reason} callbackPath={callbackPathWithQuery(`/site/${id}/live`, query)} />;
+    }
 
     const hasAccess = await verifySiteAccess(id);
     if (!hasAccess) {
-        const user = await getCurrentUser();
-        if (!user) {
-            const { action } = await searchParams;
-            const callback = `/site/${id}/live` + (action ? `?action=${action}` : '');
-            redirect(`/login?callback=${encodeURIComponent(callback)}`);
-        }
-
         return (
             <PageShell maxWidth="xl" className="flex items-center justify-center">
                 <SectionCard className="w-full" title="Unauthorized" description="You do not have permission to view this site.">

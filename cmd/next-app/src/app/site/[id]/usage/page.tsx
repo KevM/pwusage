@@ -5,8 +5,10 @@ import { createEnergyRepo } from '@/lib/energy-repo-factory';
 import { SiteRepo } from '@/lib/site-repo';
 import { getCurrentCycleStart, getNextCycleStart } from '@/lib/billing-cycle';
 import { getSiteLocalDate, addMonthsInSiteTimezone } from '@/lib/date-utils';
-import { redirect } from 'next/navigation';
-import { verifySiteAccess, getCurrentUser } from '@/lib/auth-checks';
+import { verifySiteAccess } from '@/lib/auth-checks';
+import { resolveReauthReason } from '@/lib/reauth';
+import { callbackPathWithQuery } from '@/lib/callback-path';
+import { SignInRequired } from '@/components/auth/SignInRequired';
 
 import { BillSummary } from '@/components/BillSummary';
 import { BillDateNav } from '@/components/BillDateNav';
@@ -26,14 +28,16 @@ export default async function UsagePage({ params, searchParams }: {
     searchParams: Promise<{ date?: string; start?: string; end?: string }>;
 }) {
     const { id } = await params;
-    const { date: queryDate, start: queryStart, end: queryEnd } = await searchParams;
+    const query = await searchParams;
+    const reason = await resolveReauthReason();
+    if (reason) {
+        return <SignInRequired reason={reason} callbackPath={callbackPathWithQuery(`/site/${id}/usage`, query)} />;
+    }
+
+    const { date: queryDate, start: queryStart, end: queryEnd } = query;
 
     const hasAccess = await verifySiteAccess(id);
     if (!hasAccess) {
-        const user = await getCurrentUser();
-        if (!user) {
-            redirect(`/login?callback=${encodeURIComponent(`/site/${id}/usage`)}`);
-        }
         return (
             <PageShell maxWidth="2xl" className="space-y-6">
                 <PageHeader title="Estimated Monthly Bill" density="compact" />

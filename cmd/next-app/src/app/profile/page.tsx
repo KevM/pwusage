@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
-import { observePage, logSessionRejection } from '@/lib/observability';
+import { observePage } from '@/lib/observability';
 import Link from 'next/link';
-import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import Image from 'next/image';
 import { getCurrentUser, getDefaultSiteId, isUserAdmin } from '@/lib/auth-checks';
+import { resolveReauthReason } from '@/lib/reauth';
+import { SignInRequired } from '@/components/auth/SignInRequired';
 import { UserRepo } from '@/lib/user-repo';
 import { SiteRepo } from '@/lib/site-repo';
 import { createTeslaClientForUser } from '@/lib/tesla-client-factory';
@@ -22,13 +23,8 @@ export const dynamic = 'force-dynamic';
 
 
 export default observePage('/profile', async function ProfilePage() {
-    const cookieStore = await cookies();
-    const siteAuthToken = cookieStore.get('site_auth')?.value;
-
-    if (!siteAuthToken) {
-        logSessionRejection('missing-cookie');
-        redirect('/login');
-    }
+    const reason = await resolveReauthReason();
+    if (reason) return <SignInRequired reason={reason} callbackPath="/profile" />;
 
     const defaultSiteId = await getDefaultSiteId();
     if (!defaultSiteId) {
