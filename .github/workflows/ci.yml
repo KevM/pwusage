@@ -35,10 +35,17 @@ jobs:
         run: |
           swift sdk install https://download.swift.org/swift-6.4.3-release/wasm-sdk/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE_wasm.artifactbundle.tar.gz \
             --checksum 5f24408dc9737ce4cb23b7e3ed4306cabfa02cc02f22ab260b14579b955d4b12
+      # Pinned GitHub release instead of apt: archive.ubuntu.com outages failed this job repeatedly.
       - name: Install Binaryen (wasm-opt)
+        env:
+          BINARYEN_VERSION: version_133
+          BINARYEN_SHA256: 2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489
         run: |
-          apt-get -o Acquire::Retries=3 update
-          apt-get -o Acquire::Retries=3 install -y --no-install-recommends binaryen
+          curl -fsSL --retry 3 -o /tmp/binaryen.tar.gz \
+            "https://github.com/WebAssembly/binaryen/releases/download/${BINARYEN_VERSION}/binaryen-${BINARYEN_VERSION}-x86_64-linux.tar.gz"
+          echo "${BINARYEN_SHA256}  /tmp/binaryen.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/binaryen.tar.gz -C /opt
+          echo "/opt/binaryen-${BINARYEN_VERSION}/bin" >> "$GITHUB_PATH"
       - run: bash cmd/next-app/scripts/build-pwusage-core-wasm.sh
       - uses: actions/upload-artifact@v7.0.1
         with:
