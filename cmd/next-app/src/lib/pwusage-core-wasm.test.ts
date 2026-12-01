@@ -7,7 +7,6 @@ import { buildSiteTimeZone, PWUsageCoreWasmError } from './pwusage-core-wasm';
 import {
     estimateCarChargeWasm,
     evaluateSmartShiftWasm,
-    getSmartShiftJobMetadataWasm,
     type SmartShiftLoadProfileDTO,
     type SmartShiftLoadTimingDTO,
     type SmartShiftPlanningSlotDTO,
@@ -20,7 +19,6 @@ import {
     type SolarForecastHourEnergy,
 } from './solar-forecast-wasm';
 import {
-    checkSolarLayoutReadinessWasm,
     classifySolarDaysWasm,
     decodeDayLedger,
     detectSolarLayoutWasm,
@@ -108,63 +106,37 @@ describe('buildSiteTimeZone', () => {
     });
 });
 
+describe('day ledger encoding', () => {
+    it('round-trips sparse days', () => {
+        const sparse = {
+            '2026-05-01': 'clear',
+            '2026-05-03': 'cloudy',
+            '2026-05-05': 'none',
+        } as const;
+        const encoded = encodeDayLedger(sparse);
+        expect(encoded).toEqual({ firstDay: '2026-05-01', types: 'c-o-n' });
+        expect(decodeDayLedger(encoded.firstDay, encoded.types)).toEqual(sparse);
+    });
+});
+
+// Bridge contract checks. The PWUsageCore Swift tests own the domain rules; these only prove each
+// production export decodes its input and encodes its output across the Wasm boundary.
 describe('PWUsageCore Wasm bridge', () => {
-    it.runIf(shouldTestWasm)('checks solar layout readiness and detects planes matching Swift fixtures', async () => {
-        const shortData = loadSolarLayoutFixture('east-west-30d.json');
-        const readiness = await checkSolarLayoutReadinessWasm({
-            samples: shortData.samples,
-            latitude: shortData.fixture.input.latitude,
-            longitude: shortData.fixture.input.longitude,
-            timeZone: shortData.fixture.input.timeZone,
-        });
-        expect(readiness).toEqual({ producingDays: 30, isReady: false, daysNeeded: 12 });
-
-        const shortDetect = await detectSolarLayoutWasm({
-            samples: shortData.samples,
-            latitude: shortData.fixture.input.latitude,
-            longitude: shortData.fixture.input.longitude,
-            timeZone: shortData.fixture.input.timeZone,
-        });
-        expect(shortDetect.result.status).toBe('not-enough-history');
-        expect(shortDetect.result.historyDays).toBe(30);
-        expect(shortDetect.result.firstDay).toBe('2026-05-01');
-        expect(shortDetect.result.lastDay).toBe('2026-05-30');
-        expect(shortDetect.forecastLayout ?? null).toBeNull();
-        expect(shortDetect.historyOutlook).toBe('moreHistoryMayHelp');
-
-        const fullData = loadSolarLayoutFixture('east-west-clipped-60d.json');
+    it.runIf(shouldTestWasm)('detects a solar layout across the bridge', async () => {
+        const { fixture, samples } = loadSolarLayoutFixture('east-west-30d.json');
         const detected = await detectSolarLayoutWasm({
-            samples: fullData.samples,
-            latitude: fullData.fixture.input.latitude,
-            longitude: fullData.fixture.input.longitude,
-            timeZone: fullData.fixture.input.timeZone,
-            detectedAtSec: Date.parse('2026-06-30T00:00:00Z') / 1000,
+            samples,
+            latitude: fixture.input.latitude,
+            longitude: fixture.input.longitude,
+            timeZone: fixture.input.timeZone,
         });
-        expect(detected.result.status).toBe(fullData.fixture.result.status);
-        expect(detected.result.confidence).toBe(fullData.fixture.result.confidence);
-        expect(detected.result.historyDays).toBe(fullData.fixture.result.historyDays);
-        expect(detected.result.clearDays).toBe(fullData.fixture.result.clearDays);
-        expect(detected.result.firstDay).toBe(fullData.fixture.result.firstDay);
-        expect(detected.result.lastDay).toBe(fullData.fixture.result.lastDay);
-        expect(detected.result.acClipKw).toBeCloseTo(fullData.fixture.result.acClipKw ?? 0, 1);
-        expect(detected.result.planes).toHaveLength(fullData.fixture.result.planes.length);
-        for (let index = 0; index < fullData.fixture.result.planes.length; index += 1) {
-            expect(detected.result.planes[index].azimuth).toBeCloseTo(
-                fullData.fixture.result.planes[index].azimuth,
-                1,
-            );
-            expect(detected.result.planes[index].tilt).toBeCloseTo(
-                fullData.fixture.result.planes[index].tilt,
-                1,
-            );
-            expect(detected.result.planes[index].dcKwp).toBeCloseTo(
-                fullData.fixture.result.planes[index].dcKwp,
-                1,
-            );
-        }
-        expect(detected.forecastLayout?.planes).toHaveLength(2);
-        expect(detected.historyOutlook).toBe('usable');
-    }, 30_000);
+        expect(detected.result.status).toBe('not-enough-history');
+        expect(detected.result.historyDays).toBe(30);
+        expect(detected.result.firstDay).toBe('2026-05-01');
+        expect(detected.result.lastDay).toBe('2026-05-30');
+        expect(detected.forecastLayout ?? null).toBeNull();
+        expect(detected.historyOutlook).toBe('moreHistoryMayHelp');
+    });
 
     // Open-Meteo with timezone=GMT returns whole UTC days: past_days before today (UTC) through
     // forecast_days from today, hourly. The site-local window must fit inside that span even when
@@ -313,7 +285,7 @@ describe('PWUsageCore Wasm bridge', () => {
         }
     });
 
-    it.runIf(shouldTestWasm)('evaluates Smart Shift jobs across forecast and flat projections', async () => {
+    it.runIf(shouldTestWasm)('evaluates Smart Shift jobs and encodes safety across the bridge', async () => {
         // 2026-06-15 16:00 PDT = 23:00 UTC (Peak starts at 16:00 local, Off-Peak starts at 21:00 local).
         const nowSec = Date.parse('2026-06-15T23:00:00Z') / 1000;
         const balanceSourceTimeSec = nowSec - 5 * 60;
@@ -415,40 +387,6 @@ describe('PWUsageCore Wasm bridge', () => {
             expect(item.comparison!.safety).toEqual({ kind: 'nowSafe' });
         }
 
-        const flatEval = await evaluateSmartShiftWasm({
-            nowSec,
-            timing,
-            forecastAvailable: false,
-            intervals: null,
-            context: null,
-            balanceSourceTimeSec,
-            billingCycleEndSec,
-            currencyCode: 'USD',
-            timeZone: 'America/Los_Angeles',
-            profiles: [profiles[0]],
-        });
-        expect(flatEval.minorUnit).toBe(0.01);
-        expect(flatEval.evaluations[0].projection).toBe('flat');
-        expect(flatEval.evaluations[0].comparison?.savings).toBeGreaterThan(0);
-        expect(flatEval.evaluations[0].comparison?.safety).toEqual({ kind: 'nowSafe' });
-
-        // JPY minorUnit is 1, which suppresses a 0.80 saving into 0 saving while keeping bestAlternativeSavings.
-        const jpyEval = await evaluateSmartShiftWasm({
-            nowSec,
-            timing,
-            forecastAvailable: false,
-            intervals: null,
-            context: null,
-            balanceSourceTimeSec,
-            billingCycleEndSec,
-            currencyCode: 'JPY',
-            timeZone: 'America/Los_Angeles',
-            profiles: [profiles[0]],
-        });
-        expect(jpyEval.minorUnit).toBe(1);
-        expect(jpyEval.evaluations[0].comparison?.savings).toBe(0);
-        expect(jpyEval.evaluations[0].comparison?.bestAlternativeSavings).toBeCloseTo(0.8, 6);
-
         // Verify nowUnsafe safety DTO carries periodKey when starting now dips below -3 kWh on cautious run.
         const unsafeEval = await evaluateSmartShiftWasm({
             nowSec,
@@ -487,32 +425,18 @@ describe('PWUsageCore Wasm bridge', () => {
         });
     });
 
-    it.runIf(shouldTestWasm)('classifies solar days, evaluates history checkpoints, and round-trips day ledgers', async () => {
-        const fullData = loadSolarLayoutFixture('east-west-clipped-60d.json');
+    it.runIf(shouldTestWasm)('classifies solar days and evaluates a history checkpoint', async () => {
+        const { fixture, samples } = loadSolarLayoutFixture('east-west-30d.json');
         const classified = await classifySolarDaysWasm({
-            samples: fullData.samples,
-            latitude: fullData.fixture.input.latitude,
-            longitude: fullData.fixture.input.longitude,
-            timeZone: fullData.fixture.input.timeZone,
+            samples,
+            latitude: fixture.input.latitude,
+            longitude: fixture.input.longitude,
+            timeZone: fixture.input.timeZone,
         });
-        expect(classified.producingDays).toBe(fullData.fixture.result.historyDays);
-        expect(classified.clearDays).toBe(fullData.fixture.result.clearDays);
-        const dayValues = Object.values(classified.days);
-        expect(dayValues.length).toBeGreaterThanOrEqual(classified.producingDays);
-        expect(dayValues.every(value => value === 'clear' || value === 'cloudy' || value === 'none')).toBe(true);
-
+        expect(classified.producingDays).toBe(30);
         const encoded = encodeDayLedger(classified.days);
-        expect(encoded.firstDay).toBe(fullData.fixture.result.firstDay);
+        expect(encoded.firstDay).toBe('2026-05-01');
         expect(decodeDayLedger(encoded.firstDay, encoded.types)).toEqual(classified.days);
-
-        const sparse = {
-            '2026-05-01': 'clear',
-            '2026-05-03': 'cloudy',
-            '2026-05-05': 'none',
-        } as const;
-        const sparseEncoded = encodeDayLedger(sparse);
-        expect(sparseEncoded).toEqual({ firstDay: '2026-05-01', types: 'c-o-n' });
-        expect(decodeDayLedger(sparseEncoded.firstDay, sparseEncoded.types)).toEqual(sparse);
 
         const checkpoint1 = await evaluateHistoryCheckpointWasm({
             checkedDays: 60,
@@ -535,90 +459,9 @@ describe('PWUsageCore Wasm bridge', () => {
             finishReason: null,
         });
 
-        const highFinish = await evaluateHistoryCheckpointWasm({
-            checkedDays: 14,
-            sortedCheckedDays: null,
-            lastAssessedCheckedDays: 0,
-            detectedTargets: null,
-            clearDays: 0,
-            producingDays: 0,
-            hasLocation: false,
-            layoutConfidence: 'high',
-            lastDetectionResult: null,
-            atBound: false,
-            recentDays: 14,
-            initialCheckpointDays: 90,
-        });
-        expect(highFinish.finishReason).toBe('layoutAlreadyUsable');
-        expect(highFinish.sortDue).toBe(true);
+    });
 
-        const noLocation = await evaluateHistoryCheckpointWasm({
-            checkedDays: 90,
-            sortedCheckedDays: null,
-            lastAssessedCheckedDays: 0,
-            detectedTargets: null,
-            clearDays: 0,
-            producingDays: 0,
-            hasLocation: false,
-            layoutConfidence: null,
-            lastDetectionResult: null,
-            atBound: false,
-            recentDays: 14,
-            initialCheckpointDays: 90,
-        });
-        expect(noLocation.finishReason).toBe('locationNeeded');
-
-        const highDetectedFinish = await evaluateHistoryCheckpointWasm({
-            checkedDays: 60,
-            sortedCheckedDays: 60,
-            lastAssessedCheckedDays: 60,
-            detectedTargets: ['clear15', 'clear40', 'producing180'],
-            clearDays: 40,
-            producingDays: 180,
-            hasLocation: true,
-            layoutConfidence: null,
-            lastDetectionResult: {
-                status: 'detected',
-                confidence: 'high',
-                reasons: [],
-                planes: [],
-                acClipKw: null,
-                historyDays: 180,
-                clearDays: 40,
-                firstDay: '2026-01-01',
-                lastDay: '2026-06-30',
-            },
-            atBound: false,
-            recentDays: 14,
-            initialCheckpointDays: 90,
-        });
-        expect(highDetectedFinish.finishReason).toBe('layoutFound');
-        expect(highDetectedFinish.reachedTargets).toEqual(['clear15', 'clear40', 'producing180']);
-    }, 30_000);
-
-    it.runIf(shouldTestWasm)('exposes Smart Shift job metadata, car charge estimates, and structured errors', async () => {
-        const metadata = await getSmartShiftJobMetadataWasm();
-        expect(metadata.maximumCarCapacityKwh).toBe(200);
-        expect(metadata.carChargeStep).toBe(5);
-        expect(metadata.defaults.carCapacityKwh).toBe(60);
-        expect(metadata.defaultProfiles.map(profile => profile.id)).toEqual([
-            'car',
-            'dishwasher',
-            'washer',
-            'dryer',
-            'washer-dryer-combo',
-            'custom-example',
-        ]);
-        expect(metadata.jobTemplates.map(template => template.id)).toEqual([
-            'ev',
-            'dishwasher',
-            'washer',
-            'dryer',
-            'washer-dryer-combo',
-            'custom',
-        ]);
-        expect(metadata.jobSizes.map(preset => preset.size)).toEqual(['small', 'medium', 'large']);
-
+    it.runIf(shouldTestWasm)('estimates a car charge and maps structured errors', async () => {
         const estimate = await estimateCarChargeWasm({
             capacityKwh: 60,
             initialStateOfCharge: 20,
@@ -628,16 +471,6 @@ describe('PWUsageCore Wasm bridge', () => {
         expect(estimate.batteryKwh).toBeCloseTo(36, 6);
         expect(estimate.wallKwh).toBeCloseTo(40, 6);
         expect(estimate.durationHours).toBeCloseTo(40 / 9, 6);
-
-        const snapped = await estimateCarChargeWasm({
-            capacityKwh: 60,
-            initialStateOfCharge: 22,
-            targetStateOfCharge: 78,
-            chargingLevel: 'level2',
-            snapStatesOfCharge: true,
-        });
-        expect(snapped.initialStateOfCharge).toBe(20);
-        expect(snapped.targetStateOfCharge).toBe(80);
 
         await expect(estimateCarChargeWasm({
             capacityKwh: -5,
