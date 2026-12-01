@@ -3,8 +3,14 @@ import { MemoryObjectStore } from '../src/lib/history-archive/memory-object-stor
 import { copyDevArchiveObjects } from './copy-dev-archive-objects';
 
 // A tiny stand-in for the Dev DB: rows reference (bucket, object) pairs.
-function fakeDb(rows: { bucket: string; object: string }[]) {
+function fakeDb(rows: { bucket: string; object: string }[], tombstones: { bucket: string; key: string }[] = []) {
     const query = async (sql: string, params: unknown[] = []) => {
+        if (/^\s*DELETE FROM "ArchiveObjectTombstone" WHERE bucket <> \$1/.test(sql)) {
+            const [dev] = params as string[];
+            const before = tombstones.length;
+            tombstones.splice(0, tombstones.length, ...tombstones.filter((t) => t.bucket === dev));
+            return { rows: [], rowCount: before - tombstones.length };
+        }
         if (/^\s*UPDATE "EnergyDayArchive"/.test(sql)) {
             const [dev, prod] = params as string[];
             let n = 0;
@@ -17,7 +23,7 @@ function fakeDb(rows: { bucket: string; object: string }[]) {
         }
         throw new Error(`Unexpected SQL: ${sql}`);
     };
-    return { rows, query };
+    return { rows, tombstones, query };
 }
 
 describe('copyDevArchiveObjects', () => {
@@ -97,5 +103,21 @@ describe('copyDevArchiveObjects', () => {
         const db = fakeDb([{ bucket: prod.bucket, object: 'v1/s1/missing.bin' }]);
         await expect(copyDevArchiveObjects({ query: db.query, prod, dev })).rejects.toThrow();
         expect(db.rows[0].bucket).toBe(prod.bucket);
+    });
+
+    it('drops every tombstone outside the dev bucket, so nothing in Dev queues a prod object for deletion', async () => {
+        const prod = new MemoryObjectStore('pwusage-history-prod');
+        const dev = new MemoryObjectStore('pwusage-history-dev');
+        await prod.put('v1/s1/2026-01.bin', Buffer.from('january'));
+        // Copied from prod's own queue, and written by the repoint's trigger for the old bucket name.
+        const db = fakeDb([{ bucket: prod.bucket, object: 'v1/s1/2026-01.bin' }], [
+            { bucket: prod.bucket, key: 'v1/s1/2025.bin' },
+            { bucket: prod.bucket, key: 'v1/s1/2026-01.bin' },
+            { bucket: dev.bucket, key: 'dev/v1/s1/2026-03.bin' },
+        ]);
+        const result = await copyDevArchiveObjects({ query: db.query, prod, dev });
+        expect(result.droppedTombstones).toBe(2);
+        expect(db.tombstones).toEqual([{ bucket: dev.bucket, key: 'dev/v1/s1/2026-03.bin' }]);
+        expect(await prod.head('v1/s1/2026-01.bin')).not.toBeNull();
     });
 });

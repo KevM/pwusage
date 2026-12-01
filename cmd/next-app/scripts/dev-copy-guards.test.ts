@@ -6,9 +6,10 @@ import { describe, expect, it } from 'vitest';
 
 const run = promisify(execFile);
 const WORKFLOWS = '../../.github/workflows';
-const DEV_ONLY_SCRIPTS = ['assert-dev-database.sql', 'load-dev-energy-data.sql', 'sanitize-dev-copy.sql', 'prune-dev-copy.sql', 'check-dev-database-url.sh', 'copy-dev-archive-objects.ts'];
-// Hand-run against Dev only; no workflow runs them, and each must start with the dev guard.
-const HAND_RUN_DEV_SCRIPTS = ['load-dev-site-months.sql'];
+const DEV_ONLY_SCRIPTS = ['assert-dev-database.sql', 'sanitize-dev-copy.sql', 'check-dev-database-url.sh', 'copy-dev-archive-objects.ts'];
+// The 45-day slice's export, load and prune, and the hand-run month loader it needed. The copy now
+// carries full history in the data dump, so none of them may come back into the job.
+const RETIRED_SLICE_SCRIPTS = ['export-dev-energy-data.sql', 'load-dev-energy-data.sql', 'prune-dev-copy.sql', 'export-dev-site-months.sql', 'load-dev-site-months.sql'];
 
 // Splits a workflow into top-level jobs, and a job into its steps. Indentation
 // follows the repo's workflows: jobs at two spaces, steps at six.
@@ -47,20 +48,11 @@ describe('dev-only database scripts stay away from prod', () => {
         for (const file of workflowFiles) {
             for (const [name, job] of Object.entries(jobs(readFileSync(join(WORKFLOWS, file), 'utf8')))) {
                 if (file === 'ci.yml' && name === 'verify-db') continue;
-                for (const script of [...DEV_ONLY_SCRIPTS, ...HAND_RUN_DEV_SCRIPTS]) expect(job, `${file} job ${name}`).not.toContain(script);
+                for (const script of DEV_ONLY_SCRIPTS) expect(job, `${file} job ${name}`).not.toContain(script);
             }
         }
     });
 
-    it('guards every hand-run dev loader before it touches anything', () => {
-        for (const script of HAND_RUN_DEV_SCRIPTS) {
-            const sql = readFileSync(join('scripts', script), 'utf8');
-            const code = sql.split('\n').filter((line) => !line.startsWith('--')).join('\n');
-            expect(code.indexOf('\\ir assert-dev-database.sql'), script).toBeGreaterThanOrEqual(0);
-            expect(code.indexOf('\\ir assert-dev-database.sql'), script).toBeLessThan(code.search(/\b(BEGIN|DELETE|INSERT|\\copy)\b/));
-            expect(script).toMatch(/^[^/]*-dev-[^/]*$/);
-        }
-    });
 
     it('re-runs the dev copy in any PR that changes it, without gating prod jobs on that', () => {
         const ci = readFileSync(join(WORKFLOWS, 'ci.yml'), 'utf8');
@@ -68,7 +60,7 @@ describe('dev-only database scripts stay away from prod', () => {
         expect(filter).toContain("- 'cmd/next-app/scripts/*-dev-*'");
         expect(filter).toContain("- '.github/workflows/ci.yml'");
         // Every script the copy runs falls under that glob.
-        for (const script of [...DEV_ONLY_SCRIPTS, 'export-dev-energy-data.sql']) {
+        for (const script of DEV_ONLY_SCRIPTS) {
             expect(verifyDb, script).toContain(script);
             expect(script).toMatch(/^[^/]*-dev-[^/]*$/);
         }
@@ -103,41 +95,32 @@ describe('dev-only database scripts stay away from prod', () => {
         expect(restore.indexOf('psql')).toBe(restore.indexOf('psql -X -v ON_ERROR_STOP=1 "$DEV_DATABASE_URL" -f scripts/assert-dev-database.sql'));
     });
 
-    it('resets the schema and restores schema, data, the day-record subset and the scrub in one transaction that stops on errors', () => {
+    it('resets the schema and restores schema, data and the scrub in one transaction that stops on errors', () => {
         // One transaction from DROP SCHEMA to the scrub: a client (beta, an iOS
         // dev build, pg_cron) that connects mid-restore blocks on the locks
         // instead of writing rows into an empty schema that the COPY then
         // collides with.
         const restore = stepNamed(verifyDb, 'Restore to Dev DB');
         expect(restore).toMatch(
-            /psql -X --single-transaction -v ON_ERROR_STOP=1 "\$DEV_DATABASE_URL" \\\n\s+-c "DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO postgres; GRANT ALL ON SCHEMA public TO public;" \\\n\s+-f schema\.sql -f data\.sql -f scripts\/load-dev-energy-data\.sql -f scripts\/sanitize-dev-copy\.sql$/m,
+            /psql -X --single-transaction -v ON_ERROR_STOP=1 "\$DEV_DATABASE_URL" \\\n\s+-c "DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO postgres; GRANT ALL ON SCHEMA public TO public;" \\\n\s+-f schema\.sql -f data\.sql -f scripts\/sanitize-dev-copy\.sql$/m,
         );
         expect(restore.match(/DROP SCHEMA public CASCADE/g)).toHaveLength(1);
         expect(restore).not.toMatch(/^\s*psql "\$DEV_DATABASE_URL" -f schema\.sql$/m);
     });
 
-    it('downloads only the energy history subset dev keeps, not the full history', () => {
+    it('copies the full energy history in the data dump, with no slice, export or prune', () => {
         const dump = stepNamed(verifyDb, 'Dump Production DB');
         const data = dump.split('\n').find((line) => line.includes('-f data.sql'));
-        // Unquoted: the CLI reads -x as a CSV list. Day records come from the export instead;
-        // EnergyData stays excluded for a production copy taken before it is dropped.
+        // Unquoted: the CLI reads -x as a CSV list. Day records and summaries are dumped in full,
+        // in the same snapshot as every Site and Tariff they reference. EnergyData stays excluded
+        // for a production copy taken before it is dropped.
         const excluded = data?.match(/ -x (\S+)/)?.[1].split(',').sort();
-        expect(excluded).toEqual(['public.EnergyData', 'public.EnergyDayArchive', 'public.EnergyDaySummary', 'public.TrmnlManageHandoff']);
-        expect(dump).toMatch(/-f scripts\/export-dev-energy-data\.sql$/m);
-        // Exported first, so every Site and Tariff a row references is already in data.sql.
-        expect(dump.indexOf('export-dev-energy-data.sql')).toBeLessThan(dump.indexOf('-f data.sql'));
-    });
-
-    it('keeps the export read-only and unguarded, since it runs against prod', () => {
-        const exportSql = readFileSync('scripts/export-dev-energy-data.sql', 'utf8').replace(/--.*$/gm, '');
-        expect(exportSql).not.toContain('assert-dev-database');
-        expect(exportSql).not.toMatch(/\b(INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|TRUNCATE)\b/i);
-    });
-
-    it('exports the same day-record window that the prune keeps', () => {
-        const windowOf = (file: string) => readFileSync(file, 'utf8').match(/interval '(\d+ days)'/)?.[1];
-        expect(windowOf('scripts/export-dev-energy-data.sql')).toBeDefined();
-        expect(windowOf('scripts/export-dev-energy-data.sql')).toBe(windowOf('scripts/prune-dev-copy.sql'));
+        expect(excluded).toEqual(['public.EnergyData', 'public.TrmnlManageHandoff']);
+        for (const script of RETIRED_SLICE_SCRIPTS) {
+            expect(ci, script).not.toContain(script);
+            expect(existsSync(join('scripts', script)), script).toBe(false);
+        }
+        expect(verifyDb).not.toContain('Prune Dev Copy');
     });
 
     it('copies only public data, keeping managed Supabase tables out of dev restores', () => {
@@ -154,15 +137,10 @@ describe('dev-only database scripts stay away from prod', () => {
         for (const dump of dumps) expect(dump).toMatch(/--schema public(?:\s|$)/);
     });
 
-    it('prunes only after migrations ran', () => {
-        const prune = stepIndex(verifyDb, 'Prune Dev Copy');
-        expect(stepNamed(verifyDb, 'Prune Dev Copy')).toContain('-f scripts/prune-dev-copy.sql');
-        expect(prune).toBeGreaterThan(stepIndex(verifyDb, 'Run Migrations on Dev'));
-    });
 
-    it('copies archive objects only after the prune, behind the dev guard and without prod DB access', () => {
+    it('copies archive objects only after the migrations, behind the dev guard and without prod DB access', () => {
         const copy = stepNamed(verifyDb, 'Copy Archive Objects to Dev Bucket');
-        expect(stepIndex(verifyDb, 'Copy Archive Objects to Dev Bucket')).toBeGreaterThan(stepIndex(verifyDb, 'Prune Dev Copy'));
+        expect(stepIndex(verifyDb, 'Copy Archive Objects to Dev Bucket')).toBeGreaterThan(stepIndex(verifyDb, 'Run Migrations on Dev'));
         expect(copy).toContain('psql -X -v ON_ERROR_STOP=1 "$DEV_DATABASE_URL" -f scripts/assert-dev-database.sql');
         expect(copy.indexOf('assert-dev-database.sql')).toBeLessThan(copy.indexOf('copy-dev-archive-objects.ts'));
         expect(copy).toContain('DATABASE_URL="$DEV_DATABASE_URL" npx tsx scripts/copy-dev-archive-objects.ts');
@@ -173,13 +151,6 @@ describe('dev-only database scripts stay away from prod', () => {
         expect(copy).toMatch(/::notice::[^\n]*\n\s+exit 0/);
     });
 
-    it('keeps the hand-run month export read-only and unguarded, since it runs against prod', () => {
-        const exportSql = readFileSync('scripts/export-dev-site-months.sql', 'utf8').replace(/--.*$/gm, '');
-        expect(exportSql).not.toContain('assert-dev-database');
-        expect(exportSql).not.toMatch(/\b(INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|TRUNCATE)\b/i);
-        expect(exportSql).toContain('READ ONLY');
-        expect(verifyDb).not.toContain('export-dev-site-months.sql');
-    });
 
     it('runs the isolated PostgreSQL tests for these scripts in CI', () => {
         expect(jobs(ci).test).toContain('npm run test:dev-copy:postgres');

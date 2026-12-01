@@ -95,7 +95,7 @@ jobs:
         env:
           DB_BACKUP_PG_BIN: /usr/lib/postgresql/17/bin
         run: npm run test:backup:postgres
-      - name: Test dev-copy guard, sanitize and prune against isolated PostgreSQL
+      - name: Test dev-copy guard and sanitize against isolated PostgreSQL
         env:
           DEV_COPY_PG_BIN: /usr/lib/postgresql/17/bin
         run: npm run test:dev-copy:postgres
@@ -317,17 +317,13 @@ jobs:
           supabase db dump --db-url "$DATABASE_URL" -f schema.sql
           # Only public is reset below. Managed auth/storage data can include
           # protected tables (e.g. storage.buckets_vectors) we cannot restore.
-          # Energy history (day records) is most of prod and of its egress, and
-          # dev keeps only a slice of it: download just that slice
-          # (dev-day-archive.csv and dev-day-summary.csv), then skip those
-          # tables' data in the dump (unquoted CSV list: the CLI reads -x as
-          # one). The slice goes first, so every row it references is already in
-          # data.sql; the two cannot share a snapshot (see
-          # export-dev-energy-data.sql). EnergyData stays excluded for a
-          # production copy taken before 20261027120000_drop_energy_data drops it.
-          psql -X -q -v ON_ERROR_STOP=1 "$DATABASE_URL" -f scripts/export-dev-energy-data.sql
-          echo "Day records for dev: $(( $(wc -l < dev-day-archive.csv) - 1 )), summary rows: $(( $(wc -l < dev-day-summary.csv) - 1 ))"
-          supabase db dump --db-url "$DATABASE_URL" -f data.sql --data-only --use-copy --schema public -x public.EnergyData,public.EnergyDayArchive,public.EnergyDaySummary,public.TrmnlManageHandoff
+          # Full energy history: day records and summaries are ~16 MB on prod since
+          # their payloads moved to R2 (docs/dev-database-copy.md), so they come in
+          # the same dump and snapshot as every Site and Tariff they reference.
+          # Unquoted CSV list: the CLI reads -x as one. EnergyData stays excluded
+          # for a production copy taken before 20261027120000_drop_energy_data
+          # drops it; TrmnlManageHandoff holds raw provider JWTs.
+          supabase db dump --db-url "$DATABASE_URL" -f data.sql --data-only --use-copy --schema public -x public.EnergyData,public.TrmnlManageHandoff
           
           # Dump Migration History (using Supabase CLI for reliability)
           # We use "|| true" to prevent failure if the schema doesn't exist yet (soft fail)
@@ -351,10 +347,9 @@ jobs:
           # block on the locks until it commits: they never see an empty schema
           # (a sign-in there once created a User row the COPY then collided with)
           # or unscrubbed rows. Any error rolls back to the previous copy.
-          # load-dev-energy-data.sql reads the day-record CSVs from this directory.
           psql -X --single-transaction -v ON_ERROR_STOP=1 "$DEV_DATABASE_URL" \
             -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO postgres; GRANT ALL ON SCHEMA public TO public;" \
-            -f schema.sql -f data.sql -f scripts/load-dev-energy-data.sql -f scripts/sanitize-dev-copy.sql
+            -f schema.sql -f data.sql -f scripts/sanitize-dev-copy.sql
           
           # Restore Migration History
           # (We truncate first to remove any stale Dev history, then apply Prod's history)
@@ -397,14 +392,12 @@ jobs:
           MIGRATION_DB_URL=$(echo "$DEV_DATABASE_URL" | sed 's/:6543/:5432/')
           supabase migration up --yes --db-url "$MIGRATION_DB_URL"
 
-      # After migrations. A safety net now: the export already sends only 45 days.
-      - name: Prune Dev Copy
+      # Full history counts against the 500 MB Supabase quota shared with prod.
+      - name: Report Dev DB Size
         env:
           DEV_DATABASE_URL: ${{ secrets.DEV_DATABASE_URL }}
         run: |
-          # Session mode (:5432), as for migrations, for the long-running VACUUM FULL.
-          PRUNE_DB_URL=$(echo "$DEV_DATABASE_URL" | sed 's/:6543/:5432/')
-          psql -X -v ON_ERROR_STOP=1 "$PRUNE_DB_URL" -f scripts/prune-dev-copy.sql
+          psql -X -At -v ON_ERROR_STOP=1 "$DEV_DATABASE_URL" -c "SELECT 'Dev DB ' || pg_size_pretty(pg_database_size(current_database())) || ', day records ' || (SELECT count(*) FROM public.\"EnergyDayArchive\") || ' (' || pg_size_pretty(pg_total_relation_size('public.\"EnergyDayArchive\"')) || '), summaries ' || pg_size_pretty(pg_total_relation_size('public.\"EnergyDaySummary\"'))"
 
       - name: Use Node.js (archive object copy)
         uses: actions/setup-node@v7.0.0
@@ -415,9 +408,9 @@ jobs:
 
       - run: npm ci
 
-      # After the prune: the rows that survive point at prod-bucket objects. Copies
-      # those objects into the dev bucket, repoints the rows, then sweeps every dev
-      # key no Dev row references. Skipped (notice, exit 0) until the R2 secrets
+      # After the migrations: the copied rows point at prod-bucket objects. Copies
+      # those objects into the dev bucket, repoints the rows, drops tombstones that
+      # name any other bucket, then sweeps every dev key no Dev row references. Skipped (notice, exit 0) until the R2 secrets
       # exist. See docs/dev-database-copy.md.
       - name: Copy Archive Objects to Dev Bucket
         env:

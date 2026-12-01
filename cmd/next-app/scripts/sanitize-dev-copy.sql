@@ -35,6 +35,12 @@ BEGIN
     IF to_regclass('public."OAuthClient"') IS NOT NULL THEN
         EXECUTE 'DELETE FROM public."OAuthClient"';
     END IF;
+    -- Prod's R2 deletion queue. Inert on Dev (its sweep touches only the dev bucket),
+    -- but no Dev row may ever ask for a prod object to be deleted. The archive object
+    -- copy step drops the ones its repoint creates (scripts/copy-dev-archive-objects.ts).
+    IF to_regclass('public."ArchiveObjectTombstone"') IS NOT NULL THEN
+        EXECUTE 'DELETE FROM public."ArchiveObjectTombstone"';
+    END IF;
     -- Stored but never used by the app.
     IF to_regclass('public."TrmnlInstallation"') IS NOT NULL THEN
         EXECUTE 'UPDATE public."TrmnlInstallation" SET refresh_token = NULL WHERE refresh_token IS NOT NULL';

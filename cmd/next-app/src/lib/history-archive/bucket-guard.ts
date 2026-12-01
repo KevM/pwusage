@@ -2,6 +2,7 @@ import type { Pool } from 'pg';
 import type { ArchiveObjectStore } from './object-store';
 
 export const DEFAULT_DEV_BUCKET = 'pwusage-history-dev';
+export const DEFAULT_PROD_BUCKET = 'pwusage-history-prod';
 export const DEV_KEY_PREFIX = 'dev/';
 
 /** Same marker scripts/assert-dev-database.sql requires: pwusage_env.environment has a 'dev' row. */
@@ -18,6 +19,8 @@ async function isDevDatabase(pool: Pick<Pool, 'query'>): Promise<boolean> {
 /**
  * Refuses to run an archive pass against the wrong bucket: a dev-marked database must use the dev
  * bucket and the `dev/` key prefix, and an unmarked (prod) database must never use the dev bucket.
+ * The dev database also refuses the prod bucket by name (`R2_PROD_BUCKET`, default
+ * `pwusage-history-prod`), so a mis-set `R2_DEV_BUCKET` cannot point Dev's writes or sweeps at it.
  * Call before any work, from every entry point.
  */
 export async function assertBucketMatchesDatabase(
@@ -28,6 +31,10 @@ export async function assertBucketMatchesDatabase(
 ): Promise<void> {
   const devBucket = env.R2_DEV_BUCKET || DEFAULT_DEV_BUCKET;
   if (await isDevDatabase(pool)) {
+    const prodBucket = env.R2_PROD_BUCKET || DEFAULT_PROD_BUCKET;
+    if (objects.bucket === prodBucket) {
+      throw new Error(`Refusing to run: this is the dev database but the archive bucket is the prod bucket ${prodBucket}`);
+    }
     if (objects.bucket !== devBucket) {
       throw new Error(`Refusing to run: this is the dev database but the archive bucket is ${objects.bucket}, not ${devBucket}`);
     }
