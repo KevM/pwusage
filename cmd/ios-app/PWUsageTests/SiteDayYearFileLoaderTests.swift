@@ -96,4 +96,17 @@ struct SiteDayYearFileLoaderTests {
         #expect(!again.covers("2024-03-02"))
         #expect(fake.downloads == [2024])
     }
+
+    /// Sign-out clears the store while a download is in flight: nothing may be written after it.
+    @Test("A sign-out during a download keeps the year off disk")
+    func signOutDuringDownloadWritesNothing() async throws {
+        let store = SolarHistoryStore(directory: directory)
+        let fake = api([DayYearFileFixtures.entry()])
+        fake.onDownload { try? await store.removeAll() }
+        await #expect(throws: CancellationError.self) {
+            try await SiteDayYearFileLoader(api: fake, history: store).load(scope: scope)
+        }
+        #expect(FileManager.default.fileExists(atPath: directory.path) == false)
+        #expect(try await store.allStoredDays(scope: scope).isEmpty)
+    }
 }

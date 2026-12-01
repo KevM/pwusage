@@ -29,13 +29,16 @@ struct SiteDayYearFileLoader: Sendable {
     let history: SolarHistoryStore
 
     func load(scope: SolarForecastSiteScope) async throws -> SiteDayYearCoverage {
+        // Sign-out clears the store; anything downloaded for the old session must not land after it.
+        let token = await history.generationToken(scope: scope)
         let manifest = try await api.fetchDayYearFiles(siteID: scope.siteID)
         var marks = try await history.yearFileMarks(scope: scope)
         for entry in manifest.years where marks[entry.year]?.version != entry.version {
             try Task.checkCancellation()
             do {
                 let file = try await download(entry)
-                try await history.mergeYearFile(file, version: entry.version, scope: scope)
+                try Task.checkCancellation()
+                try await history.mergeYearFile(file, version: entry.version, scope: scope, token: token)
                 marks[entry.year] = SolarHistoryYearFileMark(version: entry.version, file: file)
             } catch is CancellationError {
                 throw CancellationError()
