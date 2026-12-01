@@ -95,15 +95,11 @@ import PWUsageCore
         private var sourceTime: String { instantString(balanceSource) }
         private var calculatedTime: String { instantString(previewNow) }
 
-        private var cycleStart: Date {
-            Calendar.current.dateInterval(of: .month, for: previewNow)?.start
-                ?? previewNow.addingTimeInterval(-14 * 86400)
-        }
-
-        private var cycleEnd: Date {
-            Calendar.current.date(byAdding: .month, value: 1, to: cycleStart)
-                ?? previewNow.addingTimeInterval(14 * 86400)
-        }
+        /// A rolling 30-day cycle with `previewNow` mid-cycle. A calendar-month cycle ended within
+        /// minutes on the last evening of a month, which capped the forecast horizon and left no
+        /// room for a one-hour load.
+        private var cycleStart: Date { previewNow.addingTimeInterval(-14 * 86400) }
+        private var cycleEnd: Date { previewNow.addingTimeInterval(16 * 86400) }
 
         private var cycleStartText: String { ISO8601DateFormatter().string(from: cycleStart) }
         private var cycleEndText: String { ISO8601DateFormatter().string(from: cycleEnd) }

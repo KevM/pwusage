@@ -108,9 +108,17 @@ struct PreviewFixtureTests {
         #expect(response.site.timezone == context.site.timezone)
     }
 
-    @Test("Preview forecast data produces an actual cost comparison")
-    func previewForecastProducesComparison() async throws {
-        let response = try await DashboardPreviewAPI(mode: .normal).fetchBill(siteID: "preview-home")
+    /// The fixture used to end its bill cycle at the next month boundary, so a run in the last
+    /// hour of a month left the estimator no room for a one-hour load. Pin that instant too.
+    nonisolated static let previewInstants: [Date] = {
+        let calendar = Calendar.current
+        let nextMonth = calendar.dateInterval(of: .month, for: .now).map(\.end) ?? .now
+        return [.now, nextMonth.addingTimeInterval(-10 * 60)]
+    }()
+
+    @Test("Preview forecast data produces an actual cost comparison", arguments: previewInstants)
+    func previewForecastProducesComparison(asOf: Date) async throws {
+        let response = try await DashboardPreviewAPI(mode: .normal, asOf: asOf).fetchBill(siteID: "preview-home")
         let timing = try #require(response.loadTiming)
         // Take "now" from the fixture rather than the wall clock: the API captures
         // its own instant when constructed, so a wall-clock `now` can land
