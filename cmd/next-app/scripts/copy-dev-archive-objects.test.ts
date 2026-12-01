@@ -3,8 +3,15 @@ import { MemoryObjectStore } from '../src/lib/history-archive/memory-object-stor
 import { copyDevArchiveObjects } from './copy-dev-archive-objects';
 
 // A tiny stand-in for the Dev DB: rows reference (bucket, object) pairs.
-function fakeDb(rows: { bucket: string; object: string }[], tombstones: { bucket: string; key: string }[] = []) {
+function fakeDb(rows: { bucket: string; object: string }[], tombstones: { bucket: string; key: string }[] = [],
+    yearFiles: { bucket: string; key: string }[] | null = null) {
     const query = async (sql: string, params: unknown[] = []) => {
+        if (/to_regclass\('public\."SiteDayYearFile"'\)/.test(sql)) return { rows: [{ present: yearFiles !== null }] };
+        if (/^\s*SELECT object_key FROM "SiteDayYearFile" WHERE bucket = \$1/.test(sql)) {
+            if (yearFiles === null) throw new Error('relation "SiteDayYearFile" does not exist');
+            const [bucket] = params as string[];
+            return { rows: yearFiles.filter((f) => f.bucket === bucket).map((f) => ({ object_key: f.key })) };
+        }
         if (/^\s*DELETE FROM "ArchiveObjectTombstone" WHERE bucket <> \$1/.test(sql)) {
             const [dev] = params as string[];
             const before = tombstones.length;
@@ -119,5 +126,21 @@ describe('copyDevArchiveObjects', () => {
         expect(result.droppedTombstones).toBe(2);
         expect(db.tombstones).toEqual([{ bucket: dev.bucket, key: 'dev/v1/s1/2026-03.bin' }]);
         expect(await prod.head('v1/s1/2026-01.bin')).not.toBeNull();
+    });
+
+    it('keeps dev keys that a SiteDayYearFile row references in the dev bucket, once that table exists', async () => {
+        const prod = new MemoryObjectStore('pwusage-history-prod');
+        const dev = new MemoryObjectStore('pwusage-history-dev');
+        await dev.put('dev/v1/s1/days/2025.abc.json.gz', Buffer.from('year file'));
+        await dev.put('dev/v1/s1/days/2024.old.json.gz', Buffer.from('superseded'));
+        const db = fakeDb([], [], [
+            { bucket: dev.bucket, key: 'dev/v1/s1/days/2025.abc.json.gz' },
+            // Copied from prod: names prod's bucket, so it protects nothing in dev.
+            { bucket: prod.bucket, key: 'dev/v1/s1/days/2024.old.json.gz' },
+        ]);
+        expect((await copyDevArchiveObjects({ query: db.query, prod, dev })).swept).toBe(1);
+        const left: string[] = [];
+        for await (const key of dev.list('')) left.push(key);
+        expect(left).toEqual(['dev/v1/s1/days/2025.abc.json.gz']);
     });
 });

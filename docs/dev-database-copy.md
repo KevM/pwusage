@@ -74,8 +74,9 @@ runs after the migrations:
    dev bucket. The repoint fires the tombstone trigger for each old prod-bucket
    name, and the scrub already removed prod's own queue.
 4. Sweeps the dev bucket: deletes every key no Dev row references, `dev/` keys
-   (written by beta between copies) included. The rows were just replaced, so
-   anything else is stale. An object swept after its pointers were attached
+   (written by beta between copies) included. References are day-record
+   pointers and, once the `SiteDayYearFile` table exists, settled-year day files
+   in the dev bucket. The rows were just replaced, so anything else is stale. An object swept after its pointers were attached
    leaves rows with no bytes behind (reads of those days fail), so Dev archive
    passes are hand-run only and must not overlap a CI copy.
 
