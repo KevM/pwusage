@@ -47,6 +47,7 @@ describe.skipIf(!socket)('history archive R2 schema on private local PostgreSQL'
             await apply(migration);
         }
         await apply('_history_archive_r2.sql');
+        await apply('_day_row_footprint.sql');
     });
     afterAll(async () => {
         await pool?.end();
@@ -56,8 +57,35 @@ describe.skipIf(!socket)('history archive R2 schema on private local PostgreSQL'
         await apply('_history_archive_r2.sql');
         await apply('_history_archive_r2.sql');
     });
+    it('day row footprint migration applies twice, after the archive migration is reapplied', async () => {
+        await apply('_day_row_footprint.sql');
+        await apply('_day_row_footprint.sql');
+    });
+    it('holds a day timeline inline or shared, never both and never neither', async () => {
+        const day = await insertDay(pool, { payload: Buffer.from('x') });
+        const id = (await pool.query(`SELECT public.intern_day_attribution(attribution)::text AS id FROM "EnergyDayArchive" WHERE day_start=$1`, [day])).rows[0].id;
+        await expect(pool.query(`UPDATE "EnergyDayArchive" SET attribution_id=$2::bigint WHERE day_start=$1`, [day, id]))
+            .rejects.toThrow('EnergyDayArchive_attribution_check');
+        await expect(pool.query(`UPDATE "EnergyDayArchive" SET attribution=NULL WHERE day_start=$1`, [day]))
+            .rejects.toThrow('EnergyDayArchive_attribution_check');
+        await pool.query(`UPDATE "EnergyDayArchive" SET attribution=NULL,attribution_id=$2::bigint WHERE day_start=$1`, [day, id]);
+        expect((await pool.query(`SELECT public.day_attribution_of(attribution,attribution_id) AS a FROM "EnergyDayArchive" WHERE day_start=$1`, [day])).rows[0].a)
+            .toEqual({ timelineRevision: 'r', segments: [] });
+        await expect(pool.query(`UPDATE "EnergyDayArchive" SET attribution_id=42 WHERE day_start=$1`, [day]))
+            .rejects.toThrow('EnergyDayArchive_attribution_id_fkey');
+    });
+    it('keeps the shared timeline table and its functions to service access', async () => {
+        const table = (await pool.query(`SELECT relrowsecurity, has_table_privilege('anon','"DayAttribution"','SELECT') AS anon,
+            has_table_privilege('authenticated','"DayAttribution"','SELECT') AS authenticated FROM pg_class WHERE oid='"DayAttribution"'::regclass`)).rows[0];
+        expect(table).toEqual({ relrowsecurity: true, anon: false, authenticated: false });
+        for (const fn of ['public.intern_day_attribution(jsonb)', 'public.day_attribution_of(jsonb,bigint)', 'public.day_attribution_id(jsonb)']) {
+            const grants = (await pool.query(`SELECT has_function_privilege('anon',$1,'EXECUTE') AS anon,
+                has_function_privilege('authenticated',$1,'EXECUTE') AS authenticated,has_function_privilege('service_role',$1,'EXECUTE') AS service`, [fn])).rows[0];
+            expect(grants).toEqual({ anon: false, authenticated: false, service: true });
+        }
+    });
     beforeEach(async () => {
-        await pool.query('TRUNCATE "EnergyDayArchive", "ArchiveObjectTombstone" CASCADE');
+        await pool.query('TRUNCATE "EnergyDayArchive", "ArchiveObjectTombstone", "DayAttribution" CASCADE');
     });
 
     let n = 0;

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { IoDeadlineError, withIoDeadline } from '../io-deadline';
 import { ArchiveBusyError } from './archive-month';
-import { runArchivePass, YEAR_FILE_LIMIT, YEAR_FILE_MIN_REMAINING_MS, type ArchivePassFns } from './run-archive-pass';
+import { COMPACT_ROW_LIMIT, runArchivePass, YEAR_FILE_LIMIT, YEAR_FILE_MIN_REMAINING_MS, type ArchivePassFns } from './run-archive-pass';
 
 const cand = (siteId: string, month = 1) => ({
   siteId, timezone: 'UTC', monthStart: new Date(Date.UTC(2025, month - 1, 1)), monthEnd: new Date(Date.UTC(2025, month, 1)),
@@ -11,6 +11,7 @@ const cand = (siteId: string, month = 1) => ({
 function setup(overrides: Partial<ArchivePassFns> = {}, clock = { t: 0 }) {
   const fns = {
     sweepTombstones: vi.fn().mockResolvedValue({ deleted: 2, skipped: 0 }),
+    compactDayRows: vi.fn().mockResolvedValue(0),
     findReauthRefetchDays: vi.fn().mockResolvedValue([]),
     refetchReauthDays: vi.fn().mockResolvedValue('ready'),
     findArchiveCandidates: vi.fn().mockResolvedValue([]),
@@ -31,6 +32,23 @@ function setup(overrides: Partial<ArchivePassFns> = {}, clock = { t: 0 }) {
 const opts = { siteIds: null, rollup: false, budgetMs: 40_000 };
 
 describe('runArchivePass', () => {
+  it('compacts one bounded batch of day rows after the sweep and counts it', async () => {
+    const { fns, deps } = setup({ compactDayRows: vi.fn().mockResolvedValue(7) });
+    const summary = await runArchivePass(deps, opts);
+    expect(fns.compactDayRows).toHaveBeenCalledWith(deps.pool, { limit: COMPACT_ROW_LIMIT });
+    expect(summary).toMatchObject({ rowsCompacted: 7, failed: 0 });
+  });
+
+  it('logs a failed compaction and carries on with the archive', async () => {
+    const { fns, deps } = setup({
+      compactDayRows: vi.fn().mockRejectedValue(new Error('lock timeout')),
+      findArchiveCandidates: vi.fn().mockResolvedValue([cand('a')]),
+    });
+    const summary = await runArchivePass(deps, opts);
+    expect(summary).toMatchObject({ rowsCompacted: 0, failed: 1, monthsArchived: 1 });
+    expect(fns.archiveMonth).toHaveBeenCalledTimes(1);
+  });
+
   it('stops starting work after the budget', async () => {
     const clock = { t: 0 };
     const { fns, deps } = setup({

@@ -32,7 +32,8 @@ Spec: [docs/superpowers/specs/2026-12-01-history-to-install-backfill-design.md](
 - [ ] **Turn it on in Prod:** set `HISTORY_BACKFILL_ENABLED=true` with `HISTORY_BACKFILL_SITE_IDS` = one site; after a
   day of `cron.backfill-history.completed` events (check `daysFilled`, outcomes, that the hourly archive drains the
   months), clear the allowlist. Never set it on Dev/beta.
-- [ ] **Watch the quota:** expect ≈ 110 MB more per database (Prod and the full-history Dev copy both). If
+- [ ] **Watch the quota:** expect ≈ 74 MB more per database (Prod and the full-history Dev copy both; ≈ 1.5 KB
+  per archived day since `perf/day-row-footprint`). If
   `stopped: 'db-size'` shows up or the shared 500 MB gets tight, lower `HISTORY_BACKFILL_MAX_DB_MB` or trim
   the Dev copy to recent years.
 - [ ] **Measure per-day fetch time:** the spec's 25–30 day estimate assumes 2–3 s per Tesla day. Compare
@@ -40,6 +41,19 @@ Spec: [docs/superpowers/specs/2026-12-01-history-to-install-backfill-design.md](
 - [ ] **Solar analysis budget with full history:** sites going from one year to five or more add Savings and
   Solar Health compute (see "Solar analysis compute budget" below); check `solar-analysis.refresh` timings as
   sites finish.
+
+## Day row footprint follow-ups (2026-12-01, branch `perf/day-row-footprint`)
+
+Spec: [docs/superpowers/specs/2026-12-01-day-row-footprint-design.md](docs/superpowers/specs/2026-12-01-day-row-footprint-design.md).
+
+- [ ] **Watch the compaction on Prod:** after deploy, `rowsCompacted` on the `archive-history` summary should
+  drain ≈ 7.4k rows in about eight hourly passes, then stay at 0. Then check, read-only, that no archived row
+  has `latest_metadata` and only `v1-conversion:` timelines remain inline.
+- [ ] **Checksums as `bytea`:** ≈ 100 B a day more (`checksum`, `payload_checksum`, `metadata_checksum`). This
+  needs expand-then-contract: new `bytea` columns written and read alongside the text ones, then a later
+  migration drops the text columns. An in-place type change breaks the old code for the deploy window.
+- [ ] **Summaries are now the bulk** (≈ 0.8 KB a day of ≈ 1.5 KB). Look at their unique key (≈ 265 B a day)
+  before anything else if the quota gets tight.
 
 ## iOS: server-synced Smart Shift Jobs follow-ups (2026-11-28)
 

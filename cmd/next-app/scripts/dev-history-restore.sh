@@ -41,7 +41,7 @@ script_dir="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=dev-history-common.sh
 source "$script_dir/dev-history-common.sh"
 
-for file in manifest.json archive.csv summary.csv; do
+for file in manifest.json archive.csv summary.csv attribution.csv; do
   if [[ ! -s "$snapshot/$file" ]]; then
     echo "Refusing: $snapshot/$file is missing or empty." >&2
     exit 1

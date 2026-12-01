@@ -2,7 +2,7 @@ import type { PoolClient } from 'pg';
 import { pool } from './db';
 import type { SiteTariffReattributionRow, Tariff } from './db-types';
 import { errorFields, flushLogEvents, logEvent } from './observability';
-import { CompactHistoryStore, HAS_SAMPLES_SQL } from './prototypes/compact-history-store';
+import { CompactHistoryStore, DAY_ATTRIBUTION_SQL, HAS_SAMPLES_SQL } from './prototypes/compact-history-store';
 import {
   deriveDayAttribution,
   isAttributionComplete,
@@ -126,7 +126,7 @@ export async function runSiteReattribution(params: {
     while (maxTimeMs - (clock() - startedAt) > 0) {
       const scanStart = clock();
       const scanRes = await pool.query<ArchiveMetadataScanRow>(
-        `SELECT day_start, day_end, format_version, metadata_version, attribution_complete, attribution
+        `SELECT day_start, day_end, format_version, metadata_version, attribution_complete, ${DAY_ATTRIBUTION_SQL()} AS attribution
          FROM "EnergyDayArchive"
          WHERE site_id = $1
            AND ${HAS_SAMPLES_SQL()}

@@ -54,8 +54,10 @@ LOCK TABLE public."EnergyDayArchive", public."EnergyDaySummary" IN EXCLUSIVE MOD
 -- The files must reload to exactly the rows the snapshot recorded.
 CREATE TEMP TABLE reloaded_archive (LIKE public."EnergyDayArchive") ON COMMIT DROP;
 CREATE TEMP TABLE reloaded_summary (LIKE public."EnergyDaySummary") ON COMMIT DROP;
+CREATE TEMP TABLE reloaded_attribution (LIKE public."DayAttribution") ON COMMIT DROP;
 \copy reloaded_archive FROM 'archive.csv' WITH (FORMAT csv, HEADER MATCH)
 \copy reloaded_summary FROM 'summary.csv' WITH (FORMAT csv, HEADER MATCH)
+\copy reloaded_attribution FROM 'attribution.csv' WITH (FORMAT csv, HEADER MATCH)
 DO $$
 DECLARE
     manifest json := current_setting('dev_history.manifest')::json;
@@ -63,7 +65,9 @@ BEGIN
     IF (SELECT count(*) FROM reloaded_archive)::text IS DISTINCT FROM manifest -> 'archive' ->> 'rows'
        OR (SELECT count(*) FROM reloaded_summary)::text IS DISTINCT FROM manifest -> 'summary' ->> 'rows'
        OR pg_temp.reloaded_archive_digest() IS DISTINCT FROM manifest -> 'archive' ->> 'digest'
-       OR pg_temp.reloaded_summary_digest() IS DISTINCT FROM manifest -> 'summary' ->> 'digest' THEN
+       OR pg_temp.reloaded_summary_digest() IS DISTINCT FROM manifest -> 'summary' ->> 'digest'
+       OR (SELECT count(*) FROM reloaded_attribution)::text IS DISTINCT FROM manifest -> 'attribution' ->> 'rows'
+       OR pg_temp.reloaded_attribution_digest() IS DISTINCT FROM manifest -> 'attribution' ->> 'digest' THEN
         RAISE EXCEPTION 'Refusing: the snapshot files do not match manifest.json (changed or corrupt)';
     END IF;
     IF EXISTS (SELECT 1 FROM reloaded_archive WHERE site_id IS DISTINCT FROM current_setting('dev_history.site'))
@@ -113,6 +117,17 @@ ROLLBACK;
 -- Replace: drop the current records (summaries cascade). Keep-newer and
 -- only-if-empty never touch a current record.
 DELETE FROM public."EnergyDayArchive" WHERE site_id = :'site' AND :'mode' = 'replace';
+
+-- Shared timelines first: ids are content hashes, so one already present is the same timeline.
+INSERT INTO public."DayAttribution" SELECT * FROM reloaded_attribution ON CONFLICT (id) DO NOTHING;
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM reloaded_attribution r JOIN public."DayAttribution" d USING (id)
+               WHERE d.attribution IS DISTINCT FROM r.attribution) THEN
+        RAISE EXCEPTION 'Refusing: a shared timeline in the snapshot differs from the one stored under its id';
+    END IF;
+END
+$$;
 
 -- A summary is restored only with the day record it belongs to.
 WITH restored AS (
