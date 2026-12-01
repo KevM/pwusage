@@ -74,7 +74,7 @@ function ToastCard({ item, onDismiss }: { item: ToastItem; onDismiss: (id: strin
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
     const [toasts, setToasts] = useState<ToastItem[]>([]);
-    const [announcement, setAnnouncement] = useState('');
+    const [announcement, setAnnouncement] = useState<{ id: string; text: string } | null>(null);
     const regionRef = useRef<HTMLDivElement>(null);
 
     const dismiss = useCallback((id: string) => {
@@ -92,7 +92,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             if (doc && typeof doc.ariaNotify === 'function') {
                 doc.ariaNotify(text);
             } else {
-                setAnnouncement(text);
+                setAnnouncement({ id, text });
             }
         },
     }), []);
@@ -115,7 +115,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         <ToastContext.Provider value={api}>
             {children}
             <div aria-live="polite" aria-atomic="true" className="sr-only">
-                {announcement}
+                {announcement ? <span key={announcement.id}>{announcement.text}</span> : null}
             </div>
             <div
                 ref={regionRef}

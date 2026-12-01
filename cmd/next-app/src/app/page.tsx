@@ -59,6 +59,7 @@ export default observePage('/', async function Home() {
                   {...lightHeroRest}
                   srcSet={lightHeroSrcSet}
                   alt={heroAlt}
+                  loading="eager"
                   fetchPriority="high"
                   className="block w-full h-auto rounded-md border"
                 />
