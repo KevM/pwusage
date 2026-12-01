@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import { isAuthRequiredForCurrentPath } from './auth-required-client';
 
 interface UseVisiblePollingOptions {
     /**
@@ -33,10 +34,13 @@ export function startVisiblePolling(
     immediate: boolean
 ): () => void {
     let interval: ReturnType<typeof setInterval> | null = null;
+    const canFire = () => !isAuthRequiredForCurrentPath() &&
+        (typeof document === 'undefined' || !document.querySelector('[data-sign-in-required]'));
+    const guardedFire = () => { if (canFire()) fire(); };
 
     const start = () => {
         if (interval !== null) return;
-        interval = setInterval(fire, intervalMs);
+        interval = setInterval(guardedFire, intervalMs);
     };
 
     const stop = () => {
@@ -50,7 +54,7 @@ export function startVisiblePolling(
 
     const onVisibilityChange = () => {
         if (isVisible()) {
-            fire();
+            guardedFire();
             start();
         } else {
             stop();
@@ -58,7 +62,7 @@ export function startVisiblePolling(
     };
 
     if (isVisible()) {
-        if (immediate) fire();
+        if (immediate) guardedFire();
         start();
     }
     source?.addEventListener('visibilitychange', onVisibilityChange);
