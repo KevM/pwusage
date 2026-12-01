@@ -1,9 +1,23 @@
-import React from 'react';
+import React, { useId } from 'react';
 
-export function Table({ className = '', children, ...props }: React.TableHTMLAttributes<HTMLTableElement>) {
+interface TableProps extends React.TableHTMLAttributes<HTMLTableElement> {
+    caption: string;
+    captionClassName?: string;
+}
+
+export function Table({
+    caption,
+    captionClassName = 'sr-only',
+    className = 'min-w-full text-left text-sm',
+    children,
+    ...props
+}: TableProps) {
+    const captionId = useId();
+
     return (
-        <div className="w-full overflow-x-auto">
-            <table className={`min-w-full text-left text-sm ${className}`} {...props}>
+        <div role="region" tabIndex={0} aria-labelledby={captionId} className="w-full min-w-0 overflow-x-auto focus-visible:-outline-offset-2">
+            <table className={className} {...props}>
+                <caption id={captionId} className={captionClassName}>{caption}</caption>
                 {children}
             </table>
         </div>
@@ -23,10 +37,14 @@ export function TableRow({ className = '', children, ...props }: React.HTMLAttri
 }
 
 export function TableHead({ className = '', children, scope = 'col', ...props }: React.ThHTMLAttributes<HTMLTableCellElement>) {
+    const style = scope === 'row'
+        ? 'px-4 py-3 text-left font-medium text-gray-700 dark:text-gray-200'
+        : 'px-4 py-3 text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400';
+
     return (
         <th
             scope={scope}
-            className={`px-4 py-3 text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 ${className}`}
+            className={`${style} ${className}`}
             {...props}
         >
             {children}

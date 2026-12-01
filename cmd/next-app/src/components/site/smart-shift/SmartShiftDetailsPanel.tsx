@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { SectionCard } from '@/components/ui/SectionCard';
+import { Table } from '@/components/ui/Table';
 import {
     SMART_SHIFT_COPY,
     type SmartShiftChoiceID,
@@ -111,36 +112,34 @@ export function SmartShiftDetailsPanel({
                     </div>
 
                     {verdict.periodRows.length > 0 ? (
-                        <div className="overflow-x-auto">
-                            <table className="w-full text-left text-xs">
-                                <thead>
-                                    <tr className="border-b border-slate-200 text-slate-500 dark:border-slate-800 dark:text-slate-400">
-                                        <th className="py-2 pr-3 font-medium">Rate period</th>
-                                        <th className="py-2 pr-3 font-medium">Buy rate</th>
-                                        <th className="py-2 pr-3 font-medium">Credit rate</th>
-                                        <th className="py-2 font-medium">Current bank</th>
+                        <Table caption="Smart Shift rates and current credits by rate period" className="w-full text-left text-xs">
+                            <thead>
+                                <tr className="border-b border-slate-200 text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                                    <th scope="col" className="py-2 pr-3 font-medium">Rate period</th>
+                                    <th scope="col" className="py-2 pr-3 font-medium">Buy rate</th>
+                                    <th scope="col" className="py-2 pr-3 font-medium">Credit rate</th>
+                                    <th scope="col" className="py-2 font-medium">Current bank</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                                {verdict.periodRows.map(row => (
+                                    <tr key={row.name}>
+                                        <th scope="row" className="py-2 pr-3 text-left font-medium text-slate-900 dark:text-slate-100">
+                                            {row.name}
+                                        </th>
+                                        <td className="py-2 pr-3 tabular-nums text-slate-600 dark:text-slate-300">
+                                            {row.buy}
+                                        </td>
+                                        <td className="py-2 pr-3 tabular-nums text-slate-600 dark:text-slate-300">
+                                            {row.sell}
+                                        </td>
+                                        <td className="py-2 tabular-nums text-slate-600 dark:text-slate-300">
+                                            {row.balance}
+                                        </td>
                                     </tr>
-                                </thead>
-                                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                                    {verdict.periodRows.map(row => (
-                                        <tr key={row.name}>
-                                            <td className="py-2 pr-3 font-medium text-slate-900 dark:text-slate-100">
-                                                {row.name}
-                                            </td>
-                                            <td className="py-2 pr-3 tabular-nums text-slate-600 dark:text-slate-300">
-                                                {row.buy}
-                                            </td>
-                                            <td className="py-2 pr-3 tabular-nums text-slate-600 dark:text-slate-300">
-                                                {row.sell}
-                                            </td>
-                                            <td className="py-2 tabular-nums text-slate-600 dark:text-slate-300">
-                                                {row.balance}
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
+                                ))}
+                            </tbody>
+                        </Table>
                     ) : null}
 
                     <div className="space-y-1 text-xs text-slate-500 dark:text-slate-400">

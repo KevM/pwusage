@@ -157,7 +157,7 @@ export function BillSummary({ usage, activeTariffId, activeTouName, currencySymb
                     >
                         <div className="space-y-3">
                             <div className="hidden md:block">
-                                <Table>
+                                <Table caption={`Estimated bill by rate period for ${tariff.tariffName}`}>
                                     <TableHeader>
                                         <TableRow>
                                             <TableHead>Period</TableHead>
@@ -177,12 +177,12 @@ export function BillSummary({ usage, activeTariffId, activeTouName, currencySymb
                                                     key={`${period.touName}-${index}`}
                                                     className={isActiveTou ? 'bg-blue-50/60 dark:bg-blue-950/20' : ''}
                                                 >
-                                                    <TableCell>
+                                                    <TableHead scope="row">
                                                         <div className="flex items-center gap-2">
                                                             <span className="font-medium text-gray-900 dark:text-gray-100">{formatTouName(period.touName)}</span>
                                                             {isActiveTou ? <Badge variant="info">Active</Badge> : null}
                                                         </div>
-                                                    </TableCell>
+                                                    </TableHead>
                                                     <TableCell className="text-right tabular-nums">{formatKwh(period.home)}</TableCell>
                                                     <TableCell className="text-right tabular-nums">{formatKwh(period.battery)}</TableCell>
                                                     <TableCell className="text-right tabular-nums">{formatKwh(period.solar)}</TableCell>
@@ -195,7 +195,7 @@ export function BillSummary({ usage, activeTariffId, activeTouName, currencySymb
                                             );
                                         })}
                                         <TableRow className="bg-gray-50 dark:bg-slate-900/80">
-                                            <TableCell className="font-semibold text-gray-900 dark:text-white">Total</TableCell>
+                                            <TableHead scope="row" className="font-semibold text-gray-900 dark:text-white">Total</TableHead>
                                             <TableCell className="text-right font-semibold tabular-nums">{formatKwh(totals.home)}</TableCell>
                                             <TableCell className="text-right font-semibold tabular-nums">{formatKwh(totals.battery)}</TableCell>
                                             <TableCell className="text-right font-semibold tabular-nums">{formatKwh(totals.solar)}</TableCell>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import { Table } from '@/components/ui/Table';
 import type {
   TariffAlignedSeasonComparison,
   TariffAlignedTimeRow,
@@ -84,23 +85,20 @@ function RateRow({ row, currency }: { row: TariffAlignedTimeRow; currency: strin
 function DayRows({ title, rows, currency }: { title: string; rows: TariffAlignedTimeRow[]; currency: string }) {
   if (rows.length === 0) return null;
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[28rem] text-xs">
-        <caption className="pb-1 text-left text-xs font-semibold text-gray-700 dark:text-gray-300">{title}</caption>
-        <thead>
-          <tr className="text-left text-gray-700 dark:text-gray-300">
-            <th scope="col" className="pb-1 pr-3 font-medium">Time</th>
-            <th scope="col" className="pb-1 pr-3 font-medium">Usage rate</th>
-            <th scope="col" className="pb-1 font-medium">Production rate</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, index) => (
-            <RateRow key={index} row={row} currency={currency} />
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <Table caption={title} captionClassName="pb-1 text-left text-xs font-semibold text-gray-700 dark:text-gray-300" className="w-full min-w-[28rem] text-xs">
+      <thead>
+        <tr className="text-left text-gray-700 dark:text-gray-300">
+          <th scope="col" className="pb-1 pr-3 font-medium">Time</th>
+          <th scope="col" className="pb-1 pr-3 font-medium">Usage rate</th>
+          <th scope="col" className="pb-1 font-medium">Production rate</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row, index) => (
+          <RateRow key={index} row={row} currency={currency} />
+        ))}
+      </tbody>
+    </Table>
   );
 }
 

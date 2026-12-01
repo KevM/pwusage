@@ -181,20 +181,20 @@ export default function StyleGuidePage() {
                     <P className="mt-1">Primary buttons are used for main actions, secondary/outline for alternatives. Glyph mode matches icon-only header actions, and icon mode supports icon+text.</P>
                 </div>
 
-                <div className="bg-white dark:bg-slate-900 p-6 rounded-lg border border-gray-200 dark:border-slate-800 overflow-x-auto">
-                    <table className="min-w-full text-left">
+                <div className="bg-white dark:bg-slate-900 p-6 rounded-lg border border-gray-200 dark:border-slate-800">
+                    <Table caption="Button variants by state" className="min-w-full text-left">
                         <thead>
                             <tr className="border-b border-gray-200 dark:border-slate-800">
-                                <th className="pb-3 pr-6 font-medium text-gray-500 dark:text-gray-400 text-sm">Variant</th>
-                                <th className="pb-3 px-6 font-medium text-gray-500 dark:text-gray-400 text-sm">Default State</th>
-                                <th className="pb-3 px-6 font-medium text-gray-500 dark:text-gray-400 text-sm">Hover/Focus (Simulated)</th>
-                                <th className="pb-3 pl-6 font-medium text-gray-500 dark:text-gray-400 text-sm">Disabled State</th>
+                                <th scope="col" className="pb-3 pr-6 font-medium text-gray-500 dark:text-gray-400 text-sm">Variant</th>
+                                <th scope="col" className="pb-3 px-6 font-medium text-gray-500 dark:text-gray-400 text-sm">Default State</th>
+                                <th scope="col" className="pb-3 px-6 font-medium text-gray-500 dark:text-gray-400 text-sm">Hover/Focus (Simulated)</th>
+                                <th scope="col" className="pb-3 pl-6 font-medium text-gray-500 dark:text-gray-400 text-sm">Disabled State</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
                             {/* Primary Row */}
                             <tr>
-                                <td className="py-4 pr-6 text-sm font-medium text-gray-900 dark:text-white">Primary</td>
+                                <th scope="row" className="py-4 pr-6 text-sm font-medium text-gray-900 dark:text-white">Primary</th>
                                 <td className="py-4 px-6">
                                     <Button variant="primary">Primary Action</Button>
                                 </td>
@@ -210,7 +210,7 @@ export default function StyleGuidePage() {
 
                             {/* Secondary Row */}
                             <tr>
-                                <td className="py-4 pr-6 text-sm font-medium text-gray-900 dark:text-white">Secondary</td>
+                                <th scope="row" className="py-4 pr-6 text-sm font-medium text-gray-900 dark:text-white">Secondary</th>
                                 <td className="py-4 px-6">
                                     <Button variant="secondary">Cancel</Button>
                                 </td>
@@ -226,7 +226,7 @@ export default function StyleGuidePage() {
 
                             {/* Outline Row */}
                             <tr>
-                                <td className="py-4 pr-6 text-sm font-medium text-gray-900 dark:text-white">Outline</td>
+                                <th scope="row" className="py-4 pr-6 text-sm font-medium text-gray-900 dark:text-white">Outline</th>
                                 <td className="py-4 px-6">
                                     <Button variant="outline">Sign Out</Button>
                                 </td>
@@ -242,7 +242,7 @@ export default function StyleGuidePage() {
 
                             {/* Glyph Row */}
                             <tr>
-                                <td className="py-4 pr-6 text-sm font-medium text-gray-900 dark:text-white">Glyph (Header)</td>
+                                <th scope="row" className="py-4 pr-6 text-sm font-medium text-gray-900 dark:text-white">Glyph (Header)</th>
                                 <td className="py-4 px-6">
                                     <Button appearance="glyph" aria-label="User profile">
                                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6">
@@ -268,7 +268,7 @@ export default function StyleGuidePage() {
 
                             {/* Icon + Text Row */}
                             <tr>
-                                <td className="py-4 pr-6 text-sm font-medium text-gray-900 dark:text-white">Icon + Text</td>
+                                <th scope="row" className="py-4 pr-6 text-sm font-medium text-gray-900 dark:text-white">Icon + Text</th>
                                 <td className="py-4 px-6">
                                     <Button
                                         appearance="icon"
@@ -313,7 +313,7 @@ export default function StyleGuidePage() {
                                 </td>
                             </tr>
                         </tbody>
-                    </table>
+                    </Table>
                 </div>
             </section>
 
@@ -580,7 +580,7 @@ export default function StyleGuidePage() {
                     <P className="mt-1">Reusable table structure for admin, rate plan, and reporting views.</P>
                 </div>
                 <div className="bg-white dark:bg-slate-900 p-6 rounded-lg border border-gray-200 dark:border-slate-800">
-                    <Table>
+                    <Table caption="Example user sync status">
                         <TableHeader>
                             <TableRow>
                                 <TableHead>User</TableHead>
@@ -590,12 +590,12 @@ export default function StyleGuidePage() {
                         </TableHeader>
                         <TableBody>
                             <TableRow>
-                                <TableCell>alex@example.com</TableCell>
+                                <TableHead scope="row">alex@example.com</TableHead>
                                 <TableCell><Badge variant="success">Active</Badge></TableCell>
                                 <TableCell>Feb 20, 2026 2:15 PM</TableCell>
                             </TableRow>
                             <TableRow>
-                                <TableCell>morgan@example.com</TableCell>
+                                <TableHead scope="row">morgan@example.com</TableHead>
                                 <TableCell><Badge variant="warning">Pending</Badge></TableCell>
                                 <TableCell>Feb 20, 2026 1:03 PM</TableCell>
                             </TableRow>

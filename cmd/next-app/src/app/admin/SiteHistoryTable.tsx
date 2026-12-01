@@ -63,7 +63,7 @@ function CopyButton({ text, label, name }: { text: string; label: string; name: 
 
 export function SiteHistoryTable({ sites }: { sites: SiteHistoryRow[] }) {
     return (
-        <Table>
+        <Table caption="Site history and migration status">
             <TableHeader>
                 <TableRow>
                     <TableHead scope="col" className="px-6">Site</TableHead>
@@ -78,7 +78,7 @@ export function SiteHistoryTable({ sites }: { sites: SiteHistoryRow[] }) {
                     const command = migrateCommand(site.id);
                     return (
                         <TableRow key={site.id}>
-                            <TableCell className="px-6 py-4 whitespace-nowrap">
+                            <TableHead scope="row" className="px-6 py-4 whitespace-nowrap font-normal">
                                 <Link tabIndex={0} href={`/site/${site.id}`} className="text-sm font-medium text-primary hover:text-primary/80">
                                     {site.name}
                                 </Link>
@@ -87,7 +87,7 @@ export function SiteHistoryTable({ sites }: { sites: SiteHistoryRow[] }) {
                                     <CopyButton text={site.id} label="Copy" name={`site ID for ${site.name}`} />
                                 </div>
                                 <div className="text-xs text-gray-500 dark:text-gray-400">{site.owner_email ?? 'No owner'}</div>
-                            </TableCell>
+                            </TableHead>
                             <TableCell className="px-6 py-4 whitespace-nowrap">
                                 <div className="flex flex-col gap-1">
                                     <StatusPill status={status.status} label={status.label} />
