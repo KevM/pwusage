@@ -66,13 +66,11 @@ Prod, 2026-12-01 (read-only `pg_column_size` over 7,008 archived rows): a row is
 2. **No latest projection on archived days.** `attachArchivePointers` nulls it, and `replaceDay` writes
    none when it keeps a pointer. `updateUnchangedDay` accepts a missing projection on an archived row. The
    latest readers decode an archived day's payload instead. The index is dropped.
-3. **Checksums: not converted to `bytea` in this change.** A type change can't be expanded first: the old
-   code, which keeps running between the migration and the deploy (a few minutes), reads hex strings and
-   writes hex parameters, so every history read and day write would fail in that window. The saving is
-   about 33 B per checksum per row (about 100 B a day, roughly 7% of the new cost). It needs its own
-   expand-then-contract change (new `bytea` columns, dual reads, then dropping the text columns). `checksum`
-   is not dropped on archived rows either. It would save 65 B, but the codec's integrity check would have
-   to change for every reader.
+3. **Checksums: not converted to `bytea` in this change; done next, as expand-then-contract** (see "Checksums as
+   bytea" below). A type change can't be made in place: the old code, which keeps running between the migration
+   and the deploy (a few minutes), reads hex strings and writes hex parameters, so every history read and day
+   write would fail in that window. `checksum` is not dropped on archived rows either. It would save 65 B, but
+   the codec's integrity check would have to change for every reader.
 4. **Summary indexes: unchanged.** On Prod, `EnergyDaySummary_schedule_idx` has 239k scans,
    `EnergyDaySummary_tariff_idx` 18 (the last on 2026-11-10), and the unique key backs the upsert and the
    cascade. `tariff_idx` also serves the foreign-key check when a `Tariff` row is deleted (account and site
@@ -126,7 +124,60 @@ The "before" total matches Prod's measured ≈ 2.25 KB per archived day.
 - Shared quota after the backfill: ≈ 157 MB + 2 × 74 MB ≈ **305 MB of 500** (was ≈ 380 MB).
 
 What's left per day is mostly summaries (≈ 0.8 KB, about 2.7 rows and the unique key) and the three hex
-checksums (≈ 195 B). Those are the next levers.
+checksums (≈ 195 B). The checksums are the next change (below); the summaries are the one after.
+
+## Checksums as `bytea` (2026-12-01, branch `perf/day-checksums-bytea`)
+
+Four SHA-256 checksums per row (`checksum`, `payload_checksum`, `metadata_checksum`, `latest_checksum`) were
+64-character hex text, 65 B each in the heap. As 32-byte `bytea` they are 33 B each: 32 B less per checksum.
+An archived row holds three (the projection and its checksum are gone), so **−101 B a day, ≈ 5 MB per
+database after the backfill's 49.5k days**.
+
+**Expand (this change).** Migration `20261201125931_day_checksums_bytea.sql` adds four nullable `*_bin`
+columns, one `CHECK` each (`NULL`, or 32 bytes equal to `decode(hex column)`), and swaps the three digest
+functions (`verify_compact_day_metadata`, `verify_compact_day_range`, `verify_compact_latest_metadata`) to read
+a checksum as its twin in hex when set. The hex columns, their values and their constraints don't change, and
+the migration rewrites no row.
+
+- **Code writes both forms** (`replaceDay`; `attachArchivePointers` and `compactDayRows` null `latest_checksum_bin`
+  with `latest_checksum`) and **reads a checksum through `checksumHexSql`**: the twin as hex when set, else the
+  hex column. Everything above the SQL still sees hex strings.
+- **Hashes stay byte-identical.** The `/days` ETag input (`getDayVersions().payloadChecksum`), the year-file
+  digest (`day-year-files.ts`), the latest-projection digest (hashes the payload checksum's hex text),
+  the codec's integrity check, the archive index and R2 payload verification all consume the hex form, so
+  `YEAR_FILE_SCHEMA` and `ETAG_SCHEME` aren't bumped, no year file rebuilds and no client cache busts. Tests pin
+  the digest against a copy of the pre-change expression over hex-only, half-converted and fully converted rows.
+- **Conversion.** `convertDayChecksums` (archive cron, after `compactDayRows`, before re-auth refetches) is one
+  statement of at most 1,000 rows, `FOR UPDATE SKIP LOCKED`, 3 s lock timeout and 15 s statement timeout. It sets
+  each missing twin to `decode(hex column, 'hex')`; idempotent and resumable. Prod's ≈ 7.4k rows drain in about
+  eight hourly passes; rows the old code writes during the deploy window are picked up the same way.
+- **Locks and time.** `ADD COLUMN` (nullable, no default; no table rewrite, same table file) and the four
+  `ADD CONSTRAINT … CHECK` take `ACCESS EXCLUSIVE` for the migration's transaction, with `lock_timeout = '5s'`
+  so it fails fast behind a long query. Each check is `NULL` on every existing row. No advisory locks. Locally
+  the whole migration took 5.5 ms on 7.4k rows and 16.7 ms on 57k. A conversion batch of 1,000 took at most 39 ms
+  (all 7.4k rows in 8 batches and 205 ms; 57k in 57 batches and 1.75 s).
+
+**Deploy window.** Between the migration and the deploy the old code runs against the expanded schema. It
+reads and writes only hex columns and calls the digest functions, whose new bodies give the same verdicts on
+hex-only rows. Its writes leave the twins `NULL`, which the constraints allow. The previous commit's whole
+suite (250 history tests) was run against the expanded schema to prove it. New code reads rows of either form.
+
+**Contract (later, TODO.md).** After a read-only check that no row has a hex checksum without its twin, a
+separate migration drops the hex columns (and recreates the constraints that mention them against the `bytea`
+columns), `checksumHexSql` becomes `encode(x_bin,'hex')`, and `convertDayChecksums` goes. Land it before the
+backfill is switched on in Prod: a dropped column's bytes stay in already-written tuples until a rewrite
+(`VACUUM FULL`), so rows written dual-form first never get the saving.
+
+**Measured** (local Postgres 18, 730 archived days of one site, row as `pg_column_size`, heap and indexes after
+`VACUUM FULL`; the archived day keeps three checksums):
+
+| per day | hex only (main) | dual-written (this change) | `bytea` only (after the drop) |
+| --- | --- | --- | --- |
+| row (`pg_column_size`) | 408 B | 507 B | 307 B |
+| heap | 437.7 B | 549.9 B | 336.7 B |
+
+Until the contract migration, rows written dual-form cost ≈ 99 B more, not less. A single checksum is 65 B as
+hex and 33 B as `bytea`.
 
 ## Risks
 

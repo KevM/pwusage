@@ -51,9 +51,28 @@ Spec: [docs/superpowers/specs/2026-12-01-day-row-footprint-design.md](docs/super
 - [ ] **Watch the compaction on Prod:** after deploy, `rowsCompacted` on the `archive-history` summary should
   drain ≈ 7.4k rows in about eight hourly passes, then stay at 0. Then check, read-only, that no archived row
   has `latest_metadata` and only `v1-conversion:` timelines remain inline.
-- [ ] **Checksums as `bytea`:** ≈ 100 B a day more (`checksum`, `payload_checksum`, `metadata_checksum`). This
-  needs expand-then-contract: new `bytea` columns written and read alongside the text ones, then a later
-  migration drops the text columns. An in-place type change breaks the old code for the deploy window.
+- [ ] **Checksums as `bytea`, expand shipped (2026-12-01, branch `perf/day-checksums-bytea`):** the `*_bin` twins
+  are written beside the hex columns and read first, and the archive cron's `convertDayChecksums` fills existing
+  rows (≈ 7.4k, about eight hourly passes of 1,000). Still to do:
+  - **Watch the conversion on Prod:** after deploy, `checksumsConverted` on the `archive-history` summary should
+    drain in about eight hourly passes, then stay at 0. Then check, read-only, that none is left (expect 0):
+    ```sql
+    SELECT count(*) FROM "EnergyDayArchive"
+    WHERE (checksum IS NOT NULL AND checksum_bin IS NULL) OR (payload_checksum IS NOT NULL AND payload_checksum_bin IS NULL)
+       OR (metadata_checksum IS NOT NULL AND metadata_checksum_bin IS NULL) OR (latest_checksum IS NOT NULL AND latest_checksum_bin IS NULL);
+    ```
+    Run the same on Dev after its next full copy lands.
+  - **Contract PR (drop the hex columns), before `HISTORY_BACKFILL_ENABLED` goes on in Prod.** Rows written
+    dual-form carry both until the columns are dropped, and a dropped column's bytes stay in written tuples until
+    a rewrite, so backfilling first forfeits the ≈ 100 B a day. The migration drops `checksum`, `payload_checksum`,
+    `metadata_checksum` and `latest_checksum`, and must first recreate the constraints that mention them against
+    the `bytea` columns (a dropped column takes its constraints with it). List them first, on a database with the
+    current schema: `SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = '"EnergyDayArchive"'::regclass
+    AND pg_get_constraintdef(oid) ~ 'checksum'`. Expect the empty-record check, the latest-metadata pair, the v2 metadata
+    check and the `~ '^[0-9a-f]{64}$'` shape checks (`octet_length(x_bin) = 32` instead). Then `CREATE OR REPLACE` the three digest
+    functions to `encode(x_bin,'hex')`, make `checksumHexSql` the same, drop `hexToBinSql`, the hex writes in
+    `replaceDay`, `convertDayChecksums` and its `archive-history` step, and update the checks in tests that set
+    both forms. Keep the hex form in code: the ETag, year digest and R2 index still hash hex.
 - [ ] **Summaries are now the bulk** (≈ 0.8 KB a day of ≈ 1.5 KB). Look at their unique key (≈ 265 B a day)
   before anything else if the quota gets tight.
 

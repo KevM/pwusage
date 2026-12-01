@@ -3,6 +3,7 @@ import { gunzipSync } from 'node:zlib';
 import type { Pool } from 'pg';
 import { formatSiteDate, parseSiteLocalDateToMidnight } from './date-utils';
 import type { DayYearFileBody } from './day-year-files-contract';
+import { checksumHexSql } from './history-archive/checksum-columns';
 import { readCurrentYearFiles, type DayYearFileRow } from './history-archive/day-year-files';
 import type { ArchiveObjectStore } from './history-archive/object-store';
 import { readEnergyHistoryDays } from './history-day-reads';
@@ -31,7 +32,8 @@ export async function readMonthDigests(
     const { rows } = await pool.query<{ month: string; digest: string }>(`
         SELECT to_char(a.day_start AT TIME ZONE $2, 'YYYY-MM') AS month,
             md5(string_agg((extract(epoch FROM a.day_start) * 1000)::bigint::text || '|' || a.status || '|'
-                || a.expected_slots::text || '|' || coalesce(a.payload_checksum, a.checksum, a.revision::text) || '|'
+                || a.expected_slots::text || '|'
+                || coalesce(${checksumHexSql('payload_checksum', 'a.')}, ${checksumHexSql('checksum', 'a.')}, a.revision::text) || '|'
                 || coalesce(((extract(epoch FROM a.fetched_at) * 1000)::bigint)::text, ''),
                 ',' ORDER BY a.day_start)) AS digest
         FROM "EnergyDayArchive" a

@@ -78,8 +78,17 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   inline segment timelines into the shared `DayAttribution` table (legacy `v1-conversion:` ones stay inline)
   and drops the latest-sample projection of archived days. Idempotent; the archive pass runs it once with
   `COMPACT_ROW_LIMIT` (1,000). Design: `docs/superpowers/specs/2026-12-01-day-row-footprint-design.md`.
+- `checksum-columns.ts` — the four day checksums stored as hex text and as `bytea` twins (`*_bin`) while they
+  move to `bytea`. `checksumHexSql` reads a checksum as hex (twin when set, else the hex column) and
+  `hexToBinSql` writes a twin; every query reads and writes checksums through them, so hashes built from
+  checksums (`/days` ETag, year-file digest) don't change. A twin is NULL or exactly its hex column's bytes
+  (`EnergyDayArchive_*_bin_check`).
+- `convert-day-checksums.ts` — `convertDayChecksums`, one bounded statement (`FOR UPDATE SKIP LOCKED`) that
+  fills the twins of rows written before them (or by the code that wrote hex only). Idempotent; the archive
+  pass runs it once with `CHECKSUM_CONVERT_LIMIT` (1,000) and counts `checksumsConverted`. Goes with the hex
+  columns (TODO.md). Design: `docs/superpowers/specs/2026-12-01-day-row-footprint-design.md`, "Checksums as bytea".
 - `run-archive-pass.ts` — `runArchivePass`, the one entry point for the cron and the manual script.
-  Order per pass: sweep tombstones, compact a batch of day rows, re-auth refetches, archive months (limit 20), year roll-ups
+  Order per pass: sweep tombstones, compact a batch of day rows, convert a batch of checksums, re-auth refetches, archive months (limit 20), year roll-ups
   (limit 5) when enabled, then year day files (limit 10). Stops at its time budget (a year roll-up needs
   25 s left, a year file 10 s); a failing candidate is logged and skipped.
 
@@ -113,6 +122,8 @@ Outside this folder:
 - `db-migrations/20261201120542_day_row_footprint.sql` — `DayAttribution` (segment timelines shared by
   content hash), `EnergyDayArchive.attribution_id`, `intern_day_attribution` / `day_attribution_of`, and
   the dropped SOC index.
+- `db-migrations/20261201125931_day_checksums_bytea.sql` — the `*_bin` columns and their checks, and the digest
+  functions reading a checksum through them.
 - `scripts/archive-history.ts` — manual archive pass (`--site`, `--rollup`), ignores the enabled flag.
 - `scripts/measure-archive-latency.ts` — p50/p95 of a day, a month and a whole-object read for one key.
 - `scripts/copy-dev-archive-objects.ts` — Dev-copy step: copies referenced objects from the prod bucket

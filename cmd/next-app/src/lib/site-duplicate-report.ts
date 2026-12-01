@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { checksumHexSql } from './history-archive/checksum-columns';
 
 /**
  * Read-only comparison of a duplicate `Site` against the real one for the same Powerwall, to decide
@@ -123,8 +124,8 @@ export async function reportSiteDuplicate(
     const overlapRows = await db.query<{ identical: string; differing: string; only_secondary: string }>(
         `-- day-overlap
          SELECT
-            count(*) FILTER (WHERE p.day_start IS NOT NULL AND p.checksum = s.checksum) AS identical,
-            count(*) FILTER (WHERE p.day_start IS NOT NULL AND p.checksum <> s.checksum) AS differing,
+            count(*) FILTER (WHERE p.day_start IS NOT NULL AND ${checksumHexSql('checksum', 'p.')} = ${checksumHexSql('checksum', 's.')}) AS identical,
+            count(*) FILTER (WHERE p.day_start IS NOT NULL AND ${checksumHexSql('checksum', 'p.')} <> ${checksumHexSql('checksum', 's.')}) AS differing,
             count(*) FILTER (WHERE p.day_start IS NULL) AS only_secondary
          FROM "EnergyDayArchive" s
          LEFT JOIN "EnergyDayArchive" p ON p.site_id = $1 AND p.day_start = s.day_start
