@@ -19,6 +19,13 @@ const FALLBACK_SUSTAINED_MS = 15 * 60 * 1000;
 const MIN_FALLBACK_SAMPLES = 3;
 const BASELINE_TOLERANCE_W = 400;
 const BASELINE_TOLERANCE_FRAC = 0.2;
+// The edge detector keeps its original context before park, so older events cannot match.
+const EDGE_CONTEXT_BEFORE_PARK_MS = 30 * 60 * 1000;
+/** History read before park, to find the home's quiet load when a job is already running at park. */
+export const PRE_PARK_LOOKBACK_MS = 2 * 60 * 60 * 1000;
+const MIN_PRE_PARK_SAMPLES = 3;
+// A low percentile, so a load running for most of the lookback still leaves the quiet level.
+const QUIET_PERCENTILE = 0.1;
 
 function ts(p: PowerSample): number {
   return p.timestamp instanceof Date ? p.timestamp.getTime() : new Date(p.timestamp).getTime();
@@ -116,6 +123,23 @@ function detectClosedLoadStarts(data: PowerSample[], thresholdPower: number): nu
 }
 
 /**
+ * The load an Auto hold measures a job against. The hold stores the live load
+ * read at park, which already includes a job that started first (an EV that
+ * began charging before Battery Saver was turned on). History before park shows
+ * the home's quiet load; the lower of the two is the baseline, so a job already
+ * running at park counts as the job and its end is seen.
+ */
+export function holdBaselineW(hold: BatteryHold, samples: PowerSample[]): number {
+  const parkedAt = hold.created_at.getTime();
+  const before = samples
+    .filter(p => Number.isFinite(p.powerWatts) && ts(p) < parkedAt && ts(p) >= parkedAt - PRE_PARK_LOOKBACK_MS)
+    .map(p => p.powerWatts)
+    .sort((a, b) => a - b);
+  if (before.length < MIN_PRE_PARK_SAMPLES) return hold.baseline_load_w;
+  return Math.min(hold.baseline_load_w, before[Math.floor(before.length * QUIET_PERCENTILE)]);
+}
+
+/**
  * Decide whether an active hold should be restored. Pure: no I/O.
  * Primary signal checks for a closed load event near the park time (rising edge
  * matched by a falling edge or return to baseline). A fallback covers a missed
@@ -141,9 +165,11 @@ export function evaluateHold(hold: BatteryHold, recentPower: PowerSample[], now:
   if (!Number.isFinite(latestMs) || now.getTime() - latestMs > 20 * 60 * 1000) return null;
 
   const parkedAt = hold.created_at.getTime();
+  const baseline = holdBaselineW(hold, recentPower);
 
   // Primary: a closed event that started around when we parked.
-  const closedStarts = detectClosedLoadStarts(recentPower, RISE_THRESHOLD_W);
+  const closedStarts = detectClosedLoadStarts(
+    recentPower.filter(p => ts(p) >= parkedAt - EDGE_CONTEXT_BEFORE_PARK_MS), RISE_THRESHOLD_W);
   if (closedStarts.some(startMs => Math.abs(startMs - parkedAt) <= PARK_MATCH_WINDOW_MS)) {
     return { restore: true, reason: 'load_ended' };
   }
@@ -151,14 +177,16 @@ export function evaluateHold(hold: BatteryHold, recentPower: PowerSample[], now:
   // Fallback: only arm once the load actually rose above baseline since park.
   const sincePark = recentPower.filter(p => ts(p) >= parkedAt);
   const peak = sincePark.reduce((m, p) => Math.max(m, p.powerWatts), 0);
-  if (peak < hold.baseline_load_w + RISE_THRESHOLD_W) {
+  if (peak < baseline + RISE_THRESHOLD_W) {
     return null; // never rose: nothing has ended; keep holding.
   }
 
-  const tolerance = Math.max(BASELINE_TOLERANCE_W, hold.baseline_load_w * BASELINE_TOLERANCE_FRAC);
-  const cutoff = now.getTime() - FALLBACK_SUSTAINED_MS;
-  const recent = recentPower.filter(p => ts(p) >= cutoff);
-  if (recent.length >= MIN_FALLBACK_SAMPLES && recent.every(p => p.powerWatts <= hold.baseline_load_w + tolerance)) {
+  const tolerance = Math.max(BASELINE_TOLERANCE_W, baseline * BASELINE_TOLERANCE_FRAC);
+  // Measured back from the newest sample, not from now: a check on the five-minute
+  // mark never has the slot still in progress, so a window ending at now held one
+  // sample too few and this fallback could never fire.
+  const recent = sincePark.filter(p => ts(p) > latestMs - FALLBACK_SUSTAINED_MS);
+  if (recent.length >= MIN_FALLBACK_SAMPLES && recent.every(p => p.powerWatts <= baseline + tolerance)) {
     return { restore: true, reason: 'load_ended' };
   }
 

@@ -11,7 +11,7 @@ vi.mock('@/lib/battery-hold-repo', () => ({ BatteryHoldRepo: class { getAllActiv
   claimHold = async () => true; releaseHold = async () => undefined; } }));
 vi.mock('@/lib/energy-repo-factory', () => ({ createEnergyRepo: () => ({ getRawEnergyData: rawMock }) }));
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSite = async (id: string) => ({ id, timezone: 'America/Chicago' }); } }));
-vi.mock('@/lib/battery-hold-detection', () => ({ evaluateHold: evalMock }));
+vi.mock('@/lib/battery-hold-detection', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/battery-hold-detection')>(), evaluateHold: evalMock }));
 vi.mock('@/lib/today-refresh', () => ({ refreshTodayData: refreshMock }));
 vi.mock('@/lib/battery-hold-service', () => ({ createSiteTeslaClient: createClientMock, restoreBattery: restoreMock }));
 vi.mock('@/lib/battery-hold-activity-repo', async (importOriginal) => ({

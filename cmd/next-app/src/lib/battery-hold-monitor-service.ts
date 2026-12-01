@@ -3,7 +3,8 @@ import { BatteryHoldRepo } from './battery-hold-repo';
 import { createEnergyRepo } from './energy-repo-factory';
 import { SiteRepo } from './site-repo';
 import { noLoadConfirmed, summarizeHoldMonitoring, type BatteryHoldMonitoring, type HoldLiveStatus } from './battery-hold-monitoring';
-import { evaluateHold, type PowerSample } from './battery-hold-detection';
+import { evaluateHold, PRE_PARK_LOOKBACK_MS, type PowerSample } from './battery-hold-detection';
+import { energyToAveragePower } from './energy-utils';
 import { refreshLiveStatus, refreshTodayData } from './today-refresh';
 import { createSiteTeslaClient, restoreBattery } from './battery-hold-service';
 import { reconcileBatteryHoldActivities } from './battery-hold-activity-repo';
@@ -68,10 +69,11 @@ async function processHold(hold: BatteryHold): Promise<MonitorResult> {
         if (!decision) {
           // Cached site (the today refresh just loaded it); the window can reach into an archived yesterday.
           const site = await new SiteRepo().getSite(hold.site_id);
-          const rows = site ? await createEnergyRepo(site.timezone).getRawEnergyData(hold.site_id, new Date(hold.created_at.getTime() - 30 * 60000), now) : [];
+          const rows = site ? await createEnergyRepo(site.timezone).getRawEnergyData(hold.site_id, new Date(hold.created_at.getTime() - PRE_PARK_LOOKBACK_MS), now) : [];
           samples = rows.map(point => ({
             timestamp: point.timestamp instanceof Date ? point.timestamp.toISOString() : String(point.timestamp),
-            powerWatts: point.load_power * 10,
+            // Stored history is Wh per five-minute slot.
+            powerWatts: energyToAveragePower(point.load_power),
           }));
           now = new Date();
           decision = evaluateHold(hold, samples, now);

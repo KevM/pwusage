@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { evaluateHold, type PowerSample } from './battery-hold-detection';
+import { evaluateHold, holdBaselineW, type PowerSample } from './battery-hold-detection';
 import type { BatteryHold } from './db';
 
 const PARK = new Date('2026-05-24T18:00:00Z');
@@ -88,5 +88,43 @@ describe('load decision freshness', () => {
       { timestamp: now.toISOString(), powerWatts: NaN },
     ];
     expect(evaluateHold(hold(), data, now)).toBeNull();
+  });
+});
+
+describe('on-schedule checks', () => {
+  // A check at hh:mm:04 sees history only through the previous five-minute slot:
+  // the slot starting at the check is still in progress.
+  it('fallback restores once three settled samples sit back at baseline', () => {
+    const data = series([500, 8000, 8000, 8000, 550, 520, 510]); // +0..+30 min
+    const now = new Date(PARK.getTime() + 35 * 60 * 1000 + 4000);
+    expect(evaluateHold(hold(), data, now)).toEqual({ restore: true, reason: 'load_ended' });
+  });
+});
+
+describe('a load already running at park', () => {
+  // Quiet house (~600 W) for an hour, then an EV draws ~8.8 kW from 70 minutes before park.
+  // The hold's own baseline was the live load at park, so it includes the EV.
+  const preStart = PARK.getTime() - 120 * 60 * 1000;
+  const pre = series([...Array(10).fill(600), ...Array(14).fill(8800)], preStart);
+  const running = hold({ baseline_load_w: 8723 });
+
+  it('uses the quiet load before park as the baseline', () => {
+    expect(holdBaselineW(running, pre)).toBe(600);
+  });
+
+  it('keeps the live baseline when history before park is missing or no quieter', () => {
+    expect(holdBaselineW(running, [])).toBe(8723);
+    expect(holdBaselineW(hold(), pre)).toBe(500);
+  });
+
+  it('keeps holding while the pre-existing load is still running', () => {
+    const data = [...pre, ...series([8800, 8800, 8800, 8800, 8800, 8800, 8800])];
+    expect(evaluateHold(running, data, new Date(PARK.getTime() + 35 * 60 * 1000 + 4000))).toBeNull();
+  });
+
+  it('restores when the pre-existing load stops', () => {
+    const data = [...pre, ...series([8800, 8800, 8800, 8800, 600, 650, 620])];
+    expect(evaluateHold(running, data, new Date(PARK.getTime() + 35 * 60 * 1000 + 4000)))
+      .toEqual({ restore: true, reason: 'load_ended' });
   });
 });

@@ -54,7 +54,13 @@ describe('bounded hold monitoring', () => {
     await monitorBatteryHolds([hold(1)]);
     expect(mocks.site).toHaveBeenCalledWith('1');
     expect(mocks.createRepo).toHaveBeenCalledWith('America/Denver');
-    expect(mocks.raw).toHaveBeenCalledWith('1', new Date(NOW.getTime() - 3600000 - 30 * 60000), NOW);
+    // Two hours before park, to find the quiet load when a job was already running at park.
+    expect(mocks.raw).toHaveBeenCalledWith('1', new Date(NOW.getTime() - 3600000 - 2 * 3600000), NOW);
+  });
+  it('reads five-minute history as watts: Wh per slot times twelve', async () => {
+    mocks.raw.mockResolvedValue([{ timestamp: new Date(NOW.getTime() - 5 * 60000).toISOString(), load_power: 50 }]);
+    await monitorBatteryHolds([hold(1)]);
+    expect(mocks.record).toHaveBeenCalledWith(1, expect.objectContaining({ home_load_w: 600 }));
   });
   it('restores expired Auto and timer holds before unnecessary history', async () => {
     await monitorBatteryHolds([hold(1), hold(2, { safety_expires_at: NOW }), hold(3, { mode: 'timer', safety_expires_at: NOW })]);

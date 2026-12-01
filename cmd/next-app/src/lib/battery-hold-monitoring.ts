@@ -1,5 +1,5 @@
 import type { BatteryHold } from './db';
-import type { PowerSample, RestoreDecision } from './battery-hold-detection';
+import { holdBaselineW, type PowerSample, type RestoreDecision } from './battery-hold-detection';
 import type { EnergySiteLiveStatus } from './tesla-client';
 
 /** The live_status fields a hold check reads: current charge and home load, and when Tesla measured them. */
@@ -94,7 +94,8 @@ export function summarizeHoldMonitoring(
     if (load) { result.home_load_w = Math.round(load.watts); result.sampled_at = load.at; }
     return { ...result, phase: decision ? 'restoring' : 'timer' };
   }
-  result.baseline_load_w = Math.round(hold.baseline_load_w);
+  const baseline = holdBaselineW(hold, power);
+  result.baseline_load_w = Math.round(baseline);
   const samples = power.filter(p => Number.isFinite(p.powerWatts)
     && new Date(p.timestamp).getTime() >= hold.created_at.getTime()
     && new Date(p.timestamp).getTime() <= now.getTime())
@@ -115,7 +116,7 @@ export function summarizeHoldMonitoring(
   }
   const liveIsRecent = load && result.live_at && Date.parse(result.live_at) <= now.getTime()
     && now.getTime() - Date.parse(result.live_at) <= 20 * 60 * 1000;
-  if (peak >= hold.baseline_load_w + 1000 || (liveIsRecent && load.watts >= hold.baseline_load_w + 1000)) {
+  if (peak >= baseline + 1000 || (liveIsRecent && load.watts >= baseline + 1000)) {
     result.job_detected = true;
   }
   const latestMs = latest ? new Date(latest.timestamp).getTime() : NaN;
@@ -134,8 +135,8 @@ export function summarizeHoldMonitoring(
   // Phase and estimate stay history-based: detection reads only the five-minute samples.
   if (decision) return { ...result, phase: 'restoring' };
   if (!latest || now.getTime() - new Date(latest.timestamp).getTime() > 20 * 60 * 1000) return result;
-  if (peak < hold.baseline_load_w + 1000) return { ...result, phase: 'watching' };
-  const tolerance = Math.max(400, hold.baseline_load_w * 0.2);
-  if (latest.powerWatts <= hold.baseline_load_w + tolerance) return { ...result, phase: 'confirming_end' };
-  return { ...result, phase: 'load_running', estimated_load_w: Math.max(0, latest.powerWatts - hold.baseline_load_w) };
+  if (peak < baseline + 1000) return { ...result, phase: 'watching' };
+  const tolerance = Math.max(400, baseline * 0.2);
+  if (latest.powerWatts <= baseline + tolerance) return { ...result, phase: 'confirming_end' };
+  return { ...result, phase: 'load_running', estimated_load_w: Math.max(0, latest.powerWatts - baseline) };
 }
