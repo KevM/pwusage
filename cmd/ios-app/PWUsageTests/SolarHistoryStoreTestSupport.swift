@@ -1,7 +1,6 @@
 import BackgroundTasks
 import Foundation
 import os
-@testable import PWUsage
 import PWUsageCore
 
 actor HistoryAPI: SiteDaysAPI {
@@ -63,11 +62,4 @@ actor SuspendedHistoryAPI: SiteDaysAPI {
         responseContinuation?.resume(returning: response)
         responseContinuation = nil
     }
-}
-
-final class FakeBackgroundTask: CompletableBackgroundTask, @unchecked Sendable {
-    private let completionLock = OSAllocatedUnfairLock(initialState: [Bool]())
-    var completedCount: Int { completionLock.withLock { $0.count } }
-    var lastSuccess: Bool? { completionLock.withLock { $0.last } }
-    func setTaskCompleted(success: Bool) { completionLock.withLock { $0.append(success) } }
 }

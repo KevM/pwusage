@@ -8,6 +8,8 @@ enum AppLaunchMaintenance {
     static let credentialSweepKey = "installationCredentialSweepCompleted"
     static let solcastSweepKey = "legacySolcastSweepCompleted"
     static let controlBuildKey = "lastReloadedControlBuild"
+    /// Set by the retired iCloud layout sync once its record zone existed.
+    static let retiredCloudZoneKey = "pwusage.solarLayoutZoneSaved"
 
     static func run(
         defaults: UserDefaults,
@@ -23,6 +25,7 @@ enum AppLaunchMaintenance {
         clearDemo()
         // Jobs live on the server now; the old on-device list is never read again.
         defaults.removeObject(forKey: LoadProfileStore.legacyStorageKey)
+        defaults.removeObject(forKey: retiredCloudZoneKey)
         removeRetiredFiles()
         if !defaults.bool(forKey: credentialSweepKey) {
             clearSessionCookie()
@@ -60,14 +63,19 @@ enum AppLaunchMaintenance {
         }
     }
 
-    /// The on-device onboarding's progress and day ledger, and the layout store's reveal and
-    /// unsynced markers: the server owns all of them now. Cheap enough to run on every launch.
+    /// What the server owns now: the on-device onboarding's progress and day ledger, the layout
+    /// store's reveal and unsynced markers, the phone's own layout records with the iCloud sync
+    /// state beside them (`SolarLayout/`), and the one-time upload's ledger. Cheap enough to run
+    /// on every launch.
     static func removeRetiredSolarFiles(
         in support: URL? = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first,
         fileManager: FileManager = .default
     ) {
         guard let support else { return }
-        let retired = ["SiteHistoryOnboarding", "SolarLayout-reveals.json", "SolarLayout-unsynced.json"]
+        let retired = [
+            "SiteHistoryOnboarding", "SolarLayout-reveals.json", "SolarLayout-unsynced.json",
+            "SolarLayout", "SolarSetupUploads.json"
+        ]
         for name in retired {
             try? fileManager.removeItem(at: support.appendingPathComponent(name))
         }

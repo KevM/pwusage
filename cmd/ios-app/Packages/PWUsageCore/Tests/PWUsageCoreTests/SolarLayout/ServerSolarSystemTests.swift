@@ -73,34 +73,6 @@ struct ServerSolarSystemTests {
         #expect(presentation.teslaRetryAfter == (try iso("2026-11-29T12:45:00.000Z")))
     }
 
-    @Test("The import fixture decodes the flat system body with its applied and rejected flags")
-    func decodesImportFixture() throws {
-        let decoded = try MobileContractDecoder.make()
-            .decode(ServerSolarImport.self, from: fixtureData("server-solar-import"))
-
-        #expect(decoded.applied.location)
-        #expect(!decoded.applied.manualLayout)
-        #expect(decoded.applied.result)
-        #expect(decoded.rejected.location == nil)
-        #expect(decoded.rejected.manualLayout == "Include at most 10 systems.")
-        #expect(decoded.rejected.result == nil)
-        #expect(decoded.system.solarLayout?.latitude == 37.77)
-        #expect(decoded.system.presentation.phase == .foundImproving)
-    }
-
-    @Test("A missing rejected key decodes as all-nil rejections")
-    func missingRejectedDecodesAsEmpty() throws {
-        let object = try JSONSerialization.jsonObject(with: fixtureData("server-solar-import"))
-        var dictionary = try #require(object as? [String: Any])
-        dictionary.removeValue(forKey: "rejected")
-        let data = try JSONSerialization.data(withJSONObject: dictionary)
-
-        let decoded = try MobileContractDecoder.make().decode(ServerSolarImport.self, from: data)
-
-        #expect(decoded.rejected == ServerSolarImport.Rejected())
-        #expect(decoded.rejected.manualLayout == nil)
-    }
-
     @Test("An unrecognised finish reason decodes as unknown")
     func unknownFinishReasonDecodes() throws {
         let text = try fixtureText("server-solar-system")

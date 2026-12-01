@@ -12,43 +12,6 @@ public struct ServerSolarSystem: Decodable, Equatable, Sendable {
     public let presentation: ServerSolarPresentation
 }
 
-/// The flat body returned by a solar-system write: the system fields at the top level, plus what
-/// the server applied and what it rejected.
-public struct ServerSolarImport: Decodable, Equatable, Sendable {
-    public struct Applied: Decodable, Equatable, Sendable {
-        public let location: Bool
-        public let manualLayout: Bool
-        public let result: Bool
-    }
-
-    public struct Rejected: Decodable, Equatable, Sendable {
-        public let location: String?
-        public let manualLayout: String?
-        public let result: String?
-
-        public init(location: String? = nil, manualLayout: String? = nil, result: String? = nil) {
-            self.location = location
-            self.manualLayout = manualLayout
-            self.result = result
-        }
-    }
-
-    public let system: ServerSolarSystem
-    public let applied: Applied
-    public let rejected: Rejected
-
-    private enum CodingKeys: String, CodingKey {
-        case applied, rejected
-    }
-
-    public init(from decoder: Decoder) throws {
-        system = try ServerSolarSystem(from: decoder)
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        applied = try container.decode(Applied.self, forKey: .applied)
-        rejected = try container.decodeIfPresent(Rejected.self, forKey: .rejected) ?? Rejected()
-    }
-}
-
 /// The site's stored location and layout, with the detector's result and any manual layout.
 public struct ServerSolarLayoutRow: Decodable, Equatable, Sendable {
     public let latitude: Double?

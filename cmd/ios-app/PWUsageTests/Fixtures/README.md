@@ -1,4 +1,11 @@
-# Smart Shift generated tests
+# Test fixtures
+
+## Solar setup
+
+`TestLayoutRecords` seeds the server-shaped solar setup cache for dashboard, forecast and Solar
+Health tests. It can also supply in-memory records to tests that only need a layout reader.
+
+## Smart Shift generated tests
 
 `SmartShiftPropertyTests` runs in the normal suite (about 2.5 seconds) and checks 500 stable seeds plus explicit
 freshness, rate-change, missing-context, forecast-gap,

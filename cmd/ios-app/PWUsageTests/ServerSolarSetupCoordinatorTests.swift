@@ -24,9 +24,6 @@ struct ServerSolarSetupCoordinatorTests {
         #expect(await harness.setupAPI.calls.contains("saveLocation"))
         #expect(await harness.setupAPI.lastLocation
             == SolarHomeLocation(latitude: 43.04, longitude: -87.91, source: .searched))
-        // Detection would have written a result into the phone's own store.
-        for _ in 0 ..< 50 { await Task.yield() }
-        #expect(try await harness.records.record(scope: scope) == nil)
     }
 
     @Test("Saving a manual layout sends it to the server, and clearing deletes it")
@@ -59,7 +56,7 @@ struct ServerSolarSetupCoordinatorTests {
 
     @Test("Opening Solar System revalidates a cached manual layout independently of the forecast")
     func openingSolarSystemRevalidatesLayout() async throws {
-        let harness = await AutomaticForecastHarness(seedDetected: false, uploadConfirmed: true)
+        let harness = await AutomaticForecastHarness(seedDetected: false)
         let coordinator = DashboardCoordinator(
             siteID: scope.siteID, api: harness.api, accountScopeID: scope.accountScopeID,
             records: harness.solarSetup, solarSetup: harness.solarSetup
@@ -76,9 +73,9 @@ struct ServerSolarSetupCoordinatorTests {
         #expect(await harness.setupAPI.lastEtag == "\"v1\"")
     }
 
-    @Test("A layout only the server body holds shows as detected, with no local fallback")
+    @Test("A layout only the server body holds shows as detected")
     func serverBodyAloneYieldsDetectedLayout() async throws {
-        let harness = await AutomaticForecastHarness(seedDetected: false, uploadConfirmed: true)
+        let harness = await AutomaticForecastHarness(seedDetected: false)
         await harness.coordinator.loadTimingDetailAppeared()
         #expect(harness.coordinator.solarForecastSource == nil)
         try await harness.serveSetup()
@@ -91,7 +88,6 @@ struct ServerSolarSetupCoordinatorTests {
         }
         #expect(!layout.planes.isEmpty)
         #expect(harness.coordinator.solarForecastSource == .openMeteo)
-        #expect(try await harness.records.record(scope: scope) == nil)
     }
 
     @Test("The demo reads its bundled fixture and saves edits in memory, with no network")
@@ -123,33 +119,23 @@ struct ServerSolarSetupCoordinatorTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let cache = ServerSolarSystemCache(directory: folder.appendingPathComponent("server"))
         let serverRecords = ServerSolarLayoutRecords(
-            api: nil, cache: cache, legacy: nil,
+            api: nil, cache: cache,
             environment: .init(
-                isUploadConfirmed: { _ in true }, activeAccountScopeID: { "account-a" },
+                activeAccountScopeID: { "account-a" },
                 calendar: Calendar(identifier: .gregorian), now: Date.init
             )
         )
         guard case .body(_, let data, let etag) = try fetch() else { return }
         try await serverRecords.adopt(data, etag: etag, scope: scope)
         #expect(await cache.entry(scope: scope) != nil)
-        let local = SolarLayoutRecordStore(directory: folder.appendingPathComponent("records")) { nil }
         let cleanup = SolarSessionCleanup(
             historyStore: SolarHistoryStore(directory: folder.appendingPathComponent("history")),
-            layoutRecordStore: local, serverRecords: serverRecords,
-            cloudSync: try cloudSync(store: local, folder: folder)
+            serverRecords: serverRecords
         )
 
         try await cleanup.signOut()
 
         #expect(await ServerSolarSystemCache(directory: folder.appendingPathComponent("server"))
             .entry(scope: scope) == nil)
-    }
-
-    nonisolated private func cloudSync(store: SolarLayoutRecordStore, folder: URL) throws -> SolarLayoutCloudSync {
-        let defaults = try #require(UserDefaults(suiteName: "SolarSetup.\(UUID().uuidString)"))
-        return SolarLayoutCloudSync(
-            store: store, userDefaults: defaults,
-            stateURL: folder.appendingPathComponent("state.json")
-        )
     }
 }

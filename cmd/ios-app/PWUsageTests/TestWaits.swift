@@ -32,6 +32,22 @@ func eventually(
     throw WaitTimeout(message: "Timed out after \(timeout) waiting for condition")
 }
 
+/// `eventually` for conditions that read actor state.
+@MainActor
+func eventuallyAsync(
+    timeout: Duration = .seconds(2),
+    _ condition: @MainActor () async -> Bool
+) async throws {
+    let clock = ContinuousClock()
+    let deadline = clock.now.advanced(by: timeout)
+    while clock.now < deadline {
+        if await condition() { return }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    if await condition() { return }
+    throw WaitTimeout(message: "Timed out after \(timeout) waiting for condition")
+}
+
 /// The inverse of `eventually`: polls for the whole window and fails the moment
 /// `condition` stops holding, so "nothing else happened" is checked throughout the
 /// window rather than at one instant after a sleep.

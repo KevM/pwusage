@@ -18,10 +18,6 @@ extension DemoAPI {
         throw PWUsageAPIError.invalidResponse
     }
 
-    func importSolarSetup(
-        _: SolarSetupUpload, siteID _: String
-    ) async throws -> SolarSetupImport { throw PWUsageAPIError.invalidResponse }
-
     func nudgeOnboarding(siteID _: String) async throws -> SolarSetupNudge { .accepted }
 
     func restartOnboarding(siteID _: String) async throws -> SolarSystemFetch { throw PWUsageAPIError.invalidResponse }

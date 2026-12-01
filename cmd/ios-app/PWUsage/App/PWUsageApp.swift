@@ -23,7 +23,6 @@ struct PWUsageApp: App {
     private let launchTask: Task<Launch, Never>
 
     init() {
-        RetiredBackgroundTasks.register()
         launchTask = Task { @MainActor in
             #if DEBUG
                 // The App Store screenshot run: demo data, no startup maintenance.

@@ -165,4 +165,31 @@ struct AutomaticForecastCoordinatorTests {
         #expect(staleResponse == nil)
         #expect(harness.coordinator.layoutInvalidated)
     }
+
+    @Test("Restoring history availability picks up the layout the server found")
+    func restoringHistoryAvailabilityReadsServerLayout() async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        try await harness.serveSetup(pending: true)
+        let scope = SolarForecastSiteScope(accountScopeID: "account-a", siteID: "site-a")
+        // A phone upgrading from the old route may still have a saved beta denial.
+        var legacy = SolarHistoryPersisted()
+        legacy.isEnabled = false
+        legacy.syncedAt = harness.api.now
+        try await harness.historyStore.save(legacy, scope: scope)
+        harness.api.historyError = URLError(.notConnectedToInternet)
+
+        await harness.coordinator.refreshSolarForecast(manual: false)
+        #expect(harness.coordinator.solarLayoutStatus == .disabled)
+        #expect(!harness.coordinator.historyEnabled)
+
+        try await harness.serveSetup()
+        harness.api.historyError = nil
+        harness.coordinator.invalidateSolarLayout()
+        await harness.coordinator.refreshSolarForecast(manual: true)
+
+        try await eventually {
+            guard case .enabled(_, let layout?, _) = harness.coordinator.solarLayoutStatus else { return false }
+            return !layout.planes.isEmpty && harness.coordinator.solarForecastSource == .openMeteo
+        }
+    }
 }

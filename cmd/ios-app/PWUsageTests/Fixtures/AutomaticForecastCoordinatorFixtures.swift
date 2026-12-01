@@ -132,9 +132,9 @@ final class AutomaticForecastHarness {
     let automatic: StubAutomaticProvider
     let history: SolarForecastHistory
     let service: SolarForecastService
-    let records: SolarLayoutRecordStore
-    /// Reads fall back to `records` (no confirmed upload); writes reach `setupAPI`, which answers
-    /// 304 until a test scripts a body.
+    /// Seeds the server cache the coordinator reads; writes reach `setupAPI`, which answers 304
+    /// until a test scripts a body.
+    let records: TestLayoutRecords
     let setupAPI = FakeSolarSetupAPI(next: .notModified)
     let solarSetup: ServerSolarLayoutRecords
     let historyStore: SolarHistoryStore
@@ -159,8 +159,7 @@ final class AutomaticForecastHarness {
         location: detectedLocation, layout: detectedLayout, reason: nil
     )
 
-    /// With `uploadConfirmed` the phone's own store is ignored, so only the server body can answer.
-    init(siteID: String = "site-a", seedDetected: Bool = true, uploadConfirmed: Bool = false) async {
+    init(siteID: String = "site-a", seedDetected: Bool = true) async {
         let clock = api.clock
         automatic = StubAutomaticProvider { clock.now() }
         history = SolarForecastHistory(file: InMemorySolarFile(), clock: clock)
@@ -172,16 +171,15 @@ final class AutomaticForecastHarness {
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(
             "harness-\(UUID().uuidString)", isDirectory: true
         )
-        records = SolarLayoutRecordStore(directory: tempDir.appendingPathComponent("SolarLayout"))
         historyStore = SolarHistoryStore(directory: tempDir.appendingPathComponent("SolarHistory"))
         solarSetup = ServerSolarLayoutRecords(
             api: setupAPI, cache: ServerSolarSystemCache(directory: tempDir.appendingPathComponent("ServerSolar")),
-            legacy: records,
             environment: .init(
-                isUploadConfirmed: { _ in uploadConfirmed }, activeAccountScopeID: { "account-a" },
+                activeAccountScopeID: { "account-a" },
                 calendar: Calendar(identifier: .gregorian), now: { clock.now() }
             )
         )
+        records = TestLayoutRecords(target: solarSetup)
         historySync = SolarHistorySync(history: historyStore, api: api, now: { clock.now() })
         coordinator = DashboardCoordinator(
             siteID: siteID, api: api, planningAPI: api, accountScopeID: "account-a",

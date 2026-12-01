@@ -119,27 +119,6 @@ extension PWUsageAPITests {
         #expect(recorded?.url?.path == "/api/site/s1/solar-layout/manual")
     }
 
-    @Test("The import POSTs the upload and decodes what was applied and rejected")
-    func solarSystemImportPostsUpload() async throws {
-        var recorded: URLRequest?
-        StubURLProtocol.requestHandler = { request in
-            recorded = request
-            return (try Self.fillResponse(request, status: 200, headers: ["ETag": "\"i1\""]),
-                    try Self.fixtureData("server-solar-import"))
-        }
-        let upload = SolarSetupUpload(record: nil, calendar: .current)
-        let imported = try await api.importSolarSetup(upload, siteID: "s1")
-        let (result, data, etag) = (imported.result, imported.data, imported.etag)
-        #expect(result.applied.location)
-        #expect(!result.applied.manualLayout)
-        #expect(result.rejected.manualLayout == "Include at most 10 systems.")
-        #expect(etag == "\"i1\"")
-        #expect(!data.isEmpty)
-        #expect(recorded?.httpMethod == "POST")
-        #expect(recorded?.url?.path == "/api/site/s1/solar-layout/import")
-        #expect(recorded?.value(forHTTPHeaderField: "Content-Type") == "application/json")
-    }
-
     @Test("A throttled nudge reads Retry-After")
     func solarSystemNudgeRateLimitedReadsRetryAfter() async throws {
         Self.serve("server-solar-system", status: 529, headers: ["Retry-After": "120"])

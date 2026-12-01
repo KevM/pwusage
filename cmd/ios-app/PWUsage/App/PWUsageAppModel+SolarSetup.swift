@@ -13,15 +13,7 @@ extension PWUsageAppModel {
     var siteHistoryStatus: SiteHistoryStatus? {
         guard let status = solarProgress.status, status.scope.siteID == selectedSiteID,
               status.scope.accountScopeID == accountScopeID else { return nil }
-        return Self.visibleHistoryStatus(status, awaitingCloudRecords: awaitsSolarCloudRecords)
-    }
-
-    /// Nothing to show yet for a site without a location while iCloud may still bring one, so
-    /// the banner never asks for a location the user already gave.
-    static func visibleHistoryStatus(
-        _ status: SiteHistoryStatus, awaitingCloudRecords: Bool
-    ) -> SiteHistoryStatus? {
-        awaitingCloudRecords && status.location == .none ? nil : status
+        return status
     }
 
     /// The found system has been seen on the Solar System screen.
@@ -71,18 +63,6 @@ extension PWUsageAppModel {
         siteHistory.activate(scope: scope)
     }
 
-    /// iCloud's one-time read can bring the phone's own record before its upload is confirmed, and
-    /// readers use that record until then.
-    func wireCloudSyncListener(_ cloudSync: SolarLayoutCloudSync) {
-        Task { [weak self] in
-            await cloudSync.setOnRemoteRecordApplied { [weak self] scope, session in
-                Task { @MainActor [weak self] in
-                    await self?.solarLayoutRecordChanged(scope, from: session)
-                }
-            }
-        }
-    }
-
     /// A new server body for the selected site (detection finished, another device saved): the
     /// dashboard looks its layout up again. Once per app model; the live one lives as long as the app,
     /// and the demo's listens to its own offline records.
@@ -93,13 +73,5 @@ extension PWUsageAppModel {
                 Task { @MainActor [weak self] in self?.coordinator?.solarSetupChanged(scope: scope) }
             }
         }
-    }
-
-    /// A callback queued before sign-out must not start account work afterwards.
-    func solarLayoutRecordChanged(_ scope: SolarForecastSiteScope, from session: SolarCloudSession) async {
-        guard session.isValid, session === solarCloudSession else { return }
-        guard let coordinator, scope == coordinator.solarScope else { return }
-        updateSiteHistory()
-        coordinator.solarSetupChanged(scope: scope)
     }
 }

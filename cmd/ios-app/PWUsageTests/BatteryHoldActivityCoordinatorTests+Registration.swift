@@ -135,6 +135,21 @@ extension BatteryHoldActivityCoordinatorTests {
         try await eventually { api.registrations.count == 2 }
     }
 
+    @Test("Repeated reconciliation clears a revoked site's activity once")
+    func repeatedReconcileForRevokedSite() async {
+        let revoked = FakeActivityHandle(
+            attributes: .init(siteID: "site-9", siteName: "Old", holdID: 3, registrationID: UUID(),
+                              timeZoneIdentifier: "UTC", activityStartedAt: start),
+            state: .init(hold: hold(id: 3, site: "site-9")))
+        host.handles.append(revoked)
+        let coordinator = makeCoordinator()
+        await coordinator.reconcileOnce()
+        await coordinator.reconcileOnce()
+
+        #expect(revoked.ends.map(\.immediately) == [true])
+        #expect(api.removals.map(\.registrationID) == [revoked.attributes.registrationID])
+    }
+
     @Test("A rotation while a registration is in flight is sent after it, so the newest token wins")
     func serializedRotation() async throws {
         let coordinator = makeCoordinator()

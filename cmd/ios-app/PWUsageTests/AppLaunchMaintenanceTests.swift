@@ -23,22 +23,27 @@ struct AppLaunchMaintenanceTests {
         #expect(defaults.object(forKey: LoadProfileStore.legacyStorageKey) == nil)
     }
 
-    @Test("The retired on-device onboarding and reveal files are removed, and the layout records stay")
+    @Test("The retired onboarding, reveal, layout record, iCloud state and upload ledger files are removed")
     func removesRetiredSolarFiles() throws {
         let fileManager = FileManager.default
         let support = fileManager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? fileManager.removeItem(at: support) }
         let onboarding = support.appendingPathComponent("SiteHistoryOnboarding", isDirectory: true)
         let layout = support.appendingPathComponent("SolarLayout", isDirectory: true)
-        try fileManager.createDirectory(at: onboarding, withIntermediateDirectories: true)
-        try fileManager.createDirectory(at: layout, withIntermediateDirectories: true)
+        let server = support.appendingPathComponent("ServerSolarSystem", isDirectory: true)
+        for folder in [onboarding, layout, server] {
+            try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
         let retired = [
             onboarding.appendingPathComponent("progress.json"),
             onboarding.appendingPathComponent("day-ledger.json"),
             support.appendingPathComponent("SolarLayout-reveals.json"),
-            support.appendingPathComponent("SolarLayout-unsynced.json")
+            support.appendingPathComponent("SolarLayout-unsynced.json"),
+            layout.appendingPathComponent("record.json"),
+            layout.appendingPathComponent("sync-engine-state.json"),
+            support.appendingPathComponent("SolarSetupUploads.json")
         ]
-        let kept = layout.appendingPathComponent("record.json")
+        let kept = server.appendingPathComponent("body.json")
         for url in retired + [kept] { try Data("{}".utf8).write(to: url) }
 
         AppLaunchMaintenance.removeRetiredSolarFiles(in: support, fileManager: fileManager)
@@ -46,8 +51,21 @@ struct AppLaunchMaintenanceTests {
         AppLaunchMaintenance.removeRetiredSolarFiles(in: support, fileManager: fileManager)
 
         #expect(!fileManager.fileExists(atPath: onboarding.path))
+        #expect(!fileManager.fileExists(atPath: layout.path))
         for url in retired { #expect(!fileManager.fileExists(atPath: url.path)) }
         #expect(fileManager.fileExists(atPath: kept.path))
+    }
+
+    @Test("The retired iCloud zone marker is removed at launch")
+    func removesRetiredCloudDefaults() async throws {
+        let suite = "AppLaunchMaintenanceTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: "pwusage.solarLayoutZoneSaved")
+        try await AppLaunchMaintenance.run(
+            defaults: defaults, buildVersion: nil,
+            sweepLegacySolcast: {}, clearSessionCookie: {}, reloadControls: {}, removeRetiredFiles: {})
+        #expect(defaults.object(forKey: "pwusage.solarLayoutZoneSaved") == nil)
     }
 
     @Test("First launch sweeps once and controls reload only when the build changes")

@@ -59,13 +59,11 @@ import PWUsageCore
             #expect(UserDefaults.standard.data(forKey: key) == before)
         }
 
-        /// A simulator signed in to iCloud would otherwise start CloudKit sync and
-        /// write the normal app's solar files and defaults.
-        @Test("Solar stores and cloud sync are the screenshot run's own")
+        /// The screenshot run must never write the normal app's solar files.
+        @Test("Solar stores are the screenshot run's own")
         func solarDependenciesAreIsolated() {
             let model = ScreenshotLaunch.makeModel()
-            #expect(model.solarCloudSync !== SolarLayoutCloudSync.shared)
-            #expect(model.solarRecords !== SolarLayoutRecordStore.shared)
+            #expect(model.solarSetup !== ServerSolarLayoutRecords.shared)
             #expect(model.solarHistory !== SolarHistoryStore.shared)
             #expect(model.forecastService != nil)
         }

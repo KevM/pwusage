@@ -1,7 +1,7 @@
 import Foundation
 import PWUsageCore
 
-/// A three-system manual layout shared by the core record tests and the app's CloudKit and store tests
+/// A three-system manual layout shared by the core record and forecast tests and the app tests
 /// (`project.yml` compiles this file into `PWUsageTests` too).
 enum ManualSolarLayoutFixtures {
     static func layout(label: String = "Original 2016 install") -> ManualSolarLayout {

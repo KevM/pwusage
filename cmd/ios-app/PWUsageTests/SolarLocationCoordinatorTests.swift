@@ -83,7 +83,7 @@ struct SolarLocationCoordinatorTests {
 
     @Test("A layout the server finds later reaches the dashboard when the setup changes")
     func serverLayoutChangeReloadsDashboard() async throws {
-        let harness = await AutomaticForecastHarness(seedDetected: false, uploadConfirmed: true)
+        let harness = await AutomaticForecastHarness(seedDetected: false)
         let scope = SolarForecastSiteScope(accountScopeID: "account-a", siteID: "site-a")
         await harness.setupAPI.setNext(
             try SolarSetupFixture.fetch(latitude: 43.39, longitude: -87.87, withLayout: false))

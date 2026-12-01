@@ -28,9 +28,9 @@ struct SiteHistoryLifecycleTests {
             .url(forResource: "server-solar-system", withExtension: "json"))
         let body = try Data(contentsOf: url)
         let layout = ServerSolarLayoutRecords(
-            api: nil, cache: ServerSolarSystemCache(directory: directory), legacy: nil,
+            api: nil, cache: ServerSolarSystemCache(directory: directory),
             environment: .init(
-                isUploadConfirmed: { _ in true }, activeAccountScopeID: { "account-a" },
+                activeAccountScopeID: { "account-a" },
                 calendar: Calendar(identifier: .gregorian), now: Date.init))
         let runs = RunCounter()
         let suite = "lifecycle-health-\(UUID().uuidString)"
@@ -54,19 +54,14 @@ struct SiteHistoryLifecycleTests {
         try await staysTrue(for: .milliseconds(150)) { runs.count == 2 }
     }
 
-    @Test func aRetiredBackgroundLaunchCompletesAndCancelsWhatIsPending() {
-        let task = FakeBackgroundTask()
-        var cancelled = 0
-        RetiredBackgroundTasks.retire(task) { cancelled += 1 }
-        #expect(task.completedCount == 1)
-        #expect(task.lastSuccess == true)
-        #expect(cancelled == 1)
-    }
-
-    @Test func bothRetiredIdentifiersStayPermitted() throws {
+    /// The on-device detection and onboarding tasks are gone; only the forecast refresh remains.
+    @Test func onlyTheForecastRefreshIsPermitted() throws {
+        let info = Bundle.main
         let permitted = try #require(
-            Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String])
-        for identifier in RetiredBackgroundTasks.identifiers { #expect(permitted.contains(identifier)) }
+            info.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String])
+        #expect(permitted == [BackgroundSolarForecastRefresh.identifier])
+        let modes = try #require(info.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String])
+        #expect(!modes.contains("processing"))
     }
 }
 

@@ -23,11 +23,6 @@ actor FakeSolarSetupAPI: SolarSetupAPI {
     var nudgeAnswers: [SolarSetupNudge] = []
     private(set) var lastEtag: String?
     private(set) var lastLocation: SolarHomeLocation?
-    /// What the import answers; it fails like an unreachable server until a test scripts it.
-    var importAnswer: Result<SolarSetupImport, any Error> = .failure(PWUsageAPIError.invalidResponse)
-    private(set) var imports: [(siteID: String, upload: SolarSetupUpload)] = []
-    /// Runs after each import is recorded, before it answers.
-    var afterImport: (@Sendable () async -> Void)?
 
     init(next: SolarSystemFetch) { self.next = next }
 
@@ -61,16 +56,6 @@ actor FakeSolarSetupAPI: SolarSetupAPI {
     func clearManualLayout(siteID: String) async throws -> SolarSystemFetch {
         calls.append("clearManualLayout"); return next
     }
-
-    func importSolarSetup(_ upload: SolarSetupUpload, siteID: String) async throws -> SolarSetupImport {
-        imports.append((siteID, upload))
-        await afterImport?()
-        return try importAnswer.get()
-    }
-
-    func setAfterImport(_ hook: (@Sendable () async -> Void)?) { afterImport = hook }
-
-    func setImportAnswer(_ answer: Result<SolarSetupImport, any Error>) { importAnswer = answer }
 
     func nudgeOnboarding(siteID: String) async throws -> SolarSetupNudge {
         calls.append("nudge")
@@ -121,9 +106,7 @@ enum SolarSetupFixture {
         latitude: Double? = nil, longitude: Double? = nil, withLayout: Bool = true, manual: Bool = true
     ) throws
         -> SolarSystemFetch {
-        let url = try #require(Bundle(for: SolarFixtureAnchor.self)
-            .url(forResource: "server-solar-system", withExtension: "json"))
-        var root = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        var root = try fixtureRoot()
         var layout = try #require(root["solarLayout"] as? [String: Any])
         if let latitude, let longitude {
             layout["latitude"] = latitude
@@ -141,5 +124,11 @@ enum SolarSetupFixture {
         let data = try JSONSerialization.data(withJSONObject: root)
         let system = try MobileContractDecoder.make().decode(ServerSolarSystem.self, from: data)
         return .body(system, data: data, etag: "\"v1\"")
+    }
+
+    static func fixtureRoot() throws -> [String: Any] {
+        let url = try #require(Bundle(for: SolarFixtureAnchor.self)
+            .url(forResource: "server-solar-system", withExtension: "json"))
+        return try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
     }
 }

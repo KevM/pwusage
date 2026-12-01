@@ -84,13 +84,12 @@ struct SiteRateCountryCoordinatorTests {
     )
 
     private let api = RateCountryAPISpy()
-    private let records: SolarLayoutRecordStore
+    private let records = TestLayoutRecords()
     private let coordinator: DashboardCoordinator
 
     init() {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("rate-country-\(UUID().uuidString)", isDirectory: true)
-        records = SolarLayoutRecordStore(directory: directory.appendingPathComponent("SolarLayout"))
         coordinator = DashboardCoordinator(
             siteID: "site-a", api: api, accountScopeID: "account-a", timerInterval: nil,
             records: records, solarSetup: nil,

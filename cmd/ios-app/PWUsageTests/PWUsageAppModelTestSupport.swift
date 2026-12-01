@@ -26,12 +26,6 @@ final class ApplicationAPISpy: PWUsageApplicationAPI, MobileBatteryHoldDataAPI {
         holdCommands.append(command)
         return .init(status: .succeeded, hold: nil, current: nil)
     }
-    /// Sites the one-time solar import was sent for; each fails like a server error.
-    private(set) var solarImportSiteIDs: [String] = []
-    func importSolarSetup(_ upload: SolarSetupUpload, siteID: String) async throws -> SolarSetupImport {
-        solarImportSiteIDs.append(siteID)
-        throw PWUsageAPIError.invalidResponse
-    }
     private(set) var billingDayCalls: [(siteID: String, day: Int)] = []
     var billingDayError: Error?
     func setBillingDay(siteID: String, day: Int) async throws -> MobileBillingDay {

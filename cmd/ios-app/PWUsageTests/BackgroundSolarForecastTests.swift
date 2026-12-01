@@ -136,7 +136,7 @@ private struct BackgroundForecastHarness {
     let api = BackgroundForecastAPI()
     let defaults: UserDefaults
     let provider: StubAutomaticProvider
-    let records: SolarLayoutRecordStore
+    let records: TestLayoutRecords
     let historyStore: SolarHistoryStore
     let model: PWUsageAppModel
 
@@ -150,7 +150,11 @@ private struct BackgroundForecastHarness {
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(
             "bg-\(UUID().uuidString)", isDirectory: true
         )
-        records = SolarLayoutRecordStore(directory: tempDir.appendingPathComponent("SolarLayout"))
+        let solarSetup = ServerSolarLayoutRecords(
+            api: nil, cache: ServerSolarSystemCache(directory: tempDir.appendingPathComponent("ServerSolar")),
+            environment: .init(activeAccountScopeID: { "account-a" }, calendar: .current, now: Date.init)
+        )
+        records = TestLayoutRecords(target: solarSetup)
         historyStore = SolarHistoryStore(directory: tempDir.appendingPathComponent("SolarHistory"))
         let scope = SolarForecastSiteScope(accountScopeID: "account-a", siteID: "site-a")
         let date = Date(timeIntervalSince1970: 1_790_000_000)
@@ -175,15 +179,7 @@ private struct BackgroundForecastHarness {
         model = PWUsageAppModel(
             configuration: try AppConfiguration(apiOriginString: "https://pwusage.test", allowUnlistedHost: true),
             api: api, userDefaults: defaults, forecastService: service,
-            solarHistory: historyStore, solarRecords: records,
-            solarSetup: ServerSolarLayoutRecords(
-                api: nil, cache: ServerSolarSystemCache(directory: tempDir.appendingPathComponent("ServerSolar")),
-                legacy: records,
-                environment: .init(
-                    isUploadConfirmed: { _ in false }, activeAccountScopeID: { "account-a" },
-                    calendar: .current, now: Date.init
-                )
-            )
+            solarHistory: historyStore, solarSetup: solarSetup
         )
     }
 }

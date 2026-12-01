@@ -142,12 +142,4 @@ describe('solar system fixtures shared with iOS', () => {
   it('matches the solar-system body fixture', () => {
     checkFixture('server-solar-system.json', buildBody());
   });
-
-  it('matches the import response fixture', () => {
-    checkFixture('server-solar-import.json', {
-      ...buildBody(),
-      applied: { location: true, manualLayout: false, result: true },
-      rejected: { manualLayout: 'Include at most 10 systems.' },
-    });
-  });
 });

@@ -47,7 +47,7 @@ struct SolarHealthModelTests {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(suiteName)
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        let records = SolarLayoutRecordStore(directory: dir.appendingPathComponent("records"))
+        let records = TestLayoutRecords()
         let scope = SolarForecastSiteScope(accountScopeID: "acct", siteID: "site-1")
         let manual = manualLayout(for: [SolarHealthPlane.face(180, tilt: 25, kw: 5)])
         let reference = try #require(SolarHealthReference(manual: manual, detected: nil))
@@ -94,7 +94,7 @@ struct SolarHealthModelTests {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(suiteName)
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        let records = SolarLayoutRecordStore(directory: dir.appendingPathComponent("records"))
+        let records = TestLayoutRecords()
         let scope = SolarForecastSiteScope(accountScopeID: "acc", siteID: "site-1")
         let manual = manualLayout(for: [SolarHealthPlane.face(180, tilt: 25, kw: 5)])
         let reference = try #require(SolarHealthReference(manual: manual, detected: nil))

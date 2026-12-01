@@ -1,12 +1,11 @@
-import CryptoKit
 import Foundation
 import PWUsageCore
 
 /// Builds the demo's model: signed in on the sample home, answered by
-/// `DemoAPI`, with its own defaults suite, a temporary folder for the cache and
-/// solar stores, and a cloud sync with no transport. Nothing it touches is the
-/// real app's, so the real model, the Control Center site store, standard
-/// defaults and iCloud are left exactly as they were.
+/// `DemoAPI`, with its own defaults suite and a temporary folder for the cache
+/// and solar stores. Nothing it touches is the real app's, so the real model,
+/// the Control Center site store and standard defaults are left exactly as
+/// they were.
 ///
 /// Two callers: "Try the demo" on the sign-in screen, and the DEBUG App Store
 /// screenshot run, so the listing shows what reviewers see.
@@ -36,7 +35,7 @@ enum DemoSession {
         let folder = folder(suiteName: suiteName).appendingPathComponent(UUID().uuidString, isDirectory: true)
         let cache = DashboardCache(fileURL: folder.appendingPathComponent("dashboard.json"))
         cache.storeSites([DemoFixtures.site])
-        let solar = Solar(folder: folder, suiteName: suiteName)
+        let solar = Solar(folder: folder)
         let demoProvider = DemoForecastStore()
         let forecastService = SolarForecastService(
             providers: [demoProvider],
@@ -69,11 +68,9 @@ enum DemoSession {
             controlSiteStore: nil,
             liveActivities: nil,
             solarHistory: solar.history,
-            solarRecords: solar.records,
             solarSetup: solar.setup,
             historySync: historySync,
             demoSolarHealth: demoSolarHealth,
-            solarCloudSync: solar.cloudSync,
             isDemo: isDemo
         )
     }
@@ -89,73 +86,29 @@ enum DemoSession {
         AppConfiguration.demo
     }
 
-    /// Solar stores in the session's own folder, and a cloud sync with no transport.
+    /// Solar stores in the session's own folder.
     private struct Solar {
         let history: SolarHistoryStore
-        let records: SolarLayoutRecordStore
         /// The demo's server-shaped setup: seeded from the bundled fixture, with no API to reach.
         let setup: ServerSolarLayoutRecords
-        let cloudSync: SolarLayoutCloudSync
         let ratePlanTimelines: RatePlanTimelineStore
 
-        init(folder: URL, suiteName: String) {
-            let scopeKey = PWUsageAppModel.accountScopeDefaultsKey
+        init(folder: URL) {
             history = SolarHistoryStore(directory: folder.appendingPathComponent("SolarHistory"))
-            let recordsDir = folder.appendingPathComponent("SolarLayout")
-            records = SolarLayoutRecordStore(directory: recordsDir) {
-                UserDefaults(suiteName: suiteName)?.string(forKey: scopeKey)
-            }
             ratePlanTimelines = RatePlanTimelineStore(
                 directory: folder.appendingPathComponent("RatePlanTimeline")
             )
-            cloudSync = SolarLayoutCloudSync(
-                store: records, userDefaults: UserDefaults(suiteName: suiteName) ?? .standard,
-                stateURL: folder.appendingPathComponent("sync-engine-state.json"),
-                transport: nil
-            )
-            Self.seedDemoRecord(in: recordsDir)
-            setup = Self.makeSetup(folder: folder, suiteName: suiteName)
+            setup = Self.makeSetup(folder: folder)
         }
 
         /// The bundled `solar-system` body for the sample home, edited in memory: no network.
-        private static func makeSetup(folder: URL, suiteName _: String) -> ServerSolarLayoutRecords {
+        private static func makeSetup(folder: URL) -> ServerSolarLayoutRecords {
             let scope = SolarForecastSiteScope(
                 accountScopeID: DemoSession.accountScopeID, siteID: DemoFixtures.site.id)
             let api = DemoSolarSetupAPI()
             return DemoSolarSetup.records(
                 seed: DemoSolarSetupAPI.bundledData(), scope: scope,
                 directory: folder.appendingPathComponent("ServerSolarSystem"), api: api)
-        }
-
-        private static func seedDemoRecord(in directory: URL) {
-            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let scope = "\(DemoSession.accountScopeID)|\(DemoFixtures.site.id)"
-            let hash = SHA256.hash(data: Data(scope.utf8)).map { String(format: "%02x", $0) }.joined()
-            let fileURL = directory.appendingPathComponent("\(hash).json")
-            let location = SolarHomeLocation(latitude: 37.7749, longitude: -122.4194, source: .device)
-            let planes = [
-                DetectedSolarLayout.Plane(
-                    azimuth: 90, tilt: 20, dcKwp: 4.0, effectiveKw: 4.0,
-                    azimuthRange90: [85, 95], tiltRange90: [15, 25]
-                ),
-                DetectedSolarLayout.Plane(
-                    azimuth: 270, tilt: 20, dcKwp: 4.0, effectiveKw: 4.0,
-                    azimuthRange90: [265, 275], tiltRange90: [15, 25]
-                )]
-            let result = DetectedSolarLayout(
-                status: .detected, confidence: "high", reasons: [],
-                planes: planes, acClipKw: nil, historyDays: 90, clearDays: 30,
-                firstDay: "2026-01-01", lastDay: "2026-03-31"
-            )
-            let record = SolarLayoutRecord(
-                location: location, locationSetAt: Date(),
-                result: result, detectedAt: Date(), attemptedAt: Date(),
-                detectorVersion: SolarLayoutDetector.version, resultLocation: location,
-                manualLayout: DemoSolarHealth.manualLayout, manualSetAt: Date()
-            )
-            if let data = try? JSONEncoder().encode(record) {
-                try? data.write(to: fileURL)
-            }
         }
     }
 }

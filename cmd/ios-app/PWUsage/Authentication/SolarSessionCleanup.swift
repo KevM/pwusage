@@ -7,35 +7,55 @@ protocol SolarForecastSessionCleanup: Sendable {
 }
 
 @MainActor
-struct SolarSessionCleanup: SolarForecastSessionCleanup {
-    var service: (any SolarForecastServing)?
-    var historyStore: SolarHistoryStore = .shared
-    var layoutRecordStore: SolarLayoutRecordStore = .shared
-    var serverRecords: ServerSolarLayoutRecords = .shared
-    var cloudSync: SolarLayoutCloudSync = .shared
-    var uploadLedger: SolarSetupUploadLedger = .shared
-    var deepHistoryStore: SiteDeepHistoryStore = .shared
-    var ratePlanTimelineStore: RatePlanTimelineStore = .shared
+final class SolarSessionCleanup: SolarForecastSessionCleanup {
+    private let service: (any SolarForecastServing)?
+    private let historyStore: SolarHistoryStore
+    private let serverRecords: ServerSolarLayoutRecords
+    private let deepHistoryStore: SiteDeepHistoryStore
+    private let ratePlanTimelineStore: RatePlanTimelineStore
+    private var inFlight: Task<Result<Void, any Error>, Never>?
     var additionalCleanup: (@Sendable () async throws -> Void)?
 
-    /// Runs behind the synchronization actor's cleanup barrier, so a replacement session
-    /// cannot attach or write until every account file is gone. Every step runs even if
-    /// an earlier one fails; a failure leaves the store closed until this is retried.
-    func signOut() async throws {
-        try await cloudSync.endSession { try await clearLocalData() }
+    init(
+        service: (any SolarForecastServing)? = nil,
+        historyStore: SolarHistoryStore = .shared,
+        serverRecords: ServerSolarLayoutRecords = .shared,
+        deepHistoryStore: SiteDeepHistoryStore = .shared,
+        ratePlanTimelineStore: RatePlanTimelineStore = .shared
+    ) {
+        self.service = service
+        self.historyStore = historyStore
+        self.serverRecords = serverRecords
+        self.deepHistoryStore = deepHistoryStore
+        self.ratePlanTimelineStore = ratePlanTimelineStore
     }
 
-    private func clearLocalData() async throws {
+    /// Overlapping sign-outs and retries wait for the same cleanup before a new account can load.
+    func signOut() async throws {
+        if let inFlight { return try await inFlight.value.get() }
+        let task = Task<Result<Void, any Error>, Never> {
+            do {
+                try await removeAccountFiles()
+                return .success(())
+            } catch {
+                return .failure(error)
+            }
+        }
+        inFlight = task
+        defer { inFlight = nil }
+        try await task.value.get()
+    }
+
+    /// Every cleanup step runs. The first failure is reported so the next authorization can retry.
+    private func removeAccountFiles() async throws {
         var firstError: (any Error)?
-        let steps: [@Sendable () async throws -> Void] = [
-            { try await service?.clearAccountData() },
-            { try await historyStore.removeAll() },
-            { try await layoutRecordStore.removeAll() },
-            { try await serverRecords.removeAll() },
-            { try await uploadLedger.removeAll() },
-            { try await deepHistoryStore.removeAll() },
-            { try await ratePlanTimelineStore.removeAll() },
-            { try await additionalCleanup?() }
+        let steps: [@MainActor () async throws -> Void] = [
+            { try await self.service?.clearAccountData() },
+            { try await self.historyStore.removeAll() },
+            { try await self.serverRecords.removeAll() },
+            { try await self.deepHistoryStore.removeAll() },
+            { try await self.ratePlanTimelineStore.removeAll() },
+            { try await self.additionalCleanup?() }
         ]
         for step in steps {
             do { try await step() } catch { firstError = firstError ?? error }

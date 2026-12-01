@@ -162,7 +162,7 @@ extension BatteryHoldActivityCoordinator {
 
     private func reconcile(_ handle: any BatteryHoldActivityHandle) async {
         let attributes = handle.attributes
-        if siteNames[attributes.siteID] == nil {
+        if siteNames[attributes.siteID] == nil, handle.lifecycle != .dismissed {
             _ = untrack(handle.id)
             await handle.end(nil, immediately: true)
             await unregister(attributes)

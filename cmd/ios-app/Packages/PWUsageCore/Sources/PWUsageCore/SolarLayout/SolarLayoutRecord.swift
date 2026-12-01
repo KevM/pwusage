@@ -10,7 +10,7 @@ public struct SolarLayoutRecord: Codable, Equatable, Sendable {
     public var resultLocation: SolarHomeLocation?
     /// What the owner entered. Redetection, a detector version bump and a location change never touch it.
     public var manualLayout: ManualSolarLayout?
-    /// When the owner last entered or cleared the layout. A clear keeps its date so it wins a merge.
+    /// When the owner last entered or cleared the layout.
     public var manualSetAt: Date?
 
     public init(

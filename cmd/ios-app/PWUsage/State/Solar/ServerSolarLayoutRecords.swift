@@ -8,18 +8,16 @@ enum ServerSolarLayoutRecordsError: Error, Equatable {
 }
 
 /// The server's solar setup as the app's layout record source: reads come from the on-device copy
-/// of the last body, writes go to the server and adopt what it answers.
+/// of the last body, writes go to the server and adopt what it answers. The server is the only
+/// source; the phone keeps no layout record of its own.
 actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
     /// What the actor reads from the outside world, so tests can pin each piece.
     struct Environment: Sendable {
-        /// Whether the one-time import for the scope has been confirmed by the server.
-        var isUploadConfirmed: @Sendable (SolarForecastSiteScope) async -> Bool
         var activeAccountScopeID: @Sendable () -> String?
         var calendar: Calendar
         var now: @Sendable () -> Date
 
         static let live = Environment(
-            isUploadConfirmed: { await SolarSetupUploadLedger.shared.isUploaded($0) },
             activeAccountScopeID: { UserDefaults.standard.string(forKey: PWUsageAppModel.accountScopeDefaultsKey) },
             calendar: .current,
             now: Date.init
@@ -27,13 +25,10 @@ actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
     }
 
     /// Has no API until `PWUsageApp` calls `configure(api:)`: no shared API instance exists to reach.
-    static let shared = ServerSolarLayoutRecords(
-        api: nil, cache: ServerSolarSystemCache(), legacy: .shared, environment: .live
-    )
+    static let shared = ServerSolarLayoutRecords(api: nil, cache: ServerSolarSystemCache(), environment: .live)
 
     private var api: (any SolarSetupAPI)?
     private let cache: ServerSolarSystemCache
-    private let legacy: SolarLayoutRecordStore?
     private let environment: Environment
     private var observers: [@Sendable (SolarForecastSiteScope) -> Void] = []
     /// Per scope: writes started, and the newest started write whose body is (or is being) stored. A
@@ -42,13 +37,9 @@ actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
     private var writesStarted: [SolarForecastSiteScope: Int] = [:]
     private var writesStored: [SolarForecastSiteScope: Int] = [:]
 
-    init(
-        api: (any SolarSetupAPI)?, cache: ServerSolarSystemCache,
-        legacy: SolarLayoutRecordStore?, environment: Environment
-    ) {
+    init(api: (any SolarSetupAPI)?, cache: ServerSolarSystemCache, environment: Environment) {
         self.api = api
         self.cache = cache
-        self.legacy = legacy
         self.environment = environment
     }
 
@@ -74,12 +65,8 @@ actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
     }
 
     func record(scope: SolarForecastSiteScope) async throws -> SolarLayoutRecord? {
-        if let row = await system(scope: scope)?.solarLayout {
-            return SolarLayoutRecord(server: row, siteID: scope.siteID, calendar: environment.calendar)
-        }
-        // Until the server confirms the import, the phone's own record is still the truth.
-        guard await !environment.isUploadConfirmed(scope) else { return nil }
-        return try await legacy?.record(scope: scope)
+        guard let row = await system(scope: scope)?.solarLayout else { return nil }
+        return SolarLayoutRecord(server: row, siteID: scope.siteID, calendar: environment.calendar)
     }
 
     func response(scope: SolarForecastSiteScope, historyEnabled: Bool) async throws -> MobileSolarLayoutResponse {
@@ -141,19 +128,11 @@ actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
         try await write(scope) { try await $0.restartOnboarding(siteID: scope.siteID) }
     }
 
-    /// Orders a write the caller sends itself (the one-time import): take it before the request, so
-    /// a save that starts meanwhile counts as newer.
-    func reserveWrite(scope: SolarForecastSiteScope) -> Int {
-        beginWrite(scope)
-    }
-
-    /// Takes a body the caller already holds, from the one-time import or demo seeding. With a
-    /// `ticket` from `reserveWrite`, a newer write's body is kept instead; returns whether it stored.
-    @discardableResult
-    func adopt(_ data: Data, etag: String?, scope: SolarForecastSiteScope, ticket: Int? = nil) async throws -> Bool {
+    /// Takes a body the caller already holds (tests seed the cache this way), ordered like a write.
+    func adopt(_ data: Data, etag: String?, scope: SolarForecastSiteScope) async throws {
         guard isActive(scope) else { throw CancellationError() }
         _ = try MobileContractDecoder.make().decode(ServerSolarSystem.self, from: data)
-        return try await storeWrite(data, etag: etag, scope: scope, ticket: ticket ?? beginWrite(scope))
+        try await storeWrite(data, etag: etag, scope: scope, ticket: beginWrite(scope))
     }
 
     func removeAll() async throws {
@@ -182,14 +161,10 @@ actor ServerSolarLayoutRecords: SolarLayoutRecordSource {
     }
 
     /// Stores a write's body unless a write that started after it already stored its own.
-    @discardableResult
-    private func storeWrite(
-        _ data: Data, etag: String?, scope: SolarForecastSiteScope, ticket: Int
-    ) async throws -> Bool {
-        guard ticket > writesStored[scope, default: 0] else { return false }
+    private func storeWrite(_ data: Data, etag: String?, scope: SolarForecastSiteScope, ticket: Int) async throws {
+        guard ticket > writesStored[scope, default: 0] else { return }
         writesStored[scope] = ticket
         try await store(data, etag: etag, scope: scope)
-        return true
     }
 
     private func store(_ data: Data, etag: String?, scope: SolarForecastSiteScope) async throws {

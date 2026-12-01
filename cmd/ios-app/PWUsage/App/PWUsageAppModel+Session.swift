@@ -61,6 +61,7 @@ extension PWUsageAppModel {
         clearSelectedTab()
         await clearAccountScopeID()
         screenState = .signedOut
+        solarCleanupPending = cleanupFailed
         signInMessage = cleanupFailed ? "Could not clear local solar forecast data. Try again." : nil
     }
 
@@ -88,6 +89,7 @@ extension PWUsageAppModel {
         clearSelectedTab()
         await clearAccountScopeID()
         screenState = .signedOut
+        solarCleanupPending = cleanupFailed
         signInMessage = cleanupFailed
             ? "Could not clear local solar forecast data. Try again."
             : message
@@ -100,12 +102,6 @@ extension PWUsageAppModel {
     func teardownCoordinator() {
         siteHistory?.stop()
         solarProgress.stop()
-        solarCloudSession?.revoke()
-        solarCloudSession = nil
-        solarCloudStartup?.cancel()
-        solarCloudStartup = nil
-        // Kept, so the next account's run starts only once this one has stopped.
-        solarMigrationTask?.cancel()
         siteInstallGeneration += 1
         sessionVerified = false
         cache?.clear()

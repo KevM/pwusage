@@ -68,10 +68,6 @@ actor DemoSolarSetupAPI: SolarSetupAPI {
         return try current()
     }
 
-    func importSolarSetup(_: SolarSetupUpload, siteID _: String) async throws -> SolarSetupImport {
-        throw PWUsageAPIError.invalidResponse
-    }
-
     func nudgeOnboarding(siteID _: String) async throws -> SolarSetupNudge { .accepted }
 
     func restartOnboarding(siteID _: String) async throws -> SolarSystemFetch { try current() }
@@ -112,11 +108,7 @@ enum DemoSolarSetup {
         return ServerSolarLayoutRecords(
             api: api,
             cache: ServerSolarSystemCache(directory: directory, seed: seed),
-            legacy: nil,
-            environment: .init(
-                isUploadConfirmed: { _ in true }, activeAccountScopeID: { accountScopeID },
-                calendar: .current, now: Date.init
-            )
+            environment: .init(activeAccountScopeID: { accountScopeID }, calendar: .current, now: Date.init)
         )
     }
 

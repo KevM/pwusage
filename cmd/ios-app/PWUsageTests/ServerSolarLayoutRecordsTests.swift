@@ -24,22 +24,18 @@ struct ServerSolarLayoutRecordsTests {
         return .body(system, data: data, etag: etag)
     }
 
-    func makeEnvironment(
-        active: String? = "acct", confirmed: Bool = false
-    ) -> ServerSolarLayoutRecords.Environment {
+    func makeEnvironment(active: String? = "acct") -> ServerSolarLayoutRecords.Environment {
         let clock = clock
         return .init(
-            isUploadConfirmed: { _ in confirmed }, activeAccountScopeID: { active },
-            calendar: Calendar(identifier: .gregorian), now: { clock.now }
+            activeAccountScopeID: { active }, calendar: Calendar(identifier: .gregorian), now: { clock.now }
         )
     }
 
     func makeRecords(
-        api: (any SolarSetupAPI)?, legacy: SolarLayoutRecordStore? = nil,
-        environment: ServerSolarLayoutRecords.Environment? = nil
+        api: (any SolarSetupAPI)?, environment: ServerSolarLayoutRecords.Environment? = nil
     ) -> ServerSolarLayoutRecords {
         ServerSolarLayoutRecords(
-            api: api, cache: ServerSolarSystemCache(directory: directory), legacy: legacy,
+            api: api, cache: ServerSolarSystemCache(directory: directory),
             environment: environment ?? makeEnvironment()
         )
     }
@@ -49,7 +45,7 @@ struct ServerSolarLayoutRecordsTests {
         defer { cleanUp() }
         let api = FakeSolarSetupAPI(next: try fetch())
         let cache = ServerSolarSystemCache(directory: directory)
-        let records = ServerSolarLayoutRecords(api: api, cache: cache, legacy: nil, environment: makeEnvironment())
+        let records = ServerSolarLayoutRecords(api: api, cache: cache, environment: makeEnvironment())
         try await records.refresh(scope: scope)
         let newer = try #require(String(bytes: bodyData(), encoding: .utf8))
             .replacingOccurrences(of: "\"latitude\": 37.77", with: "\"latitude\": 37.78")
@@ -79,17 +75,12 @@ struct ServerSolarLayoutRecordsTests {
         #expect(record.result?.status == .detected)
     }
 
-    @Test("The local record answers until the upload is confirmed")
-    func fallsBackToLocalRecordUntilUploadConfirmed() async throws {
+    @Test("With no server body there is no record, so the site needs a location")
+    func emptyCacheHasNoRecord() async throws {
         defer { cleanUp() }
-        let legacy = SolarLayoutRecordStore(directory: directory.appendingPathComponent("legacy"))
-        let home = SolarHomeLocation(latitude: 40.71, longitude: -74.01, source: .device)
-        try await legacy.setLocation(home, scope: scope)
-        let unconfirmed = makeRecords(api: nil, legacy: legacy, environment: makeEnvironment(confirmed: false))
-        #expect(try await unconfirmed.record(scope: scope)?.location?.latitude == 40.71)
-        let confirmed = makeRecords(api: nil, legacy: legacy, environment: makeEnvironment(confirmed: true))
-        #expect(try await confirmed.record(scope: scope) == nil)
-        #expect(try await confirmed.response(scope: scope, historyEnabled: true)
+        let records = makeRecords(api: nil)
+        #expect(try await records.record(scope: scope) == nil)
+        #expect(try await records.response(scope: scope, historyEnabled: true)
             == .enabled(location: nil, layout: nil, reason: .needsLocation))
     }
 
@@ -98,7 +89,7 @@ struct ServerSolarLayoutRecordsTests {
         defer { cleanUp() }
         let api = FakeSolarSetupAPI(next: try fetch())
         let cache = ServerSolarSystemCache(directory: directory)
-        let records = ServerSolarLayoutRecords(api: api, cache: cache, legacy: nil, environment: makeEnvironment())
+        let records = ServerSolarLayoutRecords(api: api, cache: cache, environment: makeEnvironment())
         let system = try await records.refresh(scope: scope)
         #expect(system != nil)
         let entry = try #require(await cache.entry(scope: scope))
@@ -112,7 +103,7 @@ struct ServerSolarLayoutRecordsTests {
         defer { cleanUp() }
         let api = FakeSolarSetupAPI(next: try fetch())
         let cache = ServerSolarSystemCache(directory: directory)
-        let records = ServerSolarLayoutRecords(api: api, cache: cache, legacy: nil, environment: makeEnvironment())
+        let records = ServerSolarLayoutRecords(api: api, cache: cache, environment: makeEnvironment())
         try await records.refresh(scope: scope)
         clock.advance(60)
         await api.setNext(.notModified)
@@ -169,7 +160,7 @@ struct ServerSolarLayoutRecordsTests {
         let cache = ServerSolarSystemCache(directory: directory)
         let changes = SolarChangeLog()
         let records = ServerSolarLayoutRecords(
-            api: api, cache: cache, legacy: nil, environment: makeEnvironment(active: "other")
+            api: api, cache: cache, environment: makeEnvironment(active: "other")
         )
         await records.addOnChange { changes.add($0) }
         #expect(try await records.refresh(scope: scope) == nil)
@@ -232,7 +223,7 @@ struct ServerSolarLayoutRecordsTests {
         defer { cleanUp() }
         let api = FakeSolarSetupAPI(next: try fetch())
         let cache = ServerSolarSystemCache(directory: directory)
-        let records = ServerSolarLayoutRecords(api: api, cache: cache, legacy: nil, environment: makeEnvironment())
+        let records = ServerSolarLayoutRecords(api: api, cache: cache, environment: makeEnvironment())
         try await records.refresh(scope: scope)
         let newer = try newerBody()
         await api.setNext(try fetch(etag: "\"stale\""))
@@ -256,7 +247,7 @@ struct ServerSolarLayoutRecordsTests {
         let cache = ServerSolarSystemCache(directory: directory)
         try await cache.store(
             .init(body: Data("not json".utf8), etag: "\"junk\"", fetchedAt: clock.now), scope: scope)
-        let records = ServerSolarLayoutRecords(api: api, cache: cache, legacy: nil, environment: makeEnvironment())
+        let records = ServerSolarLayoutRecords(api: api, cache: cache, environment: makeEnvironment())
         let system = try await records.refresh(scope: scope)
         #expect(await api.lastEtag == nil)
         #expect(system != nil)
@@ -270,10 +261,10 @@ struct ServerSolarLayoutRecordsTests {
         let cache = ServerSolarSystemCache(directory: directory)
         let active = SolarActiveAccount("acct")
         let environment = ServerSolarLayoutRecords.Environment(
-            isUploadConfirmed: { _ in false }, activeAccountScopeID: { active.value },
+            activeAccountScopeID: { active.value },
             // Building the entry is the last step before the store suspends: sign out there.
             calendar: Calendar(identifier: .gregorian), now: { active.value = nil; return Date() })
-        let records = ServerSolarLayoutRecords(api: api, cache: cache, legacy: nil, environment: environment)
+        let records = ServerSolarLayoutRecords(api: api, cache: cache, environment: environment)
         try await records.setLocation(SolarHomeLocation(latitude: 1, longitude: 2, source: .device), scope: scope)
         #expect(await cache.entry(scope: scope) == nil)
     }
