@@ -311,7 +311,7 @@ describe('site page sign-in', () => {
         loadMock.mockResolvedValue({ status: 'auth-failure' });
         const html = renderToStaticMarkup(await SitePage(pageProps({})));
         expect(html).toContain('Tesla connection unavailable');
-        expect(html).toContain('Ask them or the site owner to sign in and reconnect it.');
+        expect(html).toContain('Ask the person who connected it, or the site owner, to sign in and reconnect it.');
         expect(html).not.toContain('Sign in with Tesla');
         expect(html).not.toContain('Reconnect Tesla');
     });

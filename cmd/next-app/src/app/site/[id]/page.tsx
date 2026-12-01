@@ -121,7 +121,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
             <PageShell>
                 <Alert variant="danger">
                     <AlertTitle>Tesla connection unavailable</AlertTitle>
-                    <AlertDescription>This site’s Tesla connection isn’t working right now. It belongs to another member. Ask them or the site owner to sign in and reconnect it.</AlertDescription>
+                    <AlertDescription>This site’s Tesla connection isn’t working right now. Ask the person who connected it, or the site owner, to sign in and reconnect it.</AlertDescription>
                 </Alert>
             </PageShell>
         );
