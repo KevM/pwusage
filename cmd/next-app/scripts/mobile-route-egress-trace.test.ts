@@ -52,6 +52,8 @@ vi.mock('@/lib/today-refresh', async importOriginal => process.env.EGRESS_LOCAL_
     }),
 }));
 vi.mock('@/lib/tesla-client-factory', () => ({
+    // A healthy connection, so cached live readings are served as 'cached'.
+    getSiteConnectionTokens: async () => ({ user_id: 'owner', refresh_token: 'synthetic-token', is_active: true }),
     createTeslaClientForSite: async () => ({
         getLiveStatus: async () => ({
             solar_power: 1200, load_power: 900, battery_power: 0, grid_power: -300,
