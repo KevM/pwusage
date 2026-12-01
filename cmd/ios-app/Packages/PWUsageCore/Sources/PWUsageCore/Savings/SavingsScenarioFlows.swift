@@ -8,6 +8,20 @@ public struct SavingsScenarioDays: Equatable, Sendable {
     public let batteryStartDay: String?
 }
 
+/// The battery scenario's state between slices of history: the day the battery started (nil before it does)
+/// and the simulated charge in Wh (nil before the start or without a battery model).
+public struct SavingsBatteryCarry: Codable, Equatable, Sendable {
+    public let startDay: String?
+    public let stateWh: Double?
+
+    public static let initial = SavingsBatteryCarry(startDay: nil, stateWh: nil)
+
+    public init(startDay: String?, stateWh: Double?) {
+        self.startDay = startDay
+        self.stateWh = stateWh
+    }
+}
+
 public enum SavingsScenarioFlows {
     private static let batteryThresholdWh: Double = 1.0
     private static let slotHours: Double = 5.0 / 60.0
@@ -51,8 +65,25 @@ public enum SavingsScenarioFlows {
         batteryStartOverride: String? = nil,
         roundTripEfficiency: Double = 0.9
     ) -> SavingsScenarioDays {
+        build(
+            days: days, battery: battery, batteryStartOverride: batteryStartOverride,
+            roundTripEfficiency: roundTripEfficiency, carry: .initial
+        ).scenarios
+    }
+
+    /// Builds the scenarios for `days` that follow the days `carry` was taken after, and the carry after them.
+    /// Building consecutive slices with each slice's carry gives exactly the scenarios of building them at once.
+    public static func build(
+        days: [EnergyFlowDay],
+        battery: SiteBatteryDTO?,
+        batteryStartOverride: String?,
+        roundTripEfficiency: Double = 0.9,
+        carry: SavingsBatteryCarry
+    ) -> (scenarios: SavingsScenarioDays, carry: SavingsBatteryCarry) {
         let sortedDays = days.sorted { $0.dayStart < $1.dayStart }
-        let batteryStartIndex = if let batteryStartOverride {
+        let batteryStartIndex: Int? = if carry.startDay != nil {
+            sortedDays.isEmpty ? nil : 0
+        } else if let batteryStartOverride {
             // The owner's Powerwall install day starts the battery on the first stored day at or after it.
             // An override before the first stored day starts the battery on that first day.
             sortedDays.firstIndex { $0.day >= batteryStartOverride }
@@ -64,8 +95,9 @@ public enum SavingsScenarioFlows {
                 }
             }
         }
-        let batteryStartDay = batteryStartIndex.map { sortedDays[$0].day }
+        let batteryStartDay = carry.startDay ?? batteryStartIndex.map { sortedDays[$0].day }
         var model = batteryStartIndex == nil ? nil : BatteryModel(battery: battery, efficiency: roundTripEfficiency)
+        if let stateWh = carry.stateWh { model?.stateWh = stateWh }
 
         var batteryFixedDays: [EnergyFlowDay] = []
         var solarAloneDays: [EnergyFlowDay] = []
@@ -86,13 +118,14 @@ public enum SavingsScenarioFlows {
             noSolarDays.append(replacingGrid(in: day, with: grids.noSolar))
         }
 
-        return SavingsScenarioDays(
+        let scenarios = SavingsScenarioDays(
             recorded: sortedDays,
             batteryFixed: batteryFixedDays,
             solarAlone: solarAloneDays,
             noSolar: noSolarDays,
             batteryStartDay: batteryStartDay
         )
+        return (scenarios, SavingsBatteryCarry(startDay: batteryStartDay, stateWh: model?.stateWh ?? carry.stateWh))
     }
 
     private struct DayGrids {

@@ -1,6 +1,7 @@
 import { parseSiteLocalDateToMidnight } from './date-utils';
 import type { EnergyHistoryDay } from './prototypes/compact-history-store';
 import { callPWUsageCoreJson } from './pwusage-core-wasm';
+import type { FlowDayInput } from './savings-wasm';
 import type { SiteSolarLayoutRow } from './solar-layout-repo';
 
 export interface SolarHealthWeather {
@@ -45,7 +46,10 @@ export interface SolarHealthYearOutput {
 
 export interface SolarHealthYearCacheEntry {
     key: string;
-    output: SolarHealthYearOutput;
+    /** Null when the year had no usable solar history. */
+    output: SolarHealthYearOutput | null;
+    /** How long the year took to compute, for the refresh budget. */
+    ms?: number;
 }
 
 export interface SolarHealthYearCache {
@@ -69,6 +73,22 @@ function collectSolarSamples(days: EnergyHistoryDay[]) {
             timestamps.push(+sample.timestamp / 1000);
             solarWh.push(energy);
         }
+    }
+    return { timestamps, solarWh };
+}
+
+/** The same samples as `collectSolarSamples`, from `/days` flow slots (already rounded to 0.1 Wh). */
+function collectFlowSolarSamples(days: Pick<FlowDayInput, 'dayStart' | 'solarWh'>[]) {
+    const timestamps: number[] = [];
+    const solarWh: number[] = [];
+    for (const day of days) {
+        day.solarWh.forEach((value, slot) => {
+            if (value === null) return;
+            const energy = Math.fround(Math.round(value * 10) / 10);
+            if (!Number.isFinite(energy) || energy < 0) return;
+            timestamps.push(day.dayStart + slot * 300);
+            solarWh.push(energy);
+        });
     }
     return { timestamps, solarWh };
 }
@@ -113,6 +133,21 @@ export function makeSolarHealthYearWasmInput(
     weather?: SolarHealthWeather,
 ) {
     const { timestamps, solarWh } = collectSolarSamples(days);
+    return {
+        year, timestamps, solarWh, latitude: row.latitude, longitude: row.longitude,
+        timeZone, manual: serializeManualLayout(row, timeZone), detected: row.result, weather,
+    };
+}
+
+/** `makeSolarHealthYearWasmInput` from flow days (a year file or `flowDayInput`); the same input for the same days. */
+export function makeSolarHealthYearWasmInputFromFlows(
+    year: number,
+    days: Pick<FlowDayInput, 'dayStart' | 'solarWh'>[],
+    row: SiteSolarLayoutRow,
+    timeZone: string,
+    weather?: SolarHealthWeather,
+) {
+    const { timestamps, solarWh } = collectFlowSolarSamples(days);
     return {
         year, timestamps, solarWh, latitude: row.latitude, longitude: row.longitude,
         timeZone, manual: serializeManualLayout(row, timeZone), detected: row.result, weather,

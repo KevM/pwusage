@@ -100,6 +100,10 @@ Outside this folder:
   serves a year in one GET); days come back oldest first and an archived-day read failure fails the whole
   read. Pass a `HistoryReadStats` (`src/lib/history-read-stats.ts`) to log Postgres, R2 (time, days, GETs,
   bytes) and decode time. Why there is no cache: `DesignDecisions.md`, "Day-record archive in R2".
+- `src/lib/solar-analysis-history.ts` — the solar-analysis refresh's reads: `readMonthDigests` (its cache
+  keys, row metadata only) and `AnalysisYearLoader`, which reads a site-local year from its year day file
+  when `readCurrentYearFiles` lists it (sha-256 checked; any failure falls back) and otherwise through
+  `readEnergyHistoryDays`. Design: `docs/superpowers/specs/2026-12-01-solar-analysis-checkpoints-design.md`.
 - `src/app/api/cron/archive-history/route.ts` — bearer-authenticated cron route; returns
   `stopped: 'disabled'` unless `HISTORY_ARCHIVE_ENABLED` is on and R2 is configured. 40 s budget, 50 s
   hard I/O deadline (Hobby 60 s cap).
