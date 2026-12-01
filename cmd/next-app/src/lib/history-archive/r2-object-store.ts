@@ -8,11 +8,14 @@ import {
   S3Client,
   paginateListObjectsV2,
 } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { checkIoDeadline, ioSignal } from '../io-deadline';
 import {
   ArchiveReadError,
   ObjectExistsError,
+  assertSignedUrlExpiry,
   type ArchiveObjectStore,
+  type PutOptions,
 } from './object-store';
 
 function httpStatus(err: unknown): number | undefined {
@@ -65,14 +68,14 @@ export class R2ObjectStore implements ArchiveObjectStore {
     return abortSignal ? send(command, { abortSignal }) : send(command);
   }
 
-  async put(key: string, body: Buffer): Promise<void> {
+  async put(key: string, body: Buffer, opts: PutOptions = {}): Promise<void> {
     try {
       await this.send(
         new PutObjectCommand({
           Bucket: this.bucket,
           Key: key,
           Body: body,
-          ContentType: 'application/octet-stream',
+          ContentType: opts.contentType ?? 'application/octet-stream',
           IfNoneMatch: '*',
         }),
       );
@@ -129,5 +132,10 @@ export class R2ObjectStore implements ArchiveObjectStore {
 
   async delete(key: string): Promise<void> {
     await this.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+  }
+
+  async signedGetUrl(key: string, expiresInSeconds: number): Promise<string> {
+    assertSignedUrlExpiry(expiresInSeconds);
+    return getSignedUrl(this.client, new GetObjectCommand({ Bucket: this.bucket, Key: key }), { expiresIn: expiresInSeconds });
   }
 }

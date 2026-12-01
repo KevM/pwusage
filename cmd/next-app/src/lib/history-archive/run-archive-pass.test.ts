@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { IoDeadlineError, withIoDeadline } from '../io-deadline';
 import { ArchiveBusyError } from './archive-month';
-import { runArchivePass, type ArchivePassFns } from './run-archive-pass';
+import { runArchivePass, YEAR_FILE_LIMIT, YEAR_FILE_MIN_REMAINING_MS, type ArchivePassFns } from './run-archive-pass';
 
 const cand = (siteId: string, month = 1) => ({
   siteId, timezone: 'UTC', monthStart: new Date(Date.UTC(2025, month - 1, 1)), monthEnd: new Date(Date.UTC(2025, month, 1)),
@@ -18,6 +18,8 @@ function setup(overrides: Partial<ArchivePassFns> = {}, clock = { t: 0 }) {
     archiveMonth: vi.fn().mockResolvedValue({ key: 'k', attached: 1, skipped: 0 }),
     findRollupCandidates: vi.fn().mockResolvedValue([]),
     rollUpYear: vi.fn().mockResolvedValue({ key: 'k', attached: 1, skipped: 0 }),
+    findYearFileCandidates: vi.fn().mockResolvedValue([]),
+    buildYearFile: vi.fn().mockResolvedValue({ status: 'written', key: 'k', bytes: 1, days: 1, removed: 0 }),
     ...overrides,
   };
   const deps = {
@@ -165,5 +167,49 @@ describe('runArchivePass', () => {
       rollUpYear: vi.fn().mockRejectedValue(new IoDeadlineError()),
     });
     await expect(runArchivePass(rollup.deps, { ...opts, rollup: true })).rejects.toBeInstanceOf(IoDeadlineError);
+  });
+
+  describe('year day files', () => {
+    const yc = (siteId: string, year = 2024) => ({ siteId, timezone: 'UTC', year, digest: 'd' });
+
+    it('builds year files after months, with or without roll-ups, from this bucket', async () => {
+      const { fns, deps } = setup({ findYearFileCandidates: vi.fn().mockResolvedValue([yc('a'), yc('b')]) });
+      const summary = await runArchivePass(deps, opts);
+      expect(summary).toMatchObject({ yearFilesBuilt: 2, stopped: 'done' });
+      expect(fns.findYearFileCandidates).toHaveBeenCalledWith(deps.pool, expect.any(Date),
+        { limit: YEAR_FILE_LIMIT, siteIds: null, bucket: 'b' });
+      expect(fns.buildYearFile).toHaveBeenCalledWith(expect.objectContaining({ prefix: 'p/', objects: deps.objects }), yc('a'));
+    });
+
+    it('only starts a build with enough budget left', async () => {
+      const clock = { t: 0 };
+      const { fns, deps } = setup({
+        findYearFileCandidates: vi.fn().mockResolvedValue([yc('a'), yc('b')]),
+        buildYearFile: vi.fn().mockImplementation(async () => { clock.t += 40_000 - YEAR_FILE_MIN_REMAINING_MS + 1; return { status: 'written' }; }),
+      }, clock);
+      const summary = await runArchivePass(deps, opts);
+      expect(fns.buildYearFile).toHaveBeenCalledTimes(1);
+      expect(summary).toMatchObject({ yearFilesBuilt: 1, stopped: 'budget' });
+    });
+
+    it('counts a year that changed mid-build as skipped and a failing one as failed, and carries on', async () => {
+      const { deps } = setup({
+        findYearFileCandidates: vi.fn().mockResolvedValue([yc('a'), yc('b'), yc('c')]),
+        buildYearFile: vi.fn().mockResolvedValueOnce({ status: 'changed' }).mockRejectedValueOnce(new Error('boom'))
+          .mockResolvedValue({ status: 'written' }),
+      });
+      expect(await runArchivePass(deps, opts)).toMatchObject({ yearFilesBuilt: 1, skipped: 1, failed: 1, stopped: 'done' });
+    });
+
+    it('is not reached when month archiving used the budget', async () => {
+      const clock = { t: 0 };
+      const { fns, deps } = setup({
+        findArchiveCandidates: vi.fn().mockResolvedValue([cand('a')]),
+        archiveMonth: vi.fn().mockImplementation(async () => { clock.t += 40_000; return { key: 'k', attached: 1, skipped: 0 }; }),
+        findYearFileCandidates: vi.fn().mockResolvedValue([yc('a')]),
+      }, clock);
+      expect((await runArchivePass(deps, opts)).stopped).toBe('budget');
+      expect(fns.buildYearFile).not.toHaveBeenCalled();
+    });
   });
 });

@@ -3,7 +3,8 @@ import PWUsageCore
 
 /// Loads a site's older history on the user's request, below the year the phone syncs and the
 /// server onboards: newest to oldest in short slices, from where the server's history leaves off
-/// (`SiteDeepHistoryStart`) to the site's history start. It makes no detection decisions; the server
+/// (`SiteDeepHistoryStart`) to the site's history start. Dates the server's settled-year files already
+/// brought to the phone are skipped without a fill. It makes no detection decisions; the server
 /// owns those. The cursor moves only when a slice comes back `complete`, any other answer retries
 /// the same slice, and a wait is returned for the caller to schedule.
 @MainActor
@@ -32,6 +33,12 @@ final class SiteDeepHistory {
     /// `base` doubled for each attempt after the first, at most an hour.
     static func backoff(_ base: TimeInterval, attempt: Int) -> TimeInterval {
         min(base * pow(2, Double(max(attempt - 1, 0))), 3600)
+    }
+
+    private struct WalkContext {
+        let scope: SolarForecastSiteScope
+        let coverage: SiteDayYearCoverage
+        let timeZone: TimeZone
     }
 
     private enum Step {
@@ -128,14 +135,18 @@ final class SiteDeepHistory {
         var progress: SiteDeepHistoryProgress
         do { progress = try await start(scope: scope, timeZone: zone) } catch { return .unavailable }
         var sizing = SliceSizing()
+        var coverage: SiteDayYearCoverage?
         while true {
             if (try? await store.progress(scope: scope))?.userStopped == true { return .stopped }
             if let blocked = blockedOutcome(progress) { return blocked }
+            if coverage == nil { coverage = await loadCoverage(scope: scope, progress: &progress) }
             guard let slice = nextSlice(progress, sliceDays: sizing.days, timeZone: zone) else {
                 progress.phase = .finished(.reachedHistoryStart)
                 return await finish(progress, scope: scope)
             }
-            let step = await attempt(slice, scope: scope, progress: &progress, sizing: &sizing)
+            let step = await advance(
+                slice, in: WalkContext(scope: scope, coverage: coverage ?? .none, timeZone: zone),
+                progress: &progress, sizing: &sizing)
             if case .stop(.stopped) = step { return .stopped }
             try? await store.save(progress, scope: scope)
             onProgress?(scope)
@@ -177,6 +188,47 @@ final class SiteDeepHistory {
         guard let days = SiteLocalDays.days(from: from, to: progress.oldestChecked, timeZone: timeZone), days > 0
         else { return nil }
         return (from, days)
+    }
+
+    /// Once per run, before the first slice: the year files, and where history starts if not known.
+    private func loadCoverage(
+        scope: SolarForecastSiteScope, progress: inout SiteDeepHistoryProgress
+    ) async -> SiteDayYearCoverage {
+        let coverage = await environment.yearFileCoverage(scope: scope)
+        progress.historyStart = progress.historyStart ?? coverage.historyStart
+        return coverage
+    }
+
+    /// Skip a slice the year files cover; fill any other.
+    private func advance(
+        _ slice: (from: String, days: Int), in context: WalkContext,
+        progress: inout SiteDeepHistoryProgress, sizing: inout SliceSizing
+    ) async -> Step {
+        if let covered = coveredDays(slice, by: context.coverage, timeZone: context.timeZone) {
+            return skip(slice, covered: covered, progress: &progress)
+        }
+        return await attempt(slice, scope: context.scope, progress: &progress, sizing: &sizing)
+    }
+
+    /// The slice's day count when a current year file holds every one of its dates, else nil.
+    private func coveredDays(
+        _ slice: (from: String, days: Int), by coverage: SiteDayYearCoverage, timeZone: TimeZone
+    ) -> Int? {
+        let dates = (0 ..< slice.days).compactMap { SiteLocalDays.adding($0, to: slice.from, timeZone: timeZone) }
+        guard dates.count == slice.days, dates.allSatisfy(coverage.covers) else { return nil }
+        return dates.count
+    }
+
+    /// A slice the year files already brought to the phone: no fill, so Tesla is not asked.
+    private func skip(
+        _ slice: (from: String, days: Int), covered: Int, progress: inout SiteDeepHistoryProgress
+    ) -> Step {
+        progress.oldestChecked = max(slice.from, progress.historyStart ?? slice.from)
+        progress.daysLoaded += covered
+        progress.failures = 0
+        progress.nextAttemptAt = nil
+        progress.waitReason = nil
+        return .advanced
     }
 
     private func attempt(

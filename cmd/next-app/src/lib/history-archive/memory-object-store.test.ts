@@ -49,3 +49,13 @@ describe('MemoryObjectStore', () => {
     await expect(s.put('k', Buffer.from('x'))).resolves.toBeUndefined();
   });
 });
+
+describe('MemoryObjectStore signed reads', () => {
+  it('signs a fake URL for an existing key with its expiry, and reads it back', async () => {
+    const store = new MemoryObjectStore('bucket');
+    await store.put('v1/s/days/2025.a.json.gz', Buffer.from('abc'), { contentType: 'application/gzip' });
+    const url = await store.signedGetUrl('v1/s/days/2025.a.json.gz', 300);
+    expect(url).toBe('memory://bucket/v1/s/days/2025.a.json.gz?expires=300');
+    expect(store.contentType('v1/s/days/2025.a.json.gz')).toBe('application/gzip');
+  });
+});

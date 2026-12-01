@@ -592,3 +592,32 @@ history, so a lost or corrupt object is repaired by refetching those days; the r
 checksum and reports the failure instead of serving wrong numbers. Sites whose Tesla access was revoked
 cannot be refetched, so their days recover when the owner signs in again (`findReauthRefetchDays`).
 A second bucket would double the cost and the credentials to guard against a case Tesla already covers.
+
+## Settled-year day files: validity by row digest, not invalidation hooks
+
+Settled site-years are also written as gzipped `/days` day-record files in R2
+(`src/lib/history-archive/day-year-files.ts`, spec
+`docs/superpowers/specs/2026-11-30-day-year-files-design.md`) so phones can download years through
+short-lived presigned links. Each `SiteDayYearFile` row stores an md5 digest of the year's rows
+(day start, status, payload checksum, fetch time, and the settled flag that drives an empty day's
+`final`), and the manifest lists a file only while that digest still matches the rows, computed in
+the same query. No write path (heal, refetch, re-import, re-auth refetch, account re-authorization)
+has to invalidate anything, and a missed hook cannot serve stale days. Don't swap this for a
+"dirty" flag set by writers. `YEAR_FILE_SCHEMA` is part of the digest: bump it whenever
+`dayRecordJson`, the decoder or the body shape changes, and every file is rebuilt.
+
+Each build takes a per site-year transaction advisory lock (`pg_try_advisory_xact_lock`) twice: once to
+publish (put and row upsert, committed), and once to clean up (delete keys the committed row doesn't
+reference). It must be transaction-scoped, because Prod connects through Supavisor in transaction mode,
+where a session lock and its unlock can land on different backends. Clean up only after the commit,
+so a failed commit can't delete the object the row still names. Without the lock, one pass's cleanup could delete the object another pass had
+just published, and the row (digest still matching) would keep serving a 404. Phones count only
+`final` days as covered by a file, so a day the server still retries is still filled.
+
+Keys are content-addressed (`{yyyy}.{sha16}.json.gz`) and created with create-only puts, like
+archive objects, so a signed link returns exactly the listed bytes or a 404. These files are
+derived data. They're not referenced by `EnergyDayArchive`, so they have no tombstones. A rebuild
+deletes the year's other keys after its row is recorded, account and site deletion remove the
+whole `v1/{siteId}/` prefix, and the Prod→Dev copy carries each file to `dev/{key}` in the dev bucket and
+repoints its row (the bytes are identical, so the digest stays valid), so beta tests Prod's files.
+

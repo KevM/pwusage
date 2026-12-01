@@ -6,18 +6,22 @@ final class PWUsageAPI: MobileAuthAPI, Sendable {
     let origin: URL
     /// Not private so tests can pin the session policy the default initializer builds.
     let session: URLSession
+    /// Downloads from presigned storage links: no cookies, credentials or cache.
+    let fileSession: URLSession
     let appVersion: String?
     private let updateRequiredHandler: OSAllocatedUnfairLock<(@Sendable (AppUpdateRequirement) -> Void)?>
 
     init(
         configuration: AppConfiguration,
         session: URLSession? = nil,
+        fileSession: URLSession? = nil,
         appVersion: String? = SharedWebSession.appVersionHeaderValue(),
         onUpdateRequired: (@Sendable (AppUpdateRequirement) -> Void)? = nil
     ) {
         origin = configuration.apiOrigin
         self.appVersion = appVersion
         updateRequiredHandler = OSAllocatedUnfairLock(initialState: onUpdateRequired)
+        self.fileSession = fileSession ?? URLSession(configuration: Self.makeFileSessionConfiguration())
         if let session {
             self.session = session
         } else {

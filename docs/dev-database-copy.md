@@ -73,10 +73,22 @@ runs after the migrations:
 3. Deletes every `ArchiveObjectTombstone` row that names a bucket other than the
    dev bucket. The repoint fires the tombstone trigger for each old prod-bucket
    name, and the scrub already removed prod's own queue.
-4. Sweeps the dev bucket: deletes every key no Dev row references, `dev/` keys
+4. Copies settled-year day files (once the `SiteDayYearFile` table exists). For
+   each row naming the prod bucket it copies the object to `dev/{key}` in the dev
+   bucket. Dev's key prefix is `dev/`, and the manifest route
+   (`/api/site/[id]/days/years`) only signs keys under `dev/v1/{siteId}/days/`.
+   Already-present keys are skipped, and a size mismatch fails the step. It then
+   repoints the row to the dev bucket and key, replacing any Dev row for the same
+   site-year. Keys are content-addressed, so the bytes are identical and the row's
+   digest stays valid. A row whose prod object is gone is deleted, not left
+   dangling. Counted as `yearFilesCopied`, `yearFilesAlreadyPresent`,
+   `yearFileRowsRewritten` and `yearFileRowsDropped`. Dev only has year files
+   once Prod's archive cron has built them.
+5. Sweeps the dev bucket: deletes every key no Dev row references, `dev/` keys
    (written by beta between copies) included. References are day-record
    pointers and, once the `SiteDayYearFile` table exists, settled-year day files
-   in the dev bucket. The rows were just replaced, so anything else is stale. An object swept after its pointers were attached
+   in the dev bucket, including the ones step 4 just repointed. The rows were just
+   replaced, so anything else is stale. An object swept after its pointers were attached
    leaves rows with no bytes behind (reads of those days fail), so Dev archive
    passes are hand-run only and must not overlap a CI copy.
 
@@ -178,4 +190,6 @@ Until then, the verify-db job fails at the guard and dev is left untouched.
   itself.
 - `scripts/copy-dev-archive-objects.test.ts` and
   `src/lib/history-archive/bucket-guard.test.ts` cover the object copy and the
-  bucket guards above.
+  bucket guards above; `scripts/copy-dev-archive-objects.postgres.test.ts` (run by
+  `npm run test:dev-copy:postgres`) runs the year-file step against the real
+  `SiteDayYearFile` migration.

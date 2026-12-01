@@ -283,8 +283,9 @@ actor SolarHistoryStore {
         scopeGenerations[scope, default: 0] += 1
         cancelAllSyncWaiters(scope: scope)
         cache.removeValue(forKey: scope)
-        let url = fileURL(scope)
-        if fileManager.fileExists(atPath: url.path) { try fileManager.removeItem(at: url) }
+        for url in [fileURL(scope), yearFileMarksURL(scope)] where fileManager.fileExists(atPath: url.path) {
+            try fileManager.removeItem(at: url)
+        }
         let days = daysDirectory(scope)
         if fileManager.fileExists(atPath: days.path) { try fileManager.removeItem(at: days) }
     }
@@ -362,6 +363,11 @@ actor SolarHistoryStore {
 
     private func fileURL(_ scope: SolarForecastSiteScope) -> URL {
         directory.appendingPathComponent("\(scopeHash(scope)).json")
+    }
+
+    /// Which server year files were merged (`SolarHistoryStore+YearFiles.swift`). v2 keeps only final days.
+    func yearFileMarksURL(_ scope: SolarForecastSiteScope) -> URL {
+        directory.appendingPathComponent("\(scopeHash(scope))-year-files-v2.marks")
     }
 
     /// A site's per-year day files, inside the store's directory so removing the directory removes them.
