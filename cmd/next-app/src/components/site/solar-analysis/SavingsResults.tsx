@@ -1,4 +1,5 @@
 import { SectionCard } from '@/components/ui/SectionCard';
+import { Table } from '@/components/ui/Table';
 import type { SolarAnalysisSnapshot } from '@/lib/solar-analysis-contract';
 
 type Savings = NonNullable<SolarAnalysisSnapshot['savings']>;
@@ -51,9 +52,8 @@ export function SavingsResults({ snapshot, surface, timeZone }: {
     return <>
         <SectionCard title="Savings" description={surface === 'bill' ? 'Current billing cycle' : 'Lifetime'}
             bodyClassName="space-y-3">
-            {figures && figures.daysWithData > 0 ? <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                    <caption className="text-left pb-2">Estimated energy costs by system and rate plan</caption>
+            {figures && figures.daysWithData > 0 ? (
+                <Table caption="Estimated energy costs by system and rate plan" captionClassName="text-left pb-2" className="w-full text-sm">
                     <thead className="text-right">
                         <tr>
                             <th scope="col" className="text-left py-2 pr-2">System</th>
@@ -68,8 +68,8 @@ export function SavingsResults({ snapshot, surface, timeZone }: {
                             <td className="pl-2 text-right tabular-nums">{money.format(fixed)}</td>
                         </tr>)}
                     </tbody>
-                </table>
-            </div> : <p>{figures ? 'There are no days covered by both rate plans in this period.' : message}</p>}
+                </Table>
+            ) : <p>{figures ? 'There are no days covered by both rate plans in this period.' : message}</p>}
             {figures && <Coverage figures={figures} />}
         </SectionCard>
         {surface === 'solar' && savings && <PaybackResults payback={savings.payback} money={money} timeZone={timeZone} />}

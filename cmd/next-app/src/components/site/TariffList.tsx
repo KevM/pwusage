@@ -105,30 +105,28 @@ function SeasonTable({ season, currency }: { season: TariffPeriodDTO['seasons'][
         <span className="text-sm font-medium text-gray-900 dark:text-white">{season.name}</span>
         <span className="text-xs text-gray-600 dark:text-gray-300">{seasonDateLabel(season)}</span>
       </div>
-      <div className="overflow-x-auto">
-        <Table>
-          <TableHeader>
-            <TableRow className="bg-gray-100/70 dark:bg-slate-800/40">
-              <TableHead className="pl-4 text-gray-700 dark:text-gray-300">Rate Period</TableHead>
-              <TableHead className="text-gray-700 dark:text-gray-300">Time</TableHead>
-              <TableHead className="text-gray-700 dark:text-gray-300">Days</TableHead>
-              <TableHead className="text-gray-700 dark:text-gray-300">Buy</TableHead>
-              <TableHead className="pr-4 text-gray-700 dark:text-gray-300">Sell</TableHead>
+      <Table caption={`Rate periods for ${season.name}`}>
+        <TableHeader>
+          <TableRow className="bg-gray-100/70 dark:bg-slate-800/40">
+            <TableHead className="pl-4 text-gray-700 dark:text-gray-300">Rate Period</TableHead>
+            <TableHead className="text-gray-700 dark:text-gray-300">Time</TableHead>
+            <TableHead className="text-gray-700 dark:text-gray-300">Days</TableHead>
+            <TableHead className="text-gray-700 dark:text-gray-300">Buy</TableHead>
+            <TableHead className="pr-4 text-gray-700 dark:text-gray-300">Sell</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody className="divide-y divide-gray-100 dark:divide-slate-800">
+          {rows.map(({ key, days, window }) => (
+            <TableRow key={key}>
+              <TableHead scope="row" className="pl-4">{PERIOD_LABELS[window.touName] ?? window.touName}</TableHead>
+              <TableCell className="text-gray-700 dark:text-gray-300">{timeLabel(window)}</TableCell>
+              <TableCell className="text-gray-700 dark:text-gray-300">{days}</TableCell>
+              <TableCell className="text-red-700 dark:text-red-400">{formatRate(window.buyRate, currency)}</TableCell>
+              <TableCell className="pr-4 text-green-700 dark:text-green-400">{formatRate(window.sellRate, currency)}</TableCell>
             </TableRow>
-          </TableHeader>
-          <TableBody className="divide-y divide-gray-100 dark:divide-slate-800">
-            {rows.map(({ key, days, window }) => (
-              <TableRow key={key}>
-                <TableCell className="pl-4 font-medium">{PERIOD_LABELS[window.touName] ?? window.touName}</TableCell>
-                <TableCell className="text-gray-700 dark:text-gray-300">{timeLabel(window)}</TableCell>
-                <TableCell className="text-gray-700 dark:text-gray-300">{days}</TableCell>
-                <TableCell className="text-red-700 dark:text-red-400">{formatRate(window.buyRate, currency)}</TableCell>
-                <TableCell className="pr-4 text-green-700 dark:text-green-400">{formatRate(window.sellRate, currency)}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
+          ))}
+        </TableBody>
+      </Table>
     </div>
   );
 }

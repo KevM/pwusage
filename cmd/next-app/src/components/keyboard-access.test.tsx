@@ -37,6 +37,7 @@ import { TrmnlLivePreview } from './trmnl/TrmnlLivePreview';
 import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
 import { DateNavigatorButton, DateNavigatorLabel } from './ui/DateNavigator';
+import { Table, TableBody, TableHead, TableHeader, TableRow } from './ui/Table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/Tabs';
 import { RatePlanChangeDialog } from './site/RatePlanChangeDialog';
 import { RatePlanReviewPanel } from './site/RatePlanReviewPanel';
@@ -219,6 +220,26 @@ describe('state is announced, not only colored', () => {
         const tabId = /role="tab"[^>]*id="([^"]+)"|id="([^"]+)"[^>]*role="tab"/.exec(markup);
         expect(tabId).not.toBeNull();
         expect(markup).toContain(`aria-labelledby="${tabId?.[1] ?? tabId?.[2]}"`);
+    });
+});
+
+describe('tables', () => {
+    it('names each keyboard-scrollable region from its own table caption', () => {
+        const markup = html(<>
+            <Table caption="Daily usage">
+                <TableHeader><TableRow><TableHead>Rate period</TableHead></TableRow></TableHeader>
+                <TableBody><TableRow><TableHead scope="row">Peak</TableHead></TableRow></TableBody>
+            </Table>
+            <Table caption="Billing history" captionClassName="text-left" />
+        </>);
+        const ids = [...markup.matchAll(/role="region" tabindex="0" aria-labelledby="([^"]+)"/g)]
+            .map(match => match[1]);
+
+        expect(new Set(ids).size).toBe(2);
+        expect(markup).toContain(`<caption id="${ids[0]}" class="sr-only">Daily usage</caption>`);
+        expect(markup).toContain(`<caption id="${ids[1]}" class="text-left">Billing history</caption>`);
+        expect(markup).toMatch(/<th scope="col"[^>]*>Rate period<\/th>/);
+        expect(markup).toMatch(/<th scope="row"[^>]*>Peak<\/th>/);
     });
 });
 

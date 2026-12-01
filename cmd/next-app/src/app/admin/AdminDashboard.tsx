@@ -67,7 +67,7 @@ export function AdminDashboard({ users, sites }: AdminDashboardProps) {
                             title={`Users (${users.length})`}
                             bodyClassName="p-0"
                         >
-                            <Table>
+                            <Table caption="Users">
                                 <TableHeader>
                                     <TableRow>
                                         <TableHead scope="col" className="px-6">User</TableHead>
@@ -81,14 +81,14 @@ export function AdminDashboard({ users, sites }: AdminDashboardProps) {
                                 <TableBody>
                                     {users.map((user) => (
                                         <TableRow key={user.id}>
-                                            <TableCell className="px-6 py-4 whitespace-nowrap">
+                                            <TableHead scope="row" className="px-6 py-4 whitespace-nowrap font-normal">
                                                 <div className="text-sm font-medium text-gray-900 dark:text-white">
                                                     {user.email || 'No Email'}
                                                 </div>
                                                 <div className="text-xs text-gray-500 dark:text-gray-400">
                                                     {user.id}
                                                 </div>
-                                            </TableCell>
+                                            </TableHead>
                                             <TableCell className="px-6 py-4 whitespace-nowrap">
                                                 <div className="flex flex-col gap-1">
                                                     <StatusPill status={user.is_active ? 'active' : 'inactive'} />

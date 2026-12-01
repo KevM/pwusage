@@ -1,3 +1,4 @@
+import { Table } from '@/components/ui/Table';
 import { formatTouName } from '@/lib/format-utils';
 import type { UsageData } from '@/lib/energy-repo';
 import { wattsToKilowatts } from '@/lib/energy-utils';
@@ -44,35 +45,33 @@ export function DailyByPeriodTable({ today }: DailyByPeriodTableProps) {
     }
 
     return (
-        <div className="overflow-x-auto">
-            <table className="min-w-full text-sm">
-                <thead>
-                    <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-gray-500 dark:border-slate-700 dark:text-gray-400">
-                        <th scope="col" className="py-2 pr-4">Period</th>
-                        <th scope="col" className="py-2 pr-4 text-right">Grid</th>
-                        <th scope="col" className="py-2 pr-4 text-right">Solar</th>
-                        <th scope="col" className="py-2 pr-4 text-right">Used</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {groupedPeriods.map((u) => {
-                        const solarKwh = wattsToKilowatts(u.solarProduction);
-                        const homeKwh = wattsToKilowatts(u.homeUsage);
-                        // gridUsage positive = import; net export = -gridUsage.
-                        const netExportKwh = -wattsToKilowatts(u.gridUsage);
-                        return (
-                            <tr key={`${u.tariffId}|${u.touName}`} className="border-b border-slate-100 dark:border-slate-800">
-                                <td className="py-2 pr-4">{formatTouName(u.touName)}</td>
-                                <td className={`py-2 pr-4 text-right ${energyColors.grid.text}`}>
-                                    {fmtSigned(netExportKwh)} kWh
-                                </td>
-                                <td className={`py-2 pr-4 text-right ${energyColors.solar.text}`}>{solarKwh.toFixed(1)} kWh</td>
-                                <td className={`py-2 pr-4 text-right ${energyColors.load.text}`}>{homeKwh.toFixed(1)} kWh</td>
-                            </tr>
-                        );
-                    })}
-                </tbody>
-            </table>
-        </div>
+        <Table caption="Today’s energy usage by rate period" className="min-w-full text-sm">
+            <thead>
+                <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-gray-500 dark:border-slate-700 dark:text-gray-400">
+                    <th scope="col" className="py-2 pr-4">Period</th>
+                    <th scope="col" className="py-2 pr-4 text-right">Grid</th>
+                    <th scope="col" className="py-2 pr-4 text-right">Solar</th>
+                    <th scope="col" className="py-2 pr-4 text-right">Used</th>
+                </tr>
+            </thead>
+            <tbody>
+                {groupedPeriods.map((u) => {
+                    const solarKwh = wattsToKilowatts(u.solarProduction);
+                    const homeKwh = wattsToKilowatts(u.homeUsage);
+                    // gridUsage positive = import; net export = -gridUsage.
+                    const netExportKwh = -wattsToKilowatts(u.gridUsage);
+                    return (
+                        <tr key={`${u.tariffId}|${u.touName}`} className="border-b border-slate-100 dark:border-slate-800">
+                            <th scope="row" className="py-2 pr-4 text-left font-normal">{formatTouName(u.touName)}</th>
+                            <td className={`py-2 pr-4 text-right ${energyColors.grid.text}`}>
+                                {fmtSigned(netExportKwh)} kWh
+                            </td>
+                            <td className={`py-2 pr-4 text-right ${energyColors.solar.text}`}>{solarKwh.toFixed(1)} kWh</td>
+                            <td className={`py-2 pr-4 text-right ${energyColors.load.text}`}>{homeKwh.toFixed(1)} kWh</td>
+                        </tr>
+                    );
+                })}
+            </tbody>
+        </Table>
     );
 }
