@@ -30,7 +30,6 @@ export interface EmptyDayState {
     settled: boolean;
 }
 
-export const currentTariffTimelineRevision = (tariffId: number): string => `current-tariff:${tariffId}`;
 export const tariffTimelineRevision = (tariffId: number): string => `effective-tariff:${tariffId}`;
 
 export function segmentsEqual(

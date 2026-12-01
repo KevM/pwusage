@@ -1,6 +1,6 @@
 # SolarLayout
 
-Solar layout detection: sun position, clear-day selection, plane fitting and shading, readiness,
+Solar layout detection: sun position, clear-day selection, plane fitting and shading,
 the site's layout record and its merge with another device's record, and the history onboarding
 checkpoint rules (`SiteHistoryCheckpoints`). The app no longer runs detection or onboarding: the web
 app compiles these files into its Wasm bridge (`cmd/next-app/scripts/build-pwusage-core-wasm.sh`)

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { buildRatePlanHistory, displayPlanName, historyPlans, mapWithConcurrency } from './history-candidates';
+import { buildRatePlanHistory, historyPlans, mapWithConcurrency } from './history-candidates';
 import { urdbRateToSeasons } from './convert';
 import { compileSeasonsToParsedTariff } from '../tariff-timeline';
 import type { Tariff } from '../db-types';
@@ -68,11 +68,6 @@ describe('historyPlans', () => {
     const plans = historyPlans([base, pricier], null, defaults);
     expect(plans).toHaveLength(2);
     expect(plans.every(plan => plan.peakWindows.length === 1)).toBe(true);
-  });
-  it('displayNamesDropPhaseAndOption', () => {
-    expect(displayPlanName('Residential Time-of-Use (Single-Phase, Option B) Rg 2')).toBe('Residential Time-of-Use Rg 2');
-    expect(displayPlanName('Residential (Single-Phase) Rg 1')).toBe('Residential Rg 1');
-    expect(displayPlanName('Residential Time-of-Use (Single-Phase) Rg 2')).toBe('Residential Time-of-Use Rg 2');
   });
   it('noTeslaFlagsNoClosest', () => {
     const plans = historyPlans(rates(y2025), null, defaults);

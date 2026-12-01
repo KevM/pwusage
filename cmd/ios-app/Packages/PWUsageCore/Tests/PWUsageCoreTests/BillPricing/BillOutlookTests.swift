@@ -55,6 +55,52 @@ struct BillOutlookTests {
         #expect(!BillOutlook.evaluate(history: history(), context: context(), forecast: solar, now: later,
                                       cycleEnd: now.addingTimeInterval(86400)).points.isEmpty)
     }
+    @Test func gridHistoryExtendsTheObservationLimitToSixtyMinutes() {
+        let solar = [SolarForecastInterval(periodStart: now, periodEnd: now.addingTimeInterval(86400), powerKw: 3)]
+        let evaluate = { (later: Date) in
+            BillOutlook.evaluate(history: history(), context: context(), forecast: solar, now: later,
+                                 cycleEnd: now.addingTimeInterval(86400)).points
+        }
+        #expect(!evaluate(now.addingTimeInterval(55 * 60)).isEmpty)
+        #expect(evaluate(now.addingTimeInterval(70 * 60)).isEmpty)
+    }
+    private func shiftPoint(cushionKwh: Double, gapBuy: Double, gapPlan: String = "PlanA")
+        -> (point: BillOutlookPoint, remaining: [BillOutlookTariff]) {
+        let buckets: [BillOutlookBucket] = [
+            .init(tariffName: "PlanA", periodName: "Off-Peak", netGridKwh: -cushionKwh, buyRate: 0.15, sellRate: 0.05),
+            .init(tariffName: gapPlan, periodName: "Peak", netGridKwh: 10, buyRate: gapBuy, sellRate: 0.05)
+        ]
+        let point = BillOutlookPoint(
+            date: now, buckets: buckets, complete: true, estimatedCost: BillOutlook.cost(buckets),
+            periods: buckets.map { .init(tariffName: $0.tariffName, periodName: $0.periodName,
+                                         netGridKwh: $0.netGridKwh) }
+        )
+        let remaining: [BillOutlookTariff] = [
+            .init(start: now, end: now.addingTimeInterval(3600), periodKey: "off-peak", name: "Off-Peak",
+                  buyRate: 0.15, sellRate: 0.05, tariffName: "PlanA", periodName: "Off-Peak"),
+            .init(start: now.addingTimeInterval(3600), end: now.addingTimeInterval(7200), periodKey: "peak",
+                  name: "Peak", buyRate: gapBuy, sellRate: 0.05, tariffName: gapPlan, periodName: "Peak")
+        ]
+        return (point, remaining)
+    }
+    @Test func bestShiftNeedsTwentyFiveCentsOfSavings() throws {
+        // 1 kWh × (0.20 − 0.05) = 0.15, below the minimum.
+        let below = shiftPoint(cushionKwh: 1, gapBuy: 0.2)
+        #expect(BillOutlook.bestShift(projected: below.point, remaining: below.remaining) == nil)
+        // 1 kWh × (0.30 − 0.05) = 0.25, exactly the minimum.
+        let minimum = shiftPoint(cushionKwh: 1, gapBuy: 0.3)
+        let shift = try #require(BillOutlook.bestShift(projected: minimum.point, remaining: minimum.remaining))
+        #expect(abs(shift.energyKwh - 1) < 0.000001)
+        #expect(abs(shift.savings - 0.25) < 0.000001)
+        #expect(shift.cushion.periodName == "Off-Peak")
+        #expect(shift.gap.periodName == "Peak")
+    }
+    @Test func bestShiftStaysWithinOnePlanAndRemainingPeriods() {
+        let otherPlan = shiftPoint(cushionKwh: 5, gapBuy: 0.55, gapPlan: "PlanB")
+        #expect(BillOutlook.bestShift(projected: otherPlan.point, remaining: otherPlan.remaining) == nil)
+        let ended = shiftPoint(cushionKwh: 5, gapBuy: 0.55)
+        #expect(BillOutlook.bestShift(projected: ended.point, remaining: Array(ended.remaining.dropFirst())) == nil)
+    }
     @Test func matchesCanonicalServerPricingFixtures() throws {
         struct Fixture: Decodable { let name: String; let buckets: [BillOutlookBucket]; let expectedCost: Double }
         // Use the same fixture as the server pricing tests.

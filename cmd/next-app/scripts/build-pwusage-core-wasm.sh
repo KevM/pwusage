@@ -41,7 +41,7 @@ trap 'rm -rf "$build_dir"' EXIT
 
 mkdir -p "$build_dir/Sources/PWUsageCoreWasm"
 cp "$app_dir/wasm/PWUsageCoreBridge.swift" "$build_dir/Sources/PWUsageCoreWasm/"
-cp "$core_dir"/BillPricing/{BillOutlook,BillOutlookShift,BillPricing,BillUsageAggregator,BillingCycle,RatePeriodResolver,RatePlanCalendarDays}.swift \
+cp "$core_dir"/BillPricing/{BillOutlook,BillOutlookShift,BillPricing,BillingCycle,RatePeriodResolver,RatePlanCalendarDays}.swift \
    "$core_dir"/Savings/{PaybackCalculator,PaybackCalculator+Projection,RateGrowth,SavingsCalculator,SavingsFigures,SavingsReport,SavingsScenarioFlows}.swift \
    "$core_dir"/SharedModels/{BillOutlookModels,EnergyFlowDay,LoadTimingTimelineModels,SiteTimeZone,SolarHealthWeather,TariffMetadataDTOs,TariffTimelineDTOs}.swift \
    "$core_dir"/SolarLayout/{LayoutFit,LayoutFit+PlaneCount,LayoutFit+Refine,LayoutPOA,LayoutSelection,LayoutSunSample,MobileSolarLayout,ShadeMask,SiteHistoryCheckpoints,SolarLayoutDetector,SolarLayoutDetector+ClearDays,SolarLayoutDetector+Support,SolarLayoutReadiness,SolarPosition}.swift \
@@ -72,13 +72,11 @@ build_args=(--package-path "$build_dir" -c release --swift-sdk "$sdk"
     -Xlinker --export=solar_health_evaluate_year
     -Xlinker --export=solar_health_finish
     -Xlinker --export=solar_layout_detect
-    -Xlinker --export=solar_layout_readiness
     -Xlinker --export=solar_layout_classify_days
     -Xlinker --export=site_history_checkpoint_eval
     -Xlinker --export=solar_forecast_open_meteo
     -Xlinker --export=solar_forecast_correct
     -Xlinker --export=smart_shift_evaluate
-    -Xlinker --export=smart_shift_job_metadata
     -Xlinker --export=smart_shift_car_estimate
     -Xlinker --strip-all)
 swift build "${build_args[@]}"

@@ -81,21 +81,6 @@ export interface MobileDashboardWithBillSummary extends MobileDashboardContract 
     loadTiming?: LoadTimingView | null;
 }
 
-export function withMobileBillSummary(
-    dashboard: MobileDashboardContract,
-    summary: MobileBillSummary
-): MobileDashboardWithBillSummary {
-    if (dashboard.site.id !== summary.site.id) {
-        throw new Error('Mobile dashboard and bill summary belong to different sites.');
-    }
-    return {
-        ...dashboard,
-        currentBill: summary.currentBill,
-        billSources: summary.sources,
-        ...(summary.loadTiming !== undefined ? { loadTiming: summary.loadTiming } : {}),
-    };
-}
-
 export interface MobileDashboardContract {
     version: number;
     historyRefresh?: { status: MobileHistoryRefreshStatus };

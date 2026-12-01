@@ -152,63 +152,6 @@ export interface SmartShiftEvaluateOutput {
     minorUnit: number;
 }
 
-export interface SmartShiftDefaultsDTO {
-    carCapacityKwh: number;
-    carInitialSOC: number;
-    carTargetSOC: number;
-    carLevel: 'level1' | 'level2';
-    carEnergyKwh: number;
-    carDurationHours: number;
-    dishwasherKwh: number;
-    dishwasherHours: number;
-    washerKwh: number;
-    washerHours: number;
-    dryerKwh: number;
-    dryerHours: number;
-    comboKwh: number;
-    comboHours: number;
-    customExampleKwh: number;
-    customExampleHours: number;
-}
-
-export interface SmartShiftProfileDraftDTO {
-    name: string;
-    kind: 'car' | 'appliance' | 'custom';
-    energyKwh: number;
-    durationHours: number;
-    carSettings?: SmartShiftCarSettingsDTO | null;
-    size?: 'small' | 'medium' | 'large' | null;
-    actionVerb?: string | null;
-    symbol?: string | null;
-    energyStepKwh: number;
-    editorTitle: string;
-}
-
-export interface SmartShiftJobTemplateDTO {
-    id: string;
-    title: string;
-    subtitle: string;
-    symbol: string;
-    draft: SmartShiftProfileDraftDTO;
-}
-
-export interface SmartShiftJobSizePresetDTO {
-    size: 'small' | 'medium' | 'large';
-    title: string;
-    defaultEnergyKwh: number;
-    energyStepKwh: number;
-    defaultDurationHours: number;
-}
-
-export interface SmartShiftJobMetadataDTO {
-    defaults: SmartShiftDefaultsDTO;
-    defaultProfiles: SmartShiftLoadProfileDTO[];
-    jobTemplates: SmartShiftJobTemplateDTO[];
-    jobSizes: SmartShiftJobSizePresetDTO[];
-    maximumCarCapacityKwh: number;
-    carChargeStep: number;
-}
-
 export interface SmartShiftCarEstimateInput {
     capacityKwh: number;
     initialStateOfCharge: number;
@@ -251,12 +194,6 @@ export async function evaluateSmartShiftWasm(
     );
 }
 
-export async function getSmartShiftJobMetadataWasm(): Promise<SmartShiftJobMetadataDTO> {
-    return callPWUsageCoreJson<Record<string, never>, SmartShiftJobMetadataDTO>(
-        'smart_shift_job_metadata',
-        {},
-    );
-}
 
 export async function estimateCarChargeWasm(
     input: SmartShiftCarEstimateInput,

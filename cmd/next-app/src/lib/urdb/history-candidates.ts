@@ -27,10 +27,6 @@ const tidy = (name: string) => name.replace(/\(\s+/g, '(').replace(/\s+\)/g, ')'
 function withoutOption(name: string): string {
   return tidy(name.replace(/\(\s*Option [A-Za-z]\s*\)/g, '').replace(/,\s*Option [A-Za-z]\b/g, '').replace(/\bOption [A-Za-z]\b,?/g, ''));
 }
-/** The name shown to owners: no phase and no option (saved plans keep the full URDB name). */
-export function displayPlanName(name: string): string {
-  return tidy(withoutOption(name).replace(/\(\s*Single-Phase\s*\)/gi, '').replace(/,\s*Single-Phase\b/gi, '').replace(/\bSingle-Phase\b,?/gi, ''));
-}
 
 interface Item { rate: UrdbRate; name: string; kind: RatePlanKind; start: string; low: number; high: number; window: RatePlanPeakWindow | null; signature: string; distance: number | null }
 const containsJuly = (season: TariffSeasonInput) => season.fromMonth <= season.toMonth ? season.fromMonth <= 7 && season.toMonth >= 7 : season.fromMonth <= 7 || season.toMonth >= 7;
