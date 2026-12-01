@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   archiveKeyPrefix,
   archiveSiteAllowlist,
+  backfillMaxDbBytes,
+  backfillSiteAllowlist,
   historyArchiveEnabled,
+  historyBackfillEnabled,
   objectStoreFromEnv,
   yearRollupEnabled,
 } from './config';
@@ -61,5 +64,29 @@ describe('history-archive config', () => {
     expect(archiveKeyPrefix()).toBe('');
     vi.stubEnv('HISTORY_ARCHIVE_KEY_PREFIX', 'dev/');
     expect(archiveKeyPrefix()).toBe('dev/');
+  });
+
+  it('history backfill is off unless HISTORY_BACKFILL_ENABLED is exactly "true"', () => {
+    expect(historyBackfillEnabled()).toBe(false);
+    vi.stubEnv('HISTORY_BACKFILL_ENABLED', 'yes');
+    expect(historyBackfillEnabled()).toBe(false);
+    vi.stubEnv('HISTORY_BACKFILL_ENABLED', 'true');
+    expect(historyBackfillEnabled()).toBe(true);
+  });
+
+  it('backfillSiteAllowlist parses HISTORY_BACKFILL_SITE_IDS', () => {
+    expect(backfillSiteAllowlist()).toBeNull();
+    vi.stubEnv('HISTORY_BACKFILL_SITE_IDS', ' a ,b,');
+    expect(backfillSiteAllowlist()).toEqual(['a', 'b']);
+  });
+
+  it('backfillMaxDbBytes defaults to 220 MB and ignores bad values', () => {
+    expect(backfillMaxDbBytes()).toBe(220 * 1024 * 1024);
+    vi.stubEnv('HISTORY_BACKFILL_MAX_DB_MB', '150');
+    expect(backfillMaxDbBytes()).toBe(150 * 1024 * 1024);
+    vi.stubEnv('HISTORY_BACKFILL_MAX_DB_MB', 'lots');
+    expect(backfillMaxDbBytes()).toBe(220 * 1024 * 1024);
+    vi.stubEnv('HISTORY_BACKFILL_MAX_DB_MB', '0');
+    expect(backfillMaxDbBytes()).toBe(220 * 1024 * 1024);
   });
 });
