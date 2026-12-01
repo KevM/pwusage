@@ -38,7 +38,7 @@ export function dayTotals(day: EnergyHistoryDay): DayEnergyTotals {
  * A day is final once its answer cannot change: `complete` and `gapped` days, and an `empty`
  * day whose Tesla answer is settled. `open` days are still filling.
  */
-export function dayIsFinal(day: EnergyHistoryDay, settledEmptyStarts: ReadonlySet<number>): boolean {
+export function dayIsFinal(day: Pick<EnergyHistoryDay, 'status' | 'dayStart'>, settledEmptyStarts: ReadonlySet<number>): boolean {
     if (day.status === 'complete' || day.status === 'gapped') return true;
     if (day.status === 'empty') return settledEmptyStarts.has(+day.dayStart);
     return false;

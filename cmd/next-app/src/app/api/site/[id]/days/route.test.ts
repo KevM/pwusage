@@ -1,15 +1,15 @@
 import { Temporal } from '@js-temporal/polyfill';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { verifyAccessMock, siteMock, readDaysMock, emptyDaysMock, boundaryMock, clientMock, ensureMock, planMissingMock } = vi.hoisted(() => ({
-    verifyAccessMock: vi.fn(), siteMock: vi.fn(), readDaysMock: vi.fn(), emptyDaysMock: vi.fn(),
+const { verifyAccessMock, siteMock, readDaysMock, emptyDaysMock, versionsMock, boundaryMock, clientMock, ensureMock, planMissingMock } = vi.hoisted(() => ({
+    verifyAccessMock: vi.fn(), siteMock: vi.fn(), readDaysMock: vi.fn(), emptyDaysMock: vi.fn(), versionsMock: vi.fn(),
     boundaryMock: vi.fn(), clientMock: vi.fn(), ensureMock: vi.fn(), planMissingMock: vi.fn(),
 }));
 
 vi.mock('@/lib/auth-checks', () => ({ verifySiteAccess: verifyAccessMock }));
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class { getSite = siteMock; getHistoryBackfillFrom = boundaryMock; } }));
 vi.mock('@/lib/db', () => ({ pool: {} }));
-vi.mock('@/lib/prototypes/compact-history-store', () => ({ CompactHistoryStore: class { getEmptyDays = emptyDaysMock; } }));
+vi.mock('@/lib/prototypes/compact-history-store', () => ({ CompactHistoryStore: class { getEmptyDays = emptyDaysMock; getDayVersions = versionsMock; } }));
 // The month-splitting cache is covered by settled-solar-archive-cache.test.ts; here it forwards one read.
 vi.mock('@/lib/settled-solar-archive-cache', () => ({
     readEnergyDaysWithSettledCache: (p: { siteId: string; from: Date; end: Date; changedSince: Date | null; limit: number }) =>
@@ -39,7 +39,20 @@ const dayRow = (dayStart: Date, samples: FlowSample[] = [], overrides: Record<st
 /** A read that answers like the database: stored rows in [from, end), oldest first, at most `limit`. */
 const sparseRead = (starts: Date[]) => (_siteId: string, from: Date, end: Date, _changedSince: Date | null, limit: number) =>
     starts.filter(start => start >= from && start < end).sort((a, b) => +a - +b).slice(0, limit).map(start => dayRow(start));
-const get = (query: string) => GET(new Request(`${URL_BASE}?${query}`), { params: Promise.resolve({ id: 'site-1' }) });
+const get = (query: string, headers: Record<string, string> = {}) =>
+    GET(new Request(`${URL_BASE}?${query}`, { headers }), { params: Promise.resolve({ id: 'site-1' }) });
+type Row = ReturnType<typeof dayRow>;
+/** The cheap per-day metadata the route versions a response by, matching `rows`. */
+const versionsOf = (rows: Row[], settledEmpty: Date[] = []) => rows.map(row => ({
+    dayStart: row.dayStart, status: row.status, fetchedAt: row.fetchedAt, expectedSlots: row.expectedSlots,
+    revision: `rev-${+row.dayStart}`, payloadChecksum: row.status === 'empty' ? null : `sum-${+row.dayStart}`,
+    settledEmpty: settledEmpty.some(start => +start === +row.dayStart),
+}));
+/** Stores `rows`: the payload read and the version read agree. */
+const store = (rows: Row[], settledEmpty: Date[] = []) => {
+    readDaysMock.mockResolvedValue(rows);
+    versionsMock.mockResolvedValue(versionsOf(rows, settledEmpty));
+};
 
 describe('site day records', () => {
     beforeEach(() => {
@@ -52,6 +65,8 @@ describe('site day records', () => {
         readDaysMock.mockResolvedValue([]);
         emptyDaysMock.mockReset();
         emptyDaysMock.mockResolvedValue([]);
+        versionsMock.mockReset();
+        versionsMock.mockResolvedValue([]);
     });
 
     it.each(['2026-10', '2026-1-05', '2026-02-30', '2026-10-20T00:00', 'yesterday'])('rejects from=%s', async from => {
@@ -316,15 +331,22 @@ describe('site day records', () => {
     });
 
     it('marks settled empty days final', async () => {
-        emptyDaysMock.mockResolvedValueOnce([{ dayStart: midnight('2026-10-02'), fetchedAt: new Date('2026-10-27T12:00:00Z'), settled: true }]);
-        readDaysMock.mockResolvedValueOnce([
+        store([
             dayRow(midnight('2026-10-02'), [], { status: 'empty', fetchedAt: null }),
             dayRow(midnight('2026-10-03'), [], { status: 'empty', fetchedAt: null }),
             dayRow(midnight('2026-10-04'), [], { status: 'open' }),
-        ]);
+        ], [midnight('2026-10-02')]);
         const body = await (await get('from=2026-10-02&to=2026-10-04')).json();
-        expect(emptyDaysMock).toHaveBeenCalledWith('site-1', midnight('2026-10-02'), midnight('2026-10-05'), expect.any(Date));
+        expect(versionsMock).toHaveBeenCalledWith('site-1', midnight('2026-10-02'), midnight('2026-10-05'), expect.any(Date));
         expect(body.days.map((d: { final: boolean }) => d.final)).toEqual([true, false, false]);
+    });
+
+    it('marks settled empty days final in a changedSince sync', async () => {
+        emptyDaysMock.mockResolvedValueOnce([{ dayStart: midnight('2026-10-02'), fetchedAt: new Date('2026-10-27T12:00:00Z'), settled: true }]);
+        readDaysMock.mockResolvedValueOnce([dayRow(midnight('2026-10-02'), [], { status: 'empty', fetchedAt: null })]);
+        const body = await (await get('from=2026-10-02&to=2026-10-04&changedSince=2026-10-01T00:00:00Z')).json();
+        expect(emptyDaysMock).toHaveBeenCalledWith('site-1', midnight('2026-10-02'), midnight('2026-10-05'), expect.any(Date));
+        expect(body.days.map((d: { final: boolean }) => d.final)).toEqual([true]);
     });
 
     it('GET adds slot-aligned flow series', async () => {
@@ -352,6 +374,127 @@ describe('site day records', () => {
         expect(day.batterySoc[2]).toBeNull();
         expect(day.totals.importWh).toBe(120.5);
         expect(day.totals.exportWh).toBe(40.3);
+    });
+});
+
+describe('site day records HTTP caching', () => {
+    const FINAL = 'private, max-age=86400';
+    const REVALIDATE = 'private, no-cache';
+    const finalWeek = () => ['2026-10-01', '2026-10-02', '2026-10-03'].map(day => dayRow(midnight(day)));
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.setSystemTime(new Date('2026-10-27T18:30:00.000Z'));
+        verifyAccessMock.mockResolvedValue(true);
+        siteMock.mockResolvedValue({ id: 'site-1', timezone: TZ });
+        readDaysMock.mockReset();
+        versionsMock.mockReset();
+        emptyDaysMock.mockReset();
+        emptyDaysMock.mockResolvedValue([]);
+    });
+
+    it('lets the browser keep an all-final past range for a day, with a strong ETag and per-cookie variance', async () => {
+        store(finalWeek());
+        const res = await get('from=2026-10-01&to=2026-10-03');
+        expect(res.status).toBe(200);
+        expect(res.headers.get('Cache-Control')).toBe(FINAL);
+        expect(res.headers.get('ETag')).toMatch(/^"[A-Za-z0-9_-]+"$/);
+        expect(res.headers.get('Vary')).toContain('Cookie');
+    });
+
+    it('keeps the ETag for the same data and changes it when a day is rewritten', async () => {
+        store(finalWeek());
+        const first = (await get('from=2026-10-01&to=2026-10-03')).headers.get('ETag');
+        expect((await get('from=2026-10-01&to=2026-10-03')).headers.get('ETag')).toBe(first);
+        const versions = versionsOf(finalWeek());
+        versionsMock.mockResolvedValue([versions[0], { ...versions[1], revision: 'healed', payloadChecksum: 'healed' }, versions[2]]);
+        expect((await get('from=2026-10-01&to=2026-10-03')).headers.get('ETag')).not.toBe(first);
+    });
+
+    it('answers a matching If-None-Match with 304 without reading payloads', async () => {
+        const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+        store(finalWeek());
+        const etag = (await get('from=2026-10-01&to=2026-10-03')).headers.get('ETag') as string;
+        readDaysMock.mockClear();
+        info.mockClear();
+        const res = await get('from=2026-10-01&to=2026-10-03', { 'If-None-Match': etag });
+        expect(res.status).toBe(304);
+        expect(await res.text()).toBe('');
+        expect(res.headers.get('ETag')).toBe(etag);
+        expect(res.headers.get('Cache-Control')).toBe(FINAL);
+        expect(res.headers.get('Vary')).toContain('Cookie');
+        expect(readDaysMock).not.toHaveBeenCalled();
+        expect(emptyDaysMock).not.toHaveBeenCalled();
+        const completed = info.mock.calls.find(([event]) => event === 'request.completed');
+        expect(completed?.[1]).toMatchObject({ route: '/api/site/[id]/days', status: 304, notModified: true });
+        info.mockRestore();
+    });
+
+    it('answers a stale If-None-Match with the full body', async () => {
+        store(finalWeek());
+        const res = await get('from=2026-10-01&to=2026-10-03', { 'If-None-Match': '"stale"' });
+        expect(res.status).toBe(200);
+        expect((await res.json()).days).toHaveLength(3);
+    });
+
+    it('still checks access before answering 304', async () => {
+        store(finalWeek());
+        const etag = (await get('from=2026-10-01&to=2026-10-03')).headers.get('ETag') as string;
+        verifyAccessMock.mockResolvedValueOnce(false);
+        const res = await get('from=2026-10-01&to=2026-10-03', { 'If-None-Match': etag });
+        expect(res.status).toBe(401);
+        expect(res.headers.get('Cache-Control')).toBe(NO_STORE);
+        expect(res.headers.get('ETag')).toBeNull();
+    });
+
+    it.each<[string, string, () => Row[]]>([
+        ['an open day', 'from=2026-10-01&to=2026-10-03', () => [...finalWeek().slice(0, 2), dayRow(midnight('2026-10-03'), [], { status: 'open' })]],
+        ['an unsettled empty day', 'from=2026-10-01&to=2026-10-03', () => [...finalWeek().slice(0, 2), dayRow(midnight('2026-10-03'), [], { status: 'empty' })]],
+        ['a missing day', 'from=2026-10-01&to=2026-10-04', finalWeek],
+        ['today', 'from=2026-10-26&to=2026-10-27', () => ['2026-10-26', '2026-10-27'].map(day => dayRow(midnight(day)))],
+    ])('makes the browser revalidate a range with %s', async (_name, query, rows) => {
+        store(rows());
+        const res = await get(query);
+        expect(res.headers.get('Cache-Control')).toBe(REVALIDATE);
+        expect(res.headers.get('ETag')).toMatch(/^"/);
+    });
+
+    it('answers 304 for a partial range too, keeping no-cache', async () => {
+        store(finalWeek());
+        const etag = (await get('from=2026-10-01&to=2026-10-04')).headers.get('ETag') as string;
+        const res = await get('from=2026-10-01&to=2026-10-04', { 'If-None-Match': etag });
+        expect(res.status).toBe(304);
+        expect(res.headers.get('Cache-Control')).toBe(REVALIDATE);
+    });
+
+    it('sends no ETag and no-store when a day changed between the version read and the payload read', async () => {
+        store(finalWeek());
+        readDaysMock.mockResolvedValue([...finalWeek().slice(0, 2), dayRow(midnight('2026-10-03'), [], { fetchedAt: new Date('2026-10-27T18:00:00Z') })]);
+        const res = await get('from=2026-10-01&to=2026-10-03');
+        expect(res.status).toBe(200);
+        expect(res.headers.get('Cache-Control')).toBe(NO_STORE);
+        expect(res.headers.get('ETag')).toBeNull();
+    });
+
+    it('keeps changedSince syncs out of every cache', async () => {
+        readDaysMock.mockResolvedValue(finalWeek());
+        const res = await get('from=2026-10-01&to=2026-10-03&changedSince=2026-10-01T00:00:00Z', { 'If-None-Match': '*' });
+        expect(res.status).toBe(200);
+        expect(res.headers.get('Cache-Control')).toBe(NO_STORE);
+        expect(res.headers.get('ETag')).toBeNull();
+        expect(versionsMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps a fill out of every cache', async () => {
+        readDaysMock.mockResolvedValue(finalWeek());
+        boundaryMock.mockResolvedValue(null);
+        siteMock.mockResolvedValue({ id: 'site-1', timezone: TZ, installed: new Date('2026-01-01T06:00:00Z') });
+        planMissingMock.mockResolvedValue([]);
+        const res = await POST(new Request(URL_BASE, { method: 'POST', body: JSON.stringify({ from: '2026-10-01', days: 3 }) }),
+            { params: Promise.resolve({ id: 'site-1' }) });
+        expect(res.status).toBe(200);
+        expect(res.headers.get('Cache-Control')).toBe(NO_STORE);
+        expect(res.headers.get('ETag')).toBeNull();
     });
 });
 
@@ -535,17 +678,19 @@ describe('site day records fill', () => {
 
     it('reports the route, days returned and response bytes on request.completed', async () => {
         const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
-        readDaysMock.mockImplementation(sparseRead([midnight('2026-10-20'), midnight('2026-10-21')]));
+        store([dayRow(midnight('2026-10-20')), dayRow(midnight('2026-10-21'))]);
         const res = await get('from=2026-10-20&to=2026-10-22');
         const text = await res.text();
         expect(res.status).toBe(200);
         expect(res.headers.get('Content-Type')).toContain('application/json');
-        expect(res.headers.get('Cache-Control')).toBe(NO_STORE);
+        // 2026-10-22 is missing, so the browser revalidates.
+        expect(res.headers.get('Cache-Control')).toBe('private, no-cache');
         const completed = info.mock.calls.find(([event]) => event === 'request.completed');
         expect(completed?.[1]).toMatchObject({
             route: '/api/site/[id]/days', method: 'GET', status: 200, siteId: 'site-1',
-            days: JSON.parse(text).days.length, responseBytes: Buffer.byteLength(text),
+            days: JSON.parse(text).days.length, storedDays: 2, responseBytes: Buffer.byteLength(text),
         });
+        expect(completed?.[1]).not.toHaveProperty('notModified');
         expect(JSON.parse(text).days).toHaveLength(3);
         info.mockRestore();
     });

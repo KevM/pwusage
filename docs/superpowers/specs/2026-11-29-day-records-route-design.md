@@ -119,7 +119,8 @@ needs no new networking.
   replaces the earlier 31-day cap.
 - A `from` after today returns no days, without reading anything.
 - **Auth:** `verifySiteAccess(id)`, 401 without access, 404 for an unknown site. The route never
-  calls Tesla. `Cache-Control: private, no-store, max-age=0`.
+  calls Tesla. `Cache-Control: private, no-store, max-age=0` (calendar reads later gained an ETag and
+  browser caching; see the app README's "Day records" section).
 
 Response, the existing envelope (version 1) with richer days:
 

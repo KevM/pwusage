@@ -3,6 +3,9 @@ import { Temporal } from '@js-temporal/polyfill';
 import { verifySiteAccess } from '@/lib/auth-checks';
 import { formatSiteDate, parseSiteLocalDateToMidnight } from '@/lib/date-utils';
 import { dayRecordJson, withMissingDays } from '@/lib/day-records';
+import {
+    DAY_RECORDS_VARY, dayRecordsCacheControl, dayRecordsEtag, ifNoneMatchMatches, versionsMatchRows,
+} from '@/lib/day-records-http-cache';
 import { pool } from '@/lib/db';
 import { Importer, planMissingWindows } from '@/lib/importer';
 import { CompactHistoryStore } from '@/lib/prototypes/compact-history-store';
@@ -84,6 +87,9 @@ function parseFill(body: unknown): { from: Temporal.PlainDate; days: number; per
  * Without `changedSince`, dates with no stored day are returned as `missing` within the window.
  * `changedSince` keeps only days fetched strictly after it, so sync with an overlap: `fetchedAt` is when
  * the Tesla request started, not when the record committed.
+ * A calendar read (no `changedSince`) carries an ETag from row metadata and answers a matching
+ * `If-None-Match` with 304 before any payload is read; all-final past ranges are browser-cacheable
+ * (`day-records-http-cache.ts`). A `changedSince` sync is never cached.
  */
 export function GET(request: Request, { params }: { params: Promise<{ id: string }> }): Promise<NextResponse> {
     return observeRoute(ROUTE, (req: Request) => readDays(req, params))(request);
@@ -123,32 +129,56 @@ async function readDays(request: Request, params: Promise<{ id: string }>): Prom
 
             const start = parseSiteLocalDateToMidnight(from.toString(), timeZone);
             const end = parseSiteLocalDateToMidnight(windowEnd.add({ days: 1 }).toString(), timeZone);
-            const readLimit = incremental ? PAGE_DAYS + 1 : PAGE_DAYS;
-            const stats = newHistoryReadStats();
-            const read = await readEnergyDaysWithSettledCache({ siteId, timeZone, from: start, end, changedSince, limit: readLimit, stats });
-            setRequestMetrics(historyReadStatsFields(stats));
-            const rows = read.slice(0, PAGE_DAYS);
-            let nextFrom: string | null = null;
-            if (incremental) {
-                if (read.length > PAGE_DAYS) {
-                    const lastDay = formatSiteDate(rows[rows.length - 1].dayStart, timeZone);
-                    nextFrom = Temporal.PlainDate.from(lastDay).add({ days: 1 }).toString();
-                }
-            } else if (Temporal.PlainDate.compare(windowEnd, through) < 0) {
-                nextFrom = windowEnd.add({ days: 1 }).toString();
-            }
-            const states = await new CompactHistoryStore(pool).getEmptyDays(siteId, start, end, new Date());
-            const settledEmptyStarts = new Set(states.filter(state => state.settled).map(state => +state.dayStart));
+            if (incremental) return await readChangedDays({ siteId, timeZone, start, end, changedSince });
 
-            const days = rows.map(day => dayRecordJson(day, timeZone, settledEmptyStarts));
-            const pageDays = !incremental ? withMissingDays(days, from.toString(), windowEnd.toString(), timeZone) : days;
-            setRequestMetrics({ days: pageDays.length, storedDays: rows.length });
-            return json({ version: 1, timeZone, days: pageDays, nextFrom });
+            const nextFrom = Temporal.PlainDate.compare(windowEnd, through) < 0 ? windowEnd.add({ days: 1 }).toString() : null;
+            // Row metadata only: enough for the ETag, so a matching revalidation never reads a payload.
+            const versions = await new CompactHistoryStore(pool).getDayVersions(siteId, start, end, new Date());
+            const etag = dayRecordsEtag({ siteId, timeZone, from: from.toString(), through: windowEnd.toString(), nextFrom, versions });
+            const cacheHeaders = {
+                'Cache-Control': dayRecordsCacheControl({ from: from.toString(), through: windowEnd.toString(), today: today.toString(), versions }),
+                ETag: etag,
+                Vary: DAY_RECORDS_VARY,
+            };
+            if (ifNoneMatchMatches(request.headers.get('If-None-Match'), etag)) {
+                setRequestMetrics({ notModified: true, storedDays: versions.length, responseBytes: 0 });
+                return new NextResponse(null, { status: 304, headers: cacheHeaders });
+            }
+
+            const stats = newHistoryReadStats();
+            const rows = await readEnergyDaysWithSettledCache({ siteId, timeZone, from: start, end, changedSince: null, limit: PAGE_DAYS, stats });
+            setRequestMetrics(historyReadStatsFields(stats));
+            const settledEmptyStarts = new Set(versions.filter(v => v.settledEmpty).map(v => +v.dayStart));
+            const days = withMissingDays(rows.map(day => dayRecordJson(day, timeZone, settledEmptyStarts)), from.toString(), windowEnd.toString(), timeZone);
+            setRequestMetrics({ days: days.length, storedDays: rows.length });
+            // A day rewritten between the two reads: serve this body, but never under an ETag it does not match.
+            const consistent = versionsMatchRows(versions, rows);
+            return json({ version: 1, timeZone, days, nextFrom }, 200, consistent ? cacheHeaders : {});
         } catch (error) {
             console.error('[site-days] request failed:', error);
             return json({ error: 'Failed to fetch day records' }, 500);
         }
     });
+}
+
+/** A `changedSince` sync page: stored rows only, paged by row count, never cached. */
+async function readChangedDays(params: { siteId: string; timeZone: string; start: Date; end: Date; changedSince: Date }): Promise<NextResponse> {
+    const { siteId, timeZone, start, end, changedSince } = params;
+    const stats = newHistoryReadStats();
+    // One more than a page reveals whether a next page exists.
+    const read = await readEnergyDaysWithSettledCache({ siteId, timeZone, from: start, end, changedSince, limit: PAGE_DAYS + 1, stats });
+    setRequestMetrics(historyReadStatsFields(stats));
+    const rows = read.slice(0, PAGE_DAYS);
+    let nextFrom: string | null = null;
+    if (read.length > PAGE_DAYS) {
+        const lastDay = formatSiteDate(rows[rows.length - 1].dayStart, timeZone);
+        nextFrom = Temporal.PlainDate.from(lastDay).add({ days: 1 }).toString();
+    }
+    const states = await new CompactHistoryStore(pool).getEmptyDays(siteId, start, end, new Date());
+    const settledEmptyStarts = new Set(states.filter(state => state.settled).map(state => +state.dayStart));
+    const days = rows.map(day => dayRecordJson(day, timeZone, settledEmptyStarts));
+    setRequestMetrics({ days: days.length, storedDays: rows.length });
+    return json({ version: 1, timeZone, days, nextFrom });
 }
 
 /**

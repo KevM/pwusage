@@ -8,7 +8,7 @@ type Fields = Record<string, unknown>;
 interface LogScope {
     context: Fields;
     /** Numbers the handler reports about its response; added to `request.completed` only. */
-    metrics?: Record<string, number>;
+    metrics?: Record<string, number | boolean>;
     events: Fields[];
     scheduled: boolean;
     count: number;
@@ -154,8 +154,8 @@ export function setLogContext(fields: { siteId: string; grantId?: string } | { s
     }
 }
 
-/** Numeric facts about the response (rows returned, bytes), reported on this request's `request.completed`. */
-export function setRequestMetrics(fields: Record<string, number>): void {
+/** Facts about the response (rows returned, bytes, a 304), reported on this request's `request.completed`. */
+export function setRequestMetrics(fields: Record<string, number | boolean>): void {
     const scope = scopes.getStore();
     if (!scope) return;
     scope.metrics = { ...scope.metrics, ...fields };

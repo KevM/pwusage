@@ -39,6 +39,12 @@ const MODERN_METADATA_SQL=(alias='')=>`${alias}format_version=2 AND ${alias}meta
  * "checked, no data" by skipping it.
  */
 export const HAS_SAMPLES_SQL=(alias='')=>`${alias}status IS DISTINCT FROM 'empty'`;
+/**
+ * An empty answer is Tesla's final one: requested after the day ended, and older than the gap-heal
+ * window counted from the later of the day's end and the owner's last Tesla access restore.
+ * Expects `a` (archive), `s` (Site), `u` (User), `$4` = now and `$5` = DAY_GAP_HEAL_DAYS.
+ */
+const SETTLED_EMPTY_ANSWER_SQL=`(a.fetched_at >= a.day_end AND GREATEST(a.day_end,${siteAuthRestoredSql()}) < $4::timestamptz - make_interval(days => $5))`;
 
 type PointerKeys = keyof PointerColumns;
 type DetailArchiveRecord = Pick<ArchiveRecord, 'site_id'|'day_start'|'day_end'|'revision'|'format_version'|'metadata_version'|'codec'|'axis'|'checksum'|'expected_slots'|'attribution_complete'|'attribution'|PointerKeys>;
@@ -53,6 +59,8 @@ export interface SolarHistoryDay { dayStart:Date; status:DayRecordStatus; fetche
 /** A stored day's energy flow samples; `samples` is empty for an `empty` day. */
 export interface EnergyHistorySample { timestamp:Date; solarWh:number; loadWh:number; gridWh:number; batteryWh:number; batterySoc:number|null }
 export interface EnergyHistoryDay { dayStart:Date; status:DayRecordStatus; fetchedAt:Date|null; expectedSlots:number; samples:EnergyHistorySample[] }
+/** A stored day's identity without its samples: `revision` and `payloadChecksum` change whenever the samples do. */
+export interface DayVersion { dayStart:Date; status:DayRecordStatus; fetchedAt:Date|null; expectedSlots:number; revision:string; payloadChecksum:string|null; settledEmpty:boolean }
 const detailColumns = 'site_id,day_start,day_end,revision,format_version,metadata_version,codec,axis,checksum,payload,expected_slots,attribution_complete,attribution,'+POINTER_COLUMNS_SQL;
 const archiveOf=(a:ResolvedDetail):DayArchive=>({codec:a.codec,axis:a.axis,sha256:a.checksum,data:a.payload,expectedSlots:a.expected_slots});
 type LatestArchiveRecord=Pick<ArchiveRecord,'site_id'|'day_start'|'day_end'|'format_version'|'metadata_version'|'checksum'|'latest_metadata'|'latest_checksum'>;
@@ -689,11 +697,28 @@ export class CompactHistoryStore implements HistorySnapshotStore {
      */
     async getEmptyDays(siteId:string,from:Date,before:Date,now:Date):Promise<EmptyDayState[]> {
         const rows=(await this.pool.query<{day_start:Date;fetched_at:Date;settled:boolean}>(`SELECT a.day_start,a.fetched_at,
-            (a.fetched_at >= a.day_end AND GREATEST(a.day_end,${siteAuthRestoredSql()}) < $4::timestamptz - make_interval(days => $5)) AS settled
+            ${SETTLED_EMPTY_ANSWER_SQL} AS settled
             FROM "EnergyDayArchive" a JOIN "Site" s ON s.id=a.site_id LEFT JOIN "User" u ON u.id=${siteConnectionUserSql()}
             WHERE a.site_id=$1 AND a.day_start >= $2 AND a.day_start < $3 AND a.status='empty'
             ORDER BY a.day_start`,[siteId,from,before,now,DAY_GAP_HEAL_DAYS])).rows;
         return rows.map(r=>({dayStart:new Date(r.day_start),fetchedAt:new Date(r.fetched_at),settled:r.settled}));
+    }
+
+    /**
+     * What each stored day in [from, before) would serve, from row metadata only (no payload column, no
+     * object-store read): the same rows `readEnergyDays` returns, oldest first, plus the revision and
+     * payload checksum that change whenever the day's samples do, and whether an empty day is settled
+     * (`getEmptyDays`' rule). `/days` builds its ETag from these.
+     */
+    async getDayVersions(siteId:string,from:Date,before:Date,now:Date):Promise<DayVersion[]> {
+        const rows=(await this.pool.query<{day_start:Date;status:DayRecordStatus;fetched_at:Date|null;expected_slots:number;
+            revision:string;payload_checksum:string|null;settled_empty:boolean}>(`SELECT a.day_start,a.status,a.fetched_at,a.expected_slots,
+            a.revision,a.payload_checksum,(a.status='empty' AND ${SETTLED_EMPTY_ANSWER_SQL}) AS settled_empty
+            FROM "EnergyDayArchive" a JOIN "Site" s ON s.id=a.site_id LEFT JOIN "User" u ON u.id=${siteConnectionUserSql()}
+            WHERE a.site_id=$1 AND a.day_start >= $2 AND a.day_start < $3 AND a.status IS NOT NULL
+            ORDER BY a.day_start`,[siteId,from,before,now,DAY_GAP_HEAL_DAYS])).rows;
+        return rows.map(r=>({dayStart:new Date(r.day_start),status:r.status,fetchedAt:r.fetched_at?new Date(r.fetched_at):null,
+            expectedSlots:r.expected_slots,revision:r.revision,payloadChecksum:r.payload_checksum,settledEmpty:r.settled_empty===true}));
     }
 
     /** Format 2: verify the lossless round trip, derive segments from the current tariff, then summaries, status and projections. */
