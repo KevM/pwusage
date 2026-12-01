@@ -2,6 +2,7 @@
 @plugin "@tailwindcss/typography";
 
 :root {
+  color-scheme: light dark;
   --background: #ffffff;
   --foreground: #171717;
 
@@ -54,7 +55,16 @@
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 
 /* hover-reveal affordance styling for header live stats */
@@ -107,5 +117,67 @@ a:focus-visible > [data-button] {
   .animate-ping,
   .animate-pulse {
     animation: none !important;
+  }
+
+  .animate-spin {
+    animation-duration: 6s !important;
+  }
+}
+
+/* Native Popover API top-layer primitives */
+.toast-region {
+  position: fixed;
+  inset: auto 1rem 1rem auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+}
+
+.toast-region:popover-open {
+  display: flex;
+}
+
+.mobile-menu-trigger {
+  anchor-name: --mobile-menu-trigger;
+}
+
+.mobile-menu-popover {
+  position: fixed;
+  inset: 4.25rem 1rem auto auto;
+  margin: 0;
+}
+
+.mobile-menu-popover:popover-open {
+  display: flex;
+}
+
+@supports (position-area: block-end) {
+  .mobile-menu-popover {
+    position-anchor: --mobile-menu-trigger;
+    inset: auto;
+    margin-top: 0.5rem;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline;
+  }
+}
+
+@media (min-width: 768px) {
+  .mobile-menu-popover:popover-open {
+    display: none;
+  }
+}
+
+.bill-date-popover {
+  margin: auto;
+}
+
+@supports (position-area: block-end) {
+  .bill-date-popover {
+    inset: auto;
+    margin: 0.5rem 0 0 0;
+    position-area: block-end span-inline-end;
+    position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
   }
 }

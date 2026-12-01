@@ -51,7 +51,7 @@ export function TabsList({ className = '', children, activation = 'automatic', o
 
     return (
         // eslint-disable-next-line jsx-a11y/interactive-supports-focus -- the tabs inside take focus, not the list
-        <div className={`inline-flex rounded-full bg-gray-100 p-1.5 shadow-inner dark:bg-slate-800 ${className}`} role="tablist" onKeyDown={handleKeyDown} {...props}>
+        <div className={`inline-flex max-w-full overflow-x-auto rounded-full bg-gray-100 p-1.5 shadow-inner dark:bg-slate-800 ${className}`} role="tablist" onKeyDown={handleKeyDown} {...props}>
             {children}
         </div>
     );
@@ -75,7 +75,7 @@ export function TabsTrigger({ value, className = '', children, ...props }: TabsT
             id={`${ctx.baseId}-tab-${value}`}
             aria-selected={isActive}
             onClick={() => ctx.onValueChange(value)}
-            className={`rounded-full px-4 py-2 text-sm font-medium transition-colors ${isActive ? 'bg-white text-gray-900 shadow-sm dark:bg-slate-700 dark:text-white' : 'text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white'} ${className}`}
+            className={`shrink-0 rounded-full border border-transparent px-4 py-2 text-sm font-medium transition-colors ${isActive ? 'bg-white text-gray-900 shadow-sm dark:bg-slate-700 dark:text-white forced-colors:border-[Highlight]' : 'text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white'} ${className}`}
             {...props}
         >
             {children}

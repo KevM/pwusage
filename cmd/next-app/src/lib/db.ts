@@ -41,7 +41,7 @@ function createPool(bounded = false) {
           ca: fileContent,
         };
       } catch (err) {
-        throw new Error(`[DB] Failed to read database SSL CA file at ${process.env.DATABASE_SSL_CA_FILE}: ${err}`);
+        throw new Error(`[DB] Failed to read database SSL CA file at ${process.env.DATABASE_SSL_CA_FILE}: ${err}`, { cause: err });
       }
     }
 
@@ -62,7 +62,7 @@ function createPool(bounded = false) {
             ca: fileContent,
           };
         } catch (err) {
-          throw new Error(`[DB] Failed to read database SSL CA file at ${certPath}: ${err}`);
+          throw new Error(`[DB] Failed to read database SSL CA file at ${certPath}: ${err}`, { cause: err });
         }
       }
     }
