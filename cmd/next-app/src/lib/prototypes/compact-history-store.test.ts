@@ -21,6 +21,7 @@ import { packArchiveObject } from '../history-archive/archive-object';
 import type { Tariff } from '../db-types';
 import { ArchiveReadError } from '../history-archive/object-store';
 import { compactDayRows } from '../history-archive/compact-day-rows';
+import { convertDayChecksums } from '../history-archive/convert-day-checksums';
 
 const socket = process.env.COMPACT_HISTORY_TEST_SOCKET;
 const start = new Date('2026-01-01T06:00:00Z');
@@ -93,6 +94,9 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
         if (!footprint) throw new Error('Missing migration _day_row_footprint.sql');
         footprintSql = readFileSync(new URL(footprint, migrationDir), 'utf8');
         for (let run = 0; run < 2; run++) await pool.query(footprintSql);
+        const checksums = migrations.find(file => file.endsWith('_day_checksums_bytea.sql'));
+        if (!checksums) throw new Error('Missing migration _day_checksums_bytea.sql');
+        for (let run = 0; run < 2; run++) await pool.query(readFileSync(new URL(checksums, migrationDir), 'utf8'));
         store = new CompactHistoryStore(pool,15000,async client=>{await client.query('SELECT 1');});
     });
     beforeEach(async () => {
@@ -782,7 +786,8 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             const expected={energy:await store.getLatestEnergyData('site',mid),ts:await store.getLatestTimestamp('site',mid)};
             await archive(objects,[day(0),day(1)]);
             // Corrupt the older day's digests and drop its object: reading it would throw.
-            await pool.query(`UPDATE "EnergyDayArchive" SET latest_checksum=repeat('0',64),metadata_checksum=repeat('0',64) WHERE day_start=$1`,[day(0)]);
+            await pool.query(`UPDATE "EnergyDayArchive" SET latest_checksum=repeat('0',64),latest_checksum_bin=decode(repeat('0',64),'hex'),
+                metadata_checksum=repeat('0',64),metadata_checksum_bin=decode(repeat('0',64),'hex') WHERE day_start=$1`,[day(0)]);
             await pool.query(`UPDATE "EnergyDayArchive" SET archive_object='missing' WHERE day_start=$1`,[day(0)]);
             const calls:string[]=[];
             const real=objects.getRange.bind(objects);
@@ -888,7 +893,8 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             const objects=new MemoryObjectStore('test-bucket');
             // Store the day gzip-encoded: re-attribution re-encodes with brotli, so its bytes differ from the archived ones.
             const gz=encodeDaySamples(slots(day(0),1).map(toSample),day(0),day(1),'gzip');
-            await pool.query('UPDATE "EnergyDayArchive" SET payload=$2,codec=$3,checksum=$4,payload_checksum=$5 WHERE day_start=$1',
+            await pool.query(`UPDATE "EnergyDayArchive" SET payload=$2,codec=$3,checksum=$4,checksum_bin=decode($4,'hex'),
+                payload_checksum=$5,payload_checksum_bin=decode($5,'hex') WHERE day_start=$1`,
                 [day(0),gz.data,gz.codec,gz.sha256,createHash('sha256').update(gz.data).digest('hex')]);
             await archive(objects,[day(0)]);
             const archived=storeWith(objects);
@@ -912,6 +918,136 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             // It was the last reference to the object.
             expect(await tombstones()).toEqual([{bucket:'test-bucket',object_key:prefix}]);
         });
+        /** Every read a client can make of the three seeded days. */
+        const reads=async(s:CompactHistoryStore)=>{
+            const mid=new Date(+day(1)+3600000*5),reader=new CompactHistoryReader(s,tz);
+            return {raw:await reader.getRawEnergyData('site',day(0),day(3)),snap:await s.readSnapshot('site',day(0),day(3)),
+                agg:await s.readAggregateSnapshot('site',mid,day(3)),aggWhole:await s.readAggregateSnapshot('site',day(0),day(3)),
+                scalar:await s.readScalarSnapshot('site',day(0),day(3),{billing:true,coverage:true}),
+                partial:await s.readScalarSnapshot('site',mid,day(3),{billing:true,coverage:true}),
+                energy:await s.readEnergyDays('site',day(0),day(3),null,10),solar:await s.readSolarDays('site',day(0),day(3),null,10),
+                versions:await s.getDayVersions('site',day(0),day(3),jobOptions.now),
+                latestMid:await s.getLatestEnergyData('site',mid),latestNow:await s.getLatestEnergyData('site',jobOptions.now),
+                socMid:await s.getLatestBatterySoc('site',day(1),mid),socNow:await s.getLatestBatterySoc('site',day(0),jobOptions.now),
+                tsMid:await s.getLatestTimestamp('site',mid),tsNow:await s.getLatestTimestamp('site',jobOptions.now)};
+        };
+        describe('checksums as bytea (expand phase)',()=>{
+            /** Per day: which bytea twins are set, and whether every set twin is its hex column's bytes. */
+            const twins=async()=>(await pool.query(`SELECT day_start,checksum_bin IS NOT NULL AS checksum,payload_checksum_bin IS NOT NULL AS payload,
+                metadata_checksum_bin IS NOT NULL AS metadata,latest_checksum_bin IS NOT NULL AS latest,
+                (checksum_bin IS NOT DISTINCT FROM decode(checksum,'hex') AND payload_checksum_bin IS NOT DISTINCT FROM decode(payload_checksum,'hex')
+                    AND metadata_checksum_bin IS NOT DISTINCT FROM decode(metadata_checksum,'hex')
+                    AND latest_checksum_bin IS NOT DISTINCT FROM decode(latest_checksum,'hex')) AS same
+                FROM "EnergyDayArchive" ORDER BY day_start`)).rows;
+            const allTwins={checksum:true,payload:true,metadata:true,latest:true,same:true};
+            const noTwins={checksum:false,payload:false,metadata:false,latest:false,same:false};
+            /** Rows as the code before this change wrote them: hex only. */
+            const hexOnly=()=>pool.query(`UPDATE "EnergyDayArchive" SET checksum_bin=NULL,payload_checksum_bin=NULL,metadata_checksum_bin=NULL,latest_checksum_bin=NULL`);
+            const stored=async()=>(await pool.query(`SELECT checksum,payload_checksum,metadata_checksum,latest_checksum FROM "EnergyDayArchive" ORDER BY day_start`)).rows;
+            it('writes every checksum in both forms, and drops the latest twin with its projection when a day is archived',async()=>{
+                await seed();
+                expect(await twins()).toEqual([0,1,2].map(n=>({day_start:day(n),...allTwins})));
+                const objects=new MemoryObjectStore('test-bucket'),archived=storeWith(objects);
+                const rows=await archived.readMonthForArchive('site',day(0),day(2));
+                const {body,entries}=packArchiveObject(rows.map(r=>({dayStart:r.dayStart,payload:r.payload,payloadChecksum:r.payloadChecksum})));
+                await objects.put(prefix,body);
+                await archived.attachArchivePointers('site',entries.map((e,i)=>({dayStart:e.dayStart,revision:rows[i].revision,
+                    pointer:{bucket:objects.bucket,object:prefix,offset:e.offset,length:e.length}})));
+                expect(await twins()).toEqual([{day_start:day(0),...allTwins,latest:false},{day_start:day(1),...allTwins,latest:false},{day_start:day(2),...allTwins}]);
+            });
+            it('rewrites both forms when a refetch or a re-attribution replaces a day',async()=>{
+                await seed();
+                await hexOnly();
+                expect(await store.writeDay('site',day(0),slots(day(0),50),new Date(+t0+60000),jobOptions.now)).toMatchObject({status:'written'});
+                expect((await twins())[0]).toEqual({day_start:day(0),...allTwins});
+                expect(await reattribute(store,[await splitTariff()])).toEqual({status:'committed',rewrittenDays:3});
+                expect(await twins()).toEqual([0,1,2].map(n=>({day_start:day(n),...allTwins})));
+            });
+            it('serves every read the same from hex-only rows (an old deploy), converted rows and compacted archived rows',async()=>{
+                await seed();
+                const objects=new MemoryObjectStore('test-bucket');
+                await archive(objects,[day(0),day(1)]);
+                const archivedStore=storeWith(objects);
+                const before=await reads(archivedStore);
+                const hex=await stored();
+                await hexOnly();
+                expect(await twins()).toEqual([0,1,2].map(n=>({day_start:day(n),...noTwins})));
+                expect(await reads(archivedStore)).toEqual(before);
+                expect(await convertDayChecksums(pool,{limit:1000})).toBe(3);
+                expect(await twins()).toEqual([0,1,2].map(n=>({day_start:day(n),...allTwins})));
+                expect(await reads(archivedStore)).toEqual(before);
+                // The hex columns are untouched: the old code, if it ever runs again, reads what it wrote.
+                expect(await stored()).toEqual(hex);
+                await compactDayRows(pool,{limit:1000});
+                expect(await twins()).toEqual([{day_start:day(0),...allTwins,latest:false},{day_start:day(1),...allTwins,latest:false},{day_start:day(2),...allTwins}]);
+                expect(await reads(archivedStore)).toEqual(before);
+            });
+            it('converts in bounded batches, idempotently, and skips a row another writer holds',async()=>{
+                await seed();
+                await hexOnly();
+                expect(await convertDayChecksums(pool,{limit:2})).toBe(2);
+                expect(await convertDayChecksums(pool,{limit:2})).toBe(1);
+                expect(await convertDayChecksums(pool,{limit:2})).toBe(0);
+                await hexOnly();
+                const holder=await pool.connect();
+                try {
+                    await holder.query('BEGIN');
+                    await holder.query('SELECT 1 FROM "EnergyDayArchive" WHERE day_start=$1 FOR UPDATE',[day(1)]);
+                    expect(await convertDayChecksums(pool,{limit:1000})).toBe(2);
+                    expect((await twins()).map(r=>r.checksum)).toEqual([true,false,true]);
+                } finally { await holder.query('ROLLBACK');holder.release(); }
+                expect(await convertDayChecksums(pool,{limit:1000})).toBe(1);
+                await expect(convertDayChecksums(pool,{limit:0})).rejects.toThrow('Invalid checksum conversion limit');
+            });
+            it('keeps the revision of an identical refetch of a hex-only row, archived or not',async()=>{
+                await seed();
+                const objects=new MemoryObjectStore('test-bucket');
+                await archive(objects,[day(0)]);
+                await hexOnly();
+                const before=await pointerOf();
+                const archivedStore=storeWith(objects);
+                for(const n of [0,1])expect(await archivedStore.writeDay('site',day(n),slots(day(n),n+1),new Date(+t0+60000),jobOptions.now))
+                    .toMatchObject({status:'unchanged',revision:before[n].revision});
+                expect(await pointerOf()).toEqual(before);
+            });
+            it('verifies the digests in PostgreSQL on hex-only and converted rows alike, and catches a corrupted checksum in either form',async()=>{
+                await seed();
+                const verifies=()=>pool.query<{day:boolean;range:boolean;latest:boolean}>(`SELECT public.verify_compact_day_metadata('site',day_start,true) AS day,
+                    public.verify_compact_day_range('site',day_start,day_end) AS range,public.verify_compact_latest_metadata('site',day_start) AS latest
+                    FROM "EnergyDayArchive" WHERE day_start=$1`,[day(2)]);
+                expect((await verifies()).rows).toEqual([{day:true,range:true,latest:true}]);
+                await hexOnly();
+                expect((await verifies()).rows).toEqual([{day:true,range:true,latest:true}]);
+                await convertDayChecksums(pool,{limit:1000});
+                expect((await verifies()).rows).toEqual([{day:true,range:true,latest:true}]);
+                for(const column of ['metadata_checksum','latest_checksum','checksum']) {
+                    await pool.query(`UPDATE "EnergyDayArchive" SET ${column}=repeat('0',64),${column}_bin=decode(repeat('0',64),'hex') WHERE day_start=$1`,[day(2)]);
+                    await expect(verifies(),column).rejects.toThrow(/(Day|Latest) metadata mismatch/);
+                    await pool.query('TRUNCATE "EnergyDayArchive" CASCADE');
+                    await seed();
+                }
+            });
+            it('refuses a bytea checksum that differs from its hex column, has the wrong length, or has no hex column',async()=>{
+                await seed();
+                for(const [column,value] of [['checksum_bin',"decode(repeat('0',64),'hex')"],['payload_checksum_bin',"decode(repeat('0',62),'hex')"],
+                    ['metadata_checksum_bin',"'\\x00'::bytea"],['latest_checksum_bin',"decode(repeat('1',64),'hex')"]]) {
+                    await expect(pool.query(`UPDATE "EnergyDayArchive" SET ${column}=${value} WHERE day_start=$1`,[day(2)]),column).rejects.toThrow(`EnergyDayArchive_${column}_check`);
+                }
+                // A hex edit that leaves its twin behind is refused too, so the twin is never silently stale.
+                await expect(pool.query(`UPDATE "EnergyDayArchive" SET payload_checksum=repeat('0',64) WHERE day_start=$1`,[day(2)])).rejects.toThrow('EnergyDayArchive_payload_checksum_bin_check');
+                await expect(pool.query(`UPDATE "EnergyDayArchive" SET latest_metadata=NULL,latest_checksum=NULL WHERE day_start=$1`,[day(2)])).rejects.toThrow('EnergyDayArchive_latest_checksum_bin_check');
+            });
+            it('serves the stored hex as the /days ETag input, whichever form holds it',async()=>{
+                await seed();
+                const hex=(await stored()).map(r=>r.payload_checksum);
+                const versions=async()=>(await store.getDayVersions('site',day(0),day(3),jobOptions.now)).map(v=>v.payloadChecksum);
+                expect(await versions()).toEqual(hex);
+                await hexOnly();
+                expect(await versions()).toEqual(hex);
+                await convertDayChecksums(pool,{limit:1000});
+                expect(await versions()).toEqual(hex);
+            });
+        });
         describe('compact day rows',()=>{
             const rowShape=async()=>(await pool.query(`SELECT day_start,attribution IS NOT NULL AS inline_timeline,attribution_id IS NOT NULL AS shared_timeline,
                 latest_metadata IS NOT NULL AS latest,latest_checksum IS NOT NULL AS latest_checksum FROM "EnergyDayArchive" ORDER BY day_start`)).rows;
@@ -919,19 +1055,6 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             /** Rows as the code before this change wrote them: the timeline inline. */
             const inlineTimelines=()=>pool.query(`UPDATE "EnergyDayArchive" SET attribution=public.day_attribution_of(attribution,attribution_id),attribution_id=NULL
                 WHERE status IS DISTINCT FROM 'empty'`);
-            /** Every read a client can make of the three seeded days. */
-            const reads=async(s:CompactHistoryStore)=>{
-                const mid=new Date(+day(1)+3600000*5),reader=new CompactHistoryReader(s,tz);
-                return {raw:await reader.getRawEnergyData('site',day(0),day(3)),snap:await s.readSnapshot('site',day(0),day(3)),
-                    agg:await s.readAggregateSnapshot('site',mid,day(3)),aggWhole:await s.readAggregateSnapshot('site',day(0),day(3)),
-                    scalar:await s.readScalarSnapshot('site',day(0),day(3),{billing:true,coverage:true}),
-                    partial:await s.readScalarSnapshot('site',mid,day(3),{billing:true,coverage:true}),
-                    energy:await s.readEnergyDays('site',day(0),day(3),null,10),solar:await s.readSolarDays('site',day(0),day(3),null,10),
-                    versions:await s.getDayVersions('site',day(0),day(3),jobOptions.now),
-                    latestMid:await s.getLatestEnergyData('site',mid),latestNow:await s.getLatestEnergyData('site',jobOptions.now),
-                    socMid:await s.getLatestBatterySoc('site',day(1),mid),socNow:await s.getLatestBatterySoc('site',day(0),jobOptions.now),
-                    tsMid:await s.getLatestTimestamp('site',mid),tsNow:await s.getLatestTimestamp('site',jobOptions.now)};
-            };
             it('moves timelines to shared rows and drops the latest projection of archived days, with every read unchanged',async()=>{
                 await seed();
                 await inlineTimelines();

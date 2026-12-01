@@ -665,5 +665,23 @@ archived row keeps no latest-sample projection (spec
 - **The schema change only expands; the cron compacts.** The old code keeps running between the migration
   and the deploy, so the migration rewrites no row. `compactDayRows` in the archive pass moves existing rows
   over in bounded, resumable batches. Don't fold the backfill into a migration.
-- **Checksums stay hex text for now.** Converting them to `bytea` in place would break the old code's reads
-  and writes during that same window. Do it as its own expand-then-contract change.
+- **Checksums move to `bytea` by expand-then-contract, never in place** (spec "Checksums as bytea",
+  migration `20261201125931_day_checksums_bytea.sql`). Converting a column's type in place would break the
+  old code's reads and writes during the minutes between migration and deploy, and rewrites the table.
+  Each of the four checksums (`checksum`, `payload_checksum`, `metadata_checksum`, `latest_checksum`) now has
+  a nullable `*_bin` twin:
+  - **Code works in hex; SQL touches a twin in two helpers.** `checksumHexSql` reads the twin as hex when set,
+    else the hex column; `hexToBinSql` writes it. So the `/days` ETag, the year-file digest and the
+    latest-projection digest (which hashes the payload checksum's hex text) are byte-identical in every
+    state, and no year file rebuilds or client cache busts. Pin new readers to the helper, not to a column.
+  - **A twin is NULL or exactly its hex column's bytes,** enforced by `EnergyDayArchive_*_bin_check`. A
+    writer that edits only one form fails loudly instead of leaving a stale twin that readers prefer. Every
+    writer (`replaceDay`, `attachArchivePointers`, `compactDayRows`, `convertDayChecksums`) sets both.
+  - **The cron converts, the migration doesn't.** `convertDayChecksums` fills twins in bounded, resumable
+    batches, same shape as `compactDayRows`. Rows the old code writes during the deploy window are hex-only
+    and picked up the same way.
+  - **Contract is a separate, later change** (TODO.md): drop the hex columns only after the read-only
+    verification query shows no unconverted row. Dropping a column also drops the CHECK constraints that
+    mention it, including `empty_record_check`, `latest_metadata_pair` and the `~ '^[0-9a-f]{64}$'` shape
+    checks, so the contract migration must recreate them against the `bytea` columns. Land it before the
+    history backfill runs in Prod: a dropped column's bytes stay in already-written tuples until a rewrite.

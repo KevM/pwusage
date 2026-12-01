@@ -48,7 +48,19 @@ describe.skipIf(!socket)('history archive R2 schema on private local PostgreSQL'
         }
         await apply('_history_archive_r2.sql');
         await apply('_day_row_footprint.sql');
+        // A row the code before the bytea checksums wrote, and the table's file, before the expand migration runs.
+        legacyDay = await insertDay(pool, { payload: Buffer.from('x') });
+        fileBefore = (await pool.query(`SELECT relfilenode::text AS f FROM pg_class WHERE oid='"EnergyDayArchive"'::regclass`)).rows[0].f;
+        await apply('_day_checksums_bytea.sql');
+        // Read now: the first beforeEach truncates the table.
+        fileAfter = (await pool.query(`SELECT relfilenode::text AS f FROM pg_class WHERE oid='"EnergyDayArchive"'::regclass`)).rows[0].f;
+        legacyRow = (await pool.query(`SELECT checksum_bin, payload_checksum_bin, metadata_checksum_bin, latest_checksum_bin, checksum
+            FROM "EnergyDayArchive" WHERE day_start=$1`, [legacyDay])).rows[0];
     });
+    let legacyDay: Date;
+    let fileBefore: string;
+    let fileAfter: string;
+    let legacyRow: Record<string, unknown>;
     afterAll(async () => {
         await pool?.end();
         if (admin) { try { await admin.query(`DROP DATABASE IF EXISTS ${database}`); } finally { await admin.end(); } }
@@ -60,6 +72,23 @@ describe.skipIf(!socket)('history archive R2 schema on private local PostgreSQL'
     it('day row footprint migration applies twice, after the archive migration is reapplied', async () => {
         await apply('_day_row_footprint.sql');
         await apply('_day_row_footprint.sql');
+    });
+    it('day checksums bytea migration applies twice', async () => {
+        await apply('_day_checksums_bytea.sql');
+        await apply('_day_checksums_bytea.sql');
+    });
+    it('adds the bytea checksum columns without rewriting the table or touching a row', async () => {
+        const columns = (await pool.query(`SELECT column_name, data_type, is_nullable FROM information_schema.columns
+            WHERE table_name='EnergyDayArchive' AND column_name LIKE '%checksum_bin' ORDER BY column_name`)).rows;
+        expect(columns).toEqual(['checksum_bin', 'latest_checksum_bin', 'metadata_checksum_bin', 'payload_checksum_bin']
+            .map(column_name => ({ column_name, data_type: 'bytea', is_nullable: 'YES' })));
+        expect(fileAfter).toBe(fileBefore);
+        expect(legacyRow).toEqual({ checksum_bin: null, payload_checksum_bin: null, metadata_checksum_bin: null, latest_checksum_bin: null, checksum: 'a'.repeat(64) });
+    });
+    it('keeps the hex checksum columns as text, which the code running during the deploy reads and writes', async () => {
+        const hexColumns = (await pool.query(`SELECT column_name, data_type FROM information_schema.columns
+            WHERE table_name='EnergyDayArchive' AND column_name IN ('checksum','payload_checksum','metadata_checksum','latest_checksum') ORDER BY column_name`)).rows;
+        expect(hexColumns).toEqual(['checksum', 'latest_checksum', 'metadata_checksum', 'payload_checksum'].map(column_name => ({ column_name, data_type: 'text' })));
     });
     it('holds a day timeline inline or shared, never both and never neither', async () => {
         const day = await insertDay(pool, { payload: Buffer.from('x') });

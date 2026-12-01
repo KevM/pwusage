@@ -9,7 +9,10 @@ import { archiveMonth, type ArchiveCandidate } from './archive-month';
 import { gunzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { dayRecordJson } from '../day-records';
-import { buildYearFile, findYearFileCandidates, readCurrentYearFiles, type YearFileCandidate } from './day-year-files';
+import { buildYearFile, findYearFileCandidates, readCurrentYearFiles, YEAR_FILE_SCHEMA, type YearFileCandidate } from './day-year-files';
+import { convertDayChecksums } from './convert-day-checksums';
+import { DAY_GAP_HEAL_DAYS } from '../prototypes/day-attribution';
+import { siteAuthRestoredSql, siteConnectionUserSql } from '../site-outage-sql';
 
 const socket = process.env.COMPACT_HISTORY_TEST_SOCKET;
 const migrationDir = new URL('../../../db-migrations/', import.meta.url);
@@ -87,7 +90,7 @@ describe.skipIf(!socket)('settled year day files on private local PostgreSQL', {
         await pool.query(`CREATE TABLE "User" (id text PRIMARY KEY, auth_restored_at timestamptz); INSERT INTO "User" VALUES ('owner', NULL)`);
         const files = readdirSync(migrationDir);
         for (const suffix of ['_historic_effective_tariffs.sql', '_tariff_reference_periods.sql', '_urdb_estimated_rate_plans.sql',
-            '_compact_day_range_verification.sql', '_history_archive_r2.sql', '_day_year_files.sql', '_day_row_footprint.sql']) {
+            '_compact_day_range_verification.sql', '_history_archive_r2.sql', '_day_year_files.sql', '_day_row_footprint.sql', '_day_checksums_bytea.sql']) {
             const f = files.find(n => n.endsWith(suffix));
             if (!f) throw new Error(`Missing migration ${suffix}`);
             await apply(f);
@@ -298,6 +301,76 @@ describe.skipIf(!socket)('settled year day files on private local PostgreSQL', {
         await expect(buildYearFile({ pool, store, objects: o, prefix: '', now: settledNow,
             beforeRecord: async () => { throw new Error('connection lost'); } }, again)).rejects.toThrow('connection lost');
         expect(o.bytes(built.key)).toBeDefined();
+    });
+
+    describe('payload checksums stored as bytea', () => {
+        /**
+         * The year digest exactly as it was computed from the hex `payload_checksum` column, before the bytea
+         * twin existed. A year file is valid only while its row digest matches, so the digest must not move
+         * when a checksum changes form, or every settled year file rebuilds.
+         */
+        const hexColumnDigest = async (now: Date): Promise<string> => (await pool.query<{ digest: string }>(
+            `SELECT md5($3::text || ':' || string_agg(
+                  (extract(epoch FROM a.day_start) * 1000)::bigint::text || '|' || a.status || '|'
+                  || coalesce(a.payload_checksum, '') || '|'
+                  || coalesce(((extract(epoch FROM a.fetched_at) * 1000)::bigint)::text, '') || '|'
+                  || CASE WHEN a.status = 'empty' THEN
+                       (a.fetched_at >= a.day_end
+                        AND GREATEST(a.day_end, ${siteAuthRestoredSql()}) < $1::timestamptz - make_interval(days => ${DAY_GAP_HEAL_DAYS}))::text
+                     ELSE '' END,
+                  ',' ORDER BY a.day_start)) AS digest
+             FROM "EnergyDayArchive" a
+             JOIN "Site" s ON s.id = a.site_id
+             LEFT JOIN "User" u ON u.id = ${siteConnectionUserSql()}
+             WHERE a.status IS NOT NULL AND a.site_id = $2
+               AND date_trunc('year', a.day_start AT TIME ZONE s.timezone) = timestamp '2025-01-01'`,
+            [now, 'site', YEAR_FILE_SCHEMA])).rows[0].digest;
+        const twinsOf = async () => (await pool.query<{ set: boolean }>(
+            'SELECT payload_checksum_bin IS NOT NULL AS set FROM "EnergyDayArchive" ORDER BY day_start')).rows.map(r => r.set);
+
+        it('keeps the year digest, the candidate list and the file listing unchanged across hex-only, converted and mixed rows', async () => {
+            const o = new MemoryObjectStore('test-bucket');
+            const store = new CompactHistoryStore(pool, 15000, undefined, o);
+            await archiveYear(store, o);
+            expect((await twinsOf()).every(Boolean)).toBe(true);
+            const [candidate] = await find(settledNow.toISOString());
+            expect(candidate.digest).toBe(await hexColumnDigest(settledNow));
+            const built = await buildYearFile({ pool, store, objects: o, prefix: '', now: settledNow }, candidate);
+            if (built.status !== 'written') throw new Error('not written');
+
+            // Rows written by the code before the bytea twins: hex only. The file stays current, nothing rebuilds.
+            await pool.query('UPDATE "EnergyDayArchive" SET checksum_bin = NULL, payload_checksum_bin = NULL, metadata_checksum_bin = NULL, latest_checksum_bin = NULL');
+            expect((await twinsOf()).some(Boolean)).toBe(false);
+            expect(await find(settledNow.toISOString())).toEqual([]);
+            expect((await readCurrentYearFiles(pool, 'site', 'test-bucket', settledNow))[0].digest).toBe(candidate.digest);
+
+            // Half converted, then fully converted: still the same digest.
+            expect(await convertDayChecksums(pool, { limit: 10 })).toBe(10);
+            const mixed = await twinsOf();
+            expect(mixed.some(Boolean) && !mixed.every(Boolean)).toBe(true);
+            expect(await find(settledNow.toISOString())).toEqual([]);
+            expect(await convertDayChecksums(pool, { limit: 1000 })).toBe(26);
+            expect((await twinsOf()).every(Boolean)).toBe(true);
+            expect(await find(settledNow.toISOString())).toEqual([]);
+            const files = await readCurrentYearFiles(pool, 'site', 'test-bucket', settledNow);
+            expect(files.map(f => ({ key: f.objectKey, digest: f.digest }))).toEqual([{ key: built.key, digest: candidate.digest }]);
+            expect(await hexColumnDigest(settledNow)).toBe(candidate.digest);
+        });
+
+        it('still moves the year digest when a day really changes, to what the hex column would give', async () => {
+            const o = new MemoryObjectStore('test-bucket');
+            const store = new CompactHistoryStore(pool, 15000, undefined, o);
+            await archiveYear(store, o);
+            const [candidate] = await find(settledNow.toISOString());
+            await buildYearFile({ pool, store, objects: o, prefix: '', now: settledNow }, candidate);
+            const march = months(2025)[2];
+            const d = addDaysInSiteTimezone(march.monthStart, 14, tz);
+            await store.writeDay('site', d, samplesFor(d, 99), new Date('2026-04-10T12:00:00Z'), writeNow);
+            await archiveMonth({ store, objects: o, prefix: '' }, march);
+            const [changed] = await find(settledNow.toISOString());
+            expect(changed.digest).not.toBe(candidate.digest);
+            expect(changed.digest).toBe(await hexColumnDigest(settledNow));
+        });
     });
 });
 

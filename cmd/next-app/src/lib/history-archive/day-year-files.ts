@@ -7,6 +7,7 @@ import type { DayYearFileBody } from '../day-year-files-contract';
 import { DAY_GAP_HEAL_DAYS } from '../prototypes/day-attribution';
 import type { CompactHistoryStore } from '../prototypes/compact-history-store';
 import { siteAuthRestoredSql, siteConnectionUserSql } from '../site-outage-sql';
+import { checksumHexSql } from './checksum-columns';
 import { ObjectExistsError, type ArchiveObjectStore } from './object-store';
 
 /*
@@ -81,7 +82,7 @@ function siteYearsSql(): string {
                                AND (a.payload IS NOT NULL OR a.archive_object IS NULL))::int AS inline,
               md5($3::text || ':' || string_agg(
                   (extract(epoch FROM a.day_start) * 1000)::bigint::text || '|' || a.status || '|'
-                  || coalesce(a.payload_checksum, '') || '|'
+                  || coalesce(${checksumHexSql('payload_checksum', 'a.')}, '') || '|'
                   || coalesce(((extract(epoch FROM a.fetched_at) * 1000)::bigint)::text, '') || '|'
                   || CASE WHEN a.status = 'empty' THEN
                        (a.fetched_at >= a.day_end

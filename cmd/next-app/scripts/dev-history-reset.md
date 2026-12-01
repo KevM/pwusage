@@ -40,7 +40,7 @@ scripts/dev-history-restore.sh --database-url "$DEV_DATABASE_URL" \
   --site 2252268092126997 --snapshot ~/pwusage-snapshots/harrison-…
 ```
 
-The restore refuses a snapshot for another site, project or database, or one taken when the day tables had different columns. It also refuses any file that is missing or no longer matches the manifest's counts and digests. It then compares the site's current records with the snapshot by day.
+The restore refuses a snapshot for another site, project or database, or one taken when the day tables had different columns (so a snapshot taken before the `*_checksum_bin` twins, or before the contract migration that drops the hex checksums, has to be taken again on that database; the twins themselves round-trip through the CSV as `\x…` hex). It also refuses any file that is missing or no longer matches the manifest's counts and digests. It then compares the site's current records with the snapshot by day.
 
 If the test imported history since the reset, the restore refuses unless you choose what happens to it:
 

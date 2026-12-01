@@ -4,6 +4,7 @@ import { DAY_GAP_HEAL_DAYS } from '../prototypes/day-attribution';
 import type { CompactHistoryStore } from '../prototypes/compact-history-store';
 import { packArchiveObject, yearKey } from './archive-object';
 import { putVerifyAttach } from './archive-month';
+import { checksumHexSql } from './checksum-columns';
 import type { ArchiveObjectStore } from './object-store';
 
 export interface RollupCandidate {
@@ -37,7 +38,7 @@ export async function findRollupCandidates(
               count(DISTINCT a.archive_object) FILTER (WHERE a.payload IS NULL AND a.archive_object ~ $5) AS year_objects,
               count(*) FILTER (WHERE a.payload IS NOT NULL OR a.archive_object IS NULL) AS inline
        FROM "EnergyDayArchive" a JOIN "Site" s ON s.id = a.site_id
-       WHERE a.status IS DISTINCT FROM 'empty' AND a.payload_checksum IS NOT NULL
+       WHERE a.status IS DISTINCT FROM 'empty' AND ${checksumHexSql('payload_checksum', 'a.')} IS NOT NULL
          AND ($2::text[] IS NULL OR a.site_id = ANY($2::text[]))
        GROUP BY a.site_id, s.timezone, local_year
      )
