@@ -28,12 +28,22 @@ export const SITE_MAX_SLICES = 24;
 export const SITE_LIMIT = 6;
 /** A site only starts with this much of the run budget left. */
 export const SITE_MIN_REMAINING_MS = 5_000;
-/** Empty days directly below the oldest day with samples that end the walk (pre-provisioning or a wrong install date). */
+/**
+ * Days directly below the oldest day with samples, every one answered empty by Tesla (an `empty` record,
+ * not a skipped failure), that end the walk: a pre-provisioning gap or a wrong install date.
+ */
 export const EMPTY_RUN_STOP_DAYS = 60;
 /** Settled days still inline (payload not in R2) above which the run waits for the archive pass. */
 export const BACKLOG_MAX_DAYS = 1_500;
-/** Consecutive runs a slice may fail before the walk skips it (archive heal keeps retrying those days). */
+/** Consecutive runs a slice may fail before the walk moves past it, leaving its days unverified. */
 export const MAX_SLICE_FAILURES = 3;
+/**
+ * Times a walk that ends with unverified days goes back to its start to retry them (covered slices cost no
+ * Tesla call). After that the site finishes as `finished-unverified` and records no boundary unless the days
+ * below its oldest data were all verified.
+ */
+export const MAX_REVISITS = 2;
+export const REVISIT_DELAY_MS = 6 * 3600_000;
 export const NO_TOKEN_RETRY_MS = 24 * 3600_000;
 const FAILURE_BACKOFF_MS = 30 * 60_000;
 
@@ -45,15 +55,21 @@ export interface BackfillSite {
   connectionUserId: string;
   /** Site-local date the walk has covered down to; null before the first run. */
   checkedFrom: string | null;
+  /** Site-local date the walk started from (its first cursor); a revisit goes back here. */
+  startedFrom: string | null;
   failures: number;
+  revisits: number;
 }
 
 export type BackfillOutcome =
-  | 'advanced' | 'finished' | 'partial' | 'busy' | 'no-tokens' | 'rate-limited' | 'failed' | 'skipped-stuck';
+  | 'advanced' | 'finished' | 'finished-unverified' | 'revisit' | 'partial' | 'busy' | 'no-tokens' | 'rate-limited'
+  | 'failed' | 'skipped-stuck';
 
 export interface BackfillProgress {
   checkedFrom: string;
+  startedFrom: string;
   failures: number;
+  revisits: number;
   nextAttemptAt: Date | null;
   outcome: BackfillOutcome;
   finished: boolean;
@@ -69,6 +85,8 @@ export interface BackfillStore {
   findSites(now: Date, opts: { limit: number; siteIds: string[] | null }): Promise<BackfillSite[]>;
   /** The site's oldest day record holding samples. */
   oldestDataDay(siteId: string): Promise<Date | null>;
+  /** Day records in [start, end): all of them, and those Tesla answered as empty. */
+  dayCounts(siteId: string, start: Date, end: Date): Promise<{ records: number; empty: number }>;
   saveProgress(siteId: string, progress: BackfillProgress): Promise<void>;
   /** Move `Site.history_backfill_from` later (never earlier). */
   recordHistoryStart(siteId: string, from: Date): Promise<void>;
@@ -142,7 +160,7 @@ export async function runBackfillPass(
     summary.sites.push(result);
     summary.sitesTouched++;
     summary.daysFilled += result.daysFilled;
-    if (result.outcome === 'finished') summary.sitesFinished++;
+    if (result.outcome === 'finished' || result.outcome === 'finished-unverified') summary.sitesFinished++;
     if (result.outcome === 'rate-limited') pausedUsers.add(site.connectionUserId);
   }
   return summary;
@@ -155,7 +173,9 @@ async function backfillSite(deps: BackfillPassDeps, site: BackfillSite, maxMs: n
   const tz = site.timezone;
   const historyStart = siteHistoryStart(site.installed, site.backfillFrom, tz).toString();
   let checkedFrom = site.checkedFrom ?? addDays(formatSiteDate(new Date(startedAt), tz), -START_OFFSET_DAYS);
+  const startedFrom = site.startedFrom ?? checkedFrom;
   let failures = site.failures;
+  let revisits = site.revisits;
   let nextAttemptAt: Date | null = null;
   let daysFilled = 0;
   let outcome: BackfillOutcome = 'advanced';
@@ -170,23 +190,53 @@ async function backfillSite(deps: BackfillPassDeps, site: BackfillSite, maxMs: n
     return oldestData;
   };
 
-  /** The walk is over: the oldest day with samples is where history starts when it is later than install. */
-  const finish = async () => {
+  /** Day records in [from, to) of the site's local days: whether every day has one, and whether all are empty. */
+  const verified = async (from: string, to: string) => {
+    const days = daysBetween(from, to);
+    if (days <= 0) return { complete: true, allEmpty: true };
+    const counts = await store.dayCounts(site.siteId, parseSiteLocalDateToMidnight(from, tz), parseSiteLocalDateToMidnight(to, tz));
+    return { complete: counts.records >= days, allEmpty: counts.empty >= days };
+  };
+
+  /**
+   * Where the walk ends: at the history start, or once the EMPTY_RUN_STOP_DAYS directly below the oldest day
+   * with samples all hold records Tesla answered empty. Days a skipped slice left without a record never count.
+   */
+  const reachedEnd = async (): Promise<'history-start' | 'empty-run' | null> => {
+    if (daysBetween(checkedFrom, historyStart) >= 0) return 'history-start';
     const first = await oldest();
-    if (first && daysBetween(formatSiteDate(site.installed, tz), first) > 0) {
+    if (first === null || daysBetween(checkedFrom, first) < EMPTY_RUN_STOP_DAYS) return null;
+    return (await verified(addDays(first, -EMPTY_RUN_STOP_DAYS), first)).allEmpty ? 'empty-run' : null;
+  };
+
+  /**
+   * The walk reached its end. Days a skipped slice left unverified send it back to its start (bounded by
+   * MAX_REVISITS) instead of finishing. The oldest day with samples becomes the history start only when every
+   * day below it was verified: all of them down to the history start, or the confirmed empty run.
+   */
+  const finish = async (end: 'history-start' | 'empty-run') => {
+    const whole = await verified(checkedFrom, startedFrom);
+    if (!whole.complete && revisits < MAX_REVISITS) {
+      revisits++;
+      checkedFrom = startedFrom;
+      nextAttemptAt = new Date(startedAt + REVISIT_DELAY_MS);
+      outcome = 'revisit';
+      return;
+    }
+    const first = await oldest();
+    const installDay = formatSiteDate(site.installed, tz);
+    if (first && daysBetween(installDay, first) > 0
+      && (end === 'empty-run' || (await verified(historyStart, first)).complete)) {
       await store.recordHistoryStart(site.siteId, parseSiteLocalDateToMidnight(first, tz));
     }
     finished = true;
-  };
-  const reachedEnd = async () => {
-    if (daysBetween(checkedFrom, historyStart) >= 0) return true;
-    const first = await oldest();
-    return first !== null && daysBetween(checkedFrom, first) >= EMPTY_RUN_STOP_DAYS;
+    outcome = whole.complete ? 'finished' : 'finished-unverified';
   };
 
   try {
     for (let slice = 0; slice < SITE_MAX_SLICES; slice++) {
-      if (await reachedEnd()) { await finish(); outcome = 'finished'; break; }
+      const walkEnd = await reachedEnd();
+      if (walkEnd) { await finish(walkEnd); break; }
       if (now().getTime() - startedAt >= maxMs) break;
       const from = maxDay(historyStart, addDays(checkedFrom, -SLICE_DAYS));
       const start = parseSiteLocalDateToMidnight(from, tz);
@@ -211,7 +261,8 @@ async function backfillSite(deps: BackfillPassDeps, site: BackfillSite, maxMs: n
             nextAttemptAt = new Date(startedAt + NO_TOKEN_RETRY_MS);
             break;
           }
-          // Every window in the slice failed. After a few runs the walk moves past it; the archive pass heals it later.
+          // Every window in the slice failed. After a few runs the walk moves past it; its days stay unverified
+          // (no record), so they cannot count as empty and a revisit retries them.
           failures++;
           if (failures >= MAX_SLICE_FAILURES) { failures = 0; checkedFrom = from; outcome = 'skipped-stuck'; break; }
           outcome = 'failed';
@@ -235,7 +286,7 @@ async function backfillSite(deps: BackfillPassDeps, site: BackfillSite, maxMs: n
     throw error;
   } finally {
     await store.saveProgress(site.siteId, {
-      checkedFrom, failures, nextAttemptAt, outcome, finished, now: new Date(startedAt),
+      checkedFrom, startedFrom, failures, revisits, nextAttemptAt, outcome, finished, now: new Date(startedAt),
     });
   }
   return { siteId: site.siteId, outcome, daysFilled, checkedFrom };
@@ -260,10 +311,10 @@ export function createBackfillStore(pool: Pick<Pool, 'query'>): BackfillStore {
     async findSites(now, { limit, siteIds }) {
       const { rows } = await pool.query<{
         id: string; timezone: string; installed: Date; history_backfill_from: Date | null; connection_user_id: string;
-        checked_from: string | null; failures: number | null;
+        checked_from: string | null; started_from: string | null; failures: number | null; revisits: number | null;
       }>(
         `SELECT s.id, s.timezone, s.installed, s.history_backfill_from, u.id AS connection_user_id,
-                b.checked_from::text AS checked_from, b.failures
+                b.checked_from::text AS checked_from, b.started_from::text AS started_from, b.failures, b.revisits
          FROM "Site" s
          JOIN "User" u ON u.id = ${siteConnectionUserSql()}
          LEFT JOIN "SiteHistoryBackfill" b ON b.site_id = s.id
@@ -282,7 +333,8 @@ export function createBackfillStore(pool: Pick<Pool, 'query'>): BackfillStore {
       return rows.map(r => ({
         siteId: r.id, timezone: r.timezone, installed: new Date(r.installed),
         backfillFrom: r.history_backfill_from ? new Date(r.history_backfill_from) : null,
-        connectionUserId: r.connection_user_id, checkedFrom: r.checked_from, failures: r.failures ?? 0,
+        connectionUserId: r.connection_user_id, checkedFrom: r.checked_from, startedFrom: r.started_from,
+        failures: r.failures ?? 0, revisits: r.revisits ?? 0,
       }));
     },
     async oldestDataDay(siteId) {
@@ -292,14 +344,23 @@ export function createBackfillStore(pool: Pick<Pool, 'query'>): BackfillStore {
       );
       return rows[0]?.day ? new Date(rows[0].day) : null;
     },
+    async dayCounts(siteId, start, end) {
+      const { rows } = await pool.query<{ records: number; empty: number }>(
+        `SELECT count(*)::int AS records, count(*) FILTER (WHERE status = 'empty')::int AS empty
+         FROM "EnergyDayArchive" WHERE site_id = $1 AND day_start >= $2 AND day_start < $3`,
+        [siteId, start, end],
+      );
+      return { records: rows[0]?.records ?? 0, empty: rows[0]?.empty ?? 0 };
+    },
     async saveProgress(siteId, p) {
       await pool.query(
-        `INSERT INTO "SiteHistoryBackfill" (site_id, checked_from, finished_at, next_attempt_at, failures, last_run_at, last_outcome)
-         VALUES ($1, $2::date, CASE WHEN $3 THEN $6::timestamptz END, $4, $5, $6, $7)
-         ON CONFLICT (site_id) DO UPDATE SET checked_from = EXCLUDED.checked_from, finished_at = EXCLUDED.finished_at,
-           next_attempt_at = EXCLUDED.next_attempt_at, failures = EXCLUDED.failures, last_run_at = EXCLUDED.last_run_at,
-           last_outcome = EXCLUDED.last_outcome`,
-        [siteId, p.checkedFrom, p.finished, p.nextAttemptAt, p.failures, p.now, p.outcome],
+        `INSERT INTO "SiteHistoryBackfill" (site_id, checked_from, started_from, finished_at, next_attempt_at, failures, revisits,
+           last_run_at, last_outcome)
+         VALUES ($1, $2::date, $3::date, CASE WHEN $4 THEN $8::timestamptz END, $5, $6, $7, $8, $9)
+         ON CONFLICT (site_id) DO UPDATE SET checked_from = EXCLUDED.checked_from, started_from = EXCLUDED.started_from,
+           finished_at = EXCLUDED.finished_at, next_attempt_at = EXCLUDED.next_attempt_at, failures = EXCLUDED.failures,
+           revisits = EXCLUDED.revisits, last_run_at = EXCLUDED.last_run_at, last_outcome = EXCLUDED.last_outcome`,
+        [siteId, p.checkedFrom, p.startedFrom, p.finished, p.nextAttemptAt, p.failures, p.revisits, p.now, p.outcome],
       );
     },
     async recordHistoryStart(siteId, from) {

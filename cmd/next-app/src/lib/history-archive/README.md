@@ -65,10 +65,13 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   settled days still inline stop the run before any Tesla call. Then up to 6 due sites, least recently run
   first: each moves its `SiteHistoryBackfill.checked_from` cursor (site-local date, starting 14 days back)
   down in 31-day slices toward `siteHistoryStart`, planning with `planMissingWindows` (covered slices cost
-  no Tesla call) and filling with `Importer.ensureDataForRange` (15 Tesla days, 20 s per site). It finishes
-  at the history start or after 60 empty days below the oldest day with samples, and writes that day to
-  `Site.history_backfill_from`. 429s set `User.tesla_history_retry_after`; no tokens wait a day; a slice
-  failing three runs is skipped (archive heal retries it). `createBackfillStore` is the SQL;
+  no Tesla call) and filling with `Importer.ensureDataForRange` (15 Tesla days, 20 s per site). It ends
+  at the history start or after 60 days below the oldest day with samples that hold `empty` records
+  (Tesla's answer, never a skipped failure). A slice failing three runs is skipped but left unverified;
+  if any day from the cursor to `started_from` lacks a record, the walk goes back to `started_from` (at
+  most `MAX_REVISITS`, 6 h apart) before finishing as `finished-unverified`. That day goes to
+  `Site.history_backfill_from` only when every day below it was verified. 429s set
+  `User.tesla_history_retry_after`; no tokens wait a day; neither moves the cursor. `createBackfillStore` is the SQL;
   `defaultBackfillTesla` the importer wiring. Filled months go through this folder's ordinary archive path.
   Design: `docs/superpowers/specs/2026-12-01-history-to-install-backfill-design.md`.
 - `run-archive-pass.ts` — `runArchivePass`, the one entry point for the cron and the manual script.

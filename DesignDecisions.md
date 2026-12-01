@@ -637,6 +637,12 @@ back to its first real data. Several parts look removable but are not:
 - **Backfilled days take the ordinary path** (heal → month object → year roll-up → year file). No
   special archive or year-file case exists for them, so none can drift.
 - **The walk ends at the first real data and records it** in `Site.history_backfill_from`, which only
-  ever moves later: at the history start, or after 60 empty days below the oldest day with samples (a
+  ever moves later: at the history start, or after 60 days below the oldest day with samples (a
   pre-provisioning gap or a wrong install date). Settled empty days are never re-planned, so a finished
   site costs no Tesla calls.
+- **Only Tesla's empty answers count, never the cursor.** `/days`, the year manifest and archive heal
+  all start at that boundary, and nothing moves it earlier again, so a boundary set too late hides
+  history for good. The 60-day stop counts `empty` records. A slice skipped after repeated failures
+  moves the cursor but writes nothing, so it can't fake an empty run. The boundary is recorded only
+  when every day below it has a record, and unverified days send the walk back to its start (bounded
+  revisits) before it finishes. Don't "simplify" this to cursor arithmetic (Codex P1 on #516).

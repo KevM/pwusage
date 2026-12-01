@@ -64,12 +64,20 @@ Each run:
    - Otherwise `Importer.ensureDataForRange(slice, { maxWindows, maxTimeMs })` under the site import
      lock; when it reports the slice complete, move the cursor.
    - Busy import lock → try next run. No tokens / auth error → retry in 24 h. 429 → set the user's
-     `tesla_history_retry_after` and skip that user's other sites this run. A slice that makes no
-     progress three runs in a row is skipped (the archive pass's heal keeps retrying those days).
-4. **First-real-data boundary**: the walk finishes when the cursor reaches the history start, or when
-   60 days directly below the oldest day with samples came back empty. Either way the oldest day with
-   samples, when later than install, is written to `Site.history_backfill_from` (only ever moved later),
-   and the row gets `finished_at`. `/days`, the year manifest and archive heal already start there.
+     `tesla_history_retry_after` and skip that user's other sites this run. None of these move the
+     cursor. A slice that fails three runs in a row is skipped: the cursor moves past it, but its days
+     have no record and stay unverified.
+4. **First-real-data boundary**: the walk ends at the history start, or once the 60 days directly below
+   the oldest day with samples all hold `empty` records, which are days Tesla actually answered with
+   nothing. Skipped days have no record, so they never count. At the end, if any day between the cursor
+   and `started_from` (where the walk began) still has no record, the walk goes back to `started_from`
+   and retries, at most twice and 6 h apart. Covered slices cost no Tesla call, so a revisit refetches
+   only the skipped days. The oldest day with samples, when later than install, is written to
+   `Site.history_backfill_from` (only ever moved later) only when every day below it was verified:
+   either all records down to the history start, or the confirmed empty run. A site that still has
+   unverified days after its revisits finishes as `finished-unverified`, and those days stay reachable.
+   This matters because `/days`, the year manifest and archive heal all start at that boundary, so a
+   wrong boundary would hide real history for good.
 5. **Log**: one `cron.backfill-history.completed` event per run: `sitesTouched`, `daysFilled`,
    `sitesFinished`, `stopped`, and per-site `{ siteId, outcome, daysFilled, checkedFrom }` (event fields go
    under `data` in Axiom, #512).
@@ -127,8 +135,9 @@ refresh), which keeps quota for users who use the app.
   `HISTORY_BACKFILL_MAX_DB_MB`, or trim the Dev copy to recent years.
 - **Tesla limits**: one 429 pauses that user for the advertised retry period; per-site caps keep a run
   from hammering one account.
-- **Wrong install dates** (e.g. a 2016 date on a site whose data starts in 2024): the 60-day empty-run
-  stop ends the walk; a real outage of 60+ days would also end it early (data before the outage stays
-  reachable through iOS `/days` fills).
+- **Wrong install dates** (e.g. a 2016 date on a site whose data starts in 2024): the confirmed 60-day
+  empty run ends the walk. A real outage of 60+ days, which Tesla answers as empty, would also end it
+  early. Data before the outage stays reachable through iOS `/days` fills, because the boundary is the
+  oldest day with samples.
 - **Year churn**: a year being backfilled month by month is rolled up and its year file rebuilt several
   times; old objects are tombstoned and swept after 90 days.

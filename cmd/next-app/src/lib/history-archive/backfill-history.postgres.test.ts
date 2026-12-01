@@ -72,7 +72,8 @@ describe.skipIf(!socket)('history backfill store on private local PostgreSQL', {
     const sites = await store.findSites(now, { limit: 10, siteIds: null });
     expect(sites.map(s => s.siteId).sort()).toEqual(['period-plan', 'ready']);
     expect(sites.find(s => s.siteId === 'ready')).toMatchObject({
-      timezone: 'America/Chicago', connectionUserId: 'owner', checkedFrom: null, failures: 0, backfillFrom: null,
+      timezone: 'America/Chicago', connectionUserId: 'owner', checkedFrom: null, startedFrom: null, failures: 0, revisits: 0,
+      backfillFrom: null,
     });
   });
 
@@ -96,22 +97,38 @@ describe.skipIf(!socket)('history backfill store on private local PostgreSQL', {
   });
 
   it('saves progress, skips finished or waiting sites and rotates by last run', async () => {
-    await store.saveProgress('ready', { checkedFrom: '2026-05-01', failures: 1, nextAttemptAt: null, outcome: 'failed', finished: false, now });
+    await store.saveProgress('ready', { checkedFrom: '2026-05-01', startedFrom: '2026-11-17', failures: 1, revisits: 0, nextAttemptAt: null, outcome: 'failed', finished: false, now });
     let sites = await store.findSites(new Date(+now + 1000), { limit: 10, siteIds: null });
     expect(sites.map(s => s.siteId)).toEqual(['period-plan', 'ready']);
     expect(sites[1]).toMatchObject({ checkedFrom: '2026-05-01', failures: 1 });
 
-    await store.saveProgress('ready', { checkedFrom: '2026-04-01', failures: 0, nextAttemptAt: new Date(+now + 3600_000), outcome: 'no-tokens', finished: false, now });
+    await store.saveProgress('ready', { checkedFrom: '2026-04-01', startedFrom: '2026-11-17', failures: 0, revisits: 0, nextAttemptAt: new Date(+now + 3600_000), outcome: 'no-tokens', finished: false, now });
     sites = await store.findSites(new Date(+now + 1000), { limit: 10, siteIds: null });
     expect(sites.map(s => s.siteId)).toEqual(['period-plan']);
 
-    await store.saveProgress('period-plan', { checkedFrom: '2024-01-10', failures: 0, nextAttemptAt: null, outcome: 'finished', finished: true, now });
+    await store.saveProgress('period-plan', { checkedFrom: '2024-01-10', startedFrom: '2026-11-17', failures: 0, revisits: 0, nextAttemptAt: null, outcome: 'finished', finished: true, now });
     // Two hours on: the rate-limited account is due again and has never run, so it goes first.
     expect((await store.findSites(new Date(+now + 7200_000), { limit: 10, siteIds: null })).map(s => [s.siteId, s.checkedFrom])).toEqual([
       ['rate-limited', null], ['ready', '2026-04-01'],
     ]);
     const { rows } = await pool.query(`SELECT finished_at, last_outcome FROM "SiteHistoryBackfill" WHERE site_id = 'period-plan'`);
     expect(rows[0]).toMatchObject({ finished_at: now, last_outcome: 'finished' });
+  });
+
+  it('counts the day records in a range and the ones Tesla answered empty', async () => {
+    expect(await store.dayCounts('ready', new Date('2026-06-01T05:00:00Z'), new Date('2026-06-03T05:00:00Z')))
+      .toEqual({ records: 2, empty: 1 });
+    expect(await store.dayCounts('ready', new Date('2026-06-02T05:00:00Z'), new Date('2026-06-03T05:00:00Z')))
+      .toEqual({ records: 1, empty: 0 });
+    expect(await store.dayCounts('no-data', new Date('2026-01-01T06:00:00Z'), new Date('2026-07-01T05:00:00Z')))
+      .toEqual({ records: 0, empty: 0 });
+  });
+
+  it('round-trips where the walk started and its revisits', async () => {
+    await store.saveProgress('ready', { checkedFrom: '2024-01-10', startedFrom: '2026-11-17', failures: 0, revisits: 1,
+      nextAttemptAt: new Date(+now + 1000), outcome: 'revisit', finished: false, now });
+    const [ready] = await store.findSites(new Date(+now + 2000), { limit: 10, siteIds: ['ready'] });
+    expect(ready).toMatchObject({ checkedFrom: '2024-01-10', startedFrom: '2026-11-17', revisits: 1 });
   });
 
   it('finds the oldest day with samples, ignoring empty records', async () => {
@@ -152,7 +169,7 @@ describe.skipIf(!socket)('history backfill store on private local PostgreSQL', {
   });
 
   it('deletes progress with its site', async () => {
-    await store.saveProgress('ready', { checkedFrom: '2026-05-01', failures: 0, nextAttemptAt: null, outcome: 'advanced', finished: false, now });
+    await store.saveProgress('ready', { checkedFrom: '2026-05-01', startedFrom: '2026-11-17', failures: 0, revisits: 0, nextAttemptAt: null, outcome: 'advanced', finished: false, now });
     await pool.query(`DELETE FROM "EnergyDayArchive" WHERE site_id = 'ready'; DELETE FROM "Site" WHERE id = 'ready'`);
     const { rows } = await pool.query(`SELECT count(*)::int AS n FROM "SiteHistoryBackfill"`);
     expect(rows[0].n).toBe(0);

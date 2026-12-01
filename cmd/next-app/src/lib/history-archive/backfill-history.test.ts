@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Temporal } from '@js-temporal/polyfill';
-import { parseSiteLocalDateToMidnight } from '../date-utils';
+import { formatSiteDate, parseSiteLocalDateToMidnight } from '../date-utils';
 import type { EnsureDataResult } from '../importer';
 import type { DateWindow } from '../importer/import-planner';
 import type { TeslaClient } from '../tesla-client';
 import { TeslaRateLimitError } from '../tesla-client';
 import {
-  BACKLOG_MAX_DAYS, EMPTY_RUN_STOP_DAYS, SITE_MAX_TESLA_DAYS, START_OFFSET_DAYS, runBackfillPass,
+  BACKLOG_MAX_DAYS, EMPTY_RUN_STOP_DAYS, MAX_REVISITS, SITE_MAX_TESLA_DAYS, START_OFFSET_DAYS, runBackfillPass,
   type BackfillProgress, type BackfillSite, type BackfillStore, type BackfillTesla,
 } from './backfill-history';
 
@@ -19,7 +19,7 @@ const client = {} as TeslaClient;
 function site(overrides: Partial<BackfillSite> = {}): BackfillSite {
   return {
     siteId: 'site', timezone: tz, installed: midnight('2026-06-01'), backfillFrom: null,
-    connectionUserId: 'user', checkedFrom: null, failures: 0, ...overrides,
+    connectionUserId: 'user', checkedFrom: null, startedFrom: null, failures: 0, revisits: 0, ...overrides,
   };
 }
 
@@ -31,6 +31,11 @@ function fakeStore(sites: BackfillSite[], overrides: Partial<BackfillStore> = {}
     inlineBacklogDays: vi.fn(async () => 0),
     findSites: vi.fn(async () => sites),
     oldestDataDay: vi.fn(async () => midnight('2026-09-01')),
+    // Default: every day in the range holds a record Tesla answered as empty.
+    dayCounts: vi.fn(async (_siteId: string, start: Date, end: Date) => {
+      const n = Math.round((+end - +start) / 86_400_000);
+      return { records: n, empty: n };
+    }),
     saveProgress: vi.fn(async (siteId: string, progress: BackfillProgress) => { saved.push({ siteId, ...progress }); }),
     recordHistoryStart: vi.fn(async () => {}),
     setUserRetryAfter: vi.fn(async () => {}),
@@ -231,5 +236,112 @@ describe('runBackfillPass failures', () => {
     const summary = await run(store, fakeTesla({ plan: oneMissing, fill }), () => new Date(t));
     expect(summary.stopped).toBe('budget');
     expect(summary.sites.map(s => s.siteId)).toEqual(['site']);
+  });
+});
+
+/**
+ * A site whose day records persist between runs: `plan` returns the days without a record, `fill` asks
+ * `tesla(day)` for each (newest first, up to the cap) and stores what it answers. Progress carries over.
+ */
+function world(opts: { install: string; startedFrom: string; stored: Record<string, 'data' | 'empty'>;
+  tesla: (day: string, attempt: number) => 'data' | 'empty' | 'fail' }) {
+  const days = new Map(Object.entries(opts.stored));
+  const attempts = new Map<string, number>();
+  let current = site({ installed: midnight(opts.install), checkedFrom: opts.startedFrom, startedFrom: opts.startedFrom });
+  const dayKey = (d: Date) => formatSiteDate(d, tz);
+  const between = (start: Date, end: Date) => {
+    const out: string[] = [];
+    for (let d = dayKey(start); d < dayKey(end); d = addDays(d, 1)) out.push(d);
+    return out;
+  };
+  const { store, saved } = fakeStore([], {
+    findSites: vi.fn(async () => (current.checkedFrom === 'done' ? [] : [current])),
+    oldestDataDay: vi.fn(async () => {
+      const data = [...days].filter(([, v]) => v === 'data').map(([k]) => k).sort();
+      return data.length ? midnight(data[0]) : null;
+    }),
+    dayCounts: vi.fn(async (_siteId: string, start: Date, end: Date) => {
+      const range = between(start, end);
+      return { records: range.filter(d => days.has(d)).length, empty: range.filter(d => days.get(d) === 'empty').length };
+    }),
+  });
+  vi.mocked(store.saveProgress).mockImplementation(async (siteId, p) => {
+    saved.push({ siteId, ...p });
+    current = { ...current, checkedFrom: p.finished ? 'done' : p.checkedFrom, startedFrom: p.startedFrom, failures: p.failures, revisits: p.revisits };
+  });
+  const tesla = fakeTesla({
+    plan: vi.fn(async (_s, start: Date, end: Date) =>
+      between(start, end).filter(d => !days.has(d)).map(d => ({ start: midnight(d), end: midnight(addDays(d, 1)) }))),
+    fill: vi.fn(async (_c, _id, start: Date, end: Date, budget: { maxWindows: number }) => {
+      const todo = between(start, end).filter(d => !days.has(d)).reverse().slice(0, budget.maxWindows);
+      let ok = 0;
+      for (const d of todo) {
+        const n = (attempts.get(d) ?? 0) + 1;
+        attempts.set(d, n);
+        const answer = opts.tesla(d, n);
+        if (answer === 'fail') continue;
+        days.set(d, answer);
+        ok++;
+      }
+      if (todo.length > 0 && ok === 0) throw new Error('All import windows failed');
+      const total = between(start, end).filter(d => !days.has(d)).length + ok;
+      return result(ok, total, ok === total);
+    }),
+  });
+  return { store, saved, tesla, days, finished: () => current.checkedFrom === 'done' };
+}
+
+describe('runBackfillPass first-real-data boundary', () => {
+  const oldest = '2024-03-01';
+  const stored = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [addDays(oldest, i), 'data' as const]));
+  const startedFrom = addDays(oldest, 5);
+
+  it('never records a boundary or finishes cleanly when Tesla keeps failing below the oldest data', async () => {
+    const w = world({ install: '2023-09-01', startedFrom, stored, tesla: () => 'fail' });
+    for (let i = 0; i < 200 && !w.finished(); i++) await run(w.store, w.tesla);
+    expect(w.finished()).toBe(true);
+    expect(w.store.recordHistoryStart).not.toHaveBeenCalled();
+    // Skipped slices never count as empty, so the walk goes to install and revisits before giving up.
+    expect(w.saved.filter(s => s.outcome === 'revisit')).toHaveLength(MAX_REVISITS);
+    expect(w.saved.filter(s => s.finished).map(s => s.outcome)).toEqual(['finished-unverified']);
+  });
+
+  it('does not stop on a long run of skipped slices below the oldest data', async () => {
+    const w = world({ install: '2016-04-07', startedFrom, stored, tesla: () => 'fail' });
+    for (let i = 0; i < 12; i++) await run(w.store, w.tesla);
+    expect(w.saved.some(s => s.outcome === 'skipped-stuck')).toBe(true);
+    expect(w.saved.some(s => s.finished)).toBe(false);
+    expect(w.store.recordHistoryStart).not.toHaveBeenCalled();
+  });
+
+  it('stops after 60 days Tesla confirmed empty and records the oldest data as the start', async () => {
+    const w = world({ install: '2016-04-07', startedFrom, stored, tesla: () => 'empty' });
+    for (let i = 0; i < 20 && !w.finished(); i++) await run(w.store, w.tesla);
+    expect(w.finished()).toBe(true);
+    expect(w.store.recordHistoryStart).toHaveBeenCalledWith('site', midnight(oldest));
+    expect(w.saved.at(-1)).toMatchObject({ outcome: 'finished' });
+    expect(w.days.size).toBeLessThan(5 + EMPTY_RUN_STOP_DAYS + 31);
+  });
+
+  it('retries a skipped slice on a revisit and records the boundary once Tesla answers', async () => {
+    // Pre-provisioning gap: install 2024-02-01, data from 03-01; the gap's days fail three times first.
+    const w = world({ install: '2024-02-01', startedFrom, stored, tesla: (_d, attempt) => (attempt <= 3 ? 'fail' : 'empty') });
+    for (let i = 0; i < 40 && !w.finished(); i++) await run(w.store, w.tesla);
+    expect(w.saved.some(s => s.outcome === 'skipped-stuck')).toBe(true);
+    expect(w.saved.some(s => s.outcome === 'revisit')).toBe(true);
+    expect(w.store.recordHistoryStart).toHaveBeenCalledWith('site', midnight(oldest));
+    expect(w.saved.at(-1)).toMatchObject({ outcome: 'finished', finished: true });
+  });
+
+  it.each([
+    ['no tokens', { createClient: vi.fn(async () => null) }],
+    ['a 429', { fill: vi.fn(async () => { throw new TeslaRateLimitError(new Date(+NOW + 60_000), 'header'); }) }],
+  ])('never moves the cursor or finishes on %s', async (_name, overrides) => {
+    const w = world({ install: '2016-04-07', startedFrom, stored, tesla: () => 'empty' });
+    const tesla = { ...w.tesla, ...overrides };
+    for (let i = 0; i < 10; i++) await run(w.store, tesla);
+    expect(new Set(w.saved.map(s => s.checkedFrom))).toEqual(new Set([startedFrom]));
+    expect(w.saved.some(s => s.finished)).toBe(false);
+    expect(w.store.recordHistoryStart).not.toHaveBeenCalled();
   });
 });

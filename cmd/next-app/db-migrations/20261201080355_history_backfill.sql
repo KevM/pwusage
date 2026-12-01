@@ -3,14 +3,18 @@
 -- Design: docs/superpowers/specs/2026-12-01-history-to-install-backfill-design.md
 
 -- Per-site progress of the walk back to install (/api/cron/backfill-history).
--- checked_from is a site-local date: every day from it up to where the walk started is covered.
--- finished_at is set once the walk reached the site's history start (or a long empty run).
+-- checked_from is a site-local date: the walk has been through every day from it up to started_from (where
+-- it began). Days a failing slice was skipped past stay unverified; revisits counts the times the walk went
+-- back to started_from to retry them. finished_at is set once the walk reached the site's history start (or
+-- 60 days Tesla answered empty below the oldest data) with nothing left to retry.
 CREATE TABLE IF NOT EXISTS "SiteHistoryBackfill" (
     site_id text PRIMARY KEY REFERENCES "Site"(id) ON DELETE CASCADE,
     checked_from date NOT NULL,
+    started_from date,
     finished_at timestamptz,
     next_attempt_at timestamptz,
     failures integer NOT NULL DEFAULT 0 CHECK (failures >= 0),
+    revisits integer NOT NULL DEFAULT 0 CHECK (revisits >= 0),
     last_run_at timestamptz,
     last_outcome text
 );
