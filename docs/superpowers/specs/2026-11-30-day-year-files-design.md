@@ -102,9 +102,11 @@ and the JSON doesn't include rate periods, so it doesn't change the file and doe
 day_count, source_digest, built_at)`, primary key `(site_id, year, bucket)`, with RLS like every
 table. `bucket` keeps Dev rows that were copied from Prod from ever signing a Prod key: the
 manifest only lists rows for its own store's bucket. Account and site deletion already purge every
-key under `v1/{siteId}/`, which covers `days/`. The Dev copy's end-of-copy sweep deletes Dev-bucket
-keys that no archive row references. Dev year files are rebuilt by a hand-run archive pass, the
-only way Dev builds them anyway. The Dev copy scripts don't change.
+key under `v1/{siteId}/`, which covers `days/`. The Prod→Dev copy
+(`scripts/copy-dev-archive-objects.ts`) copies each prod-bucket row's object to `dev/{key}` in the dev
+bucket (the folder Dev's manifest signs), repoints the row, and drops any row whose prod object is
+gone. Its end sweep counts Dev-bucket rows as references, so beta serves the same years as Prod
+once Prod's cron has built them.
 
 ### Manifest: `GET /api/site/[id]/days/years`
 

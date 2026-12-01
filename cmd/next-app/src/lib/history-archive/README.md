@@ -83,6 +83,8 @@ Outside this folder:
 - `scripts/measure-archive-latency.ts` — p50/p95 of a day, a month and a whole-object read for one key.
 - `scripts/copy-dev-archive-objects.ts` — Dev-copy step: copies referenced objects from the prod bucket
   into the dev bucket, repoints rows, drops tombstones naming any other bucket and sweeps dev keys no
-  day record (or, once that table exists, `SiteDayYearFile` row in the dev bucket) references.
+  day record (or, once that table exists, `SiteDayYearFile` row in the dev bucket) references. Settled-year
+  day files go to `dev/{key}` (the folder Dev's manifest signs) and their `SiteDayYearFile` rows are
+  repointed; a row whose prod object is gone is dropped.
 
 Why it is built this way: `DesignDecisions.md`, "Day-record archive in R2".

@@ -615,6 +615,6 @@ Keys are content-addressed (`{yyyy}.{sha16}.json.gz`) and created with create-on
 archive objects, so a signed link returns exactly the listed bytes or a 404. These files are
 derived data. They're not referenced by `EnergyDayArchive`, so they have no tombstones. A rebuild
 deletes the year's other keys after its row is recorded, account and site deletion remove the
-whole `v1/{siteId}/` prefix, and the Dev copy's sweep removes Dev's own files, which a hand-run
-pass rebuilds.
+whole `v1/{siteId}/` prefix, and the Prod→Dev copy carries each file to `dev/{key}` in the dev bucket and
+repoints its row (the bytes are identical, so the digest stays valid), so beta tests Prod's files.
 

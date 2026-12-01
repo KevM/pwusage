@@ -18,4 +18,4 @@ LC_ALL=C "$devcopy_pg_bin/pg_ctl" -D "$devcopy_socket/data" -l "$devcopy_socket/
 devcopy_started=true
 export DEV_COPY_TEST_SOCKET="$devcopy_socket"
 export PATH="$devcopy_pg_bin:$PATH"
-npm test -- --run scripts/dev-copy-scripts.test.ts
+npm test -- --run scripts/dev-copy-scripts.test.ts scripts/copy-dev-archive-objects.postgres.test.ts
