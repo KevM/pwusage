@@ -85,7 +85,8 @@ work; this change does not persist an indefinite recovery queue.
 | where recovering == true
 | order by _time desc
 | project _time, siteId, authLostAt, authRestoredAt, outcome,
-    processedWindows, totalWindows, windowStart, windowEnd, requestId
+    processedWindows, totalWindows, windowStart=['data']['windowStart'],
+    windowEnd=['data']['windowEnd'], requestId
 ```
 
 The new fields appear in Axiom after deploying this code and running the cron.
@@ -101,6 +102,22 @@ Global user checks and activity-delivery summaries may have no site identity.
 Unknown or unauthorized requests retain request IDs without trusting query
 parameters as authenticated site identities.
 No new database queries or Tesla calls are needed for telemetry.
+
+### Top-level fields and the `data` map
+
+The Axiom dataset has a fixed field limit (256 on the current plan), so only a
+fixed set of fields are their own columns: the request context above, common
+outcomes (`status`, `durationMs`, `outcome`, `reason`, `error`, `errorCode`) and
+the fields the production dashboard and monitors filter on. `TOP_LEVEL_FIELDS`
+in `src/lib/observability.ts` is the list. Every other field an event logs goes
+under `data`, which is configured as a **map field** in Axiom, so new events do
+not add columns. Query those fields with index notation, for example
+`['data']['windowStart']` or `toint(['data']['summary']['failed'])`.
+
+Add a field to `TOP_LEVEL_FIELDS` only when a monitor or dashboard needs it as a
+column. If the `data` map field is ever missing from a dataset, create it
+(Datasets → More → Create map field) before deploying; otherwise Axiom flattens
+each nested key into its own `data.*` column.
 
 Events use fixed names and explicit fields. Request headers, URLs, query strings,
 response bodies and auth payloads are not collected. Error objects export only
@@ -192,7 +209,7 @@ A `403` identifies a valid token whose grant lacks `billing:read`.
 
 For costly polls, filter for `integration.billing.refresh` and group by
 `status` and `siteId`. The event reports the age of the prior stored sample
-in `ageMs`. Use `requestId` to correlate it with the request completion.
+in `['data']['ageMs']`. Use `requestId` to correlate it with the request completion.
 
 After measuring normal volume, configure Axiom monitors for an unusual increase
 in confirmed reconnect-required transitions, unknown refresh outcomes, guarded-save

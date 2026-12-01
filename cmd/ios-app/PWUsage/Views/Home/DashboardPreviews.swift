@@ -53,10 +53,10 @@ import PWUsageCore
         func fetchLoadPlanningContext(siteID: String) async throws -> MobileLoadPlanningContextResponse {
             throw URLError(.notConnectedToInternet)
         }
-        func fetchSolarHistory(
+        func fetchSiteDays(
             siteID: String, from: String, changedSince: Date?
-        ) async throws -> MobileSolarHistoryResponse {
-            .enabled(timeZone: .gmt, days: [], nextFrom: nil)
+        ) async throws -> SiteDaysResponse {
+            SiteDaysResponse(timeZone: .gmt, days: [], nextFrom: nil)
         }
         func fetchJobs(siteID: String) async throws -> [SiteJob] { DemoAPI.starterJobs() }
         func send(_ request: SiteJobRequest, siteID: String) async throws -> SiteJobsResult {

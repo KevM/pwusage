@@ -2,12 +2,12 @@ import Foundation
 @testable import PWUsage
 import PWUsageCore
 
-/// Application API fakes that predate solar history support behave like a server that has it switched off.
+/// Application API fakes that predate day-record support return an empty page.
 extension PWUsageApplicationAPI {
-    func fetchSolarHistory(
+    func fetchSiteDays(
         siteID: String, from: String, changedSince: Date?
-    ) async throws -> MobileSolarHistoryResponse {
-        .disabled
+    ) async throws -> SiteDaysResponse {
+        SiteDaysResponse(timeZone: .gmt, days: [], nextFrom: nil)
     }
 
     /// Fakes that predate the billing day have no server to save it to.

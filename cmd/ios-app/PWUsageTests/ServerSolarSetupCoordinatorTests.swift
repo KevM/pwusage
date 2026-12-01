@@ -54,6 +54,25 @@ struct ServerSolarSetupCoordinatorTests {
         #expect(await harness.setupAPI.calls.filter { $0 == "fetch" }.count == 2)
     }
 
+    @Test("Opening Solar System revalidates a cached manual layout independently of the forecast")
+    func openingSolarSystemRevalidatesLayout() async throws {
+        let harness = await AutomaticForecastHarness(seedDetected: false)
+        let coordinator = DashboardCoordinator(
+            siteID: scope.siteID, api: harness.api, accountScopeID: scope.accountScopeID,
+            records: harness.solarSetup, solarSetup: harness.solarSetup
+        )
+        await harness.setupAPI.setNext(try fetch())
+        try await harness.solarSetup.refresh(scope: scope)
+        #expect(await coordinator.manualLayoutRecord()?.manualLayout != nil)
+        await harness.setupAPI.setNext(try SolarSetupFixture.fetch(manual: false))
+
+        await coordinator.solarSettingsAppeared()
+
+        let record = try #require(await coordinator.manualLayoutRecord())
+        #expect(record.manualLayout == nil)
+        #expect(await harness.setupAPI.lastEtag == "\"v1\"")
+    }
+
     @Test("A layout only the server body holds shows as detected")
     func serverBodyAloneYieldsDetectedLayout() async throws {
         let harness = await AutomaticForecastHarness(seedDetected: false)

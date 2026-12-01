@@ -39,11 +39,12 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   copied prod-named objects there are removed through their `delete_now` tombstones. It skips when R2 is unconfigured and logs, never throws, on failure.
 - `bucket-guard.ts` — `assertBucketMatchesDatabase`, called before any work by the cron route and
   `scripts/archive-history.ts`: a dev-marked database (`pwusage_env.environment`) needs the dev bucket
-  (`R2_DEV_BUCKET`, default `pwusage-history-dev`) and the `dev/` prefix; an unmarked database must not use
-  the dev bucket.
+  (`R2_DEV_BUCKET`, default `pwusage-history-dev`) and the `dev/` prefix, and never the prod bucket by name
+  (`R2_PROD_BUCKET`, default `pwusage-history-prod`); an unmarked database must not use the dev bucket.
 - `payload-resolver.ts` — `resolveArchivedPayloads` turns pointer columns (`POINTER_COLUMNS_SQL`) back
   into payload bytes: inline rows pass through, archived rows are read by ranged GET (adjacent ranges
-  in one object within 4 KiB coalesce into one request) and checked against `payload_checksum`.
+  in one object within 4 KiB coalesce into one request) and checked against `payload_checksum`. An optional
+  counters argument collects the GET count and bytes.
 - `heal-before-archive.ts` — `healMonthBeforeArchive` refetches a month's missing or open days from
   Tesla before packing (giving up is recorded in `ArchiveHealAttempt`); `findReauthRefetchDays` and
   `refetchReauthDays` retry given-up days once the site has re-authorized. `defaultHealDeps` wires the
@@ -54,6 +55,12 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
 
 Outside this folder:
 
+- `src/lib/settled-solar-archive-cache.ts` — the multi-month readers (`readEnergyDaysWithSettledCache`,
+  `readSolarDaysWithSettledCache`; the names are historical, nothing is cached). A read is one
+  `CompactHistoryStore` query for the whole range, then one ranged GET per archive object (a year object
+  serves a year in one GET); days come back oldest first and an archived-day read failure fails the whole
+  read. Pass a `HistoryReadStats` (`src/lib/history-read-stats.ts`) to log Postgres, R2 (time, days, GETs,
+  bytes) and decode time. Why there is no cache: `DesignDecisions.md`, "Day-record archive in R2".
 - `src/app/api/cron/archive-history/route.ts` — bearer-authenticated cron route; returns
   `stopped: 'disabled'` unless `HISTORY_ARCHIVE_ENABLED` is on and R2 is configured. 40 s budget, 50 s
   hard I/O deadline (Hobby 60 s cap).
@@ -63,7 +70,7 @@ Outside this folder:
 - `scripts/archive-history.ts` — manual archive pass (`--site`, `--rollup`), ignores the enabled flag.
 - `scripts/measure-archive-latency.ts` — p50/p95 of a day, a month and a whole-object read for one key.
 - `scripts/copy-dev-archive-objects.ts` — Dev-copy step: copies referenced objects from the prod bucket
-  into the dev bucket, repoints rows and sweeps unreferenced dev keys.
-- `scripts/export-dev-site-months.sql` — hand-run prod export of one site's months for Dev loading.
+  into the dev bucket, repoints rows, drops tombstones naming any other bucket and sweeps dev keys no
+  day record (or, once that table exists, `SiteDayYearFile` row in the dev bucket) references.
 
 Why it is built this way: `DesignDecisions.md`, "Day-record archive in R2".

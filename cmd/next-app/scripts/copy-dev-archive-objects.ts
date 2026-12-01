@@ -1,7 +1,8 @@
 /**
- * Dev-copy step (CI verify-db job, after "Prune Dev Copy"): carries the archive
+ * Dev-copy step (CI verify-db job, after "Run Migrations on Dev"): carries the archive
  * objects the copied day records point at from the prod bucket into the dev bucket,
- * repoints those rows, and sweeps the dev bucket of keys no Dev row references.
+ * repoints those rows, drops tombstones naming any other bucket, and sweeps the dev bucket of
+ * keys no Dev row references (day records, or settled-year day files once SiteDayYearFile exists).
  * Docs: docs/dev-database-copy.md.
  *
  * Writes only to the dev bucket and the Dev database (DATABASE_URL must be the dev
@@ -21,7 +22,7 @@ export async function copyDevArchiveObjects(deps: {
   query: Query;
   prod: ArchiveObjectStore;
   dev: ArchiveObjectStore;
-}): Promise<{ copied: number; alreadyPresent: number; rewrittenRows: number; swept: number }> {
+}): Promise<{ copied: number; alreadyPresent: number; rewrittenRows: number; droppedTombstones: number; swept: number }> {
   const { query, prod, dev } = deps;
   if (prod.bucket === dev.bucket) {
     throw new Error(`Refusing to run: prod and dev buckets are the same (${prod.bucket})`);
@@ -58,18 +59,31 @@ export async function copyDevArchiveObjects(deps: {
   );
   const rewrittenRows = update.rowCount ?? 0;
 
-  // 3. Sweep: delete every dev key no Dev row references, `dev/` keys included
+  // 3. Drop every tombstone outside the dev bucket: prod's own deletion queue came over with the
+  // data, and the repoint above tombstoned each old prod-bucket name. Dev's sweep only touches
+  // its own bucket, but no Dev row should ever ask for a prod object to be deleted.
+  const dropped = await query(`DELETE FROM "ArchiveObjectTombstone" WHERE bucket <> $1`, [dev.bucket]);
+  const droppedTombstones = dropped.rowCount ?? 0;
+
+  // 4. Sweep: delete every dev key no Dev row references, `dev/` keys included
   // (the Dev app's own objects from before this copy replaced its rows).
   const { rows: referencedRows } = await query(
     `SELECT DISTINCT archive_object FROM "EnergyDayArchive" WHERE archive_bucket = $1 AND archive_object IS NOT NULL`,
     [dev.bucket],
   );
   const referenced = new Set((referencedRows as { archive_object: string }[]).map((r) => r.archive_object));
+  // Settled-year day files (SiteDayYearFile, once that table exists) are references too, so a file
+  // Dev builds while this step runs keeps its object. Rows naming prod's bucket protect nothing here.
+  const { rows: yearFileTable } = await query(`SELECT to_regclass('public."SiteDayYearFile"') IS NOT NULL AS present`);
+  if (yearFileTable[0]?.present === true) {
+    const { rows: yearFiles } = await query(`SELECT object_key FROM "SiteDayYearFile" WHERE bucket = $1`, [dev.bucket]);
+    for (const { object_key: key } of yearFiles as { object_key: string }[]) referenced.add(key);
+  }
   const stale: string[] = [];
   for await (const key of dev.list('')) if (!referenced.has(key)) stale.push(key);
   for (const key of stale) await dev.delete(key);
 
-  return { copied, alreadyPresent, rewrittenRows, swept: stale.length };
+  return { copied, alreadyPresent, rewrittenRows, droppedTombstones, swept: stale.length };
 }
 
 async function main() {

@@ -52,6 +52,14 @@ describe('resolveArchivedPayloads', () => {
     expect(rows[0].payload).toBeNull();
   });
 
+  it('counts its GETs and the bytes they fetched in the counters it is given', async () => {
+    const { store, body, rows } = await fixture();
+    await store.put('k2', body);
+    const counters = { r2Requests: 0, r2Bytes: 0 };
+    await resolveArchivedPayloads([...rows, pointerRow('b', 'k2', body, 4, 6)], store, counters);
+    expect(counters).toEqual({ r2Requests: 2, r2Bytes: 12 + 6 });
+  });
+
   it('merges a 4096-byte gap but splits a 4097-byte gap', async () => {
     const store = new MemoryObjectStore('b');
     const body = Buffer.alloc(20000, 7);

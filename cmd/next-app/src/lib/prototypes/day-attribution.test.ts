@@ -4,7 +4,7 @@ import { addDaysInSiteTimezone, parseSiteLocalDateToMidnight } from '../date-uti
 import { Schedule } from '../schedule';
 import { decodeDaySamples, encodeDaySamples, rollupDay, type EnergySample } from './compact-energy';
 import {
-    DAY_GAP_HEAL_DAYS, attributeSamples, currentTariffTimelineRevision, dayStatus, deriveDayAttribution,
+    DAY_GAP_HEAL_DAYS, attributeSamples, dayStatus, deriveDayAttribution,
     isAttributionComplete, rollupSamples, tariffTimelineRevision, validateDayAttribution, type DayAttribution,
 } from './day-attribution';
 
@@ -38,7 +38,6 @@ describe('deriveDayAttribution', () => {
             ],
         });
         expect(tariffTimelineRevision(82)).toBe('effective-tariff:82');
-        expect(currentTariffTimelineRevision(82)).toBe('current-tariff:82');
     });
     it('does not shift labels: the 07:55 slot is off-peak and the 08:00 slot is on-peak', () => {
         const { start, end } = day('2026-10-14');

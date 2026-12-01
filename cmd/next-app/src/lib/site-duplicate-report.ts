@@ -20,7 +20,6 @@ export interface SiteSideReport {
     lastDay: string | null;
     summaries: number;
     trmnl: number;
-    tags: number;
 }
 
 export interface SiteDuplicateReport {
@@ -50,7 +49,6 @@ interface DayTotalsRow {
 interface OtherRowsRow {
     summaries: string;
     trmnl: string;
-    tags: string;
 }
 
 // A day the secondary still has open is ignored: it is being collected, and the primary refetches it.
@@ -83,10 +81,9 @@ async function otherRows(db: ReportQueryable, siteId: string): Promise<OtherRows
         `-- other-rows
          SELECT
             (SELECT count(*) FROM "EnergyDaySummary" WHERE site_id = $1) AS summaries,
-            (SELECT count(*) FROM "TrmnlInstallation" WHERE site_id = $1) AS trmnl,
-            (SELECT count(*) FROM "LoadTag" WHERE site_id = $1) AS tags`,
+            (SELECT count(*) FROM "TrmnlInstallation" WHERE site_id = $1) AS trmnl`,
         [siteId]);
-    return rows[0] ?? { summaries: '0', trmnl: '0', tags: '0' };
+    return rows[0] ?? { summaries: '0', trmnl: '0' };
 }
 
 function chooseVerdict(
@@ -172,7 +169,6 @@ export async function reportSiteDuplicate(
             lastDay: day?.last_day ?? null,
             summaries: Number(other.summaries),
             trmnl: Number(other.trmnl),
-            tags: Number(other.tags),
         };
     };
 

@@ -8,15 +8,15 @@ struct SolarHistoryStoreMergeTests {
     private let scope = SolarForecastSiteScope(accountScopeID: "account", siteID: "site")
     private let now = ISO8601DateFormatter().date(from: "2026-01-10T12:00:00Z") ?? .distantPast
 
-    private func day(_ value: String, solarWh: Double) -> MobileSolarHistoryDay {
+    private func day(_ value: String, solarWh: Double) -> SiteDayRecord {
         let start = ISO8601DateFormatter().date(from: "\(value)T00:00:00Z") ?? .distantPast
-        return MobileSolarHistoryDay(
+        return SiteDayRecord(
             day: value, dayStart: start, status: .complete, fetchedAt: now,
             solarWh: Array(repeating: solarWh, count: 288).map(Optional.some))
     }
 
-    private func fill(_ days: [MobileSolarHistoryDay]) -> MobileSolarHistoryFill {
-        MobileSolarHistoryFill(timeZone: .gmt, status: .complete, historyStart: "2025-01-01", days: days)
+    private func fill(_ days: [SiteDayRecord]) -> SiteDaysFill {
+        SiteDaysFill(timeZone: .gmt, status: .complete, historyStart: "2025-01-01", days: days)
     }
 
     private func store() -> SolarHistoryStore {
@@ -41,7 +41,7 @@ struct SolarHistoryStoreMergeTests {
     @Test("Stored days are the site-local days holding a reading")
     func storedDaysHoldReadings() async throws {
         let history = store()
-        let empty = MobileSolarHistoryDay(
+        let empty = SiteDayRecord(
             day: "2026-01-03", dayStart: ISO8601DateFormatter().date(from: "2026-01-03T00:00:00Z") ?? .distantPast,
             status: .complete, fetchedAt: now, solarWh: Array(repeating: nil, count: 288))
         try await history.merge(fill([day("2026-01-02", solarWh: 0), day("2026-01-01", solarWh: 4), empty]),
@@ -60,7 +60,7 @@ struct SolarHistoryStoreMergeTests {
         let sync = Task { try await history.sync(scope: scope, api: api, now: now) }
         await api.waitUntilRequested()
         try await history.merge(fill([day("2026-01-02", solarWh: 2)]), scope: scope)
-        await api.resume(with: .enabled(timeZone: .gmt, days: [day("2026-01-03", solarWh: 3)], nextFrom: nil))
+        await api.resume(with: SiteDaysResponse(timeZone: .gmt, days: [day("2026-01-03", solarWh: 3)], nextFrom: nil))
         _ = try await sync.value
         let values = Set(try await history.samples(scope: scope).map(\.solarWh))
         #expect(values == [1, 2, 3])

@@ -17,16 +17,16 @@ struct SolarHistoryStoreFullHistoryTests {
         return calendar
     }
 
-    private func day(_ daysBeforeNow: Int, value: Double = 10) -> MobileSolarHistoryDay {
+    private func day(_ daysBeforeNow: Int, value: Double = 10) -> SiteDayRecord {
         let today = calendar.startOfDay(for: now)
         let start = calendar.date(byAdding: .day, value: -daysBeforeNow, to: today) ?? today
-        return MobileSolarHistoryDay(
+        return SiteDayRecord(
             day: "d\(daysBeforeNow)", dayStart: start, status: .complete, fetchedAt: nil,
             solarWh: (0 ..< 288).map { $0 % 3 == 0 ? nil : value + Double($0 % 7) })
     }
 
-    private func fill(_ days: [MobileSolarHistoryDay]) -> MobileSolarHistoryFill {
-        MobileSolarHistoryFill(timeZone: utc, status: .complete, historyStart: "2016-01-01", days: days)
+    private func fill(_ days: [SiteDayRecord]) -> SiteDaysFill {
+        SiteDaysFill(timeZone: utc, status: .complete, historyStart: "2016-01-01", days: days)
     }
 
     private func temporaryFolder() -> URL {
@@ -46,7 +46,7 @@ struct SolarHistoryStoreFullHistoryTests {
     func syncKeepsOldDays() async throws {
         let store = SolarHistoryStore(directory: temporaryFolder())
         try await store.merge(fill([day(1000), day(500), day(10)]), scope: scope)
-        let api = HistoryAPI(responses: [.enabled(timeZone: utc, days: [], nextFrom: nil)])
+        let api = HistoryAPI(responses: [SiteDaysResponse(timeZone: utc, days: [], nextFrom: nil)])
         _ = try await store.sync(scope: scope, api: api, now: now)
 
         #expect(try await store.allStoredDays(scope: scope).count == 3)
@@ -101,17 +101,6 @@ struct SolarHistoryStoreFullHistoryTests {
         try await store.merge(fill([day(2000), day(10)]), scope: scope)
         #expect(!yearFiles(in: folder).isEmpty)
         try await store.remove(scope: scope)
-        #expect(yearFiles(in: folder).isEmpty)
-        #expect(try await store.allSamples(scope: scope).isEmpty)
-        try await store.removeAll()
-    }
-
-    @Test("A disabled sync clears the days and their files")
-    func disabledClearsFiles() async throws {
-        let folder = temporaryFolder()
-        let store = SolarHistoryStore(directory: folder)
-        try await store.merge(fill([day(2000), day(10)]), scope: scope)
-        _ = try await store.sync(scope: scope, api: HistoryAPI(responses: [.disabled]), now: now)
         #expect(yearFiles(in: folder).isEmpty)
         #expect(try await store.allSamples(scope: scope).isEmpty)
         try await store.removeAll()

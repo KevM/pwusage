@@ -3,6 +3,30 @@ import PWUsageCore
 import SwiftUI
 
 extension PWUsageAppModel {
+    func requireAppUpdate(_ requirement: AppUpdateRequirement) {
+        requiredUpdate = requirement
+    }
+
+    func retryAfterUpdateRequired() async {
+        do {
+            let availableSites = try await api.fetchSites()
+            requiredUpdate = nil
+            if screenState == .signedIn, sessionVerified, let coordinator {
+                await coordinator.refreshAll(trigger: .userGesture)
+            } else {
+                let generation = claimSiteInstall()
+                await installAuthorizedSites(availableSites, generation: generation)
+            }
+        } catch PWUsageAPIError.updateRequired(let requirement) {
+            requireAppUpdate(requirement)
+        } catch let error as PWUsageAPIError where error == .signInRequired {
+            requiredUpdate = nil
+            await invalidateSession(message: "Your session expired. Sign in to continue.")
+        } catch {
+            // Keep the update gate active until a server response confirms compatibility.
+        }
+    }
+
     func openSitePicker() {
         guard screenState == .signedIn, !sites.isEmpty else { return }
         isSitePickerPresented = true

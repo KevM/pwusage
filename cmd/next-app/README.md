@@ -141,6 +141,25 @@ See [Harrison parity evidence](../../task.md#harrison-matched-input-replay) for
 the initial Dev comparison.
 
 
+## Day records (`/api/site/[id]/days`)
+
+`GET` serves a site's stored 5-minute day records (`from`/`to`, or a `changedSince` sync) and never
+calls Tesla; `POST` fills missing days from Tesla. Calendar reads (no `changedSince`) carry a strong
+`ETag` built from row metadata only (each day's revision, payload checksum, status, fetch time and
+`final`, plus the site, time zone, range and `nextFrom`), so a matching `If-None-Match` answers `304`
+without reading a payload from Postgres or R2. A range whose days are all `final`, with none missing
+and none today, is `private, max-age=86400`; any other range is `private, no-cache` (revalidate every
+use). Both send `Vary: Cookie`. `changedSince` syncs, fills and errors stay `private, no-store`. A
+response whose payload read disagrees with its version read (a day rewritten in between) is sent
+`no-store` without an ETag. `request.completed` logs a 304 with `notModified: true`.
+
+Why a day: a final day is rewritten only by an admin re-import or the archive cron's re-auth refetch
+of a given-up day. Tariff re-attribution and the R2 roll-up keep the samples and fetch time, so the
+JSON is unchanged (re-attribution still mints a new revision, which only costs one full response).
+The web History page prefetches the neighbouring dates once a date loads and revalidates
+(`cache: 'no-cache'`) whenever its own sync changes days. iOS keeps its authenticated session's URL
+cache off and syncs with `changedSince`, so it doesn't use these headers.
+
 ## Solar analysis snapshots
 
 `GET /api/site/[id]/solar-analysis` authorizes the site member and returns the
@@ -159,7 +178,7 @@ metadata, System Costs, and location and layout. Model changes bump
 rejects a write from an expired or replaced lease. An unchanged revision
 preserves the original result and computation time.
 
-Settled history reads reuse the archive cache. Historical precipitation covers
+History reads go straight to Postgres and R2 (no data cache). Historical precipitation covers
 the model's dates through seven days ago and extends by one missing range per
 refresh. Weather failures retain the matching cached range and retry after
 15 minutes. This worker makes no operational forecast requests.

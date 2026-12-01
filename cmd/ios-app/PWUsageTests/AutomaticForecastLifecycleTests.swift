@@ -44,22 +44,4 @@ struct AutomaticForecastLifecycleTests {
         #expect(await harness.records.record(scope: SolarForecastSiteScope(
             accountScopeID: "account-a", siteID: "site-a"))?.result == nil)
     }
-
-    @Test("A role revoked on revalidation clears the automatic forecast")
-    func revoked() async throws {
-        let harness = await AutomaticForecastHarness()
-        await harness.coordinator.loadTimingDetailAppeared()
-        #expect(harness.coordinator.solarForecastSource == .openMeteo)
-        // The server revokes the role and a history sync (e.g. background refresh) records it.
-        harness.api.historyResponse = .disabled
-        _ = try await harness.historyStore.sync(
-            scope: SolarForecastSiteScope(accountScopeID: "account-a", siteID: "site-a"),
-            api: harness.api, now: harness.api.now
-        )
-        harness.coordinator.invalidateSolarLayout()
-        await harness.coordinator.loadTimingDetailRefreshed()
-        #expect(harness.coordinator.solarForecastSource == nil)
-        #expect(harness.coordinator.solarForecastState == .basic)
-        #expect(harness.coordinator.solarLayoutStatus == .disabled)
-    }
 }

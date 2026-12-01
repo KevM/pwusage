@@ -75,12 +75,6 @@ export interface SolarLayoutReadinessInput {
     timeZone: string;
 }
 
-export interface SolarLayoutReadinessOutput {
-    producingDays: number;
-    isReady: boolean;
-    daysNeeded: number;
-}
-
 export type SolarDayType = 'clear' | 'cloudy' | 'none';
 
 export interface SolarDayClassificationOutput {
@@ -225,20 +219,6 @@ export async function detectSolarLayoutWasm(input: SolarLayoutDetectInput): Prom
         longitude: input.longitude,
         siteTimeZone,
         detectedAt: input.detectedAtSec ?? null,
-    });
-}
-
-export async function checkSolarLayoutReadinessWasm(
-    input: SolarLayoutReadinessInput,
-): Promise<SolarLayoutReadinessOutput> {
-    const { start, end } = sampleBounds(input.samples);
-    const siteTimeZone = buildSiteTimeZone(input.timeZone, start, end);
-    return callPWUsageCoreJson('solar_layout_readiness', {
-        timestamps: input.samples.map(sample => sample.timestampSec),
-        solarWh: input.samples.map(sample => sample.solarWh),
-        latitude: input.latitude,
-        longitude: input.longitude,
-        siteTimeZone,
     });
 }
 

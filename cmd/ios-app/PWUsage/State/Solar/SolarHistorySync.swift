@@ -7,12 +7,12 @@ import PWUsageCore
 @MainActor
 final class SolarHistorySync {
     let history: SolarHistoryStore
-    private let api: any MobileSolarHistoryDataAPI
+    private let api: any SiteDaysAPI
     private let now: () -> Date
     private var inFlight: (scope: SolarForecastSiteScope, task: Task<SolarHistorySyncResult, Error>)?
     var onHistoryDisabled: ((SolarForecastSiteScope) -> Void)?
 
-    init(history: SolarHistoryStore, api: any MobileSolarHistoryDataAPI, now: @escaping () -> Date = Date.init) {
+    init(history: SolarHistoryStore, api: any SiteDaysAPI, now: @escaping () -> Date = Date.init) {
         self.history = history
         self.api = api
         self.now = now

@@ -4,19 +4,6 @@
     import Foundation
 #endif
 
-/// Whether a site's solar history holds enough producing days for the detector to attempt a fit.
-/// It cannot tell whether those days are clear enough, or how confident a fit would be.
-public struct SolarLayoutReadiness: Equatable, Sendable {
-    public let producingDays: Int
-
-    public init(producingDays: Int) {
-        self.producingDays = producingDays
-    }
-
-    public var isReady: Bool { producingDays >= SolarLayoutDetector.minHistoryDays }
-    public var daysNeeded: Int { max(SolarLayoutDetector.minHistoryDays - producingDays, 0) }
-}
-
 /// How the clear-day pass sorted one stored site-local day.
 public enum SolarDayType: String, Codable, Equatable, Sendable {
     case clear
@@ -52,22 +39,6 @@ extension SolarLayoutDetector {
     /// detector counts against `minHistoryDays`.
     static func producingDays(in series: LayoutSeries) -> [String] {
         Set(series.points.filter { $0.powerKw > 0 }.map(\.localDay)).sorted()
-    }
-
-    /// The detector's history gate alone, without the fit. Needs the location because the night
-    /// baseline is taken where the sun is well below the horizon.
-    public static func readiness(
-        samples: [(timestamp: Date, solarWh: Double)], latitude: Double, longitude: Double, timeZone: TimeZone
-    ) -> SolarLayoutReadiness {
-        readiness(samples: samples, latitude: latitude, longitude: longitude, siteTimeZone: SiteTimeZone(timeZone))
-    }
-
-    public static func readiness(
-        samples: [(timestamp: Date, solarWh: Double)], latitude: Double, longitude: Double, siteTimeZone: SiteTimeZone
-    ) -> SolarLayoutReadiness {
-        let series = layoutSeries(
-            samples: samples, latitude: latitude, longitude: longitude, siteTimeZone: siteTimeZone)
-        return SolarLayoutReadiness(producingDays: producingDays(in: series).count)
     }
 
     /// Whether importing more history may improve `result`. More days add clear days and narrow the

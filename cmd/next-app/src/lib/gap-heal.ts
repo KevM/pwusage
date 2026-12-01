@@ -9,7 +9,7 @@ import { flushLogEvents, logEvent } from './observability';
  * Bounded trailing-window heal for day-record gaps.
  *
  * The web dashboard only heals the date range being viewed (DataSyncer →
- * /api/sync), and the today refresh only covers today plus yesterday's tail, so
+ * POST /api/site/[id]/days), and the today refresh only covers today plus yesterday's tail, so
  * older holes (whole missing days, interior gaps) were never healed for sites
  * only used from iOS. That broke the 14-day load-planning profile. This walks
  * each recently used or recovered site's trailing complete site-local days through

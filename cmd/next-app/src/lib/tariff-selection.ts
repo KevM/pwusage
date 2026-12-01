@@ -84,14 +84,6 @@ export interface TariffSelectionReviewInput {
   allowMinuteResolution?: boolean;
 }
 
-export interface TariffSeasonScheduleComparisonSummary {
-  seasons: TariffAlignedSeasonComparison[];
-  hasBuyRateChanges: boolean;
-  hasSellRateChanges: boolean;
-  hasRateChanges: boolean;
-  hasPeriodNameChanges: boolean;
-}
-
 export interface TariffSelectionReviewHashInput {
   siteId: string;
   scope: TariffSelectionScope;
@@ -536,27 +528,6 @@ export function compareTariffSeasons(
       hasPeriodNameChanges,
     };
   });
-}
-
-/**
- * Compares two complete rate plans across the full calendar year by actual buy/sell schedules,
- * rather than by Peak/Off-Peak labels alone.
- */
-export function compareTariffSchedules(
-  beforeSeasons: TariffSeasonInput[],
-  afterSeasons: TariffSeasonInput[]
-): TariffSeasonScheduleComparisonSummary {
-  const seasons = compareTariffSeasons(beforeSeasons, afterSeasons);
-  const hasBuyRateChanges = seasons.some(s => s.hasBuyRateChanges);
-  const hasSellRateChanges = seasons.some(s => s.hasSellRateChanges);
-  const hasPeriodNameChanges = seasons.some(s => s.hasPeriodNameChanges);
-  return {
-    seasons,
-    hasBuyRateChanges,
-    hasSellRateChanges,
-    hasRateChanges: hasBuyRateChanges || hasSellRateChanges,
-    hasPeriodNameChanges,
-  };
 }
 
 export function canonicalizeValue(value: unknown): unknown {

@@ -6,7 +6,7 @@ import { revalidateTag } from 'next/cache';
 vi.mock('next/cache', () => ({ revalidateTag: vi.fn(), unstable_cache: (fn: () => unknown) => fn }));
 import { Pool } from 'pg';
 import { createHash, randomUUID } from 'node:crypto';
-import {addDaysInSiteTimezone,formatSiteDate,parseSiteLocalDateToMidnight} from '../date-utils';
+import {addDaysInSiteTimezone,parseSiteLocalDateToMidnight} from '../date-utils';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { CompactHistoryStore } from './compact-history-store';
 import { encodeDaySamples, toSample } from './compact-energy';
@@ -16,6 +16,7 @@ import {latestStoredSampleSql} from '../latest-stored-sample-sql';
 import { CompactHistoryReader } from './compact-history-reader';
 import { readMobileHistoryRevision } from '../mobile-history-revision';
 import { MemoryObjectStore } from '../history-archive/memory-object-store';
+import { newHistoryReadStats } from '../history-read-stats';
 import { packArchiveObject } from '../history-archive/archive-object';
 import type { Tariff } from '../db-types';
 import { ArchiveReadError } from '../history-archive/object-store';
@@ -50,7 +51,6 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
                 to_month int, to_day int, buy_rate float8, sell_rate float8);
             CREATE TABLE "TariffSchedule" (id int PRIMARY KEY, season_id int, name text, buy_rate float8, sell_rate float8,
                 from_day_of_week int, to_day_of_week int, from_hour int, to_hour int, from_minute int, to_minute int);
-            CREATE TABLE "LoadTag" (end_time timestamptz);
             CREATE TABLE "EnergyData" (site_id text, timestamp timestamptz, tariff_id int, tariff_schedule_id int,
                 load_power float8, solar_power float8, grid_power float8, battery_power float8, battery_soc float8,
                 PRIMARY KEY (site_id,timestamp));
@@ -90,7 +90,7 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
         store = new CompactHistoryStore(pool,15000,async client=>{await client.query('SELECT 1');});
     });
     beforeEach(async () => {
-        await pool.query('TRUNCATE "LoadTag", "EnergyDayArchive" CASCADE');
+        await pool.query('TRUNCATE "EnergyDayArchive" CASCADE');
         await pool.query(`UPDATE "Site" SET timezone='America/Chicago' WHERE id='site'`);
         await pool.query(`UPDATE "User" SET auth_restored_at=NULL`);
     });
@@ -259,6 +259,29 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             expect(await store.getLatestTimestamp('site',later)).toEqual(new Date(+start+72*300000));
             // Planning still sees today as incomplete.
             expect((await EnergyRepo.countAlignedSamples([{siteId:'site',start,end}],pool)).get('site')).toBe(73);
+        });
+        it('versions each stored day from row metadata alone, so an HTTP revalidation never reads a payload',async()=>{
+            const tz='America/Chicago',day=(n:number)=>addDaysInSiteTimezone(start,n,tz),at=(d:Date,days:number)=>new Date(+d+days*86400000);
+            expect(await store.writeDay('site',day(0),samplesAt(day(0),288),at(day(1),1),at(day(1),1))).toMatchObject({status:'written'});
+            expect(await store.writeDay('site',day(1),[],at(day(2),1),at(day(2),1))).toEqual({status:'checked-empty'});
+            const select=vi.spyOn(pool,'query');
+            const versions=await store.getDayVersions('site',day(0),day(3),at(day(2),20));
+            const sql=String(select.mock.calls[0][0]);
+            select.mockRestore();
+            expect(sql).not.toMatch(/\bpayload\b(?!_checksum)/);
+            const first=(await pool.query(`SELECT revision,payload_checksum FROM "EnergyDayArchive" WHERE site_id='site' AND day_start=$1`,[day(0)])).rows[0];
+            expect(versions).toEqual([
+                {dayStart:day(0),status:'complete',fetchedAt:at(day(1),1),expectedSlots:288,revision:first.revision,payloadChecksum:first.payload_checksum,settledEmpty:false},
+                {dayStart:day(1),status:'empty',fetchedAt:at(day(2),1),expectedSlots:expect.any(Number),revision:expect.any(String),payloadChecksum:null,settledEmpty:true},
+            ]);
+            // Inside the gap-heal window the empty answer is not settled yet.
+            expect((await store.getDayVersions('site',day(0),day(3),at(day(2),5)))[1].settledEmpty).toBe(false);
+            // A refetch with different samples is a new revision and checksum.
+            expect(await store.writeDay('site',day(0),samplesAt(day(0),288).map(s=>({...s,load_power:s.load_power+1})),at(day(1),2),at(day(1),2))).toMatchObject({status:'written'});
+            const [rewritten]=await store.getDayVersions('site',day(0),day(1),at(day(2),20));
+            expect(rewritten.revision).not.toBe(first.revision);
+            expect(rewritten.payloadChecksum).not.toBe(first.payload_checksum);
+            expect(rewritten.fetchedAt).toEqual(at(day(1),2));
         });
         it('keeps an empty outage day unsettled for a gap-heal window after Tesla access comes back',async()=>{
             const at=(days:number)=>new Date(+end+days*86400000);
@@ -724,6 +747,17 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             expect(await archived.getLatestBatterySoc('site',day(1),mid)).toEqual(before.soc);
             expect(await archived.getLatestTimestamp('site',mid)).toEqual(before.ts);
         });
+        it('reports where an archived read spent its time in the stats it is given',async()=>{
+            await seed();
+            const objects=new MemoryObjectStore('test-bucket');
+            await archive(objects,[day(1)]);
+            const stats=newHistoryReadStats();
+            await storeWith(objects).readEnergyDays('site',day(0),day(3),null,10,stats);
+            expect(stats.r2Days).toBe(1);
+            expect(stats.r2Requests).toBe(1);
+            expect(stats.r2Bytes).toBeGreaterThan(0);
+            for(const ms of [stats.dbMs,stats.r2Ms,stats.decodeMs])expect(ms).toBeGreaterThan(0);
+        });
         it('never returns an archived day as empty',async()=>{
             await seed();
             const objects=new MemoryObjectStore('test-bucket');
@@ -798,20 +832,19 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             expect((await pool.query('SELECT fetched_at FROM "EnergyDayArchive" WHERE day_start=$1',[day(0)])).rows[0].fetched_at).toEqual(newer);
             expect(await tombstones()).toEqual([]);
         });
-        it('invalidates the cached settled month for empty checks and finality-only writes, not for recent days',async()=>{
+        it('serves empty checks and finality-only writes of old days on the next read, with no cache to invalidate',async()=>{
             await seed();
-            const tags=(d:Date)=>[`solar-archive:site:${formatSiteDate(d,tz).slice(0,7)}`,`energy-archive:site:${formatSiteDate(d,tz).slice(0,7)}`];
             const settledNow=new Date(+day(0)+40*86400000);
             vi.mocked(revalidateTag).mockClear();
             // A newer identical fetch of an old day: revision kept, fetched_at moves.
-            expect(await store.writeDay('site',day(0),slots(day(0),1),new Date(+t0+60000),settledNow)).toMatchObject({status:'unchanged'});
+            const refetchedAt=new Date(+t0+60000);
+            expect(await store.writeDay('site',day(0),slots(day(0),1),refetchedAt,settledNow)).toMatchObject({status:'unchanged'});
             // An empty answer for an old day with nothing stored.
-            expect(await store.writeDay('site',day(5),[],new Date(+t0+60000),settledNow)).toMatchObject({status:'checked-empty'});
-            expect(vi.mocked(revalidateTag).mock.calls.map(c=>c[0])).toEqual([...tags(day(0)),...tags(day(5))]);
-            vi.mocked(revalidateTag).mockClear();
-            // The same write inside the gap-heal window invalidates nothing.
-            expect(await store.writeDay('site',day(1),slots(day(1),2),new Date(+t0+120000),jobOptions.now)).toMatchObject({status:'unchanged'});
+            expect(await store.writeDay('site',day(5),[],refetchedAt,settledNow)).toMatchObject({status:'checked-empty'});
             expect(vi.mocked(revalidateTag)).not.toHaveBeenCalled();
+            const days=await store.readEnergyDays('site',day(0),day(6),null,10);
+            expect(days.find(d=>+d.dayStart===+day(0))?.fetchedAt).toEqual(refetchedAt);
+            expect(days.find(d=>+d.dayStart===+day(5))).toMatchObject({status:'empty',samples:[]});
         });
         it('an identical refetch repairs an archived day whose object is lost',async()=>{
             await seed();

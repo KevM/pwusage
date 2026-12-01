@@ -139,11 +139,10 @@ record's segment timeline.
 - Apply locally with `supabase migration up --db-url "postgresql://user:pass@localhost/pwusage"`.
   It wraps the file in a transaction, so `CONCURRENTLY` cannot be used.
 - Migrations must be idempotent (safe to run twice).
-- PRs: migrations are tested against a fresh production copy dumped into the Dev DB (only a recent
-  slice of day records is copied). On merge to `main`: production is backed up to Vercel Blob, then
+- PRs: migrations are tested against a fresh production copy dumped into the Dev DB (full day-record
+  history included). On merge to `main`: production is backed up to Vercel Blob, then
   migrations run. Either path can invalidate TRMNL devices in the dev database.
-- The dev copy is guarded by a positive dev marker, scrubbed in the restore transaction and pruned
-  after migrations. See [`docs/dev-database-copy.md`](../../docs/dev-database-copy.md).
+- The dev copy is guarded by a positive dev marker and scrubbed in the restore transaction. See [`docs/dev-database-copy.md`](../../docs/dev-database-copy.md).
 - **Row Level Security**: every new table must enable RLS, revoke `PUBLIC`/`anon`/`authenticated`,
   and grant everything to `service_role`:
 

@@ -43,25 +43,6 @@ public struct RatePeriodResolver: Sendable {
         public let period: TariffPeriodDTO
         public let season: TariffSeasonInput
         public let window: TimePeriodWindowInput
-        public let seasonIndex: Int
-        public let isWeekend: Bool
-        public let windowIndex: Int
-
-        public var windowIdentity: WindowIdentity {
-            WindowIdentity(
-                periodId: period.periodId,
-                seasonIndex: seasonIndex,
-                isWeekend: isWeekend,
-                windowIndex: windowIndex
-            )
-        }
-    }
-
-    public struct WindowIdentity: Hashable, Sendable {
-        public let periodId: Int
-        public let seasonIndex: Int
-        public let isWeekend: Bool
-        public let windowIndex: Int
     }
 
     private let periods: [TariffPeriodDTO]
@@ -150,24 +131,8 @@ public struct RatePeriodResolver: Sendable {
         return ScheduleMatch(
             period: period,
             season: season,
-            window: windows[windowIndex],
-            seasonIndex: seasonIndex,
-            isWeekend: isWeekend,
-            windowIndex: windowIndex
+            window: windows[windowIndex]
         )
-    }
-
-    func boundaryMinutes() -> [Int] {
-        var minutes: Set<Int> = [0]
-        for period in periods {
-            for season in period.seasons {
-                for window in season.weekdayPeriods + season.weekendPeriods {
-                    minutes.insert((window.fromHour * 60 + window.fromMinute) % 1440)
-                    minutes.insert((window.toHour * 60 + window.toMinute) % 1440)
-                }
-            }
-        }
-        return minutes.sorted()
     }
 
     /// The plan the server prices `day` with: the one covering it, else (in a gap) the nearest

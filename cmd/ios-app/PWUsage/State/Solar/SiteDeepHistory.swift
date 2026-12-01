@@ -184,12 +184,8 @@ final class SiteDeepHistory {
         progress: inout SiteDeepHistoryProgress, sizing: inout SliceSizing
     ) async -> Step {
         do {
-            let response = try await environment.fill(siteID: scope.siteID, from: slice.from, days: slice.days)
+            let fill = try await environment.fill(siteID: scope.siteID, from: slice.from, days: slice.days)
             guard !Task.isCancelled else { return .stop(.stopped) }
-            guard case .enabled(let fill) = response else {
-                progress.phase = .finished(.historyUnavailable)
-                return .stop(.finished(.historyUnavailable))
-            }
             try await environment.storeDays(fill, scope: scope)
             guard !Task.isCancelled else { return .stop(.stopped) }
             progress.historyStart = fill.historyStart
@@ -200,7 +196,7 @@ final class SiteDeepHistory {
     }
 
     private func record(
-        _ status: MobileSolarHistoryFill.Status, slice: (from: String, days: Int), loaded: Int,
+        _ status: SiteDaysFill.Status, slice: (from: String, days: Int), loaded: Int,
         progress: inout SiteDeepHistoryProgress, sizing: inout SliceSizing
     ) -> Step {
         switch status {
@@ -230,12 +226,12 @@ final class SiteDeepHistory {
     private func failed(_ error: any Error, progress: inout SiteDeepHistoryProgress) -> Step {
         if error is CancellationError || Task.isCancelled { return .stop(.stopped) }
         switch error {
-        case MobileSolarHistoryFillError.rateLimited(let retryAt, _),
-             MobileSolarHistoryFillError.teslaUnavailable(let retryAt):
+        case SiteDaysFillError.rateLimited(let retryAt, _),
+             SiteDaysFillError.teslaUnavailable(let retryAt):
             progress.nextAttemptAt = retryAt
             progress.waitReason = .teslaLimited
             return .stop(.waiting(until: retryAt, reason: .teslaLimited))
-        case MobileSolarHistoryFillError.teslaReconnectRequired:
+        case SiteDaysFillError.teslaReconnectRequired:
             progress.phase = .paused(.reconnectTesla)
             return .stop(.paused(.reconnectTesla))
         case PWUsageAPIError.signInRequired:

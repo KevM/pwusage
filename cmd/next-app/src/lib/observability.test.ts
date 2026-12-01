@@ -1,7 +1,7 @@
 import { after } from 'next/server';
 import { IoDeadlineError, ioFailureDetails } from './io-deadline';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { errorFields, flushLogEvents, logEvent, observeRoute, observePage, logSessionRejection, setLogContext } from './observability';
+import { errorFields, flushLogEvents, logEvent, observeRoute, observePage, logSessionRejection, setLogContext, setRequestMetrics } from './observability';
 
 const mocks = vi.hoisted(() => ({
     callbacks: [] as Array<() => unknown>,
@@ -152,6 +152,34 @@ describe('production observability', () => {
         expect(entries()[0].error).toMatchObject({ name: 'Error', status: 503, code: 'ETIMEDOUT' });
     });
 
+    it('keeps queried fields top-level and nests event-specific fields under the data map', async () => {
+        await observeRoute('/cron', async () => {
+            setLogContext({ siteId: 'site-1' });
+            logEvent('info', 'cron.heal-gaps.site', {
+                outcome: 'partial', recovering: true, toState: 'active', windowStart: '2026-11-01',
+                summary: { attempted: 3, failed: 0 },
+            });
+            return new Response();
+        })(new Request('https://example.test'));
+        await finishResponse();
+        const [entry] = entries();
+        expect(entry).toMatchObject({
+            event: 'cron.heal-gaps.site', siteId: 'site-1', route: '/cron', outcome: 'partial', recovering: true, toState: 'active',
+            data: { windowStart: '2026-11-01', summary: { attempted: 3, failed: 0 } },
+        });
+        expect(entry).not.toHaveProperty('windowStart');
+        expect(entry).not.toHaveProperty('summary');
+    });
+
+    it('omits the data map when an event has only top-level fields', async () => {
+        await observeRoute('/test', async () => {
+            logEvent('info', 'plain', { outcome: 'ok' });
+            return new Response();
+        })(new Request('https://example.test'));
+        await finishResponse();
+        expect(entries()[0]).not.toHaveProperty('data');
+    });
+
     it('exports safe exchange diagnostics and deadline codes through the production serializer', async () => {
         await observeRoute('/test', async () => {
             const error = new IoDeadlineError();
@@ -163,7 +191,7 @@ describe('production observability', () => {
         })(new Request('https://example.test'));
         await finishResponse();
         expect(entries()[0]).toMatchObject({
-            exchangeId: 'exchange-1', stage: 'response-body', failureCode: 'IO_DEADLINE_EXCEEDED', outcomeUnknown: true,
+            data: { exchangeId: 'exchange-1', stage: 'response-body', failureCode: 'IO_DEADLINE_EXCEEDED', outcomeUnknown: true },
             error: { name: 'IoDeadlineError', code: 'IO_DEADLINE_EXCEEDED' },
         });
     });
@@ -202,6 +230,19 @@ describe('production observability', () => {
         expect(entries()[0]).toMatchObject({ siteIds: ['a', 'b'], siteId: 'b', siteCount: 2 });
         expect(entries()[1]).toMatchObject({ siteIds: ['a', 'b'], siteCount: 2 });
         expect(entries()[1]).not.toHaveProperty('siteId');
+    });
+
+    it('adds route metrics to request.completed only, ignoring calls outside a request', async () => {
+        setRequestMetrics({ days: 99 });
+        await observeRoute('/days', async () => {
+            setRequestMetrics({ days: 92 });
+            setRequestMetrics({ responseBytes: 1234 });
+            logEvent('info', 'inner');
+            return new Response();
+        })(new Request('https://example.test'));
+        await finishResponse();
+        expect(entries()[0]).not.toHaveProperty('data');
+        expect(entries()[1]).toMatchObject({ event: 'request.completed', route: '/days', status: 200, data: { days: 92, responseBytes: 1234 } });
     });
 
     it('uses the only authorized site on single-site sign-in requests', async () => {

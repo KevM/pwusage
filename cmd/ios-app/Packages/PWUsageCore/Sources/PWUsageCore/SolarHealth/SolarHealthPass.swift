@@ -75,6 +75,55 @@ public enum SolarHealthPass {
             years, place: place, recomputed: recomputed, clipped: clipped, checkCancellation: checkCancellation)
     }
 
+    /// One year's computed health summary plus optional clip-aware inputs for cross-year normalization.
+    public struct YearOutput: Codable, Equatable, Sendable {
+        public let year: SolarHealthYear
+        public let clippedInputs: SolarHealthYearFit.ScaledEnergyInputs?
+
+        public init(year: SolarHealthYear, clippedInputs: SolarHealthYearFit.ScaledEnergyInputs? = nil) {
+            self.year = year
+            self.clippedInputs = clippedInputs
+        }
+    }
+
+    /// Computes a single calendar year's health summary (and clip-aware inputs when clipped).
+    public static func computeYear(
+        year: Int,
+        samples: [(timestamp: Date, solarWh: Double)],
+        place: SolarHealthYearFit.Place,
+        snowDays: Set<String> = [],
+        checkCancellation: () throws -> Void = {}
+    ) throws -> YearOutput {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = place.timeZone
+        let filtered = excludingSnow(from: samples, days: snowDays, year: year, calendar: calendar)
+        let yearFit = try SolarHealthYearFit(
+            samples: filtered, place: place, checkCancellation: checkCancellation)
+        let result = try yearFit?.result(year: year, checkCancellation: checkCancellation)
+            ?? SolarHealthYear(
+                year: year, key: "", clearDays: 0, capacity: nil, months: [], shade: [], dailyRatios: [])
+        return YearOutput(year: result, clippedInputs: yearFit?.scaledEnergyInputs)
+    }
+
+    /// Combines per-year outputs into a full `SolarHealthResult`, normalizing detected references.
+    public static func finishYears(
+        _ outputs: [YearOutput],
+        place: SolarHealthYearFit.Place,
+        checkCancellation: () throws -> Void = {}
+    ) throws -> SolarHealthResult {
+        var energyInputs: [Int: SolarHealthYearFit.ScaledEnergyInputs] = [:]
+        for output in outputs {
+            if let inputs = output.clippedInputs {
+                energyInputs[output.year.year] = inputs
+            }
+        }
+        let ordered = outputs.map(\.year).sorted { $0.year < $1.year }
+        let clipped = ClippedEnergy(fresh: energyInputs, cachedSlices: [:], place: place)
+        return try finish(
+            ordered, place: place, recomputed: ordered.map(\.year), clipped: clipped,
+            checkCancellation: checkCancellation)
+    }
+
     /// Clip-aware energy inputs per year: from this run's fits, or refitted from a cached year's samples.
     private struct ClippedEnergy {
         let fresh: [Int: SolarHealthYearFit.ScaledEnergyInputs]

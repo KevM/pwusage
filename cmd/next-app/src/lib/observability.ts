@@ -7,6 +7,8 @@ type Level = 'info' | 'warn' | 'error';
 type Fields = Record<string, unknown>;
 interface LogScope {
     context: Fields;
+    /** Numbers the handler reports about its response; added to `request.completed` only. */
+    metrics?: Record<string, number | boolean>;
     events: Fields[];
     scheduled: boolean;
     count: number;
@@ -107,23 +109,48 @@ export function accountFingerprint(userId: string): string {
     return createHash('sha256').update(userId).digest('hex').slice(0, 16);
 }
 
+/**
+ * Fields kept as their own Axiom columns: request context, common outcomes, and every field the
+ * production dashboard, monitors and docs/operations/observability.md filter on. All other fields
+ * go under `data`, a map field in Axiom, so new events do not use up the dataset's field limit.
+ * Promote a field here only when a monitor or dashboard needs it; query the rest as `['data']['name']`.
+ */
+const TOP_LEVEL_FIELDS = new Set([
+    'route', 'method', 'requestId', 'siteId', 'siteIds', 'siteCount', 'grantId', 'accountId',
+    'status', 'durationMs', 'outcome', 'reason', 'error', 'errorName', 'errorCode', 'errorStatus',
+    'fromState', 'toState', 'terminal', 'retryAfter', 'waitedMs', 'verificationId', 'loginId',
+    'authStatus', 'selectedAuthStatus', 'selectedIsActive', 'currentAuthStatus', 'currentIsActive',
+    'credentialId', 'previousCredentialId',
+    'recovering', 'authLostAt', 'authRestoredAt', 'processedWindows', 'totalWindows',
+]);
+
+function splitFields(fields: Fields): Fields {
+    const top: Fields = {};
+    const data: Fields = {};
+    for (const [key, value] of Object.entries(fields)) {
+        if (TOP_LEVEL_FIELDS.has(key)) top[key] = value;
+        else data[key] = value;
+    }
+    return Object.keys(data).length ? { ...top, data } : top;
+}
+
 /** Use fixed event names and explicit fields; never pass request objects or raw upstream bodies. */
 export function logEvent(level: Level, event: string, fields: Fields = {}): void {
     const scope = scopes.getStore();
     const safeFields = safeValue(fields) as Fields;
-    const entry = {
-        ...scope?.context,
-        ...safeFields,
+    const merged = { ...scope?.context, ...safeFields };
+    const base = {
         _time: new Date().toISOString(), level, event,
         service: 'pwusage', environment: process.env.VERCEL_ENV ?? 'development',
         deployment: process.env.VERCEL_DEPLOYMENT_ID,
         commit: process.env.VERCEL_GIT_COMMIT_SHA,
     };
-    console[level](event, entry);
+    // Runtime logs have no field limit, so they stay flat; only the Axiom export nests under `data`.
+    console[level](event, { ...merged, ...base });
     // Unobserved callers (e.g. maintenance scripts) keep console logging only.
     if (!scope || !configured() || scope.count >= MAX_EVENTS) return;
     scope.count += 1;
-    scope.events.push(entry);
+    scope.events.push({ ...splitFields(merged), ...base });
     if (!scope.scheduled) {
         scope.scheduled = true;
         try {
@@ -150,6 +177,13 @@ export function setLogContext(fields: { siteId: string; grantId?: string } | { s
         if (siteIds.length === 1) scope.context.siteId = siteIds[0];
         else delete scope.context.siteId;
     }
+}
+
+/** Facts about the response (rows returned, bytes, a 304), reported on this request's `request.completed`. */
+export function setRequestMetrics(fields: Record<string, number | boolean>): void {
+    const scope = scopes.getStore();
+    if (!scope) return;
+    scope.metrics = { ...scope.metrics, ...fields };
 }
 
 type SessionRejection = 'missing-cookie' | 'invalid-session' | 'expired-session'
@@ -203,7 +237,7 @@ export function observeRoute<T extends Request, R extends Response>(
             try {
                 const response = await handler(request);
                 logEvent(response.status >= 500 ? 'error' : response.status >= 400 ? 'warn' : 'info',
-                    'request.completed', { status: response.status, durationMs: Date.now() - start });
+                    'request.completed', { ...scope.metrics, status: response.status, durationMs: Date.now() - start });
                 return response;
             } catch (error) {
                 // Next.js redirects throw a control-flow exception; never log the redirect URL.

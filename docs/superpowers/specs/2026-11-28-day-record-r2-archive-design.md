@@ -33,7 +33,8 @@ main win is egress, which grows with every history-heavy read.
 - Reads that span archived periods cost no Supabase egress for the day data.
 - Billing and coverage reads that work from metadata and summaries are unchanged.
 - Routes that read archived data stay fast enough for their screens, with the existing settled
-  month cache absorbing repeat reads.
+  month cache absorbing repeat reads. *(Superseded 2026-11-30: the month cache was removed and reads go
+  straight to R2; see `DesignDecisions.md`, "Day-record archive in R2".)*
 - Harrison is the first site archived, end to end, before any other site.
 
 ## Non-goals
@@ -96,8 +97,8 @@ egress quota, so it fixes nothing. Vercel Blob's Hobby transfer limits are tight
 ### What gets archived, and when
 
 - **Months only once they've ended.** A month is eligible once its last day ends at or before the
-  site midnight `DAY_GAP_HEAL_DAYS` (14) days ago. This is the same rule the settled-month cache
-  uses (`settled-solar-archive-cache.ts`), so "settled" means one thing everywhere.
+  site midnight `DAY_GAP_HEAL_DAYS` (14) days ago. This was also the settled-month cache's rule
+  (that cache has since been removed), so "settled" means one thing everywhere.
 - **Heal before archiving.** For an eligible month, any day that's missing, `open` or `gapped` is
   refetched from Tesla first (`Importer.refetchDays`, `importer/index.ts:206`), if the site has a
   working token. If a day still can't be filled (Tesla returns nothing, or the token is revoked),
@@ -204,7 +205,7 @@ selects the pointer columns. A new resolver then fills in missing payloads:
   `readEnergyDays` (used by `/api/mobile/solar-history`, the detector's year read) or the analysis
   route. This project adds the same per-settled-month cache to `readEnergyDays` before any site
   other than Harrison is archived. Measure the analysis route and decide whether it needs one too.
-  *(Builder-check call.)*
+  *(Builder-check call.)* *(Superseded 2026-11-30: both caches were removed; reads go straight to R2.)*
 - An R2 failure fails the read loudly (as a Postgres failure would), never as an empty day.
 
 `getLatest*` paths only touch recent days, which are never archived, but they go through the
@@ -271,7 +272,7 @@ in backups removed within the backup window.
 - **Dev cleanup is a sweep at the end of the copy, not the 90-day tombstone delay.** Once the copy
   finishes, Dev's rows are the complete truth for the dev bucket. The copy lists the dev bucket
   and deletes every key, outside the `dev/` prefix, that no Dev row points at. That removes files
-  Prod has since replaced or rolled up, and files for sites that dropped out of the slice. Dev
+  Prod has since replaced or rolled up, and files for sites that dropped out of the copy. Dev
   has no backups to restore, so it doesn't need the delay. The tombstone trigger still runs in
   Dev, so account deletion in Dev deletes dev-bucket files right away through the same code as
   Prod.
@@ -280,7 +281,8 @@ in backups removed within the backup window.
   keys no Dev row points at.
 - `scripts/prune-dev-copy.sql` keeps deleting old rows. The tombstone trigger records those
   deletions, and the end-of-copy sweep makes them moot. The dev-copy doc gains a section on all of
-  this.
+  this. (Superseded by rollout step 7: the copy now carries full history, there is no prune, and
+  tombstones naming the Prod bucket are dropped.)
 - Local tests use an in-memory or filesystem fake behind the same small interface (`put`,
   `getRange`, `head`, `list`, `copy`, `delete`). One integration test runs against a real R2 Dev
   bucket when credentials are present.
@@ -311,6 +313,11 @@ archiving more sites.
 5. Enable for all sites, then run `VACUUM FULL` again.
 6. Update `README.md` files, `docs/dev-database-copy.md`, `DesignDecisions.md` (why: the archive
    pointer model and deferred deletion) and `TODO.md`.
+7. Revisit the Dev copy's 45-day slice once everything is archived. Done 2026-11-30: with payloads in
+   R2 the day tables are about 16 MB on Prod, so the copy now takes full history for every site in
+   the data dump, and the slice's export, load and prune scripts (and the hand-run month loader from
+   step 2) are gone. Objects still reach Dev by copy into the dev bucket, never by a Dev read of
+   Prod's bucket. See `docs/dev-database-copy.md`.
 
 7. Follow-up, after every site is archived: revisit the Prod→Dev copy's 45-day slice and prune.
    Archived rows have no payload, so a full copy of the rows is roughly metadata plus summaries

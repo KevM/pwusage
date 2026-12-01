@@ -1,5 +1,6 @@
 import { pool } from './db';
 import type { SolarAnalysisSnapshot, WeatherSnapshot } from './solar-analysis-contract';
+import type { SolarHealthYearCache } from './solar-health-wasm';
 
 export async function readSolarAnalysis(siteId: string): Promise<SolarAnalysisSnapshot | null> {
     const { rows } = await pool.query<{ result: SolarAnalysisSnapshot | null }>(
@@ -24,6 +25,14 @@ export interface SolarAnalysisClaim {
     revision: string | null;
     result: SolarAnalysisSnapshot | null;
     weather: WeatherSnapshot | null;
+    health_years: SolarHealthYearCache | null;
+}
+
+export interface SolarAnalysisUpdate {
+    revision?: string | null;
+    result?: SolarAnalysisSnapshot | null;
+    weather?: WeatherSnapshot | null;
+    healthYears?: SolarHealthYearCache | null;
 }
 
 export async function claimSolarAnalysis(): Promise<SolarAnalysisClaim | null> {
@@ -36,7 +45,7 @@ export async function claimSolarAnalysis(): Promise<SolarAnalysisClaim | null> {
         )
         UPDATE "SolarAnalysisSnapshot" s SET lease_until = date_trunc('milliseconds', now()) + interval '90 seconds'
         FROM due WHERE s.site_id = due.site_id
-        RETURNING s.site_id, s.lease_until, s.revision, s.result, s.weather
+        RETURNING s.site_id, s.lease_until, s.revision, s.result, s.weather, s.health_years
     `);
     return rows[0] ?? null;
 }
@@ -44,14 +53,27 @@ export async function claimSolarAnalysis(): Promise<SolarAnalysisClaim | null> {
 export async function finishSolarAnalysis(
     claim: SolarAnalysisClaim,
     delaySeconds: number,
-    update?: { revision: string; result: SolarAnalysisSnapshot; weather: WeatherSnapshot | null },
+    update?: SolarAnalysisUpdate,
 ): Promise<boolean> {
     const result = await pool.query(`
         UPDATE "SolarAnalysisSnapshot" SET lease_until = NULL, next_check_at = now() + make_interval(secs => $3),
-            revision = CASE WHEN $4::text IS NULL THEN revision ELSE $4 END,
-            result = CASE WHEN $4::text IS NULL THEN result ELSE $5::jsonb END,
-            weather = CASE WHEN $4::text IS NULL THEN weather ELSE $6::jsonb END
+            revision = CASE WHEN $4 THEN $5::text ELSE revision END,
+            result = CASE WHEN $6 THEN $7::jsonb ELSE result END,
+            weather = CASE WHEN $8 THEN $9::jsonb ELSE weather END,
+            health_years = CASE WHEN $10 THEN $11::jsonb ELSE health_years END
         WHERE site_id = $1 AND lease_until = $2 AND lease_until > now()
-    `, [claim.site_id, claim.lease_until, delaySeconds, update?.revision, update?.result, update?.weather]);
+    `, [
+        claim.site_id,
+        claim.lease_until,
+        delaySeconds,
+        update?.revision !== undefined,
+        update?.revision ?? null,
+        update?.result !== undefined,
+        update?.result ?? null,
+        update?.weather !== undefined,
+        update?.weather ?? null,
+        update?.healthYears !== undefined,
+        update?.healthYears ?? null,
+    ]);
     return result.rowCount === 1;
 }

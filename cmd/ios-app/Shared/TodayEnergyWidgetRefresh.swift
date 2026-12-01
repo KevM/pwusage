@@ -6,6 +6,7 @@ struct TodayEnergyWidgetRefresh: Sendable {
     let origin: URL
     let session: URLSession
     let store: TodayEnergySnapshotStore
+    var appVersion: String? = SharedWebSession.appVersionHeaderValue()
 
     private struct CachedRefresh: Codable {
         let origin: URL
@@ -62,9 +63,11 @@ struct TodayEnergyWidgetRefresh: Sendable {
     ) async -> TodayEnergySnapshot? {
         do {
             guard let url = requestURL(for: selection) else { return fallback }
-            let (data, response) = try await session.data(
-                for: URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-            )
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+            if let appVersion, !appVersion.isEmpty {
+                request.setValue(appVersion, forHTTPHeaderField: SharedWebSession.appVersionHeaderField)
+            }
+            let (data, response) = try await session.data(for: request)
             return try interpret(data: data, response: response, selection: selection,
                                  fallback: fallback, at: date)
         } catch {
@@ -73,11 +76,15 @@ struct TodayEnergyWidgetRefresh: Sendable {
     }
 
     private func requestURL(for selection: TodayEnergySnapshot) -> URL? {
-        var components = URLComponents(url: origin, resolvingAgainstBaseURL: false)
-        components?.path = "/api/site-live-data"
-        components?.queryItems = [URLQueryItem(name: "siteId", value: selection.siteID),
-                                  URLQueryItem(name: "view", value: "mobile")]
-        return components?.url
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/%?#"))
+        guard !selection.siteID.isEmpty,
+              let encodedID = selection.siteID.addingPercentEncoding(withAllowedCharacters: allowed),
+              var components = URLComponents(url: origin, resolvingAgainstBaseURL: false) else {
+            return nil
+        }
+        components.percentEncodedPath = "/api/site/\(encodedID)/live"
+        components.queryItems = [URLQueryItem(name: "view", value: "mobile")]
+        return components.url
     }
 
     private func interpret(

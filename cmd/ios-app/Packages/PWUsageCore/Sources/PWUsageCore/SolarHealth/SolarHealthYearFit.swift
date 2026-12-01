@@ -96,7 +96,7 @@ public struct SolarHealthYearFit {
     }
 
     /// Lightweight inputs needed to recompute clipped daily energy after cross-year normalization.
-    public struct ScaledEnergyInputs: Equatable, Sendable {
+    public struct ScaledEnergyInputs: Codable, Equatable, Sendable {
         let clipKw: Double
         let dayPowers: [String: [Double]]
 

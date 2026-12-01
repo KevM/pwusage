@@ -38,18 +38,26 @@ interface SolarHealthWasmResult {
     potentialVsActual?: { day: string; expectedKwh: number; actualKwh: number; isAsNew: boolean };
 }
 
+export interface SolarHealthYearOutput {
+    year: Record<string, unknown>;
+    clippedInputs?: Record<string, unknown>;
+}
+
+export interface SolarHealthYearCacheEntry {
+    key: string;
+    output: SolarHealthYearOutput;
+}
+
+export interface SolarHealthYearCache {
+    years: Record<string, SolarHealthYearCacheEntry>;
+}
+
 function layoutId(system: number, face = 0): string {
     const suffix = (system * 1000 + face).toString(16).padStart(12, '0');
     return `00000000-0000-4000-8000-${suffix}`;
 }
 
-export function makeSolarHealthWasmInput(
-    days: EnergyHistoryDay[],
-    row: SiteSolarLayoutRow,
-    timeZone: string,
-    now: Date,
-    weather?: SolarHealthWeather,
-) {
+function collectSolarSamples(days: EnergyHistoryDay[]) {
     const timestamps: number[] = [];
     const solarWh: number[] = [];
     for (const day of days) {
@@ -62,7 +70,11 @@ export function makeSolarHealthWasmInput(
             solarWh.push(energy);
         }
     }
-    const manual = row.manualLayout && {
+    return { timestamps, solarWh };
+}
+
+function serializeManualLayout(row: SiteSolarLayoutRow, timeZone: string) {
+    return row.manualLayout && {
         systems: row.manualLayout.systems.map(({ installMonth, installYear, ...system }, systemIndex) => ({
             ...system,
             id: system.id ?? layoutId(systemIndex + 1),
@@ -77,12 +89,57 @@ export function makeSolarHealthWasmInput(
             })),
         })),
     };
+}
+
+export function makeSolarHealthWasmInput(
+    days: EnergyHistoryDay[],
+    row: SiteSolarLayoutRow,
+    timeZone: string,
+    now: Date,
+    weather?: SolarHealthWeather,
+) {
+    const { timestamps, solarWh } = collectSolarSamples(days);
     return {
         timestamps, solarWh, latitude: row.latitude, longitude: row.longitude,
-        timeZone, manual, detected: row.result, weather, now: +now / 1000,
+        timeZone, manual: serializeManualLayout(row, timeZone), detected: row.result, weather, now: +now / 1000,
+    };
+}
+
+export function makeSolarHealthYearWasmInput(
+    year: number,
+    days: EnergyHistoryDay[],
+    row: SiteSolarLayoutRow,
+    timeZone: string,
+    weather?: SolarHealthWeather,
+) {
+    const { timestamps, solarWh } = collectSolarSamples(days);
+    return {
+        year, timestamps, solarWh, latitude: row.latitude, longitude: row.longitude,
+        timeZone, manual: serializeManualLayout(row, timeZone), detected: row.result, weather,
+    };
+}
+
+export function makeSolarHealthFinishWasmInput(
+    years: SolarHealthYearOutput[],
+    row: SiteSolarLayoutRow,
+    timeZone: string,
+    now: Date,
+    weather?: SolarHealthWeather,
+) {
+    return {
+        years, latitude: row.latitude, longitude: row.longitude,
+        timeZone, manual: serializeManualLayout(row, timeZone), detected: row.result, weather, now: +now / 1000,
     };
 }
 
 export function evaluateSolarHealthWasm(input: ReturnType<typeof makeSolarHealthWasmInput>) {
     return callPWUsageCoreJson<typeof input, SolarHealthWasmResult>('solar_health_evaluate', input);
+}
+
+export function evaluateSolarHealthYearWasm(input: ReturnType<typeof makeSolarHealthYearWasmInput>) {
+    return callPWUsageCoreJson<typeof input, SolarHealthYearOutput>('solar_health_evaluate_year', input);
+}
+
+export function finishSolarHealthWasm(input: ReturnType<typeof makeSolarHealthFinishWasmInput>) {
+    return callPWUsageCoreJson<typeof input, SolarHealthWasmResult>('solar_health_finish', input);
 }

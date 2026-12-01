@@ -1,6 +1,11 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { checkRefreshNeeded, COOKIE_MAX_AGE_SECONDS } from './lib/auth-jwt';
+import {
+    checkMinimumIosAppVersion,
+    IOS_APP_VERSION_HEADER,
+    resolveIosAppStoreUrl,
+} from './lib/ios-app-version';
 import { isSecureRequest } from './lib/request-security';
 
 // Define paths that do not require auth check/refresh overhead
@@ -9,6 +14,27 @@ import { isSecureRequest } from './lib/request-security';
 
 export async function proxy(request: NextRequest) {
     const { pathname } = request.nextUrl;
+
+    if (pathname === '/api' || pathname.startsWith('/api/')) {
+        const versionCheck = checkMinimumIosAppVersion(
+            request.headers.get(IOS_APP_VERSION_HEADER),
+            process.env.MIN_IOS_APP_VERSION,
+        );
+        if (versionCheck.required) {
+            return NextResponse.json(
+                {
+                    error: 'Update PWUsage to continue.',
+                    code: 'APP_UPDATE_REQUIRED',
+                    minVersion: versionCheck.minVersion,
+                    storeUrl: resolveIosAppStoreUrl(process.env.IOS_APP_STORE_URL),
+                },
+                {
+                    status: 426,
+                    headers: { 'Cache-Control': 'private, no-store' },
+                },
+            );
+        }
+    }
 
     // Only run on relevant paths to save performance
     // Note: Matcher in config below handles most of this, but checking explicitly if needed.

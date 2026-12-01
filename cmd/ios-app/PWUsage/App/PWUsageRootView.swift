@@ -9,52 +9,12 @@ struct PWUsageRootView: View {
 
     var body: some View {
         Group {
-            switch model.screenState {
-            case .bootstrapping:
-                VStack(spacing: 14) {
-                    ProgressView()
-                    Text("Connecting to pwusage…").foregroundStyle(.secondary)
+            if let requirement = model.requiredUpdate {
+                AppUpdateRequiredView(requirement: requirement) {
+                    await model.retryAfterUpdateRequired()
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(SectionTheme.groupedBackground)
-            case .signedOut:
-                SignInView(
-                    isWorking: model.isSigningIn || model.isSigningOut,
-                    workingTitle: model.isSigningOut ? "Signing out…" : "Connecting…",
-                    message: model.signInMessage,
-                    onSignIn: { Task { await model.signIn() } },
-                    onTryDemo: model.isDemo ? nil : demoMode?.start
-                )
-            case .signedIn:
-                if let coordinator = model.coordinator,
-                   let site = model.sites.first(where: { $0.id == model.selectedSiteID }) {
-                    if coordinator.requiresSignIn {
-                        SignInView(
-                            isWorking: model.isSigningIn || model.isSigningOut,
-                            workingTitle: model.isSigningOut ? "Signing out…" : "Connecting…",
-                            message: "Your session expired. Sign in to continue."
-                        ) {
-                            Task { await model.signIn() }
-                        }
-                    } else {
-                        AppTabView(model: model, coordinator: coordinator, site: site)
-                            .environment(\.reconnectTesla,
-                                         TeslaReconnectAction(owner: model) { await model.reconnectTesla() })
-                    }
-                } else {
-                    errorState
-                }
-            case .noSites:
-                EmptyStateScreen(
-                    symbol: "house.badge.exclamationmark",
-                    title: "No Powerwall access",
-                    message: "This account no longer has access to a Powerwall. "
-                        + "If someone removed your access in Tesla, ask them to add you again.",
-                    actionTitle: "Sign out",
-                    action: { Task { await model.signOut() } }
-                )
-            case .unavailable:
-                errorState
+            } else {
+                screenContent
             }
         }
         .task {
@@ -92,6 +52,57 @@ struct PWUsageRootView: View {
         .onAppear {
             configureWindowSizeRestrictions()
             model.scenePhaseChanged(isActive: scenePhase == .active)
+        }
+    }
+
+    @ViewBuilder
+    private var screenContent: some View {
+        switch model.screenState {
+        case .bootstrapping:
+            VStack(spacing: 14) {
+                ProgressView()
+                Text("Connecting to pwusage…").foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(SectionTheme.groupedBackground)
+        case .signedOut:
+            SignInView(
+                isWorking: model.isSigningIn || model.isSigningOut,
+                workingTitle: model.isSigningOut ? "Signing out…" : "Connecting…",
+                message: model.signInMessage,
+                onSignIn: { Task { await model.signIn() } },
+                onTryDemo: model.isDemo ? nil : demoMode?.start
+            )
+        case .signedIn:
+            if let coordinator = model.coordinator,
+               let site = model.sites.first(where: { $0.id == model.selectedSiteID }) {
+                if coordinator.requiresSignIn {
+                    SignInView(
+                        isWorking: model.isSigningIn || model.isSigningOut,
+                        workingTitle: model.isSigningOut ? "Signing out…" : "Connecting…",
+                        message: "Your session expired. Sign in to continue."
+                    ) {
+                        Task { await model.signIn() }
+                    }
+                } else {
+                    AppTabView(model: model, coordinator: coordinator, site: site)
+                        .environment(\.reconnectTesla,
+                                     TeslaReconnectAction(owner: model) { await model.reconnectTesla() })
+                }
+            } else {
+                errorState
+            }
+        case .noSites:
+            EmptyStateScreen(
+                symbol: "house.badge.exclamationmark",
+                title: "No Powerwall access",
+                message: "This account no longer has access to a Powerwall. "
+                    + "If someone removed your access in Tesla, ask them to add you again.",
+                actionTitle: "Sign out",
+                action: { Task { await model.signOut() } }
+            )
+        case .unavailable:
+            errorState
         }
     }
 

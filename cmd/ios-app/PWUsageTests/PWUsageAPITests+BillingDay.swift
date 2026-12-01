@@ -17,11 +17,11 @@ extension PWUsageAPITests {
 
         let (request, body) = try #require(recorded)
         #expect(request.httpMethod == "POST")
-        #expect(request.url?.path == "/api/mobile/billing-day")
+        #expect(request.url?.path == "/api/site/site-1/billing-day")
         #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
         let sent = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
-        #expect(sent["siteId"] as? String == "site-1")
-        #expect(sent["day"] as? Int == 31)
+        #expect(sent["siteId"] == nil)
+        #expect(sent["billingDay"] as? Int == 31)
     }
 
     @Test("Setting the billing day maps a revoked session to sign-in required")

@@ -52,23 +52,27 @@ struct PWUsageApp: App {
             let api = PWUsageAPI(configuration: configuration)
             await ServerSolarLayoutRecords.shared.configure(api: api)
             let historySync = SolarHistorySync(history: .shared, api: api)
-            return .ready(
-                PWUsageAppModel(
-                    configuration: configuration,
+            let model = PWUsageAppModel(
+                configuration: configuration,
+                api: api,
+                forecastService: makeForecastService(),
+                cache: .persistent(apiOrigin: configuration.apiOrigin),
+                controlSiteStore: .shared(),
+                liveActivities: BatteryHoldActivityCoordinator(
+                    host: ActivityKitBatteryHoldHost(),
                     api: api,
-                    forecastService: makeForecastService(),
-                    cache: .persistent(apiOrigin: configuration.apiOrigin),
-                    controlSiteStore: .shared(),
-                    liveActivities: BatteryHoldActivityCoordinator(
-                        host: ActivityKitBatteryHoldHost(),
-                        api: api,
-                        apnsEnvironment: .fromBundle(),
-                        store: .init(defaults: .standard)
-                    ),
-                    historySync: historySync,
-                    siteHistory: .live(api: api, historySync: historySync)
-                )
+                    apnsEnvironment: .fromBundle(),
+                    store: .init(defaults: .standard)
+                ),
+                historySync: historySync,
+                siteHistory: .live(api: api, historySync: historySync)
             )
+            api.setUpdateRequiredHandler { [weak model] requirement in
+                Task { @MainActor in
+                    model?.requireAppUpdate(requirement)
+                }
+            }
+            return .ready(model)
         } catch let error as AppConfiguration.ValidationError {
             // A Release build with an unusable origin has no server worth talking
             // to, so refuse rather than guess. Building a client here is exactly

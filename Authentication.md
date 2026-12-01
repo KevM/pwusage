@@ -285,7 +285,7 @@ Common checks (all DB-derived after JWT verification via `validateSessionAgainst
 Protected surfaces include:
 - Site pages (`/site/[id]`)
 - Server actions for settings updates
-- API routes like `/api/hourly-data`, `/api/site-live-data`, `/api/site/[id]/analysis`
+- API routes like `/api/hourly-data`, `/api/site/[id]/live`, `/api/site/[id]/analysis`
 
 ### 4. Session refresh behavior
 
@@ -624,7 +624,7 @@ cookies being shared between `ASWebAuthenticationSession` and the app's
    handling (`httpShouldHandleCookies = false`) and returns the cookie to
    `MobileAuthService`, which stores it only while that sign-in attempt still owns
    the sign-in (see below). Later requests send it to existing APIs such as
-   `/api/site-live-data`, `/api/mobile/bill-summary` and `/api/site/[id]/jobs`; those
+   `/api/site/[id]/live`, `/api/site/[id]/bill-summary` and `/api/site/[id]/jobs`; those
    routes continue to call `verifySiteAccess`.
 
 Native sign-in ownership of the cookie (`MobileAuthService`): the ownership check

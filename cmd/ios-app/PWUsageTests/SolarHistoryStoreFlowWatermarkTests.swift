@@ -15,11 +15,11 @@ struct SolarHistoryStoreFlowWatermarkTests {
         let now = try date("2026-10-24T12:00:00Z")
         let fetchedAt = try date("2026-10-24T11:00:00Z")
         let first = HistoryAPI(responses: [
-            .enabled(timeZone: utc, days: [try flowDay("2026-10-01", fetchedAt: fetchedAt)], nextFrom: nil)
+            SiteDaysResponse(timeZone: utc, days: [try flowDay("2026-10-01", fetchedAt: fetchedAt)], nextFrom: nil)
         ])
         _ = try await history.syncFlows(scope: scope, api: first, cycleStartDay: "2026-10-01", now: now)
 
-        let second = HistoryAPI(responses: [.enabled(timeZone: utc, days: [], nextFrom: nil)])
+        let second = HistoryAPI(responses: [SiteDaysResponse(timeZone: utc, days: [], nextFrom: nil)])
         let progress = try await history.syncFlows(scope: scope, api: second, cycleStartDay: "2026-10-01", now: now)
 
         #expect(progress == .complete)
@@ -36,12 +36,12 @@ struct SolarHistoryStoreFlowWatermarkTests {
         let now = try date("2026-10-24T12:00:00Z")
         let fetchedAt = try date("2026-10-24T11:00:00Z")
         let first = HistoryAPI(responses: [
-            .enabled(timeZone: utc, days: [try flowDay("2026-10-01", fetchedAt: fetchedAt)], nextFrom: nil)
+            SiteDaysResponse(timeZone: utc, days: [try flowDay("2026-10-01", fetchedAt: fetchedAt)], nextFrom: nil)
         ])
         _ = try await SolarHistoryStore(directory: folder)
             .syncFlows(scope: scope, api: first, cycleStartDay: "2026-10-01", now: now)
 
-        let second = HistoryAPI(responses: [.enabled(timeZone: utc, days: [], nextFrom: nil)])
+        let second = HistoryAPI(responses: [SiteDaysResponse(timeZone: utc, days: [], nextFrom: nil)])
         _ = try await SolarHistoryStore(directory: folder)
             .syncFlows(scope: scope, api: second, cycleStartDay: "2026-10-01", now: now)
 
@@ -54,12 +54,12 @@ struct SolarHistoryStoreFlowWatermarkTests {
         defer { Task { try? await history.removeAll() } }
         let now = try date("2026-10-24T12:00:00Z")
         let first = HistoryAPI(responses: [
-            .enabled(timeZone: utc, days: [try flowDay("2026-10-10", fetchedAt: now)], nextFrom: nil)
+            SiteDaysResponse(timeZone: utc, days: [try flowDay("2026-10-10", fetchedAt: now)], nextFrom: nil)
         ])
         _ = try await history.syncFlows(scope: scope, api: first, cycleStartDay: "2026-10-10", now: now)
 
         let second = HistoryAPI(responses: [
-            .enabled(timeZone: utc, days: [try flowDay("2026-10-01", fetchedAt: now)], nextFrom: nil)
+            SiteDaysResponse(timeZone: utc, days: [try flowDay("2026-10-01", fetchedAt: now)], nextFrom: nil)
         ])
         _ = try await history.syncFlows(scope: scope, api: second, cycleStartDay: "2026-10-01", now: now)
 
@@ -72,7 +72,7 @@ struct SolarHistoryStoreFlowWatermarkTests {
     func cycleStartMovedIntoSkippedGapReadsFully() async throws {
         let history = SolarHistoryStore(directory: temporaryFolder())
         defer { Task { try? await history.removeAll() } }
-        let october = HistoryAPI(responses: [.enabled(
+        let october = HistoryAPI(responses: [SiteDaysResponse(
             timeZone: utc,
             days: [try flowDay("2026-10-01", fetchedAt: try date("2026-10-24T11:00:00Z"))],
             nextFrom: nil
@@ -80,7 +80,7 @@ struct SolarHistoryStoreFlowWatermarkTests {
         _ = try await history.syncFlows(
             scope: scope, api: october, cycleStartDay: "2026-10-01", now: try date("2026-10-24T12:00:00Z"))
         // November's incremental read starts at Nov 1, so Oct 25–31 are never asked for.
-        let november = HistoryAPI(responses: [.enabled(
+        let november = HistoryAPI(responses: [SiteDaysResponse(
             timeZone: utc,
             days: [try flowDay("2026-11-01", fetchedAt: try date("2026-11-02T11:00:00Z"))],
             nextFrom: nil
@@ -88,7 +88,7 @@ struct SolarHistoryStoreFlowWatermarkTests {
         let now = try date("2026-11-02T12:00:00Z")
         _ = try await history.syncFlows(scope: scope, api: november, cycleStartDay: "2026-11-01", now: now)
 
-        let moved = HistoryAPI(responses: [.enabled(timeZone: utc, days: [], nextFrom: nil)])
+        let moved = HistoryAPI(responses: [SiteDaysResponse(timeZone: utc, days: [], nextFrom: nil)])
         _ = try await history.syncFlows(scope: scope, api: moved, cycleStartDay: "2026-10-15", now: now)
 
         #expect(await november.requests.map(\.changedSince) == [try date("2026-10-24T10:55:00Z")])
@@ -101,15 +101,15 @@ struct SolarHistoryStoreFlowWatermarkTests {
         defer { Task { try? await history.removeAll() } }
         let now = try date("2026-10-24T12:00:00Z")
         let interrupted = HistoryAPI(
-            responses: [.enabled(timeZone: utc, days: [try flowDay("2026-10-01", fetchedAt: now)],
-                                 nextFrom: "2026-10-02")],
+            responses: [SiteDaysResponse(timeZone: utc, days: [try flowDay("2026-10-01", fetchedAt: now)],
+                                         nextFrom: "2026-10-02")],
             failAt: 2
         )
         await #expect(throws: HistoryFailure.injected) {
             try await history.syncFlows(scope: scope, api: interrupted, cycleStartDay: "2026-10-01", now: now)
         }
 
-        let retry = HistoryAPI(responses: [.enabled(timeZone: utc, days: [], nextFrom: nil)])
+        let retry = HistoryAPI(responses: [SiteDaysResponse(timeZone: utc, days: [], nextFrom: nil)])
         _ = try await history.syncFlows(scope: scope, api: retry, cycleStartDay: "2026-10-01", now: now)
 
         #expect(await retry.requests.map(\.changedSince) == [nil])
@@ -127,8 +127,10 @@ struct SolarHistoryStoreFlowWatermarkTests {
         // Remove the 2025 file once page one has saved it: a page that rewrites it would bring it back.
         let api = HistoryAPI(
             responses: [
-                .enabled(timeZone: utc, days: [try flowDay("2025-12-01", fetchedAt: now)], nextFrom: "2026-01-01"),
-                .enabled(timeZone: utc, days: [try flowDay("2026-01-01", fetchedAt: now)], nextFrom: nil)
+                SiteDaysResponse(
+                    timeZone: utc, days: [try flowDay("2025-12-01", fetchedAt: now)], nextFrom: "2026-01-01"
+                ),
+                SiteDaysResponse(timeZone: utc, days: [try flowDay("2026-01-01", fetchedAt: now)], nextFrom: nil)
             ],
             onRequest: { count in
                 if count == 2 { try? FileManager.default.removeItem(at: yearFile) }
@@ -150,7 +152,7 @@ struct SolarHistoryStoreFlowWatermarkTests {
         let now = try date("2026-10-24T12:00:00Z")
         let flowAPI = SuspendedHistoryAPI()
         let solarDay = try flowDay("2026-10-24", fetchedAt: now)
-        let solarAPI = HistoryAPI(responses: [.enabled(timeZone: utc, days: [solarDay], nextFrom: nil)])
+        let solarAPI = HistoryAPI(responses: [SiteDaysResponse(timeZone: utc, days: [solarDay], nextFrom: nil)])
 
         let flows = Task {
             try await history.syncFlows(scope: scope, api: flowAPI, cycleStartDay: "2026-10-01", now: now)
@@ -161,7 +163,7 @@ struct SolarHistoryStoreFlowWatermarkTests {
         }
         await Task.yield()
 
-        await flowAPI.resume(with: .enabled(timeZone: utc, days: [solarDay], nextFrom: nil))
+        await flowAPI.resume(with: SiteDaysResponse(timeZone: utc, days: [solarDay], nextFrom: nil))
         let flowProgress = try await flows.value
         let solarResult = try await solar.value
 
@@ -173,9 +175,9 @@ struct SolarHistoryStoreFlowWatermarkTests {
         #expect(stored?.map(\.day) == ["2026-10-24"])
     }
 
-    private func flowDay(_ day: String, fetchedAt: Date) throws -> MobileSolarHistoryDay {
+    private func flowDay(_ day: String, fetchedAt: Date) throws -> SiteDayRecord {
         let start = try date("\(day)T00:00:00Z")
-        return MobileSolarHistoryDay(
+        return SiteDayRecord(
             day: day, dayStart: start, status: .complete, fetchedAt: fetchedAt,
             solarWh: Array(repeating: 1, count: 288),
             loadWh: Array(repeating: 2, count: 288),

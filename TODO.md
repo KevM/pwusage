@@ -11,11 +11,6 @@ When starting fresh work in this repo, check this file. If a session begins some
 Spec: [docs/superpowers/specs/2026-11-29-day-records-route-design.md](docs/superpowers/specs/2026-11-29-day-records-route-design.md).
 
 - [ ] **Past days on iOS:** turn on the ‹ › arrows on the day screen (`Views/Day/DayEnergyView.swift`) and add a date picker. The arrows are built but hidden until then.
-- [ ] **Move the fill `POST` beside `/api/site/[id]/days`:** the fill still lives at `/api/mobile/solar-history` and returns the same day shape.
-- [ ] **Rename `MobileSolarHistory*` to day-record names and drop the `enabled` field** from the fill answer.
-- [ ] **Delete `/api/dashboard-data` and `/api/import`** once confirmed to have no callers.
-- [ ] **Move web History onto `/days`:** NILM is dropped or made optional on that move.
-- [ ] **Split `site-live-data` and the remaining `mobile/*` routes** into shared resources.
 
 ## iOS: server-synced Smart Shift Jobs follow-ups (2026-11-28)
 
@@ -182,16 +177,17 @@ Day records are the only energy history: raw `EnergyData`, the archive job, trim
 - [ ] **Automatic history onboarding:** include both new and existing sites with missing older history. Prioritize the latest N days for usability and forecasting, then work backward toward installation under shared request budgets and per-site progress. Use the currently configured tariff's rules at each sample date; historical effective-date tariff uploads and re-attribution come later. Honor `Site.history_backfill_from` (pre-provisioning gap) and settled empty days. About 40 tokened sites had no history at the cutover. See the [onboarding discussion](docs/plans/2026-10-27-history-onboarding-discussion.md).
 - **Existing settled gaps:** the cutover recorded 511 gapped days on revoked sites. `gapped` records stay settled on re-auth; the recovery cron repairs missing and open days, not every historical gap. Revisiting settled gaps requires an explicit repair policy.
 
-## Day-record R2 archive rollout (2026-11-29)
+## Day-record R2 archive follow-ups (rolled out 2026-11-30)
 
-Settled day-record payloads move from Postgres to Cloudflare R2; rows and summaries stay. This addresses the 500 MB Prod+Dev storage ceiling for day records. Design: [spec](docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md); rationale in [`DesignDecisions.md`](DesignDecisions.md). Operational steps after merge, in order:
+Settled day-record payloads now live in Cloudflare R2 for all sites, with year roll-up on; rows and summaries stay in Postgres. Design: [spec](docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md); rationale in [`DesignDecisions.md`](DesignDecisions.md).
 
-- [ ] **1. Buckets, tokens and env:** create buckets and tokens in Cloudflare (prod read/write, dev read/write, prod read-only for CI). Set Vercel env (Prod: R2 vars and `HISTORY_ARCHIVE_SITE_IDS=2252268092126997`; Dev/beta: dev-bucket R2 vars and `HISTORY_ARCHIVE_KEY_PREFIX=dev/`) and the CI secrets.
-- [ ] **2. Dev trial:** load three complete Harrison months with `export-dev-site-months.sql`, run `scripts/archive-history.ts --site 2252268092126997`, run `scripts/measure-archive-latency.ts`, and time `/api/site/[id]/days` and the analysis route cold and warm. Bar: warm unchanged; cold year no more than about 300 ms slower.
-- [ ] **3. Prod, Harrison only:** set `HISTORY_ARCHIVE_ENABLED=true`, measure again, then run `VACUUM FULL "EnergyDayArchive"` by hand.
-- [ ] **4. Year roll-up:** set `HISTORY_ARCHIVE_YEAR_ROLLUP=true` in Prod.
-- [ ] **5. All sites:** clear `HISTORY_ARCHIVE_SITE_IDS` in Prod, then `VACUUM FULL` again.
-- [ ] **6. Follow-up:** revisit the Dev copy's 45-day slice from measured dump sizes.
+Results: 7,008 day records from 50 sites archived; `EnergyDayArchive` went from 29 MB to 9.7 MB and the Prod database from 98 MB to 79 MB. Reading one day from R2 added about 60-75 ms in Prod, and year objects were no slower than monthly ones.
+
+- [ ] **Time a full-year read:** only one-day reads were timed in Prod (and up to three months on Dev, through the store rather than a route). The spec's bar is a cold year no more than about 300 ms slower than before.
+- [ ] **Check the first full-history Dev copy (`chore/dev-copy-full-history`):** in that PR's `verify-db`, confirm "Copy Archive Objects to Dev Bucket" copies ~210 objects and passes, "Report Dev DB Size" shows about 60 MB, and a multi-year Harrison read works on beta. The 45-day copy already ran it once (Dev's archived rows point at `pwusage-history-dev`).
+- [ ] **Confirm the uncached history read in Prod (`perf/archive-month-cache`):** the settled-month data cache is gone and reads go straight to Postgres and R2. After deploy, compare `solar-analysis.refresh` `daysReadMs` for Harrison (~3.3 s sequential before #505; estimated ~0.5 s now) and check `readDbMs`/`readR2Ms`/`readR2Requests`/`readR2Bytes`/`readDecodeMs`, plus `request.completed` for `/api/site/[id]/days` (and the share of `status: 304` / `notModified` revalidations since `perf/days-client-cache`). Expect a few GETs per multi-year read once years are rolled up. If `readR2Ms` dominates, cache compressed payloads (not decoded JSON); see `DesignDecisions.md`, "Day-record archive in R2".
+- [ ] **Rename the history read path:** `settled-solar-archive-cache.ts` and `read*DaysWithSettledCache` no longer cache anything. Rename them (for example to `history-day-reader.ts`) after `perf/days-client-cache` lands, since that branch edits the `/days` route that imports them.
+- [ ] **Solar analysis compute budget:** for Harrison, `healthMs` (~20 s for the one recomputed year) and `savingsMs` (~10 s) are ~80% of a ~37 s refresh against the 60 s cap; the history read was ~3.3 s. Savings needs every day's flow slots (`makeSavingsWasmInput`), so the read cannot be narrowed to recomputed years until Savings is checkpointed per settled year (or month) the way Solar Health is.
 
 ## DB egress: remaining reduction candidates
 

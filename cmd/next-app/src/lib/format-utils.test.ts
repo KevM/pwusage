@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { formatTouName, formatTimeRange, formatCentsPerKwh, formatCentsPerKwhShort, todayDateStrInTimeZone, formatDollars } from './format-utils';
+import { formatTouName, formatCentsPerKwh, formatCentsPerKwhShort, todayDateStrInTimeZone, formatDollars } from './format-utils';
 
 describe('format-utils', () => {
     describe('formatDollars', () => {
@@ -23,20 +23,6 @@ describe('format-utils', () => {
         it('returns unformatted string if not enum-like', () => {
             expect(formatTouName('Regular String')).toBe('Regular String');
             expect(formatTouName('')).toBe('');
-        });
-    });
-
-    describe('formatTimeRange', () => {
-        it('returns "All Day" when both from and to are null', () => {
-            expect(formatTimeRange(null, null, null, null)).toBe('All Day');
-        });
-
-        it('formats normal ranges', () => {
-            expect(formatTimeRange(8, 30, 16, 0)).toBe('08:30 - 16:00');
-        });
-
-        it('handles null end hour as Midnight', () => {
-            expect(formatTimeRange(20, 0, null, null)).toBe('20:00 - Midnight');
         });
     });
 

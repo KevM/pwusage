@@ -562,15 +562,30 @@ They also delete every object under the deleted site's key prefix in the environ
 only `dev/v1/{siteId}/`; copied prod-named objects go through their `delete_now` tombstones), since an
 orphan from a failed archive run has no tombstone. Every archive pass first checks that the bucket matches the database (a dev-marked
 database only ever gets the dev bucket and `dev/` prefix, and the dev bucket is never used with a prod
-database), so a misconfigured environment cannot sweep or write the wrong bucket.
+database, nor the prod bucket by name), so a misconfigured environment cannot sweep or write the wrong bucket.
 
 Why one bucket per environment, and a Dev copy that carries objects: Prod and Dev have separate
 buckets and credentials (the Dev copy's CI token can only read Prod's bucket), so a Dev bug or sweep can
 never delete a Prod object. The Dev database is a copy of Prod, so its rows still point at Prod
 objects; `copy-dev-archive-objects.ts` copies the referenced objects into the dev bucket under their
 original Prod keys (no `dev/` prefix), rewrites only `archive_bucket` on the rows and sweeps dev keys
-nothing references. The `dev/` prefix is only for the archive writes Dev/beta makes itself. Without it Dev reads would
-reach into Prod, or fail.
+nothing references, and the scrub and the copy drop every tombstone naming the Prod bucket. The `dev/` prefix is only
+for the archive writes Dev/beta makes itself. Without the copy Dev reads would reach into Prod, or fail. Giving Dev a
+read-only Prod key instead would put that key in beta's environment; inlining payloads during the copy would spend
+Dev's share of the Supabase quota and stop Dev exercising R2. Since payloads moved to R2 the Dev copy carries the
+full day history (about 16 MB of rows and summaries), not a 45-day slice.
+
+Why history reads go straight to R2, with no data cache in front: settled months used to be cached
+per site-month in the Next data cache (`unstable_cache`, decoded JSON, 30 days) to save Supabase egress.
+Once payloads moved to R2 that reason went away, and the cache cost more than it saved. A whole-history
+read (about 1,100 days for Harrison) was about 37 cache lookups of roughly 85 ms each, each returning
+about 0.5 MB of JSON (around 10× the brotli bytes), plus about 120 ms of `JSON.parse`. The direct read is
+one Postgres query for rows and pointers, then one ranged GET per archive object (a year roll-up is one
+GET for a whole year, about 0.6 MB), then decode at about 0.13 ms a day. There is also nothing to
+invalidate, so no write path can leave a stale month behind. `readEnergyDaysWithSettledCache` and
+`readSolarDaysWithSettledCache` keep their names only until the read path is renamed. Re-add a cache
+only if `readR2Ms` in Prod shows R2 is the bottleneck, and if you do, cache the compressed payloads, not
+decoded JSON.
 
 Why there is no second copy: Tesla re-import is the recovery path. Day records come from Tesla's
 history, so a lost or corrupt object is repaired by refetching those days; the read path checks the

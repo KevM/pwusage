@@ -15,14 +15,12 @@ import {beginTransaction} from '../pg-transaction';
 import { ArchiveReadError, type ArchiveObjectStore } from '../history-archive/object-store';
 import { objectStoreFromEnv } from '../history-archive/config';
 import { POINTER_COLUMNS_SQL, resolveArchivedPayloads, type PointerColumns } from '../history-archive/payload-resolver';
+import type { HistoryReadStats } from '../history-read-stats';
 import type { ScalarHistoryMode, ScalarHistorySnapshot, AggregateHistorySnapshot, FinalizedHistoryDay, HistorySnapshot, HistorySnapshotStore } from './compact-history-reader';
 import { siteAuthRestoredSql, siteConnectionUserSql } from '../site-outage-sql';
 import { siteLocalDateString } from '../tariff-timeline';
 import { TariffTimelineRepo } from '../tariff-timeline-repo';
-import {
-    invalidateClosedDayDerivedCaches,
-    invalidateSettledSolarArchiveCache,
-} from '../settled-solar-archive-cache';
+import { invalidateClosedDayDerivedCaches } from '../settled-solar-archive-cache';
 
 type ArchiveRecord=EnergyDayRecord;
 /**
@@ -41,6 +39,12 @@ const MODERN_METADATA_SQL=(alias='')=>`${alias}format_version=2 AND ${alias}meta
  * "checked, no data" by skipping it.
  */
 export const HAS_SAMPLES_SQL=(alias='')=>`${alias}status IS DISTINCT FROM 'empty'`;
+/**
+ * An empty answer is Tesla's final one: requested after the day ended, and older than the gap-heal
+ * window counted from the later of the day's end and the owner's last Tesla access restore.
+ * Expects `a` (archive), `s` (Site), `u` (User), `$4` = now and `$5` = DAY_GAP_HEAL_DAYS.
+ */
+const SETTLED_EMPTY_ANSWER_SQL=`(a.fetched_at >= a.day_end AND GREATEST(a.day_end,${siteAuthRestoredSql()}) < $4::timestamptz - make_interval(days => $5))`;
 
 type PointerKeys = keyof PointerColumns;
 type DetailArchiveRecord = Pick<ArchiveRecord, 'site_id'|'day_start'|'day_end'|'revision'|'format_version'|'metadata_version'|'codec'|'axis'|'checksum'|'expected_slots'|'attribution_complete'|'attribution'|PointerKeys>;
@@ -55,6 +59,8 @@ export interface SolarHistoryDay { dayStart:Date; status:DayRecordStatus; fetche
 /** A stored day's energy flow samples; `samples` is empty for an `empty` day. */
 export interface EnergyHistorySample { timestamp:Date; solarWh:number; loadWh:number; gridWh:number; batteryWh:number; batterySoc:number|null }
 export interface EnergyHistoryDay { dayStart:Date; status:DayRecordStatus; fetchedAt:Date|null; expectedSlots:number; samples:EnergyHistorySample[] }
+/** A stored day's identity without its samples: `revision` and `payloadChecksum` change whenever the samples do. */
+export interface DayVersion { dayStart:Date; status:DayRecordStatus; fetchedAt:Date|null; expectedSlots:number; revision:string; payloadChecksum:string|null; settledEmpty:boolean }
 const detailColumns = 'site_id,day_start,day_end,revision,format_version,metadata_version,codec,axis,checksum,payload,expected_slots,attribution_complete,attribution,'+POINTER_COLUMNS_SQL;
 const archiveOf=(a:ResolvedDetail):DayArchive=>({codec:a.codec,axis:a.axis,sha256:a.checksum,data:a.payload,expectedSlots:a.expected_slots});
 type LatestArchiveRecord=Pick<ArchiveRecord,'site_id'|'day_start'|'day_end'|'format_version'|'metadata_version'|'checksum'|'latest_metadata'|'latest_checksum'>;
@@ -427,7 +433,6 @@ export class CompactHistoryStore implements HistorySnapshotStore {
                     WHERE "EnergyDayArchive".status='empty' AND "EnergyDayArchive".fetched_at<EXCLUDED.fetched_at`,
                 [siteId,start,end,randomUUID(),Math.ceil((+end-+start)/300000),fetchedAt]);
                 await client.query('COMMIT');
-                if(!kept)this.invalidateSettledDay(siteId,start,timezone,now);
                 return {status:kept?'empty':'checked-empty'};
             }
             const stored=(await client.query<{revision:string;fetched_at:Date|null;status:DayRecordStatus|null;payload_checksum:string|null;
@@ -445,7 +450,6 @@ export class CompactHistoryStore implements HistorySnapshotStore {
             const pointerReadable=sameArchivedBytes&&await this.archivedPayloadReadable(stored);
             if (stored && (!stored.archive_object || pointerReadable) && await this.updateUnchangedDay(client, siteId, start, prepared)) {
                 await client.query('COMMIT');
-                this.invalidateSettledDay(siteId,start,timezone,now);
                 return {status:'unchanged',revision:stored.revision,attributionComplete:prepared.attributionComplete,
                     dayStatus:prepared.record.status};
             }
@@ -455,7 +459,6 @@ export class CompactHistoryStore implements HistorySnapshotStore {
                 :undefined;
             const revision=await this.replaceDay(client,siteId,start,end,sorted.length,prepared,pointer);
             await client.query('COMMIT');
-            invalidateSettledSolarArchiveCache(siteId, siteLocalDate.slice(0, 7));
             if (siteLocalDate < siteLocalDateString(now, timezone)) {
                 invalidateClosedDayDerivedCaches(siteId);
             }
@@ -473,16 +476,6 @@ export class CompactHistoryStore implements HistorySnapshotStore {
             if(error instanceof ArchiveReadError)return false;
             throw error;
         }
-    }
-
-    /**
-     * Writes that keep the revision (an empty check, a finality-only update) still change what a
-     * cached settled month returns. Days inside the gap-heal window are never in a settled month,
-     * so frequent recent writes skip the invalidation.
-     */
-    private invalidateSettledDay(siteId:string,start:Date,timezone:string,now:Date):void {
-        if(+start>=+addDaysInSiteTimezone(getSiteMidnight(now,timezone),-DAY_GAP_HEAL_DAYS,timezone))return;
-        invalidateSettledSolarArchiveCache(siteId,siteLocalDateString(start,timezone).slice(0,7));
     }
 
     /** Re-attribute changed archive days and commit the fenced re-attribution checkpoint atomically. */
@@ -635,37 +628,48 @@ export class CompactHistoryStore implements HistorySnapshotStore {
         changedSince:Date|null,
         limit:number,
         decodeSamples:(archive:DayArchive,identity:{siteId:string;start:Date;end:Date})=>T[],
+        stats?:HistoryReadStats,
     ):Promise<{dayStart:Date;status:DayRecordStatus;fetchedAt:Date|null;expectedSlots:number;samples:T[]}[]> {
         if(!siteId||!Number.isSafeInteger(+from)||!Number.isSafeInteger(+end)||!Number.isSafeInteger(limit)||limit<1)throw new Error('Invalid solar history request');
         const params:unknown[]=changedSince?[siteId,from,end,changedSince,limit]:[siteId,from,end,limit];
+        const dbStart=performance.now();
         const found=(await this.pool.query<SolarArchiveRecord>(`SELECT site_id,day_start,day_end,status,fetched_at,codec,axis,checksum,payload,expected_slots,${POINTER_COLUMNS_SQL}
             FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start>=$2 AND day_start<$3 AND status IS NOT NULL${changedSince?' AND fetched_at>$4':''}
             ORDER BY day_start LIMIT $${params.length}`,params)).rows;
         // An empty day has no payload and no pointer, so it passes through; every other day must resolve to one.
-        const rows=await resolveArchivedPayloads(found,this.objectStore);
-        return rows.map(a=>{
+        const r2Start=performance.now();
+        const rows=await resolveArchivedPayloads(found,this.objectStore,stats);
+        const decodeStart=performance.now();
+        const days=rows.map(a=>{
             const base={dayStart:new Date(a.day_start),status:a.status,fetchedAt:a.fetched_at,expectedSlots:a.expected_slots};
             if(a.status==='empty')return {...base,samples:[]};
             if(!hasPayload(a))throw new ArchiveReadError('Day record has neither a payload nor an archive pointer');
             return {...base,samples:decodeSamples({codec:a.codec!,axis:a.axis!,sha256:a.checksum!,data:a.payload,expectedSlots:a.expected_slots},
                 {siteId:a.site_id,start:new Date(a.day_start),end:new Date(a.day_end)})};
         });
+        if(stats){
+            stats.dbMs+=r2Start-dbStart;
+            stats.r2Ms+=decodeStart-r2Start;
+            stats.decodeMs+=performance.now()-decodeStart;
+            stats.r2Days+=found.filter(a=>!a.payload&&a.archive_object!==null).length;
+        }
+        return days;
     }
 
     /**
      * Solar samples of archived days for the phone's on-device layout detection: one read, decoding only the solar channel.
      * `changedSince` keeps days whose fetch is strictly newer (a sync watermark); days come oldest first, at most `limit`.
      */
-    async readSolarDays(siteId:string,from:Date,end:Date,changedSince:Date|null,limit:number):Promise<SolarHistoryDay[]> {
-        return this.readArchivedDays(siteId,from,end,changedSince,limit,decodeDaySolar);
+    async readSolarDays(siteId:string,from:Date,end:Date,changedSince:Date|null,limit:number,stats?:HistoryReadStats):Promise<SolarHistoryDay[]> {
+        return this.readArchivedDays(siteId,from,end,changedSince,limit,decodeDaySolar,stats);
     }
 
     /**
      * Flow samples (solar, load, grid, battery, battery SoC) of archived days for the phone's on-device history & bill pricing.
      * `changedSince` keeps days whose fetch is strictly newer (a sync watermark); days come oldest first, at most `limit`.
      */
-    async readEnergyDays(siteId:string,from:Date,end:Date,changedSince:Date|null,limit:number):Promise<EnergyHistoryDay[]> {
-        return this.readArchivedDays(siteId,from,end,changedSince,limit,decodeDayFlows);
+    async readEnergyDays(siteId:string,from:Date,end:Date,changedSince:Date|null,limit:number,stats?:HistoryReadStats):Promise<EnergyHistoryDay[]> {
+        return this.readArchivedDays(siteId,from,end,changedSince,limit,decodeDayFlows,stats);
     }
 
     /** A day record's status (`empty` when Tesla answered with no samples) and fetch time, for deciding whether Tesla's answer for it is final. */
@@ -693,11 +697,28 @@ export class CompactHistoryStore implements HistorySnapshotStore {
      */
     async getEmptyDays(siteId:string,from:Date,before:Date,now:Date):Promise<EmptyDayState[]> {
         const rows=(await this.pool.query<{day_start:Date;fetched_at:Date;settled:boolean}>(`SELECT a.day_start,a.fetched_at,
-            (a.fetched_at >= a.day_end AND GREATEST(a.day_end,${siteAuthRestoredSql()}) < $4::timestamptz - make_interval(days => $5)) AS settled
+            ${SETTLED_EMPTY_ANSWER_SQL} AS settled
             FROM "EnergyDayArchive" a JOIN "Site" s ON s.id=a.site_id LEFT JOIN "User" u ON u.id=${siteConnectionUserSql()}
             WHERE a.site_id=$1 AND a.day_start >= $2 AND a.day_start < $3 AND a.status='empty'
             ORDER BY a.day_start`,[siteId,from,before,now,DAY_GAP_HEAL_DAYS])).rows;
         return rows.map(r=>({dayStart:new Date(r.day_start),fetchedAt:new Date(r.fetched_at),settled:r.settled}));
+    }
+
+    /**
+     * What each stored day in [from, before) would serve, from row metadata only (no payload column, no
+     * object-store read): the same rows `readEnergyDays` returns, oldest first, plus the revision and
+     * payload checksum that change whenever the day's samples do, and whether an empty day is settled
+     * (`getEmptyDays`' rule). `/days` builds its ETag from these.
+     */
+    async getDayVersions(siteId:string,from:Date,before:Date,now:Date):Promise<DayVersion[]> {
+        const rows=(await this.pool.query<{day_start:Date;status:DayRecordStatus;fetched_at:Date|null;expected_slots:number;
+            revision:string;payload_checksum:string|null;settled_empty:boolean}>(`SELECT a.day_start,a.status,a.fetched_at,a.expected_slots,
+            a.revision,a.payload_checksum,(a.status='empty' AND ${SETTLED_EMPTY_ANSWER_SQL}) AS settled_empty
+            FROM "EnergyDayArchive" a JOIN "Site" s ON s.id=a.site_id LEFT JOIN "User" u ON u.id=${siteConnectionUserSql()}
+            WHERE a.site_id=$1 AND a.day_start >= $2 AND a.day_start < $3 AND a.status IS NOT NULL
+            ORDER BY a.day_start`,[siteId,from,before,now,DAY_GAP_HEAL_DAYS])).rows;
+        return rows.map(r=>({dayStart:new Date(r.day_start),status:r.status,fetchedAt:r.fetched_at?new Date(r.fetched_at):null,
+            expectedSlots:r.expected_slots,revision:r.revision,payloadChecksum:r.payload_checksum,settledEmpty:r.settled_empty===true}));
     }
 
     /** Format 2: verify the lossless round trip, derive segments from the current tariff, then summaries, status and projections. */
