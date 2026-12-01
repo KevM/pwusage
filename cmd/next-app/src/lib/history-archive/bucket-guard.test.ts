@@ -25,4 +25,11 @@ describe('assertBucketMatchesDatabase', () => {
     await expect(assertBucketMatchesDatabase(pool(true), bucket('custom-dev'), 'dev/', env)).resolves.toBeUndefined();
     await expect(assertBucketMatchesDatabase(pool(false), bucket('custom-dev'), '', env)).rejects.toThrow();
   });
+  it('refuses the prod bucket on the dev database even when R2_DEV_BUCKET names it', async () => {
+    // A mis-set Dev env must not turn the guard into permission to write, tombstone or sweep prod's bucket.
+    await expect(assertBucketMatchesDatabase(pool(true), bucket('pwusage-history-prod'), 'dev/', { R2_DEV_BUCKET: 'pwusage-history-prod' }))
+      .rejects.toThrow(/prod bucket/);
+    await expect(assertBucketMatchesDatabase(pool(true), bucket('prod-x'), 'dev/', { R2_DEV_BUCKET: 'prod-x', R2_PROD_BUCKET: 'prod-x' }))
+      .rejects.toThrow(/prod bucket/);
+  });
 });

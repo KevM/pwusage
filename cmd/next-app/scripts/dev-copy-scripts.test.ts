@@ -1,7 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -51,13 +48,14 @@ CREATE TABLE public."EnergyDaySummary" (
 );
 INSERT INTO public."EnergyDayArchive" (site_id, day_start, day_end, sample_count) VALUES
     ('s1', date_trunc('day', now()) - interval '2 days', date_trunc('day', now()) - interval '1 day', 288);
+CREATE TABLE public."ArchiveObjectTombstone" (bucket text NOT NULL, object_key text NOT NULL, delete_now boolean NOT NULL DEFAULT false,
+    unreferenced_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (bucket, object_key));
+INSERT INTO public."ArchiveObjectTombstone" (bucket, object_key) VALUES ('pwusage-history-prod', 'v1/s1/2025.bin');
 `;
-const ARCHIVE_HEADER = 'site_id,day_start,day_end,sample_count,revision\n';
-const SUMMARY_HEADER = 'site_id,day_start,revision,tariff_id,tariff_schedule_id\n';
 
 const MARK_DEV = `CREATE SCHEMA pwusage_env; CREATE TABLE pwusage_env.environment (name text PRIMARY KEY); INSERT INTO pwusage_env.environment VALUES ('dev');`;
-const DEV_SCRIPTS = ['scripts/assert-dev-database.sql', 'scripts/load-dev-energy-data.sql', 'scripts/load-dev-site-months.sql', 'scripts/sanitize-dev-copy.sql', 'scripts/prune-dev-copy.sql'];
-// Harrison, always part of the dev day-record subset (scripts/export-dev-energy-data.sql), within the same 45-day window.
+const DEV_SCRIPTS = ['scripts/assert-dev-database.sql', 'scripts/sanitize-dev-copy.sql'];
+// Harrison, the one site whose rate estimate checks stay live on Dev.
 const PINNED_SITE = '2252268092126997';
 
 // Each case loads and dumps real data through psql; shared CI runners can exceed
@@ -77,15 +75,7 @@ describe.skipIf(!safeSocket)('dev-only SQL scripts against isolated PostgreSQL',
         target = new Pool({ host: socket, port: PORT, user: process.env.USER, database, max: 2 });
         await target.query(SCHEMA);
     });
-    let work = '';
-    beforeEach(async () => { work = await mkdtemp(join(tmpdir(), 'pwusage-dev-copy-')); });
-    afterEach(async () => { await target?.end(); await rm(work, { recursive: true }); });
-    const script = (file: string) => resolve(file);
-    // The day-record CSVs the export writes, in the load's working directory.
-    const dayRecordFiles = async (archive = '', summary = '') => {
-        await writeFile(join(work, 'dev-day-archive.csv'), ARCHIVE_HEADER + archive);
-        await writeFile(join(work, 'dev-day-summary.csv'), SUMMARY_HEADER + summary);
-    };
+    afterEach(async () => { await target?.end(); });
 
     const targetUrl = () => `postgresql:///${database}?host=${encodeURIComponent(socket!)}&port=${PORT}`;
     const rows = async (sql: string) => (await target!.query(sql)).rows;
@@ -102,26 +92,13 @@ describe.skipIf(!safeSocket)('dev-only SQL scripts against isolated PostgreSQL',
         }
     }
 
-    // Runs where the day-record CSVs are (empty unless a test wrote them).
-    async function psqlInWork(...args: string[]) {
-        await readFile(join(work, 'dev-day-archive.csv')).catch(() => dayRecordFiles());
-        const absolute = args.map((arg) => arg.startsWith('scripts/') ? script(arg) : arg);
-        return new Promise<{ code: number; out: string }>((resolve) => {
-            const child = spawn('psql', [targetUrl(), '-X', '-q', ...absolute], { cwd: work });
-            let out = '';
-            child.stdout.on('data', (chunk) => { out += chunk; });
-            child.stderr.on('data', (chunk) => { out += chunk; });
-            child.on('close', (code) => resolve({ code: code ?? 1, out }));
-            child.stdin.end();
-        });
-    }
-
     const snapshot = async () => ({
         energy: await rows(`SELECT count(*)::int AS n FROM public."EnergyDayArchive"`),
         handoffs: await rows(`SELECT count(*)::int AS n FROM public."MobileLoginHandoff"`),
         trmnl: await rows(`SELECT access_token, refresh_token FROM public."TrmnlInstallation"`),
         activities: await rows(`SELECT count(*)::int AS n FROM public."BatteryHoldActivity"`),
         users: await rows(`SELECT access_token, refresh_token FROM public."User"`),
+        tombstones: await rows(`SELECT count(*)::int AS n FROM public."ArchiveObjectTombstone"`),
     });
 
     it.each([
@@ -162,6 +139,8 @@ describe.skipIf(!safeSocket)('dev-only SQL scripts against isolated PostgreSQL',
             .toEqual([{ access_token: 'inbound-token', refresh_token: null }]);
         expect(await rows(`SELECT count(*)::int AS n FROM public."EnergyDayArchive"`)).toEqual([{ n: 1 }]);
         expect(await rows(`SELECT count(*)::int AS n FROM public."BatteryHoldActivity"`)).toEqual([{ n: 0 }]);
+        // Prod's R2 deletion queue: inert on Dev, and nothing there may ever name a prod object for deletion.
+        expect(await rows(`SELECT count(*)::int AS n FROM public."ArchiveObjectTombstone"`)).toEqual([{ n: 0 }]);
         // Prod's single-use Tesla grant must never be refreshable from beta.
         expect(await rows(`SELECT email, access_token, refresh_token, auth_status FROM public."User"`))
             .toEqual([{ email: 'owner@example.com', access_token: null, refresh_token: null, auth_status: 'revoked' }]);
@@ -211,134 +190,7 @@ describe.skipIf(!safeSocket)('dev-only SQL scripts against isolated PostgreSQL',
     });
 
     it('skips rules for tables that do not exist yet', async () => {
-        await target!.query(`${MARK_DEV} DROP TABLE public."MobileLoginHandoff"; DROP TABLE public."TrmnlManageHandoff"; DROP TABLE public."TrmnlInstallation"; DROP TABLE public."BatteryHoldActivity"; DROP TABLE public."User"; DROP TABLE public."EnergyDaySummary"; DROP TABLE public."EnergyDayArchive";`);
+        await target!.query(`${MARK_DEV} DROP TABLE public."MobileLoginHandoff"; DROP TABLE public."TrmnlManageHandoff"; DROP TABLE public."TrmnlInstallation"; DROP TABLE public."BatteryHoldActivity"; DROP TABLE public."User"; DROP TABLE public."EnergyDaySummary"; DROP TABLE public."EnergyDayArchive"; DROP TABLE public."ArchiveObjectTombstone";`);
         expect((await psql('scripts/sanitize-dev-copy.sql')).code).toBe(0);
-        expect((await psql('scripts/prune-dev-copy.sql')).code).toBe(0);
-    });
-
-    it('exports day records and their summaries for the 5 most recently live sites plus Harrison, in one snapshot', async () => {
-        await target!.query(`
-            DELETE FROM public."EnergyDayArchive";
-            INSERT INTO public."Site" (id, last_live_refresh_at) SELECT 'live' || n, 1000 + n FROM generate_series(1, 6) AS n;
-            INSERT INTO public."Site" (id, last_live_refresh_at) VALUES ('${PINNED_SITE}', 0);
-            INSERT INTO public."EnergyDayArchive" (site_id, day_start, day_end, sample_count) VALUES
-                ('live6', date_trunc('day', now()) - interval '2 days', date_trunc('day', now()) - interval '1 day', 288),
-                ('live6', date_trunc('day', now()) - interval '50 days', date_trunc('day', now()) - interval '49 days', 288),
-                ('live1', date_trunc('day', now()) - interval '2 days', date_trunc('day', now()) - interval '1 day', 288),
-                ('${PINNED_SITE}', date_trunc('day', now()) - interval '2 days', date_trunc('day', now()) - interval '1 day', 288),
-                ('${PINNED_SITE}', date_trunc('day', now()) - interval '50 days', date_trunc('day', now()) - interval '49 days', 288);
-            INSERT INTO public."EnergyDaySummary" SELECT site_id, day_start, revision, 1, 1 FROM public."EnergyDayArchive";`);
-        const result = await run('psql', [targetUrl(), '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-f', script('scripts/export-dev-energy-data.sql')], { cwd: work });
-        expect(result.stdout).toBe('');
-        const csvSites = async (file: string) => (await readFile(join(work, file), 'utf8')).trim().split('\n').slice(1).map((line) => line.split(',')[0]);
-        // live1 is not among the 5 most recently live; the 50-day-old records of live6 and Harrison are outside the window.
-        expect(await csvSites('dev-day-archive.csv')).toEqual([PINNED_SITE, 'live6']);
-        expect(await csvSites('dev-day-summary.csv')).toEqual([PINNED_SITE, 'live6']);
-        expect((await readFile(join(work, 'dev-day-archive.csv'), 'utf8')).split('\n')[0] + '\n').toBe(ARCHIVE_HEADER);
-    });
-
-    it('exports one site\'s day records for a half-open range with the hand-run month export', async () => {
-        await target!.query(`DELETE FROM public."EnergyDayArchive"; INSERT INTO public."Site" (id) VALUES ('s2');
-            INSERT INTO public."EnergyDayArchive" (site_id, day_start, day_end, sample_count) VALUES
-                ('s1', '2026-08-31 00:00:00+00', '2026-09-01 00:00:00+00', 288),
-                ('s1', '2026-09-01 00:00:00+00', '2026-09-02 00:00:00+00', 288),
-                ('s1', '2026-10-01 00:00:00+00', '2026-10-02 00:00:00+00', 288),
-                ('s2', '2026-09-01 00:00:00+00', '2026-09-02 00:00:00+00', 288);
-            INSERT INTO public."EnergyDaySummary" SELECT site_id, day_start, revision, 1, 1 FROM public."EnergyDayArchive";`);
-        const result = await run('psql', [targetUrl(), '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-v', 'site=s1', '-v', 'from=2026-09-01T00:00:00Z', '-v', 'to=2026-10-01T00:00:00Z',
-            '-f', script('scripts/export-dev-site-months.sql')], { cwd: work });
-        expect(result.stdout).toBe('');
-        const lines = async (file: string) => (await readFile(join(work, file), 'utf8')).trim().split('\n');
-        const archive = await lines('dev-day-archive.csv');
-        expect(archive[0] + '\n').toBe(ARCHIVE_HEADER);
-        // day_start prints in the session time zone, so match on the site and the instant.
-        expect(archive.slice(1).map((line) => `${line.split(',')[0]},${new Date(line.split(',')[1]).toISOString()}`)).toEqual(['s1,2026-09-01T00:00:00.000Z']);
-        expect((await lines('dev-day-summary.csv')).slice(1)).toHaveLength(1);
-    });
-
-    it('loads day records and summaries, dropping whole days whose site or tariff was deleted before the dump', async () => {
-        await target!.query(`${MARK_DEV} DELETE FROM public."EnergyDayArchive"; INSERT INTO public."Site" (id, last_live_refresh_at) VALUES ('s2', 600);`);
-        await dayRecordFiles(
-            's1,2026-10-01 00:00:00+00,2026-10-02 00:00:00+00,288,r1\n'
-            + 'gone,2026-10-01 00:00:00+00,2026-10-02 00:00:00+00,288,r1\n'
-            + 's1,2026-10-02 00:00:00+00,2026-10-03 00:00:00+00,288,r1\n'
-            + 's1,2026-10-03 00:00:00+00,2026-10-04 00:00:00+00,288,r1\n',
-            's1,2026-10-01 00:00:00+00,r1,1,1\n'
-            + 'gone,2026-10-01 00:00:00+00,r1,1,1\n'
-            + 's1,2026-10-02 00:00:00+00,r1,1,1\n'
-            + 's1,2026-10-02 00:00:00+00,r1,99,1\n'
-            + 's1,2026-10-03 00:00:00+00,r1,1,99\n');
-        const result = await psqlInWork('--single-transaction', '-v', 'ON_ERROR_STOP=1', '-f', 'scripts/load-dev-energy-data.sql');
-        expect(result.code, result.out).toBe(0);
-        // Kept: 10-01. Dropped with their summaries: the deleted site's day, and the days naming a deleted tariff or schedule.
-        expect(await rows(`SELECT site_id, to_char(day_start AT TIME ZONE 'UTC', 'MM-DD') AS day FROM public."EnergyDayArchive"`))
-            .toEqual([{ site_id: 's1', day: '10-01' }]);
-        expect(await rows(`SELECT site_id, to_char(day_start AT TIME ZONE 'UTC', 'MM-DD') AS day FROM public."EnergyDaySummary"`))
-            .toEqual([{ site_id: 's1', day: '10-01' }]);
-        // Sites left without day records look idle, so beta's crons skip them.
-        expect(await rows(`SELECT id, last_live_refresh_at::int AS t FROM public."Site" ORDER BY id`))
-            .toEqual([{ id: 's1', t: 0 }, { id: 's2', t: 0 }]);
-    });
-
-    it('loads exported months over an overlapping slice, replacing rows, and is safe to run twice', async () => {
-        await target!.query(`${MARK_DEV} DELETE FROM public."EnergyDayArchive";
-            INSERT INTO public."EnergyDayArchive" (site_id, day_start, day_end, sample_count, revision) VALUES
-                ('s1', '2026-10-01 00:00:00+00', '2026-10-02 00:00:00+00', 10, 'old'),
-                ('s1', '2026-09-01 00:00:00+00', '2026-09-02 00:00:00+00', 288, 'keep');
-            INSERT INTO public."EnergyDaySummary" SELECT site_id, day_start, revision, 1, 1 FROM public."EnergyDayArchive";`);
-        await dayRecordFiles(
-            's1,2026-10-01 00:00:00+00,2026-10-02 00:00:00+00,288,r1\n'
-            + 's1,2026-10-02 00:00:00+00,2026-10-03 00:00:00+00,288,r1\n'
-            + 'gone,2026-10-01 00:00:00+00,2026-10-02 00:00:00+00,288,r1\n',
-            's1,2026-10-01 00:00:00+00,r1,1,1\n'
-            + 's1,2026-10-02 00:00:00+00,r1,1,1\n'
-            + 'gone,2026-10-01 00:00:00+00,r1,1,1\n');
-        const state = () => rows(`SELECT to_char(a.day_start AT TIME ZONE 'UTC', 'MM-DD') AS day, a.revision, a.sample_count,
-            (SELECT count(*)::int FROM public."EnergyDaySummary" s WHERE s.site_id = a.site_id AND s.day_start = a.day_start) AS summaries
-            FROM public."EnergyDayArchive" a ORDER BY a.day_start`);
-        const expected = [
-            { day: '09-01', revision: 'keep', sample_count: 288, summaries: 1 },
-            { day: '10-01', revision: 'r1', sample_count: 288, summaries: 1 },
-            { day: '10-02', revision: 'r1', sample_count: 288, summaries: 1 },
-        ];
-        for (let run = 0; run < 2; run++) {
-            const result = await psqlInWork('-v', 'ON_ERROR_STOP=1', '-f', 'scripts/load-dev-site-months.sql');
-            expect(result.code, result.out).toBe(0);
-            expect(await state()).toEqual(expected);
-        }
-    });
-
-    it('refuses to load months on a database without the dev marker, and leaves it untouched', async () => {
-        await target!.query(`DELETE FROM public."EnergyDayArchive";`);
-        await dayRecordFiles('s1,2026-10-01 00:00:00+00,2026-10-02 00:00:00+00,288,r1\n', 's1,2026-10-01 00:00:00+00,r1,1,1\n');
-        const result = await psqlInWork('-v', 'ON_ERROR_STOP=1', '-f', 'scripts/load-dev-site-months.sql');
-        expect(result.code).not.toBe(0);
-        expect(result.out).toContain('not marked as a dev database');
-        expect(await rows(`SELECT count(*)::int AS n FROM public."EnergyDayArchive"`)).toEqual([{ n: 0 }]);
-    });
-
-    it('refuses day-record files whose columns do not match the dev tables', async () => {
-        await target!.query(`${MARK_DEV} DELETE FROM public."EnergyDayArchive";`);
-        await writeFile(join(work, 'dev-day-archive.csv'), 'site_id,day_start\n');
-        await writeFile(join(work, 'dev-day-summary.csv'), SUMMARY_HEADER);
-        const result = await psqlInWork('--single-transaction', '-v', 'ON_ERROR_STOP=1', '-f', 'scripts/load-dev-energy-data.sql');
-        expect(result.code).not.toBe(0);
-    });
-
-    it('prunes day records older than 45 days on a marked dev copy, Harrison included', async () => {
-        await target!.query(`${MARK_DEV} DELETE FROM public."EnergyDayArchive";
-            INSERT INTO public."Site" (id) VALUES ('${PINNED_SITE}') ON CONFLICT (id) DO NOTHING;
-            INSERT INTO public."EnergyDayArchive" (site_id, day_start, day_end, sample_count) VALUES
-                ('s1', date_trunc('day', now()) - interval '50 days', date_trunc('day', now()) - interval '49 days', 288),
-                ('s1', date_trunc('day', now()) - interval '2 days', date_trunc('day', now()) - interval '1 day', 288),
-                ('${PINNED_SITE}', date_trunc('day', now()) - interval '50 days', date_trunc('day', now()) - interval '49 days', 288),
-                ('${PINNED_SITE}', date_trunc('day', now()) - interval '2 days', date_trunc('day', now()) - interval '1 day', 288);
-            INSERT INTO public."EnergyDaySummary" SELECT site_id, day_start, revision, 1, 1 FROM public."EnergyDayArchive";`);
-        const result = await psql('scripts/prune-dev-copy.sql');
-        expect(result.code, result.out).toBe(0);
-        expect(await rows(`SELECT site_id FROM public."EnergyDayArchive" ORDER BY site_id`)).toEqual([{ site_id: PINNED_SITE }, { site_id: 's1' }]);
-        expect(await rows(`SELECT count(*)::int AS n FROM public."EnergyDaySummary"`)).toEqual([{ n: 2 }]);
-        // The marker survives; the scripts never touch it.
-        expect(await rows(`SELECT name FROM pwusage_env.environment`)).toEqual([{ name: 'dev' }]);
     });
 });

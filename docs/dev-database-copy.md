@@ -5,11 +5,25 @@ job (`verify-db` in `.github/workflows/ci.yml`) overwrites the dev database with
 copy of production, runs the new migrations on it, and scrubs it. The beta site
 (pwusagebeta.fm.rodeo) and the dev pg_cron jobs run against that copy.
 
-Every table is copied in full except the energy history: the day records
-(`EnergyDayArchive`, `EnergyDaySummary`). Those are cut down to a slice on the
-prod side (see step 2) so that their history is never downloaded. Full energy
-dumps were the largest use of production's 5 GB/month Free-plan egress, since a
-full copy was downloaded only for most of it to be deleted.
+Every `public` table is copied in full, energy history included: all day records
+(`EnergyDayArchive`) and their summaries (`EnergyDaySummary`) for every site, so
+Dev can exercise ROI, the solar detector and multi-year reads. Until 2026-11-30
+the copy took only a 45-day slice, because full energy dumps were the largest use
+of production's 5 GB/month Free-plan egress. Since payloads moved to R2 (see
+[Archive objects](#archive-objects-r2)) the two tables are about 16 MB on prod
+(7,433 day records, 95% of them only R2 pointers, and 19,849 summary rows), so
+the slice no longer paid for its export, load and prune scripts.
+
+### Size and quota
+
+Measured on 2026-11-30: Prod 79 MB (`EnergyDayArchive` 10 MB, `EnergyDaySummary`
+6 MB), Dev 45 MB with the slice (the two tables under 1 MB). With full history Dev
+should land near 60 MB, about 140 MB of the 500 MB quota shared by both projects.
+The tables grow by roughly 15 MB a year at today's site count, in each project.
+The **Report Dev DB Size** step prints Dev's size after every copy. Each copy
+downloads about 16 MB more from prod than the slice did (~0.5 GB/month at 30
+copies), well inside the 5 GB egress allowance. If either budget gets tight,
+reintroduce a slice in the dump step rather than pruning after the restore.
 
 ## What the job does
 
@@ -22,44 +36,24 @@ full copy was downloaded only for most of it to be deleted.
    are copied. Supabase-managed `auth` and `storage` tables stay untouched;
    protected tables such as `storage.buckets_vectors` cannot be restored by
    `postgres`. Migration history is dumped separately from `supabase_migrations`.
-   The data dump skips the rows of `EnergyDayArchive` and `EnergyDaySummary`
-   (`-x public.EnergyData,public.EnergyDayArchive,public.EnergyDaySummary`; raw
-   `EnergyData` is listed for a production copy taken before
-   `20261027120000_drop_energy_data` dropped it). Just before it,
-   `scripts/export-dev-energy-data.sql`, which is read-only, writes just the rows
-   dev keeps, in one REPEATABLE READ snapshot: day records and their summaries to
-   `dev-day-archive.csv` and `dev-day-summary.csv`. A day record is kept when its
-   day starts inside the last 45 days, for the 5 sites with the most recent live
-   status refresh plus Harrison (the site used for live tests). The two cannot
-   share a snapshot, so the export goes first: every `Site` and `Tariff` a record
-   references then already exists when `data.sql` is taken.
+   The data dump skips only raw `EnergyData` (listed for a production copy taken
+   before `20261027120000_drop_energy_data` dropped it) and `TrmnlManageHandoff`.
+   Day records and summaries come in the same dump, so they share one snapshot
+   with every `Site`, `Tariff` and `TariffSchedule` they reference.
 3. **Restores to dev.** The first command is the dev guard
    (`scripts/assert-dev-database.sql`). Only then, in one transaction that stops
    on the first error, does it drop and recreate the `public` schema, load the
    schema and the data, and scrub them:
-   `psql --single-transaction -v ON_ERROR_STOP=1 -c "DROP SCHEMA public CASCADE; …" -f schema.sql -f data.sql -f scripts/load-dev-energy-data.sql -f scripts/sanitize-dev-copy.sql`.
+   `psql --single-transaction -v ON_ERROR_STOP=1 -c "DROP SCHEMA public CASCADE; …" -f schema.sql -f data.sql -f scripts/sanitize-dev-copy.sql`.
    Beta, iOS dev builds and the dev pg_cron jobs block on its locks until it
    commits, so they never see an empty schema or unscrubbed rows. (When the
    schema reset ran on its own, a sign-in during the restore created a `User`
    row that the data load then collided with.) A failed restore rolls back to
    the previous copy.
-   `load-dev-energy-data.sql` loads the day-record files from its working
-   directory, with triggers paused, as the dump's own load does, and refuses a
-   CSV whose columns differ from the table (`HEADER MATCH`). It drops a whole day
-   record (summaries by cascade) whose `Site` was deleted on prod between the
-   export and the dump, or whose summaries name a deleted `Tariff` or
-   `TariffSchedule` (those keys have no `ON DELETE` action). It then sets
-   `Site.last_live_refresh_at` to 0 for sites left without day records, so beta's
-   live-site crons (heal-gaps) do not re-import their history from Tesla.
-4. **Runs migrations on dev**. Every table except the energy history is at full
-   prod size; `EnergyDayArchive` and `EnergyDaySummary` hold only the slice. A migration that rewrites or re-indexes them is therefore not timed
-   against prod's row count here. Check such migrations against prod's size
-   separately.
-5. **Prunes the copy** (`scripts/prune-dev-copy.sql`): deletes day records
-   (summaries by cascade) older than 45 days for every site, Harrison included,
-   then `VACUUM FULL`s both tables. The slice already covers only 45 days, so
-   this is a safety net. A test checks that the export
-   and the prune use the same interval.
+4. **Runs migrations on dev**, against every table at prod's size, so a migration
+   that rewrites or re-indexes the day tables is timed against prod's row count.
+5. **Reports Dev's size** (database, day records, summaries) in the job log.
+6. **Copies archive objects** into the dev bucket (next section).
 
 ## Archive objects (R2)
 
@@ -68,7 +62,7 @@ Settled day records move to Cloudflare R2 (`EnergyDayArchive.archive_bucket`,
 `SELECT a.*` carries those pointer columns, so the copied rows still name
 `pwusage-history-prod`. Dev must never read the prod bucket, so the step
 **Copy Archive Objects to Dev Bucket** (`scripts/copy-dev-archive-objects.ts`)
-runs after **Prune Dev Copy**:
+runs after the migrations:
 
 1. Copies every distinct `archive_object` the copied rows reference in the prod
    bucket into `pwusage-history-dev` (skipping keys already there; a key that
@@ -76,17 +70,49 @@ runs after **Prune Dev Copy**:
    Prod is only read, with a read-only key.
 2. Rewrites those rows' `archive_bucket` to the dev bucket. A prod object that a
    row references but that is missing fails the step before any row changes.
-3. Sweeps the dev bucket: deletes every key no Dev row references, `dev/` keys
-   (written by beta between copies) included. The rows were just replaced, so
-   anything else is stale. An object swept after its pointers were attached
+3. Deletes every `ArchiveObjectTombstone` row that names a bucket other than the
+   dev bucket. The repoint fires the tombstone trigger for each old prod-bucket
+   name, and the scrub already removed prod's own queue.
+4. Sweeps the dev bucket: deletes every key no Dev row references, `dev/` keys
+   (written by beta between copies) included. References are day-record
+   pointers and, once the `SiteDayYearFile` table exists, settled-year day files
+   in the dev bucket. The rows were just replaced, so anything else is stale. An object swept after its pointers were attached
    leaves rows with no bytes behind (reads of those days fail), so Dev archive
    passes are hand-run only and must not overlap a CI copy.
 
 The script refuses to run when the two buckets are the same, and the step runs
 `assert-dev-database.sql` first (the script also re-checks the dev marker). Any
-error fails the step, leaving a known-bad copy as with the other steps. The row
-rewrite fires the tombstone trigger for the prod bucket names; dev never deletes
-objects outside its own bucket, so those rows are inert.
+error fails the step, leaving a known-bad copy as with the other steps.
+
+With full history the first copy after this change puts every prod object in the
+dev bucket (210 objects, about 12 MB on 2026-11-30); later copies only `HEAD`
+objects already there and copy new ones (year roll-ups, new months). R2 has no
+egress fees, and this is far inside the free tier's storage and operations.
+
+Why copy, not share: the alternatives were giving Dev (beta, iOS dev builds, the
+dev crons) a read-only key to the prod bucket, or inlining payloads during the
+copy. A prod key in beta's environment would put prod's history one
+misconfiguration away from code under review, and Dev's archive pass and sweep
+would then be one guard away from prod objects. Inlining would add about 12 MB
+of payload to Dev's share of the quota and to each copy's prod egress, and Dev
+would stop exercising the R2 read path. Copying keeps prod read-only (the read
+key lives only in CI's secrets) and Dev reading its own bucket.
+
+What stops Dev from changing prod's bucket:
+
+- Credentials: each environment has its own R2 token. The prod token in CI is
+  read-only, and only `copy-dev-archive-objects.ts` gets it; Dev's app token
+  (Vercel Preview) should be scoped to `pwusage-history-dev` alone.
+- `assertBucketMatchesDatabase` (`src/lib/history-archive/bucket-guard.ts`) runs
+  before every archive pass, roll-up and post-delete sweep. A dev-marked database
+  refuses any bucket but `R2_DEV_BUCKET`, any key prefix but `dev/`, and the prod
+  bucket by name (`R2_PROD_BUCKET`, default `pwusage-history-prod`) even if
+  `R2_DEV_BUCKET` is mis-set to it.
+- `sweepTombstones` and `purgeSiteObjects` only touch the store's own bucket, and
+  the payload resolver refuses a row whose `archive_bucket` is not the
+  configured one, so reads never reach across.
+- The scrub and the copy step delete every tombstone naming the prod bucket, so
+  nothing on Dev queues a prod object for deletion.
 
 Secrets: `R2_ACCOUNT_ID`, `R2_PROD_READ_ACCESS_KEY_ID`,
 `R2_PROD_READ_SECRET_ACCESS_KEY`, `R2_DEV_ACCESS_KEY_ID`,
@@ -94,38 +120,6 @@ Secrets: `R2_ACCOUNT_ID`, `R2_PROD_READ_ACCESS_KEY_ID`,
 `R2_DEV_BUCKET` (workflow env, `pwusage-history-prod` / `pwusage-history-dev`).
 If any secret is empty the step prints a notice and exits 0. The job runs
 `npm ci` for it.
-
-### Loading complete months by hand (rollout step 2)
-
-The 45-day slice never holds a complete month. To exercise the archive on dev,
-export whole months for one site from production, read-only:
-
-```sh
-psql -X -v ON_ERROR_STOP=1 "$PROD_DATABASE_URL" \
-  -v site=2252268092126997 -v from=2026-08-01 -v to=2026-11-01 \
-  -f scripts/export-dev-site-months.sql
-```
-
-`from` and `to` are anything Postgres casts to `timestamptz` (a bare date is
-midnight in the session time zone; give an offset to cut at site midnight), and
-the range is half-open on `day_start`. It writes the same `dev-day-archive.csv`
-and `dev-day-summary.csv` as the CI export. Load them from the same directory
-with `scripts/load-dev-site-months.sql`, not `load-dev-energy-data.sql`, whose raw
-`\copy` fails on `EnergyDayArchive_pkey` for days the 45-day slice already holds:
-
-```sh
-psql -X -v ON_ERROR_STOP=1 "$DEV_DATABASE_URL" -f scripts/load-dev-site-months.sql
-```
-
-It runs the dev guard first (refusing any database without the dev marker),
-stages the CSVs, replaces the dev copy's record for each overlapping
-`(site_id, day_start)` (summaries cascade; an archived row's R2 object is
-tombstoned) and inserts the exported rows in one transaction, so it is safe to
-run twice. Don't add `--single-transaction`. Export
-months prod has not archived yet, since an archived row has no payload. With
-three complete Harrison months loaded, run the archive pass on dev:
-`npx tsx scripts/archive-history.ts --site 2252268092126997`. The script is not
-part of CI and is not guarded, because it runs against prod.
 
 ## What the scrub changes
 
@@ -140,6 +134,7 @@ does not exist.
 | `OAuthGrant` | All rows deleted (cascades `OAuthGrantSite`) | AI app grants and integration tokens are scoped to their original environment |
 | `OAuthClient` | All rows deleted | Dynamic client registrations are scoped to their original environment |
 | `TrmnlInstallation` | `refresh_token` set to NULL | Stored but never used by the app |
+| `ArchiveObjectTombstone` | All rows deleted | Prod's R2 deletion queue; nothing on Dev may name a prod object for deletion |
 | `BatteryHoldActivity` | All rows deleted | Live Activity push tokens; beta must never push to copied prod registrations |
 | `User` | `access_token`, `refresh_token` set to NULL; `auth_status = 'revoked'` | Tesla refresh tokens are single-use. A copied token is prod's live grant: whichever environment rotates it second presents a consumed token, failing with `invalid_grant` and risking Tesla's reuse detection revoking prod's grant. Beta logs are not sent to Axiom, so this looked like unexplained prod failures |
 | `SiteUtility` | Every site except Harrison gets `next_check_at = 'infinity'` (and `ready` if it was `pending` or `running`); sites without a row get a parked one | Keeps the dev OpenEI estimate cron to Harrison, so a copy does not rerun prod's estimates and queue re-attribution across every site |
@@ -173,14 +168,14 @@ Until then, the verify-db job fails at the guard and dev is left untouched.
 
 - `npm run test:dev-copy:postgres` runs `scripts/dev-copy-scripts.test.ts` against
   a disposable local PostgreSQL: the guard refuses without the marker and changes
-  nothing, it stops a following file, and sanitize and prune do the right thing
-  with the marker. It also covers which rows and day records the export picks,
-  and how the load handles day records, deleted parents, idle sites, paused
-  triggers and a column mismatch. CI runs
-  it in the **Run Tests** job.
+  nothing, it stops a following file, and the scrub does the right thing with the
+  marker. CI runs it in the **Run Tests** job.
 - `scripts/dev-copy-guards.test.ts` (part of `npm test`) checks that no migration
   mentions the marker, that no job other than `verify-db` references the dev-only
   scripts, that the guard runs before the `DROP SCHEMA`, that the secret check
-  runs before any database step, that prune runs after the migrations, that the
-  data dump excludes the three energy-history tables and the export stays read-only and unguarded
-  (it runs against prod), and the project-ref check itself.
+  runs before any database step, that the data dump carries the full energy
+  history (and the retired slice scripts stay gone), and the project-ref check
+  itself.
+- `scripts/copy-dev-archive-objects.test.ts` and
+  `src/lib/history-archive/bucket-guard.test.ts` cover the object copy and the
+  bucket guards above.

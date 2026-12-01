@@ -52,7 +52,7 @@ If the test imported history since the reset, the restore refuses unless you cho
 
 After restoring, it checks that every snapshot day is present, and for an exact restore, that the rows match the snapshot's digests.
 
-A future PR's Prod → Dev copy also refreshes Dev, but don't rely on it to restore: it keeps only 45 days.
+A future PR's Prod → Dev copy also refreshes Dev with full history, but it only runs on PRs that change migrations or the copy, so don't rely on it to restore.
 
 ## Real-device test
 
