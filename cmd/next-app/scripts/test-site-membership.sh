@@ -13,7 +13,8 @@ cleanup() {
 }
 trap cleanup EXIT
 "$pg_bin/initdb" -D "$socket/data" -A trust --no-locale -E UTF8 >"$socket/init.log"
-"$pg_bin/pg_ctl" -D "$socket/data" -l "$socket/server.log" -o "-k $socket -p 55453 -h ''" -w start >/dev/null
+# macOS Postgres aborts at startup ("became multithreaded") without a valid locale.
+LC_ALL=C "$pg_bin/pg_ctl" -D "$socket/data" -l "$socket/server.log" -o "-k $socket -p 55453 -h ''" -w start >/dev/null
 started=true
 export SITE_MEMBERSHIP_TEST_SOCKET="$socket"
 npm test -- --run src/lib/site-membership-postgres.test.ts "$@"
