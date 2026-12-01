@@ -208,13 +208,23 @@ struct DashboardView: View {
             EmptyCard(symbol: "chart.bar", title: "No energy data yet", message: missingEnergyMessage)
         } else {
             StatusCard {
-                adaptiveGrid(TodayEnergyPresentation.tiles(
-                    homeKwh: live.today.homeKwh, solarKwh: live.today.solarKwh,
-                    gridNetKwh: live.today.gridNetKwh, batteryNetKwh: live.today.batteryNetKwh
-                ))
+                adaptiveGrid(todayTiles(for: live))
                 todayChartPreview
             }
         }
+    }
+
+    private func todayTiles(for live: MobileLiveResponse) -> [MetricTile] {
+        let tiles = TodayEnergyPresentation.tiles(
+            homeKwh: live.today.homeKwh, solarKwh: live.today.solarKwh,
+            gridNetKwh: live.today.gridNetKwh, batteryNetKwh: live.today.batteryNetKwh
+        )
+        guard !coordinator.live.isRestored, let day = coordinator.todayFlowDay else { return tiles }
+        let sparklines = PowerSparklines.daySoFar(
+            day: day,
+            solarForecast: coordinator.solarForecastPublication?.intervals ?? []
+        )
+        return TodayEnergyPresentation.applying(sparklines, to: tiles)
     }
 
     /// Solar and usage so far today, under the tiles; opens the day screen. Only once readings exist.

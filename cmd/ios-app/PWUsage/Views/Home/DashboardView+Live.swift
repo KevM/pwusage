@@ -45,7 +45,10 @@ extension DashboardView {
                         VStack(alignment: .leading, spacing: 18) {
                             batteryHeader(power: power, charge: readings.charge, isCurrent: livePowerIsCurrent)
                             Divider()
-                            LivePowerFlowCards(flow: readings.flow)
+                            LivePowerFlowCards(
+                                flow: readings.flow,
+                                sparklines: liveSparklines(power: power, isCurrent: livePowerIsCurrent)
+                            )
                         }
                     }
                 } else {
@@ -62,12 +65,34 @@ extension DashboardView {
         }
     }
 
+    private func liveSparklines(power: MobileLivePowerResponse, isCurrent: Bool) -> PowerSparklines {
+        guard let day = coordinator.todayFlowDay else { return .empty }
+        return PowerSparklines.recent(
+            day: day,
+            live: isCurrent ? power.live : nil,
+            liveAt: isCurrent ? power.sources.liveStatusAt : nil,
+            solarForecast: coordinator.solarForecastPublication?.intervals ?? []
+        )
+    }
+
+    private func batteryChargeSparkline(power: MobileLivePowerResponse, charge: Double?) -> PowerSparkline? {
+        guard let day = coordinator.todayFlowDay else { return nil }
+        return PowerSparklines.batteryCharge(
+            day: day,
+            currentCharge: charge,
+            currentChargeAt: power.sources.stateOfChargeAt
+        )
+    }
+
     private func batteryHeader(power: MobileLivePowerResponse, charge: Double?, isCurrent: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let chargeSparkline = batteryChargeSparkline(power: power, charge: charge)
+        return HStack(alignment: .center, spacing: 12) {
             HStack(alignment: .center, spacing: 12) {
                 Text(charge.map { "\(Int($0.rounded()))%" } ?? "--")
                     .font(.system(.largeTitle, design: .rounded, weight: .bold))
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .contentTransition(reduceMotion ? .identity : .numericText())
                     .accessibilityLabel(
                         charge.map { "Battery charge \(Int($0.rounded())) percent" }
@@ -91,6 +116,12 @@ extension DashboardView {
                             .transition(.opacity.combined(with: .scale(scale: 0.85)))
                     }
                 }
+                .fixedSize()
+            }
+            .layoutPriority(1)
+            if let chargeSparkline {
+                Spacer(minLength: 8)
+                BatteryChargeSparkline(values: chargeSparkline.values, isMuted: charge == nil)
             }
         }
         .accessibilityElement(children: .ignore)

@@ -1,3 +1,4 @@
+import PWUsageCore
 import SwiftUI
 
 struct MetricTile: View {
@@ -18,6 +19,7 @@ struct MetricTile: View {
     var numericValue: Double?
     var spokenRole: String?
     var surface = Surface.card
+    var sparkline: PowerSparkline?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -47,9 +49,20 @@ struct MetricTile: View {
                maxHeight: compact ? .infinity : nil, alignment: compact ? .center : .leading)
         .padding(.horizontal, compact ? 6 : 12)
         .padding(.vertical, compact ? 4 : (reducedPadding ? 8 : 12))
-        .background(backgroundColor, in: RoundedRectangle(cornerRadius: compact ? 10 : 16, style: .continuous))
+        .background { tileBackground }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([title, value, detail, spokenRole].compactMap(\.self).joined(separator: ", "))
+    }
+
+    private var tileBackground: some View {
+        let shape = RoundedRectangle(cornerRadius: compact ? 10 : 16, style: .continuous)
+        return ZStack {
+            shape.fill(backgroundColor)
+            if surface == .card, !compact, let sparkline {
+                MetricTileSparkline(sparkline: sparkline, tint: tint, isMuted: isMuted)
+                    .clipShape(shape)
+            }
+        }
     }
 
     private var labelColor: Color {

@@ -64,6 +64,15 @@ enum TodayEnergyPresentation {
                        spokenRole: chargeDescription)
         ]
     }
+
+    static func applying(_ sparklines: PowerSparklines, to tiles: [MetricTile]) -> [MetricTile] {
+        let series = [sparklines.home, sparklines.solar, sparklines.grid, sparklines.battery]
+        return zip(tiles, series).map { tile, sparkline in
+            var copy = tile
+            copy.sparkline = sparkline
+            return copy
+        }
+    }
 }
 
 /// Widget layout over the same tiles the dashboard uses; kept renderable without WidgetKit storage.
