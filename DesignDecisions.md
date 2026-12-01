@@ -621,3 +621,28 @@ deletes the year's other keys after its row is recorded, account and site deleti
 whole `v1/{siteId}/` prefix, and the Prod→Dev copy carries each file to `dev/{key}` in the dev bucket and
 repoints its row (the bytes are identical, so the digest stays valid), so beta tests Prod's files.
 
+## History backfill: gated by quota and the archive, never on Dev
+
+`/api/cron/backfill-history` (`src/lib/history-archive/backfill-history.ts`, spec
+`docs/superpowers/specs/2026-12-01-history-to-install-backfill-design.md`) walks each site's day records
+back to its first real data. Several parts look removable but are not:
+
+- **It refuses a dev-marked database**, even though Dev's tokens are scrubbed. Dev and Prod share Tesla
+  accounts, and a refresh from Dev would spend a single-use grant Prod still holds (see "Cross-instance
+  claim pattern"). The flag alone is not enough: a copied env or a restored token must still not fetch.
+- **It needs the archive on, and waits on the inline backlog and the database size.** A backfilled day is
+  ≈ 2.8 KB inline until the archive pass moves its payload to R2, then ≈ 2.25 KB with its summaries. The
+  500 MB Supabase quota is shared by Prod and a Dev copy that carries the whole history, so every
+  backfilled day costs twice. Don't drop the gates to "go faster"; raise the archive cadence instead.
+- **Backfilled days take the ordinary path** (heal → month object → year roll-up → year file). No
+  special archive or year-file case exists for them, so none can drift.
+- **The walk ends at the first real data and records it** in `Site.history_backfill_from`, which only
+  ever moves later: at the history start, or after 60 days below the oldest day with samples (a
+  pre-provisioning gap or a wrong install date). Settled empty days are never re-planned, so a finished
+  site costs no Tesla calls.
+- **Only Tesla's empty answers count, never the cursor.** `/days`, the year manifest and archive heal
+  all start at that boundary, and nothing moves it earlier again, so a boundary set too late hides
+  history for good. The 60-day stop counts `empty` records. A slice skipped after repeated failures
+  moves the cursor but writes nothing, so it can't fake an empty run. The boundary is recorded only
+  when every day below it has a record, and unverified days send the walk back to its start (bounded
+  revisits) before it finishes. Don't "simplify" this to cursor arithmetic (Codex P1 on #516).

@@ -6,7 +6,7 @@ export const DEFAULT_PROD_BUCKET = 'pwusage-history-prod';
 export const DEV_KEY_PREFIX = 'dev/';
 
 /** Same marker scripts/assert-dev-database.sql requires: pwusage_env.environment has a 'dev' row. */
-async function isDevDatabase(pool: Pick<Pool, 'query'>): Promise<boolean> {
+export async function isDevDatabase(pool: Pick<Pool, 'query'>): Promise<boolean> {
   // Separate statements: relations resolve at parse time, so the table must not be named unless it exists.
   const marker = await pool.query<{ present: boolean }>(`SELECT to_regclass('pwusage_env.environment') IS NOT NULL AS present`);
   if (marker.rows[0]?.present !== true) return false;

@@ -19,7 +19,8 @@ ALTER TABLE "Site" ADD COLUMN IF NOT EXISTS utility text,
     ADD COLUMN IF NOT EXISTS import_lock_id text;
 ALTER TABLE "Tariff" ADD COLUMN IF NOT EXISTS is_current boolean DEFAULT true;
 
-INSERT INTO "User" (id, refresh_token) VALUES ('owner', 'synthetic-token');
+-- Created before the trace's fixed clock (2026-01-24), or the session counts as issued before the account.
+INSERT INTO "User" (id, refresh_token, created_at) VALUES ('owner', 'synthetic-token', '2024-01-01');
 INSERT INTO "Site" (id, user_id, name, installed, timezone, json)
     VALUES ('trace', 'owner', 'Synthetic Trace', '2024-01-01', 'UTC', '{"tariff_content_v2":{"currency":"USD"}}');
 INSERT INTO "Tariff" (id, site_id, name) VALUES (1, 'trace', 'Utility');

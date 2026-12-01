@@ -12,7 +12,10 @@ export function archiveKeyPrefix(): string {
 
 /** Comma-separated site ids to archive; null = all sites. */
 export function archiveSiteAllowlist(): string[] | null {
-  const raw = process.env.HISTORY_ARCHIVE_SITE_IDS;
+  return siteIdList(process.env.HISTORY_ARCHIVE_SITE_IDS);
+}
+
+function siteIdList(raw: string | undefined): string[] | null {
   if (!raw) return null;
   const ids = raw
     .split(',')
@@ -23,6 +26,24 @@ export function archiveSiteAllowlist(): string[] | null {
 
 export function yearRollupEnabled(): boolean {
   return process.env.HISTORY_ARCHIVE_YEAR_ROLLUP === 'true';
+}
+
+/** Kill switch for the walk back to install (`/api/cron/backfill-history`). Never set on Dev/beta. */
+export function historyBackfillEnabled(): boolean {
+  return process.env.HISTORY_BACKFILL_ENABLED === 'true';
+}
+
+/** Comma-separated site ids to backfill (staged rollout); null = all sites. */
+export function backfillSiteAllowlist(): string[] | null {
+  return siteIdList(process.env.HISTORY_BACKFILL_SITE_IDS);
+}
+
+const DEFAULT_BACKFILL_MAX_DB_MB = 220;
+
+/** Backfill stops while `pg_database_size` is above this (`HISTORY_BACKFILL_MAX_DB_MB`, default 220). */
+export function backfillMaxDbBytes(): number {
+  const mb = Number(process.env.HISTORY_BACKFILL_MAX_DB_MB);
+  return (Number.isFinite(mb) && mb > 0 ? mb : DEFAULT_BACKFILL_MAX_DB_MB) * 1024 * 1024;
 }
 
 let cached: { key: string; store: ArchiveObjectStore } | null = null;

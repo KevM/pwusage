@@ -25,6 +25,22 @@ Spec: [docs/superpowers/specs/2026-11-30-day-year-files-design.md](docs/superpow
 - [ ] **Bootstrap sync:** the first 365-day sync still pages `/days`. Use the previous year's file there
   only if first-launch timing shows it is worth it.
 
+## History back to install follow-ups (2026-12-01, branch `feat/history-to-install`)
+
+Spec: [docs/superpowers/specs/2026-12-01-history-to-install-backfill-design.md](docs/superpowers/specs/2026-12-01-history-to-install-backfill-design.md).
+
+- [ ] **Turn it on in Prod:** set `HISTORY_BACKFILL_ENABLED=true` with `HISTORY_BACKFILL_SITE_IDS` = one site; after a
+  day of `cron.backfill-history.completed` events (check `daysFilled`, outcomes, that the hourly archive drains the
+  months), clear the allowlist. Never set it on Dev/beta.
+- [ ] **Watch the quota:** expect ≈ 110 MB more per database (Prod and the full-history Dev copy both). If
+  `stopped: 'db-size'` shows up or the shared 500 MB gets tight, lower `HISTORY_BACKFILL_MAX_DB_MB` or trim
+  the Dev copy to recent years.
+- [ ] **Measure per-day fetch time:** the spec's 25–30 day estimate assumes 2–3 s per Tesla day. Compare
+  `daysFilled` and `durationMs` per run and retune `SITE_MAX_TESLA_DAYS` / the 10-minute schedule.
+- [ ] **Solar analysis budget with full history:** sites going from one year to five or more add Savings and
+  Solar Health compute (see "Solar analysis compute budget" below); check `solar-analysis.refresh` timings as
+  sites finish.
+
 ## iOS: server-synced Smart Shift Jobs follow-ups (2026-11-28)
 
 Spec: [docs/superpowers/specs/2026-11-28-ios-jobs-server-sync-design.md](docs/superpowers/specs/2026-11-28-ios-jobs-server-sync-design.md).
@@ -187,7 +203,7 @@ The server is again the one place for a site's home location, layout and onboard
 Day records are the only energy history: raw `EnergyData`, the archive job, trim/restore and the v1 conversion were removed with `20261027120000_drop_energy_data` (cutover log in `docs/plans/2026-10-24-day-record-v2.md`). Before the drop, every raw day had a v2 record, no v1 record remained, and the three tokened sites with older history (268546532166, 2252435048108360, 2252472664568676) were backfilled from Tesla to install.
 
 - [ ] **Re-status stale `open` days:** 62 records on 15 revoked sites (days 2026-10-10 to 10-18) stay `open` because nothing refetches them. Mark open days older than the gap-heal window `gapped`, or let a re-auth refetch them.
-- [ ] **Automatic history onboarding:** include both new and existing sites with missing older history. Prioritize the latest N days for usability and forecasting, then work backward toward installation under shared request budgets and per-site progress. Use the currently configured tariff's rules at each sample date; historical effective-date tariff uploads and re-attribution come later. Honor `Site.history_backfill_from` (pre-provisioning gap) and settled empty days. About 40 tokened sites had no history at the cutover. See the [onboarding discussion](docs/plans/2026-10-27-history-onboarding-discussion.md).
+- [ ] **Sites with no day records:** the history backfill (below) skips the ~37 connected sites that never wrote a record (≈ 40k days). Decide whether to backfill them once the quota allows, or leave them until their owners come back.
 - **Existing settled gaps:** the cutover recorded 511 gapped days on revoked sites. `gapped` records stay settled on re-auth; the recovery cron repairs missing and open days, not every historical gap. Revisiting settled gaps requires an explicit repair policy.
 
 ## Day-record R2 archive follow-ups (rolled out 2026-11-30)

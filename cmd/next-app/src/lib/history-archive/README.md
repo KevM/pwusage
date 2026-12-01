@@ -12,7 +12,8 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   `@aws-sdk/s3-request-presigner`.
 - `memory-object-store.ts` — in-memory fake for tests, with `failNext(op, error)` fault injection.
 - `config.ts` — env switches: `HISTORY_ARCHIVE_ENABLED`, `HISTORY_ARCHIVE_KEY_PREFIX` (`dev/` in
-  Dev/beta), `HISTORY_ARCHIVE_SITE_IDS`, `HISTORY_ARCHIVE_YEAR_ROLLUP`, and the `R2_*` credentials
+  Dev/beta), `HISTORY_ARCHIVE_SITE_IDS`, `HISTORY_ARCHIVE_YEAR_ROLLUP`, the backfill's
+  `HISTORY_BACKFILL_ENABLED`, `HISTORY_BACKFILL_SITE_IDS` and `HISTORY_BACKFILL_MAX_DB_MB` (default 220), and the `R2_*` credentials
   read by `objectStoreFromEnv()` (null when any is missing).
 - `archive-object.ts` — pure pack format (no I/O). An object is `[payload_0 … payload_n][index JSON]
   [footer]`; the index is `[{"d": ISO dayStart, "o": offset, "l": length, "c": sha256 hex}]` and the
@@ -58,6 +59,21 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   Tesla before packing (giving up is recorded in `ArchiveHealAttempt`); `findReauthRefetchDays` and
   `refetchReauthDays` retry given-up days once the site has re-authorized. `defaultHealDeps` wires the
   real Tesla client and importer.
+- `backfill-history.ts` — `runBackfillPass`, the walk of each site's history back to its first real data
+  (`/api/cron/backfill-history`, every 10 minutes). Gates first: a dev-marked database (`isDevDatabase` from
+  `bucket-guard.ts`), `pg_database_size` over `HISTORY_BACKFILL_MAX_DB_MB`, or more than `BACKLOG_MAX_DAYS`
+  settled days still inline stop the run before any Tesla call. Then up to 6 due sites, least recently run
+  first: each moves its `SiteHistoryBackfill.checked_from` cursor (site-local date, starting 14 days back)
+  down in 31-day slices toward `siteHistoryStart`, planning with `planMissingWindows` (covered slices cost
+  no Tesla call) and filling with `Importer.ensureDataForRange` (15 Tesla days, 20 s per site). It ends
+  at the history start or after 60 days below the oldest day with samples that hold `empty` records
+  (Tesla's answer, never a skipped failure). A slice failing three runs is skipped but left unverified;
+  if any day from the cursor to `started_from` lacks a record, the walk goes back to `started_from` (at
+  most `MAX_REVISITS`, 6 h apart) before finishing as `finished-unverified`. That day goes to
+  `Site.history_backfill_from` only when every day below it was verified. 429s set
+  `User.tesla_history_retry_after`; no tokens wait a day; neither moves the cursor. `createBackfillStore` is the SQL;
+  `defaultBackfillTesla` the importer wiring. Filled months go through this folder's ordinary archive path.
+  Design: `docs/superpowers/specs/2026-12-01-history-to-install-backfill-design.md`.
 - `run-archive-pass.ts` — `runArchivePass`, the one entry point for the cron and the manual script.
   Order per pass: sweep tombstones, re-auth refetches, archive months (limit 20), year roll-ups
   (limit 5) when enabled, then year day files (limit 10). Stops at its time budget (a year roll-up needs
@@ -78,7 +94,14 @@ Outside this folder:
   `ArchiveHealAttempt`, `ArchiveObjectTombstone` and the triggers that write tombstones.
 - `db-migrations/20261130212306_day_year_files.sql` — the `SiteDayYearFile` table.
 - `src/app/api/site/[id]/days/years/route.ts` — the year-file manifest (presigned links, five minutes).
-- `db-migrations/20261129100500_archive_history_cron.sql` — the pg_cron schedule for the route.
+- `db-migrations/20261129100500_archive_history_cron.sql` — the pg_cron schedule for the route (hourly at
+  :43 since `20261201080355_history_backfill.sql`).
+- `src/app/api/cron/backfill-history/route.ts` — the backfill route; `stopped: 'disabled'` unless
+  `HISTORY_BACKFILL_ENABLED` and the archive (flag plus R2) are on. 35 s budget, 50 s hard I/O deadline.
+  Logs one `cron.backfill-history.completed` event (`sitesTouched`, `daysFilled`, `sitesFinished`, `stopped`,
+  per-site outcomes).
+- `db-migrations/20261201080355_history_backfill.sql` — the `SiteHistoryBackfill` table and the backfill
+  pg_cron schedule.
 - `scripts/archive-history.ts` — manual archive pass (`--site`, `--rollup`), ignores the enabled flag.
 - `scripts/measure-archive-latency.ts` — p50/p95 of a day, a month and a whole-object read for one key.
 - `scripts/copy-dev-archive-objects.ts` — Dev-copy step: copies referenced objects from the prod bucket
