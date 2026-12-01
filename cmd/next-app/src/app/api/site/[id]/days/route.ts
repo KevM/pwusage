@@ -15,6 +15,7 @@ import { historyReadStatsFields, newHistoryReadStats } from '@/lib/history-read-
 import { observeRoute, setLogContext, setRequestMetrics } from '@/lib/observability';
 import { readEnergyDaysWithSettledCache } from '@/lib/settled-solar-archive-cache';
 import { SiteRepo } from '@/lib/site-repo';
+import { siteHistoryStart } from '@/lib/site-history-start';
 import { TeslaRateLimitError } from '@/lib/tesla-client';
 import { createTeslaClientForSite } from '@/lib/tesla-client-factory';
 import { isTeslaConnectionRequired, TeslaRefreshBackoffError } from '@/lib/tesla-refresh-outcome';
@@ -231,10 +232,7 @@ async function fillDays(request: Request, params: Promise<{ id: string }>): Prom
             const until = from.add({ days });
             if (Temporal.PlainDate.compare(until, today) > 0) return json({ error: 'Range must end by today' }, 400);
 
-            const boundary = await repo.getHistoryBackfillFrom(siteId);
-            const installed = Temporal.PlainDate.from(formatSiteDate(site.installed, timeZone));
-            const backfillFrom = boundary ? Temporal.PlainDate.from(formatSiteDate(boundary, timeZone)) : null;
-            const historyStart = backfillFrom && Temporal.PlainDate.compare(backfillFrom, installed) > 0 ? backfillFrom : installed;
+            const historyStart = siteHistoryStart(site.installed, await repo.getHistoryBackfillFrom(siteId), timeZone);
 
             const start = parseSiteLocalDateToMidnight(from.toString(), timeZone);
             const end = parseSiteLocalDateToMidnight(until.toString(), timeZone);

@@ -12,6 +12,19 @@ Spec: [docs/superpowers/specs/2026-11-29-day-records-route-design.md](docs/super
 
 - [ ] **Past days on iOS:** turn on the ‹ › arrows on the day screen (`Views/Day/DayEnergyView.swift`) and add a date picker. The arrows are built but hidden until then.
 
+## Settled-year day files follow-ups (2026-11-30, branch `feat/ios-bulk-history`)
+
+Spec: [docs/superpowers/specs/2026-11-30-day-year-files-design.md](docs/superpowers/specs/2026-11-30-day-year-files-design.md).
+
+- [ ] **Watch the first fill-in on Prod:** after deploy, check `yearFilesBuilt` on the `archive-history` cron
+  summary each day until no candidates remain (about two weeks at 10 per pass), and that no run stops on
+  budget because of them.
+- [ ] **On-device check:** on Harrison, start Load Older History from a fresh install. The walk should skip
+  the settled years without fills (no `POST /days` in the logs for them) and the payback and Solar Health
+  views should match a fill-based install.
+- [ ] **Bootstrap sync:** the first 365-day sync still pages `/days`. Use the previous year's file there
+  only if first-launch timing shows it is worth it.
+
 ## iOS: server-synced Smart Shift Jobs follow-ups (2026-11-28)
 
 Spec: [docs/superpowers/specs/2026-11-28-ios-jobs-server-sync-design.md](docs/superpowers/specs/2026-11-28-ios-jobs-server-sync-design.md).

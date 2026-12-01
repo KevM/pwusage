@@ -5,9 +5,11 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
 
 - `object-store.ts` — `ArchiveObjectStore` interface plus `ObjectExistsError` (conditional put hit an
   existing key) and `ArchiveReadError` (any R2 read failure or short read). No `copy`: copying is
-  head + `getRange` + `put`.
+  head + `getRange` + `put`. `put` takes an optional content type; `signedGetUrl` presigns one GET
+  (at most 15 minutes, no I/O).
 - `r2-object-store.ts` — Cloudflare R2 client (S3 API, region `auto`). `put` is create-only
-  (`If-None-Match: *`); a 412 becomes `ObjectExistsError`.
+  (`If-None-Match: *`); a 412 becomes `ObjectExistsError`. `signedGetUrl` uses
+  `@aws-sdk/s3-request-presigner`.
 - `memory-object-store.ts` — in-memory fake for tests, with `failNext(op, error)` fault injection.
 - `config.ts` — env switches: `HISTORY_ARCHIVE_ENABLED`, `HISTORY_ARCHIVE_KEY_PREFIX` (`dev/` in
   Dev/beta), `HISTORY_ARCHIVE_SITE_IDS`, `HISTORY_ARCHIVE_YEAR_ROLLUP`, and the `R2_*` credentials
@@ -28,6 +30,13 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   `rollUpYear` (reads the year via `readMonthForArchive`, packs one `YYYY.bin` object, then the same
   put/verify/attach as `archiveMonth`, shared as `putVerifyAttach` in `archive-month.ts`). The trigger
   tombstones the superseded objects once unreferenced.
+- `day-year-files.ts` — settled site-years as gzipped `/days` day-record files for clients
+  (`{prefix}v1/{siteId}/days/{yyyy}.{sha16}.json.gz`, `application/gzip`). `findYearFileCandidates` (one
+  metadata query: settled years whose non-empty days are all archived and whose `SiteDayYearFile` row is
+  missing or was built from different rows), `buildYearFile` (read, `dayRecordJson`, deterministic gzip,
+  create-only put, record the row only if the year's digest is unchanged, then delete the year's other
+  keys) and `readCurrentYearFiles` (the rows whose digest still matches, for the manifest route
+  `GET /api/site/[id]/days/years`). Design: `docs/superpowers/specs/2026-11-30-day-year-files-design.md`.
 - `sweep-tombstones.ts` — `sweepTombstones` deletes objects in this bucket that no row references:
   `delete_now` tombstones at once, others after `TOMBSTONE_DELAY_DAYS` (90). References are re-checked in
   SQL before each delete (a referenced object only loses its tombstone); the object is deleted before its
@@ -50,8 +59,9 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   `refetchReauthDays` retry given-up days once the site has re-authorized. `defaultHealDeps` wires the
   real Tesla client and importer.
 - `run-archive-pass.ts` — `runArchivePass`, the one entry point for the cron and the manual script.
-  Order per pass: sweep tombstones, re-auth refetches, archive months (limit 20), then year roll-ups
-  (limit 5) when enabled. Stops at its time budget (a year roll-up needs 25 s left); a failing candidate is logged and skipped.
+  Order per pass: sweep tombstones, re-auth refetches, archive months (limit 20), year roll-ups
+  (limit 5) when enabled, then year day files (limit 10). Stops at its time budget (a year roll-up needs
+  25 s left, a year file 10 s); a failing candidate is logged and skipped.
 
 Outside this folder:
 
@@ -66,6 +76,8 @@ Outside this folder:
   hard I/O deadline (Hobby 60 s cap).
 - `db-migrations/20261129100000_history_archive_r2.sql` — pointer columns on `EnergyDayArchive`,
   `ArchiveHealAttempt`, `ArchiveObjectTombstone` and the triggers that write tombstones.
+- `db-migrations/20261130212306_day_year_files.sql` — the `SiteDayYearFile` table.
+- `src/app/api/site/[id]/days/years/route.ts` — the year-file manifest (presigned links, five minutes).
 - `db-migrations/20261129100500_archive_history_cron.sql` — the pg_cron schedule for the route.
 - `scripts/archive-history.ts` — manual archive pass (`--site`, `--rollup`), ignores the enabled flag.
 - `scripts/measure-archive-latency.ts` — p50/p95 of a day, a month and a whole-object read for one key.

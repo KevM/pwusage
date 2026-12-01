@@ -592,3 +592,24 @@ history, so a lost or corrupt object is repaired by refetching those days; the r
 checksum and reports the failure instead of serving wrong numbers. Sites whose Tesla access was revoked
 cannot be refetched, so their days recover when the owner signs in again (`findReauthRefetchDays`).
 A second bucket would double the cost and the credentials to guard against a case Tesla already covers.
+
+## Settled-year day files: validity by row digest, not invalidation hooks
+
+Settled site-years are also written as gzipped `/days` day-record files in R2
+(`src/lib/history-archive/day-year-files.ts`, spec
+`docs/superpowers/specs/2026-11-30-day-year-files-design.md`) so phones can download years through
+short-lived presigned links. Each `SiteDayYearFile` row stores an md5 digest of the year's rows
+(day start, status, payload checksum, fetch time, and the settled flag that drives an empty day's
+`final`), and the manifest lists a file only while that digest still matches the rows, computed in
+the same query. No write path (heal, refetch, re-import, re-auth refetch, account re-authorization)
+has to invalidate anything, and a missed hook cannot serve stale days. Don't swap this for a
+"dirty" flag set by writers. `YEAR_FILE_SCHEMA` is part of the digest: bump it whenever
+`dayRecordJson`, the decoder or the body shape changes, and every file is rebuilt.
+
+Keys are content-addressed (`{yyyy}.{sha16}.json.gz`) and created with create-only puts, like
+archive objects, so a signed link returns exactly the listed bytes or a 404. These files are
+derived data. They're not referenced by `EnergyDayArchive`, so they have no tombstones. A rebuild
+deletes the year's other keys after its row is recorded, account and site deletion remove the
+whole `v1/{siteId}/` prefix, and the Dev copy's sweep removes Dev's own files, which a hand-run
+pass rebuilds.
+

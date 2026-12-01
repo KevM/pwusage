@@ -44,3 +44,27 @@ describe('R2ObjectStore deadline handling', () => {
     expect(send).not.toHaveBeenCalled();
   });
 });
+
+describe('R2ObjectStore signed reads and typed puts', () => {
+  const store = new R2ObjectStore({ accountId: 'acct', accessKeyId: 'AKID', secretAccessKey: 'secret', bucket: 'b' });
+
+  it('signs a GET for one key that expires after the given seconds', async () => {
+    const url = new URL(await store.signedGetUrl('v1/site/days/2025.abc.json.gz', 300));
+    expect(url.hostname).toBe('acct.r2.cloudflarestorage.com');
+    expect(decodeURIComponent(url.pathname)).toBe('/b/v1/site/days/2025.abc.json.gz');
+    expect(url.searchParams.get('X-Amz-Expires')).toBe('300');
+    expect(url.searchParams.get('X-Amz-Signature')).toMatch(/^[0-9a-f]{64}$/);
+    expect(url.searchParams.get('X-Amz-Credential')).toMatch(/^AKID\//);
+  });
+
+  it('refuses expiries longer than fifteen minutes', async () => {
+    await expect(store.signedGetUrl('k', 901)).rejects.toThrow(/expiry/i);
+  });
+
+  it('puts with the given content type, create-only', async () => {
+    const send = vi.fn().mockResolvedValue({});
+    (store as unknown as { client: { send: typeof send } }).client = { send };
+    await store.put('k', Buffer.from('x'), { contentType: 'application/gzip' });
+    expect(send.mock.calls[0][0].input).toMatchObject({ Key: 'k', ContentType: 'application/gzip', IfNoneMatch: '*' });
+  });
+});

@@ -5,6 +5,7 @@ import { CompactHistoryStore } from '../prototypes/compact-history-store';
 import { ArchiveBusyError, archiveMonth, findArchiveCandidates } from './archive-month';
 import { findReauthRefetchDays, healMonthBeforeArchive, refetchReauthDays, type HealDeps } from './heal-before-archive';
 import type { ArchiveObjectStore } from './object-store';
+import { buildYearFile, findYearFileCandidates } from './day-year-files';
 import { findRollupCandidates, rollUpYear } from './rollup-year';
 import { sweepTombstones } from './sweep-tombstones';
 
@@ -13,6 +14,8 @@ export interface ArchivePassSummary {
   reauthRefetched: number;
   monthsArchived: number;
   yearsRolledUp: number;
+  /** Settled-year day files written for clients (day-year-files.ts). */
+  yearFilesBuilt: number;
   /** Candidates that threw; logged and skipped so later candidates still run. */
   failed: number;
   /** Candidates another writer held (ArchiveBusyError). */
@@ -31,6 +34,9 @@ export const REAUTH_DAY_LIMIT = 50;
 export const SWEEP_LIMIT = 200;
 /** A year roll-up reads and rewrites up to a year of days, so it only starts with this much budget left. */
 export const ROLLUP_MIN_REMAINING_MS = 25_000;
+export const YEAR_FILE_LIMIT = 10;
+/** A year file reads, decodes and gzips a year of days, so it only starts with this much budget left. */
+export const YEAR_FILE_MIN_REMAINING_MS = 10_000;
 
 /** The units of work, replaceable in unit tests. */
 export interface ArchivePassFns {
@@ -42,11 +48,13 @@ export interface ArchivePassFns {
   archiveMonth: typeof archiveMonth;
   findRollupCandidates: typeof findRollupCandidates;
   rollUpYear: typeof rollUpYear;
+  findYearFileCandidates: typeof findYearFileCandidates;
+  buildYearFile: typeof buildYearFile;
 }
 
 export const defaultArchivePassFns: ArchivePassFns = {
   sweepTombstones, findReauthRefetchDays, refetchReauthDays, findArchiveCandidates,
-  healMonthBeforeArchive, archiveMonth, findRollupCandidates, rollUpYear,
+  healMonthBeforeArchive, archiveMonth, findRollupCandidates, rollUpYear, findYearFileCandidates, buildYearFile,
 };
 
 export interface ArchivePassDeps {
@@ -60,7 +68,7 @@ export interface ArchivePassDeps {
 
 /**
  * One archive pass: sweep tombstones, refetch re-authorized days, archive months (heal first),
- * then optionally roll years up. Stops starting new work once `budgetMs` is spent. A failing
+ * then optionally roll years up, then write settled-year day files. Stops starting new work once `budgetMs` is spent. A failing
  * candidate is logged and counted, never fatal.
  */
 export async function runArchivePass(
@@ -72,7 +80,7 @@ export async function runArchivePass(
   const startedAt = now().getTime();
   const remainingMs = () => opts.budgetMs - (now().getTime() - startedAt);
   const summary: ArchivePassSummary = {
-    swept: 0, reauthRefetched: 0, monthsArchived: 0, yearsRolledUp: 0, failed: 0, skipped: 0, stopped: 'done',
+    swept: 0, reauthRefetched: 0, monthsArchived: 0, yearsRolledUp: 0, yearFilesBuilt: 0, failed: 0, skipped: 0, stopped: 'done',
   };
   const outOfBudget = () => {
     if (remainingMs() > 0) return false;
@@ -124,11 +132,22 @@ export async function runArchivePass(
     }
   }
 
-  if (!opts.rollup) return summary;
-  const years = await fns.findRollupCandidates(pool, now(), { limit: YEAR_LIMIT, siteIds: opts.siteIds });
+  if (opts.rollup && !(await rollUpYears(deps, fns, store, opts.siteIds, summary, remainingMs))) return summary;
+  await buildYearFiles(deps, fns, store, opts.siteIds, summary, remainingMs);
+  return summary;
+}
+
+type Remaining = () => number;
+
+/** False when the pass must stop (budget). */
+async function rollUpYears(
+  deps: ArchivePassDeps, fns: ArchivePassFns, store: CompactHistoryStore, siteIds: string[] | null,
+  summary: ArchivePassSummary, remainingMs: Remaining,
+): Promise<boolean> {
+  const { pool, objects, prefix, now } = deps;
+  const years = await fns.findRollupCandidates(pool, now(), { limit: YEAR_LIMIT, siteIds });
   for (const candidate of years) {
-    if (outOfBudget()) return summary;
-    if (remainingMs() < ROLLUP_MIN_REMAINING_MS) { summary.stopped = 'budget'; return summary; }
+    if (remainingMs() < ROLLUP_MIN_REMAINING_MS) { summary.stopped = 'budget'; return remainingMs() > 0; }
     try {
       await fns.rollUpYear({ store, objects, prefix }, candidate);
       summary.yearsRolledUp++;
@@ -141,5 +160,28 @@ export async function runArchivePass(
       });
     }
   }
-  return summary;
+  return true;
+}
+
+async function buildYearFiles(
+  deps: ArchivePassDeps, fns: ArchivePassFns, store: CompactHistoryStore, siteIds: string[] | null,
+  summary: ArchivePassSummary, remainingMs: Remaining,
+): Promise<void> {
+  const { pool, objects, prefix, now } = deps;
+  if (remainingMs() < YEAR_FILE_MIN_REMAINING_MS) { summary.stopped = 'budget'; return; }
+  const years = await fns.findYearFileCandidates(pool, now(), { limit: YEAR_FILE_LIMIT, siteIds, bucket: objects.bucket });
+  for (const candidate of years) {
+    if (remainingMs() < YEAR_FILE_MIN_REMAINING_MS) { summary.stopped = 'budget'; return; }
+    try {
+      const result = await fns.buildYearFile({ pool, store, objects, prefix, now: now() }, candidate);
+      if (result.status === 'written') summary.yearFilesBuilt++;
+      else summary.skipped++;
+    } catch (error) {
+      if (isDeadline(error)) throw error;
+      summary.failed++;
+      logEvent('error', 'cron.archive-history.candidate-failed', {
+        siteId: candidate.siteId, period: `${candidate.year} day file`, error,
+      });
+    }
+  }
 }
