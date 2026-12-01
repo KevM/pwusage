@@ -9,6 +9,7 @@ import {
     getAuthRequired,
     getAuthRequiredSnapshot,
     installAuthFetchInterceptor,
+    isAuthGatedPath,
     reportAuthRequired,
     subscribeAuthRequired,
 } from './auth-required-client';
@@ -50,8 +51,8 @@ describe('auth-required client', () => {
         const first = await win.fetch('/api/site/x/live');
         expect(await first.json()).toEqual({ message: 'usable' });
         await win.fetch('/api/site/y/live');
+        await vi.waitFor(() => expect(getAuthRequired()).toBe('session-expired'));
         expect(listener).toHaveBeenCalledTimes(1);
-        expect(getAuthRequired()).toBe('session-expired');
     });
 
     it('returns the site response without waiting for a deferred status probe', async () => {
@@ -128,6 +129,76 @@ describe('auth-required client', () => {
         await win.fetch('/api/site/a/live');
         await vi.waitFor(() => expect(getAuthRequired()).toBe('session-expired'));
         uninstall();
+    });
+
+    it('gates only signed-in page paths', () => {
+        for (const path of ['/', '/site/abc', '/site/abc/live', '/products', '/profile', '/admin', '/admin/users', '/account-delete']) {
+            expect(isAuthGatedPath(path), path).toBe(true);
+        }
+        for (const path of ['/trmnl/manage', '/trmnl/install', '/oauth/authorize', '/no-sites', '/continue', '/login', '/sitemap', '/products-x']) {
+            expect(isAuthGatedPath(path), path).toBe(false);
+        }
+    });
+
+    it.each(['/trmnl/manage', '/trmnl/install'])('does not wrap fetch, probe or take over on %s', async path => {
+        const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
+        const win = { location: { origin: 'https://app.test', pathname: path }, fetch } as unknown as Window;
+        const uninstall = installAuthFetchInterceptor(win);
+        expect(win.fetch).toBe(fetch);
+        await win.fetch('/api/sites');
+        await checkAuthAfterFailure();
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(getAuthRequired()).toBeNull();
+        uninstall();
+    });
+
+    it.each(['/site/abc', '/'])('still takes over after a 401 from /api/sites on %s', async path => {
+        const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
+        const win = { location: { origin: 'https://app.test', pathname: path }, fetch } as unknown as Window;
+        installAuthFetchInterceptor(win);
+        await win.fetch('/api/sites');
+        await vi.waitFor(() => expect(getAuthRequired()).toBe('session-expired'));
+    });
+
+    it('classifies the status 401 reason from the body and defaults to session-expired', async () => {
+        expect(await classifyAuthResponse('/api/auth/status', Response.json({ error: 'Unauthorized', reason: 'signed-out' }, { status: 401 }))).toBe('signed-out');
+        expect(await classifyAuthResponse('/api/auth/status', Response.json({ error: 'Unauthorized', reason: 'session-expired' }, { status: 401 }))).toBe('session-expired');
+        expect(await classifyAuthResponse('/api/auth/status', Response.json({ error: 'Unauthorized' }, { status: 401 }))).toBe('session-expired');
+        expect(await classifyAuthResponse('/api/auth/status', new Response('nope', { status: 401 }))).toBe('session-expired');
+        expect(await classifyAuthResponse('/api/site/x/live', Response.json({ reason: 'signed-out' }, { status: 401 }))).toBe('session-expired');
+    });
+
+    it('reports signed-out when the status probe says so', async () => {
+        const fetch = vi.fn().mockResolvedValueOnce(new Response(null, { status: 401 }))
+            .mockResolvedValueOnce(Response.json({ error: 'Unauthorized', reason: 'signed-out' }, { status: 401 }));
+        const win = { location: { origin: 'https://app.test', pathname: '/site/x/live' }, fetch } as unknown as Window;
+        installAuthFetchInterceptor(win);
+        await win.fetch('/api/site/x/live');
+        await vi.waitFor(() => expect(getAuthRequired()).toBe('signed-out'));
+    });
+
+    it('remembers a healthy status for 60 seconds per installation', async () => {
+        vi.useFakeTimers();
+        try {
+            const fetch = vi.fn(async (input: RequestInfo | URL) => String(input) === '/api/auth/status'
+                ? new Response(null, { status: 204 })
+                : Response.json({ code: 'TESLA_CONNECTION_REQUIRED' }, { status: 409 }));
+            const win = { location: { origin: 'https://app.test', pathname: '/site/x/live' }, fetch } as unknown as Window;
+            installAuthFetchInterceptor(win);
+            const statusCalls = () => fetch.mock.calls.filter(call => String(call[0]) === '/api/auth/status').length;
+            await win.fetch('/api/site/x/live');
+            await vi.waitFor(() => expect(statusCalls()).toBe(1));
+            await win.fetch('/api/site/x/live');
+            await vi.advanceTimersByTimeAsync(30_000);
+            await win.fetch('/api/site/x/live');
+            await vi.advanceTimersByTimeAsync(0);
+            expect(statusCalls()).toBe(1);
+            await vi.advanceTimersByTimeAsync(31_000);
+            await win.fetch('/api/site/x/live');
+            await vi.waitFor(() => expect(statusCalls()).toBe(2));
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('uninstall restores the original fetch identity and invalidates pending work', async () => {

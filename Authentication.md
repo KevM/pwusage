@@ -304,14 +304,14 @@ when a healthy viewer's own Tesla connection fails during a render.
 
 `GET /api/auth/status` (`cmd/next-app/src/app/api/auth/status/route.ts`) runs the
 same check and answers 204 when the session and Tesla connection are good, 401 for
-`signed-out` or `session-expired`, and 409 `TESLA_CONNECTION_REQUIRED` for
+`signed-out` or `session-expired` (the body carries `reason` so the client can tell them apart), and 409 `TESLA_CONNECTION_REQUIRED` for
 `tesla-reconnect`. Responses are `Cache-Control: private, no-store`.
 
 The client provider (`cmd/next-app/src/components/auth/AuthRequiredProvider.tsx`,
 logic in `cmd/next-app/src/lib/auth-required-client.ts`) wraps `window.fetch` for the
-current page. When a `/api/site/*` or `/api/sites` request returns 401, 403 (with
+current page, but only on signed-in gated pages (`/`, `/site/*`, `/products`, `/profile`, `/admin`, `/account-delete`; `isAuthGatedPath`). Pages with their own flows (`/trmnl/*`, `/oauth/authorize`, `/no-sites`, `/continue`) and public pages are never intercepted. When a `/api/site/*` or `/api/sites` request returns 401, 403 (with
 `Unauthorized`), or 409 with code `TESLA_CONNECTION_REQUIRED` or error `needs_reauth`, it probes `/api/auth/status` once and swaps the page to
-`SignInRequired` only if that probe confirms a reason. A site API failure without
+`SignInRequired` only if that probe confirms a reason. A healthy (204) probe is remembered for 60 seconds per page visit. A site API failure without
 an auth signal leaves the page and its error message in place.
 
 ### 4. Session refresh behavior

@@ -12,6 +12,7 @@ interface FetchInstallation {
     readonly rawFetch: typeof window.fetch;
     readonly wrappedFetch: typeof window.fetch;
     statusCheck?: Promise<void>;
+    healthyUntil?: number;
     active: boolean;
     uninstall: () => void;
 }
@@ -54,6 +55,19 @@ export function subscribeAuthRequired(listener: AuthListener): () => void {
     return () => listeners.delete(listener);
 }
 
+const HEALTHY_STATUS_TTL_MS = 60_000;
+
+/**
+ * Signed-in pages that can show the sign-in takeover. Public pages and pages
+ * with their own sign-in flows (/trmnl/*, /oauth/authorize, /no-sites,
+ * /continue) are never intercepted: a takeover would unmount them mid-flow.
+ */
+export function isAuthGatedPath(pathname: string): boolean {
+    return pathname === '/'
+        || ['/site/', '/products', '/profile', '/admin', '/account-delete'].some(prefix =>
+            pathname === prefix.replace(/\/$/, '') || (prefix.endsWith('/') ? pathname.startsWith(prefix) : pathname.startsWith(`${prefix}/`)));
+}
+
 export async function classifyAuthResponse(url: string, response: Response): Promise<ReauthReason | null> {
     let parsed: URL;
     try {
@@ -65,7 +79,16 @@ export async function classifyAuthResponse(url: string, response: Response): Pro
     const path = parsed.pathname;
     const allowed = path.startsWith('/api/site/') || path === '/api/sites' || path === '/api/auth/status';
     if (!allowed || parsed.origin !== origin) return null;
-    if (response.status === 401) return 'session-expired';
+    if (response.status === 401) {
+        if (path !== '/api/auth/status') return 'session-expired';
+        try {
+            const body: unknown = await response.clone().json();
+            if (typeof body === 'object' && body !== null && 'reason' in body && body.reason === 'signed-out') return 'signed-out';
+        } catch {
+            // Unparseable body: fall through to the default.
+        }
+        return 'session-expired';
+    }
     if (response.status !== 403 && response.status !== 409) return null;
     try {
         const body: unknown = await response.clone().json();
@@ -88,6 +111,7 @@ export function installAuthFetchInterceptor(win: Window): () => void {
     const rawFetch = originalFetch.bind(win);
     const path = win.location.pathname;
     clearSnapshot();
+    if (!isAuthGatedPath(path)) return () => undefined;
     const installation: FetchInstallation = {
         win,
         path,
@@ -113,6 +137,8 @@ export function installAuthFetchInterceptor(win: Window): () => void {
         uninstall: () => {
             if (!installation.active) return;
             installation.active = false;
+            // If another wrapper now sits above ours, win.fetch is left alone and our
+            // wrapper stays in the chain as an inert pass-through (active is false).
             if (win.fetch === installation.wrappedFetch) win.fetch = originalFetch;
             if (installed.get(win) === installation) installed.delete(win);
             activeInstallations.delete(installation);
@@ -134,11 +160,13 @@ export async function checkAuthAfterFailure(): Promise<void> {
 async function probeAuthStatus(installation: FetchInstallation): Promise<void> {
     const { path, win, rawFetch } = installation;
     if (!installation.active || win.location.pathname !== path || requiredSnapshot?.path === path) return;
+    if (installation.healthyUntil !== undefined && Date.now() < installation.healthyUntil) return;
     installation.statusCheck ??= (async () => {
         try {
             const response = await rawFetch('/api/auth/status', { cache: 'no-store' });
             const reason = await classifyAuthResponse('/api/auth/status', response);
             if (!installation.active || win.location.pathname !== path) return;
+            if (response.status === 204) installation.healthyUntil = Date.now() + HEALTHY_STATUS_TTL_MS;
             if (reason) reportForPath(reason, path);
         } catch {
             // A status probe is best effort; the original request remains usable.
