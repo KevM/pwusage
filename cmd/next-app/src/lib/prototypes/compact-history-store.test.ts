@@ -2,7 +2,7 @@ import {EnergyRepo} from '../energy-repo';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { revalidateTag } from 'next/cache';
 
-// Observe settled-month cache invalidation (a no-op outside Next.js otherwise).
+// Observe closed-day cache invalidation (a no-op outside Next.js otherwise).
 vi.mock('next/cache', () => ({ revalidateTag: vi.fn(), unstable_cache: (fn: () => unknown) => fn }));
 import { Pool } from 'pg';
 import { createHash, randomUUID } from 'node:crypto';

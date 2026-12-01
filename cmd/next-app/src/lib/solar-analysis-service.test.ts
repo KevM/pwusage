@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('./db', () => ({ pool: { query: mocks.query } }));
 vi.mock('./tariff-timeline-repo', () => ({ TariffTimelineRepo: class { getTimeline = mocks.timeline; } }));
 vi.mock('./solar-layout-repo', () => ({ SolarLayoutRepo: class { getBySiteId = mocks.layout; } }));
-vi.mock('./settled-solar-archive-cache', () => ({ readEnergyDaysWithSettledCache: mocks.readDays }));
+vi.mock('./history-day-reads', () => ({ readEnergyHistoryDays: mocks.readDays }));
 vi.mock('./solar-analysis-repo', () => ({ claimSolarAnalysis: mocks.claim, finishSolarAnalysis: mocks.finish }));
 vi.mock('./savings-wasm', () => ({ makeSavingsWasmInput: vi.fn(), evaluateSavingsWasm: mocks.savings }));
 vi.mock('./solar-analysis-weather', () => ({
