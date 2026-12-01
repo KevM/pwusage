@@ -77,6 +77,10 @@ npm run build
   are Supabase `pg_cron` + `pg_net` jobs created by migrations in `db-migrations/` (search for
   `cron.schedule`). `vercel.json` holds only the daily `check-users` cron: the Vercel Hobby plan
   allows daily crons at most, so anything more frequent must be a `pg_cron` job.
+- **Observability (`logEvent`)**: event-specific fields go to Axiom under the `data` map, and
+  queries read them as `['data']['name']`. Add to `TOP_LEVEL_FIELDS` only when a monitor or
+  dashboard needs the column. Never change the Axiom dataset's schema without asking. See
+  [Top-level fields and the `data` map](../../docs/operations/observability.md#top-level-fields-and-the-data-map).
 - **User-facing copy**: follow [`docs/voice-and-terms.md`](../../docs/voice-and-terms.md).
 - **Accessibility**: every control is reachable and operable with the keyboard and has a name.
   - Use `ui/Button` (its `disabled` keeps the button focusable via `aria-disabled`) and pass
