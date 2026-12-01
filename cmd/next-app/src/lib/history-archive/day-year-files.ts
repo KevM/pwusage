@@ -158,29 +158,52 @@ export type BuildYearFileResult =
 
 /**
  * Encodes one site-year's stored days exactly as `/days` serves them, puts the object
- * (create-only, content-addressed), records it only if the year's digest is still the candidate's,
- * then deletes the year's keys the row does not reference (superseded files and crash orphans).
- * The whole build holds a per site-year advisory lock, so overlapping passes can't interleave a
- * publish with another builder's cleanup; a pass that finds it held answers `busy`.
+ * (create-only, content-addressed) and records it only if the year's digest is still the
+ * candidate's; then deletes the year's keys the committed row does not reference (superseded
+ * files, crash orphans, or this build's object when a day changed mid-build).
+ * Both steps hold a per site-year transaction advisory lock, so overlapping passes can't
+ * interleave a publish with another builder's cleanup; a pass that finds it held answers `busy`.
+ * Cleanup runs only after the publish committed, so a failed commit never costs the row its object.
  */
 export async function buildYearFile(deps: BuildYearFileDeps, c: YearFileCandidate): Promise<BuildYearFileResult> {
+    const published = await withYearLock(deps, c, db => publishYearFile(deps, db, c));
+    if (published === 'busy') return { status: 'busy' };
+    const removed = await withYearLock(deps, c, db => removeUnreferencedKeys(deps, db, c, published.key));
+    if (published.status === 'changed') return { status: 'changed' };
+    return { ...published, removed: removed === 'busy' ? 0 : removed };
+}
+
+/**
+ * Runs `fn` in a transaction holding the site-year's advisory lock, or answers `busy`.
+ * Transaction-scoped on purpose: Prod reaches Postgres through Supavisor in transaction mode, where a
+ * backend is only this client's inside a transaction, so a session lock and a later unlock could land
+ * on different backends. COMMIT or ROLLBACK releases it.
+ */
+async function withYearLock<T>(deps: BuildYearFileDeps, c: YearFileCandidate, fn: (db: PoolClient) => Promise<T>): Promise<T | 'busy'> {
     const client = await deps.pool.connect();
-    const lockKey = `${c.siteId}:${c.year}:${deps.objects.bucket}`;
     try {
-        const { rows } = await client.query<{ locked: boolean }>(
-            `SELECT pg_try_advisory_lock(hashtext('SiteDayYearFile'), hashtext($1)) AS locked`, [lockKey]);
-        if (!rows[0]?.locked) return { status: 'busy' };
+        await client.query('BEGIN');
         try {
-            return await buildLocked(deps, client, c);
-        } finally {
-            await client.query(`SELECT pg_advisory_unlock(hashtext('SiteDayYearFile'), hashtext($1))`, [lockKey]);
+            const { rows } = await client.query<{ locked: boolean }>(
+                `SELECT pg_try_advisory_xact_lock(hashtext('SiteDayYearFile'), hashtext($1)) AS locked`,
+                [`${c.siteId}:${c.year}:${deps.objects.bucket}`]);
+            const result = rows[0]?.locked ? await fn(client) : 'busy' as const;
+            await client.query('COMMIT');
+            return result;
+        } catch (error) {
+            await client.query('ROLLBACK').catch(() => undefined);
+            throw error;
         }
     } finally {
         client.release();
     }
 }
 
-async function buildLocked(deps: BuildYearFileDeps, db: PoolClient, c: YearFileCandidate): Promise<BuildYearFileResult> {
+type Published =
+    | { status: 'written'; key: string; bytes: number; days: number }
+    | { status: 'changed'; key: string };
+
+async function publishYearFile(deps: BuildYearFileDeps, db: PoolClient, c: YearFileCandidate): Promise<Published> {
     const { store, objects, prefix, now } = deps;
     const start = parseSiteLocalDateToMidnight(`${c.year}-01-01`, c.timezone);
     const end = parseSiteLocalDateToMidnight(`${c.year + 1}-01-01`, c.timezone);
@@ -213,17 +236,22 @@ async function buildLocked(deps: BuildYearFileDeps, db: PoolClient, c: YearFileC
              day_count = EXCLUDED.day_count, source_digest = EXCLUDED.source_digest, built_at = EXCLUDED.built_at`,
         [now, [c.siteId], YEAR_FILE_SCHEMA, objects.bucket, key, encoded.sha256, encoded.bytes.length, days.length, c.year, c.digest],
     );
+    if (!recorded.rowCount) return { status: 'changed', key };
+    return { status: 'written', key, bytes: encoded.bytes.length, days: days.length };
+}
+
+/** Deletes the year's keys the committed row does not reference; counts those other than `built`. */
+async function removeUnreferencedKeys(deps: BuildYearFileDeps, db: PoolClient, c: YearFileCandidate, built: string): Promise<number> {
+    const { objects, prefix } = deps;
     const current = (await db.query<{ object_key: string }>(
         'SELECT object_key FROM "SiteDayYearFile" WHERE site_id = $1 AND year = $2 AND bucket = $3',
         [c.siteId, c.year, objects.bucket],
     )).rows[0]?.object_key;
-    // Still under the lock: no other builder can publish between this read and the deletes.
     let removed = 0;
     for await (const other of objects.list(dayYearFilePrefix({ prefix, siteId: c.siteId, year: c.year }))) {
         if (other === current) continue;
         await objects.delete(other);
-        if (other !== key) removed++;
+        if (other !== built) removed++;
     }
-    if (!recorded.rowCount) return { status: 'changed' };
-    return { status: 'written', key, bytes: encoded.bytes.length, days: days.length, removed };
+    return removed;
 }

@@ -90,8 +90,10 @@ and the JSON doesn't include rate periods, so it doesn't change the file and doe
   object, then upserts the row only if the digest is still the one it started from (checked in
   SQL in the same statement). If a day changed mid-build, the row isn't written and the next run
   rebuilds. Then every key under `…/days/{yyyy}.` that the row doesn't reference is deleted,
-  which also clears orphans from a crash between the put and the upsert. The whole build holds a
-  per site-year Postgres advisory lock, and a second pass that finds it held skips the year. So
+  which also clears orphans from a crash between the put and the upsert. Publishing and cleanup each
+  hold a per site-year transaction advisory lock (transaction-scoped because Supavisor runs in
+  transaction mode), cleanup runs only after the publish commits, and a second pass that finds the
+  lock held skips the year. So
   overlapping passes can't interleave one builder's cleanup with another's publish and leave a
   row pointing at a deleted object. A phone holding a URL to a superseded key gets a 404 and
   falls back.

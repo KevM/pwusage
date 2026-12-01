@@ -606,8 +606,11 @@ has to invalidate anything, and a missed hook cannot serve stale days. Don't swa
 "dirty" flag set by writers. `YEAR_FILE_SCHEMA` is part of the digest: bump it whenever
 `dayRecordJson`, the decoder or the body shape changes, and every file is rebuilt.
 
-Each build holds a per site-year advisory lock from read to cleanup, and its cleanup keeps the key
-the row references. Without the lock, one pass's cleanup could delete the object another pass had
+Each build takes a per site-year transaction advisory lock (`pg_try_advisory_xact_lock`) twice: once to
+publish (put and row upsert, committed), and once to clean up (delete keys the committed row doesn't
+reference). It must be transaction-scoped, because Prod connects through Supavisor in transaction mode,
+where a session lock and its unlock can land on different backends. Clean up only after the commit,
+so a failed commit can't delete the object the row still names. Without the lock, one pass's cleanup could delete the object another pass had
 just published, and the row (digest still matching) would keep serving a 404. Phones count only
 `final` days as covered by a file, so a day the server still retries is still filled.
 

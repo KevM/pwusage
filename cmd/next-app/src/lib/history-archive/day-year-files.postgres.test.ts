@@ -263,4 +263,41 @@ describe.skipIf(!socket)('settled year day files on private local PostgreSQL', {
         for await (const k of o.list('v1/site/days/')) left.push(k);
         expect(left.sort()).toEqual(['v1/site/days/2024.ffffffffffffffff.json.gz', (result as { key: string }).key].sort());
     });
+
+    // Prod connects through Supavisor in transaction mode: a backend is only ours inside a transaction,
+    // so the lock must be transaction-scoped (released by COMMIT/ROLLBACK, never by a later unlock).
+    it('holds a transaction-scoped lock for the build and releases it on failure', async () => {
+        const o = new MemoryObjectStore('test-bucket');
+        const store = new CompactHistoryStore(pool, 15000, undefined, o);
+        await archiveYear(store, o);
+        const [candidate] = await find(settledNow.toISOString());
+        const advisoryHolders = async () => (await pool.query<{ state: string }>(
+            `SELECT a.state FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+             WHERE l.locktype = 'advisory' AND l.granted AND a.datname = current_database()`)).rows.map(r => r.state);
+        let during: string[] = [];
+        await expect(buildYearFile({
+            pool, store, objects: o, prefix: '', now: settledNow,
+            beforeRecord: async () => { during = await advisoryHolders(); throw new Error('R2 went away'); },
+        }, candidate)).rejects.toThrow('R2 went away');
+        expect(during).toEqual(['idle in transaction']);
+        expect(await advisoryHolders()).toEqual([]);
+        expect((await buildYearFile({ pool, store, objects: o, prefix: '', now: settledNow }, candidate)).status).toBe('written');
+    });
+
+    it('keeps the row\'s object when the publish never commits', async () => {
+        const o = new MemoryObjectStore('test-bucket');
+        const store = new CompactHistoryStore(pool, 15000, undefined, o);
+        await archiveYear(store, o);
+        const [first] = await find(settledNow.toISOString());
+        const built = await buildYearFile({ pool, store, objects: o, prefix: '', now: settledNow }, first);
+        if (built.status !== 'written') throw new Error('not written');
+        await pool.query(`UPDATE "SiteDayYearFile" SET source_digest = 'stale'`);
+        const [again] = await find(settledNow.toISOString());
+        // A new build of different bytes fails before its row commits: the old object must survive.
+        await o.put('v1/site/days/2025.eeeeeeeeeeeeeeee.json.gz', Buffer.from('other'));
+        await expect(buildYearFile({ pool, store, objects: o, prefix: '', now: settledNow,
+            beforeRecord: async () => { throw new Error('connection lost'); } }, again)).rejects.toThrow('connection lost');
+        expect(o.bytes(built.key)).toBeDefined();
+    });
 });
+
