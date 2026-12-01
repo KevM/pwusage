@@ -260,6 +260,29 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             // Planning still sees today as incomplete.
             expect((await EnergyRepo.countAlignedSamples([{siteId:'site',start,end}],pool)).get('site')).toBe(73);
         });
+        it('versions each stored day from row metadata alone, so an HTTP revalidation never reads a payload',async()=>{
+            const tz='America/Chicago',day=(n:number)=>addDaysInSiteTimezone(start,n,tz),at=(d:Date,days:number)=>new Date(+d+days*86400000);
+            expect(await store.writeDay('site',day(0),samplesAt(day(0),288),at(day(1),1),at(day(1),1))).toMatchObject({status:'written'});
+            expect(await store.writeDay('site',day(1),[],at(day(2),1),at(day(2),1))).toEqual({status:'checked-empty'});
+            const select=vi.spyOn(pool,'query');
+            const versions=await store.getDayVersions('site',day(0),day(3),at(day(2),20));
+            const sql=String(select.mock.calls[0][0]);
+            select.mockRestore();
+            expect(sql).not.toMatch(/\bpayload\b(?!_checksum)/);
+            const first=(await pool.query(`SELECT revision,payload_checksum FROM "EnergyDayArchive" WHERE site_id='site' AND day_start=$1`,[day(0)])).rows[0];
+            expect(versions).toEqual([
+                {dayStart:day(0),status:'complete',fetchedAt:at(day(1),1),expectedSlots:288,revision:first.revision,payloadChecksum:first.payload_checksum,settledEmpty:false},
+                {dayStart:day(1),status:'empty',fetchedAt:at(day(2),1),expectedSlots:expect.any(Number),revision:expect.any(String),payloadChecksum:null,settledEmpty:true},
+            ]);
+            // Inside the gap-heal window the empty answer is not settled yet.
+            expect((await store.getDayVersions('site',day(0),day(3),at(day(2),5)))[1].settledEmpty).toBe(false);
+            // A refetch with different samples is a new revision and checksum.
+            expect(await store.writeDay('site',day(0),samplesAt(day(0),288).map(s=>({...s,load_power:s.load_power+1})),at(day(1),2),at(day(1),2))).toMatchObject({status:'written'});
+            const [rewritten]=await store.getDayVersions('site',day(0),day(1),at(day(2),20));
+            expect(rewritten.revision).not.toBe(first.revision);
+            expect(rewritten.payloadChecksum).not.toBe(first.payload_checksum);
+            expect(rewritten.fetchedAt).toEqual(at(day(1),2));
+        });
         it('keeps an empty outage day unsettled for a gap-heal window after Tesla access comes back',async()=>{
             const at=(days:number)=>new Date(+end+days*86400000);
             await pool.query(`UPDATE "User" SET auth_restored_at=$1 WHERE id='owner'`,[at(20)]);
