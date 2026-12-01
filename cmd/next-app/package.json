@@ -70,7 +70,7 @@
     "@tailwindcss/typography": {
       "postcss-selector-parser": "^7.1.6"
     },
-    "minimatch": "^11.0.4"
+    "minimatch": "^11.0.10"
   },
   "allowScripts": {
     "esbuild@0.28.1": true,
