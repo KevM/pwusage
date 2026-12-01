@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
+import { checksumHexSql } from './checksum-columns';
 import { ArchiveReadError, type ArchiveObjectStore } from './object-store';
 
 /** Ranges in one object closer than this are fetched as a single GET. */
 const MAX_COALESCE_GAP_BYTES = 4096;
 
-export const POINTER_COLUMNS_SQL = 'payload_checksum,archive_bucket,archive_object,archive_offset,archive_length';
+/** The pointer columns of a day row; the payload checksum comes back as hex whichever form holds it. */
+export const POINTER_COLUMNS_SQL = `${checksumHexSql('payload_checksum')} AS payload_checksum,archive_bucket,archive_object,archive_offset,archive_length`;
 
 export interface PointerColumns {
   payload: Buffer | null;

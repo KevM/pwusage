@@ -27,6 +27,8 @@ CREATE TABLE public."EnergyDayArchive" (
     attribution jsonb,
     status text,
     attribution_id bigint REFERENCES public."DayAttribution"(id),
+    checksum text,
+    checksum_bin bytea,
     PRIMARY KEY (site_id, day_start),
     UNIQUE (site_id, day_start, revision));
 CREATE TABLE public."EnergyDaySummary" (
@@ -52,6 +54,9 @@ UPDATE public."EnergyDayArchive" SET attribution = NULL, attribution_id = 101
 WHERE site_id = 's1' AND day_start < '2026-10-03T05:00:00Z';
 UPDATE public."EnergyDayArchive" SET attribution = NULL, attribution_id = 202
 WHERE site_id = 's2' AND day_start = '2026-10-01T05:00:00Z';
+-- A checksum in both forms (s1) and in hex only (s2, as written before the bytea twins): both round-trip.
+UPDATE public."EnergyDayArchive" SET checksum = encode(sha256(payload), 'hex') WHERE site_id IN ('s1', 's2');
+UPDATE public."EnergyDayArchive" SET checksum_bin = sha256(payload) WHERE site_id = 's1';
 INSERT INTO public."EnergyDaySummary"
 SELECT site_id, day_start, revision, 1, 1, 288 FROM public."EnergyDayArchive"
 UNION ALL
@@ -188,6 +193,9 @@ describe.skipIf(!safeSocket)('dev history reset and restore against isolated Pos
             const result = await restore();
             expect(result.code, result.out).toBe(0);
             expect(await state()).toEqual(original);
+            // A bytea checksum comes back as the same 32 bytes beside its hex column; a hex-only row stays hex-only.
+            expect(await rows(`SELECT count(*)::int AS n FROM public."EnergyDayArchive"
+                WHERE site_id = 's1' AND checksum_bin = sha256(payload) AND checksum = encode(checksum_bin, 'hex')`)).toEqual([{ n: 5 }]);
         });
 
         it('puts back a shared timeline a fresh Dev copy no longer holds', async () => {

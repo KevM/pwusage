@@ -14,6 +14,7 @@ import { Schedule } from '../schedule';
 import {beginTransaction} from '../pg-transaction';
 import { ArchiveReadError, type ArchiveObjectStore } from '../history-archive/object-store';
 import { objectStoreFromEnv } from '../history-archive/config';
+import { checksumHexSql, hexToBinSql } from '../history-archive/checksum-columns';
 import { POINTER_COLUMNS_SQL, resolveArchivedPayloads, type PointerColumns } from '../history-archive/payload-resolver';
 import type { HistoryReadStats } from '../history-read-stats';
 import type { ScalarHistoryMode, ScalarHistorySnapshot, AggregateHistorySnapshot, FinalizedHistoryDay, HistorySnapshot, HistorySnapshotStore } from './compact-history-reader';
@@ -30,9 +31,9 @@ type ArchiveRecord=EnergyDayRecord;
  * day of the site (5.5 s on production for gap-heal's 14-day pre-check).
  */
 export const ARCHIVE_DAY_CONTAINS_SQL=(ts:string,alias='a')=>`${alias}.day_start<=${ts} AND ${alias}.day_start>${ts}-interval '2 days' AND ${ts}<${alias}.day_end`;
-export const SETTLED_ARCHIVE_DAY_SQL=`(a.format_version=2 AND a.metadata_version=3 AND a.metadata_checksum IS NOT NULL AND a.status IN ('complete','gapped'))`;
+export const SETTLED_ARCHIVE_DAY_SQL=`(a.format_version=2 AND a.metadata_version=3 AND ${checksumHexSql('metadata_checksum','a.')} IS NOT NULL AND a.status IN ('complete','gapped'))`;
 /** The current sample/metadata format, with a verifiable day digest. */
-const MODERN_METADATA_SQL=(alias='')=>`${alias}format_version=2 AND ${alias}metadata_version=3 AND ${alias}metadata_checksum IS NOT NULL`;
+const MODERN_METADATA_SQL=(alias='')=>`${alias}format_version=2 AND ${alias}metadata_version=3 AND ${checksumHexSql('metadata_checksum',alias)} IS NOT NULL`;
 /**
  * Archive rows that hold samples. An `empty` day record (Tesla answered the day with
  * no samples) has no payload, digest, projection or summaries: readers treat it as
@@ -66,10 +67,10 @@ export interface DayVersion { dayStart:Date; status:DayRecordStatus; fetchedAt:D
  * through `attribution_id` (migration 20261201120542_day_row_footprint). Read it only through this.
  */
 export const DAY_ATTRIBUTION_SQL=(alias='')=>`public.day_attribution_of(${alias}attribution,${alias}attribution_id)`;
-const detailColumns = `site_id,day_start,day_end,revision,format_version,metadata_version,codec,axis,checksum,payload,expected_slots,attribution_complete,${DAY_ATTRIBUTION_SQL()} AS attribution,`+POINTER_COLUMNS_SQL;
+const detailColumns = `site_id,day_start,day_end,revision,format_version,metadata_version,codec,axis,${checksumHexSql('checksum')} AS checksum,payload,expected_slots,attribution_complete,${DAY_ATTRIBUTION_SQL()} AS attribution,`+POINTER_COLUMNS_SQL;
 const archiveOf=(a:ResolvedDetail):DayArchive=>({codec:a.codec,axis:a.axis,sha256:a.checksum,data:a.payload,expectedSlots:a.expected_slots});
 type LatestArchiveRecord=Pick<ArchiveRecord,'site_id'|'day_start'|'day_end'|'format_version'|'metadata_version'|'checksum'|'latest_metadata'|'latest_checksum'|'archive_object'>;
-const latestColumns='site_id,day_start,day_end,format_version,metadata_version,checksum,latest_metadata,latest_checksum,archive_object';
+const latestColumns=`site_id,day_start,day_end,format_version,metadata_version,${checksumHexSql('checksum')} AS checksum,latest_metadata,${checksumHexSql('latest_checksum')} AS latest_checksum,archive_object`;
 /**
  * An archived day keeps no latest-sample projection (dropped when its payload moves to the object
  * store, to save ~330 B a row); its latest sample comes from decoding the payload instead.
@@ -323,11 +324,11 @@ export class CompactHistoryStore implements HistorySnapshotStore {
             await client.query("SET LOCAL statement_timeout='15s'");
             const site=await client.query<{timezone:string}>('SELECT timezone FROM "Site" WHERE id=$1',[siteId]);
             // Deliberately omit payload: complete modern days require only scalar metadata.
-            const full=await client.query<Omit<ArchiveRecord,'payload'>>(`SELECT site_id,day_start,day_end,revision,format_version,codec,axis,checksum,
-                expected_slots,sample_count,attribution_complete,first_timestamp,last_timestamp,max_interior_gap_ms,metadata_checksum,metadata_version,${DAY_ATTRIBUTION_SQL()} AS attribution
-                FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start >= $2 AND day_end <= $3 AND metadata_checksum IS NOT NULL ORDER BY day_start`,[siteId,start,end]);
+            const full=await client.query<Omit<ArchiveRecord,'payload'>>(`SELECT site_id,day_start,day_end,revision,format_version,codec,axis,${checksumHexSql('checksum')} AS checksum,
+                expected_slots,sample_count,attribution_complete,first_timestamp,last_timestamp,max_interior_gap_ms,${checksumHexSql('metadata_checksum')} AS metadata_checksum,metadata_version,${DAY_ATTRIBUTION_SQL()} AS attribution
+                FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start >= $2 AND day_end <= $3 AND ${checksumHexSql('metadata_checksum')} IS NOT NULL ORDER BY day_start`,[siteId,start,end]);
             const partial=await client.query<DetailArchiveRecord>(`SELECT ${detailColumns} FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start<$3 AND day_end>$2
-                AND NOT (day_start >= $2 AND day_end <= $3 AND metadata_checksum IS NOT NULL) AND ${HAS_SAMPLES_SQL()} ORDER BY day_start`,[siteId,start,end]);
+                AND NOT (day_start >= $2 AND day_end <= $3 AND ${checksumHexSql('metadata_checksum')} IS NOT NULL) AND ${HAS_SAMPLES_SQL()} ORDER BY day_start`,[siteId,start,end]);
             const summaries=(await client.query<SummaryRecord>(`SELECT s.* FROM "EnergyDaySummary" s JOIN "EnergyDayArchive" a USING (site_id,day_start,revision)
                 WHERE a.site_id=$1 AND a.day_start<$3 AND a.day_end>$2 ORDER BY s.day_start,s.tariff_id,s.tariff_schedule_id NULLS FIRST`,[siteId,start,end])).rows;
             const fullDays=full.rows.map(a=>({siteId:a.site_id,start:new Date(a.day_start),end:new Date(a.day_end),attributionComplete:a.attribution_complete,
@@ -458,7 +459,7 @@ export class CompactHistoryStore implements HistorySnapshotStore {
             }
             const stored=(await client.query<{revision:string;fetched_at:Date|null;status:DayRecordStatus|null;payload_checksum:string|null;
                 archive_bucket:string|null;archive_object:string|null;archive_offset:number|null;archive_length:number|null}>(
-                'SELECT revision,fetched_at,status,payload_checksum,archive_bucket,archive_object,archive_offset,archive_length FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start=$2 FOR UPDATE',[siteId,start])).rows[0];
+                `SELECT revision,fetched_at,status,${checksumHexSql('payload_checksum')} AS payload_checksum,archive_bucket,archive_object,archive_offset,archive_length FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start=$2 FOR UPDATE`,[siteId,start])).rows[0];
             // Samples always replace an empty record: an empty answer after they were published was a Tesla failure.
             if(stored?.fetched_at&&stored.status!=='empty'&&+fetchedAt<=+stored.fetched_at) {await client.query('COMMIT');return {status:'superseded',revision:stored.revision};}
             const sorted=samples.map(toSample).sort((a,b)=>+a.timestamp-+b.timestamp);
@@ -578,7 +579,7 @@ export class CompactHistoryStore implements HistorySnapshotStore {
         if (!siteId || !Number.isSafeInteger(+monthStart) || !Number.isSafeInteger(+monthEnd) || monthStart >= monthEnd) throw new Error('Invalid archive month');
         const found = (await this.pool.query<PointerColumns & { day_start: Date; revision: string }>(
             `SELECT day_start,revision,payload,${POINTER_COLUMNS_SQL} FROM "EnergyDayArchive"
-             WHERE site_id=$1 AND day_start>=$2 AND day_start<$3 AND ${HAS_SAMPLES_SQL()} AND payload_checksum IS NOT NULL
+             WHERE site_id=$1 AND day_start>=$2 AND day_start<$3 AND ${HAS_SAMPLES_SQL()} AND ${checksumHexSql('payload_checksum')} IS NOT NULL
              ORDER BY day_start`, [siteId, monthStart, monthEnd])).rows;
         const rows = await this.withPayloads(found);
         return rows.map(r => ({
@@ -613,8 +614,8 @@ export class CompactHistoryStore implements HistorySnapshotStore {
             for (const e of entries) {
                 const result = await client.query(
                     `UPDATE "EnergyDayArchive" SET payload=NULL,archive_bucket=$4,archive_object=$5,archive_offset=$6,archive_length=$7,
-                        latest_metadata=NULL,latest_checksum=NULL
-                     WHERE site_id=$1 AND day_start=$2 AND revision=$3 AND ${HAS_SAMPLES_SQL()} AND payload_checksum IS NOT NULL`,
+                        latest_metadata=NULL,latest_checksum=NULL,latest_checksum_bin=NULL
+                     WHERE site_id=$1 AND day_start=$2 AND revision=$3 AND ${HAS_SAMPLES_SQL()} AND ${checksumHexSql('payload_checksum')} IS NOT NULL`,
                     [siteId, e.dayStart, e.revision, e.pointer.bucket, e.pointer.object, e.pointer.offset, e.pointer.length]);
                 attached += result.rowCount ?? 0;
             }
@@ -656,7 +657,7 @@ export class CompactHistoryStore implements HistorySnapshotStore {
         if(!siteId||!Number.isSafeInteger(+from)||!Number.isSafeInteger(+end)||!Number.isSafeInteger(limit)||limit<1)throw new Error('Invalid solar history request');
         const params:unknown[]=changedSince?[siteId,from,end,changedSince,limit]:[siteId,from,end,limit];
         const dbStart=performance.now();
-        const found=(await this.pool.query<SolarArchiveRecord>(`SELECT site_id,day_start,day_end,status,fetched_at,codec,axis,checksum,payload,expected_slots,${POINTER_COLUMNS_SQL}
+        const found=(await this.pool.query<SolarArchiveRecord>(`SELECT site_id,day_start,day_end,status,fetched_at,codec,axis,${checksumHexSql('checksum')} AS checksum,payload,expected_slots,${POINTER_COLUMNS_SQL}
             FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start>=$2 AND day_start<$3 AND status IS NOT NULL${changedSince?' AND fetched_at>$4':''}
             ORDER BY day_start LIMIT $${params.length}`,params)).rows;
         // An empty day has no payload and no pointer, so it passes through; every other day must resolve to one.
@@ -736,7 +737,7 @@ export class CompactHistoryStore implements HistorySnapshotStore {
     async getDayVersions(siteId:string,from:Date,before:Date,now:Date):Promise<DayVersion[]> {
         const rows=(await this.pool.query<{day_start:Date;status:DayRecordStatus;fetched_at:Date|null;expected_slots:number;
             revision:string;payload_checksum:string|null;settled_empty:boolean}>(`SELECT a.day_start,a.status,a.fetched_at,a.expected_slots,
-            a.revision,a.payload_checksum,(a.status='empty' AND ${SETTLED_EMPTY_ANSWER_SQL}) AS settled_empty
+            a.revision,${checksumHexSql('payload_checksum','a.')} AS payload_checksum,(a.status='empty' AND ${SETTLED_EMPTY_ANSWER_SQL}) AS settled_empty
             FROM "EnergyDayArchive" a JOIN "Site" s ON s.id=a.site_id LEFT JOIN "User" u ON u.id=${siteConnectionUserSql()}
             WHERE a.site_id=$1 AND a.day_start >= $2 AND a.day_start < $3 AND a.status IS NOT NULL
             ORDER BY a.day_start`,[siteId,from,before,now,DAY_GAP_HEAL_DAYS])).rows;
@@ -766,10 +767,10 @@ export class CompactHistoryStore implements HistorySnapshotStore {
             const result = await client.query(`
                 UPDATE "EnergyDayArchive" SET fetched_at=$3,status=$4
                 WHERE site_id=$1 AND day_start=$2 AND format_version=2 AND metadata_version=3
-                    AND checksum=$5 AND metadata_checksum=$6
+                    AND ${checksumHexSql('checksum')}=$5 AND ${checksumHexSql('metadata_checksum')}=$6
                     -- An archived day keeps no latest projection; its payload checksum still pins the samples.
-                    AND (latest_checksum=$7 OR latest_metadata IS NULL AND latest_checksum IS NULL AND archive_object IS NOT NULL)
-                    AND payload_checksum=$8
+                    AND (${checksumHexSql('latest_checksum')}=$7 OR latest_metadata IS NULL AND ${checksumHexSql('latest_checksum')} IS NULL AND archive_object IS NOT NULL)
+                    AND ${checksumHexSql('payload_checksum')}=$8
                     AND (payload IS NULL AND archive_object IS NOT NULL OR encode(sha256(payload),'hex')=$8)
                     AND ${DAY_ATTRIBUTION_SQL()}=$9::jsonb
                     AND public.verify_compact_day_metadata(site_id,day_start,false)
@@ -791,8 +792,11 @@ export class CompactHistoryStore implements HistorySnapshotStore {
         const revision = randomUUID();
         await client.query('DELETE FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start=$2',[siteId,start]);
         // The timeline is shared by content (DayAttribution); an archived day keeps no latest projection.
-        await client.query(`INSERT INTO "EnergyDayArchive" (site_id,day_start,day_end,revision,format_version,codec,axis,checksum,payload,sample_count,expected_slots,attribution_complete,first_timestamp,last_timestamp,max_interior_gap_ms,metadata_checksum,metadata_version,latest_metadata,latest_checksum,payload_checksum,attribution_id,status,fetched_at,archive_bucket,archive_object,archive_offset,archive_length)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,public.intern_day_attribution($21::jsonb),$22,$23,$24,$25,$26,$27)`,[siteId,start,end,revision,2,archive.codec,archive.axis,archive.sha256,pointer?null:archive.data,sampleCount,archive.expectedSlots,attributionComplete,metadata.first,metadata.last,metadata.maxInteriorGapMs,metadata.checksum,3,pointer?null:JSON.stringify(latest.data),pointer?null:latest.checksum,payloadChecksum,
+        // Every checksum is written as hex and as its bytea twin (migration 20261201125931_day_checksums_bytea).
+        await client.query(`INSERT INTO "EnergyDayArchive" (site_id,day_start,day_end,revision,format_version,codec,axis,checksum,payload,sample_count,expected_slots,attribution_complete,first_timestamp,last_timestamp,max_interior_gap_ms,metadata_checksum,metadata_version,latest_metadata,latest_checksum,payload_checksum,attribution_id,status,fetched_at,archive_bucket,archive_object,archive_offset,archive_length,
+            checksum_bin,metadata_checksum_bin,latest_checksum_bin,payload_checksum_bin)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,public.intern_day_attribution($21::jsonb),$22,$23,$24,$25,$26,$27,
+            ${hexToBinSql('$8')},${hexToBinSql('$16')},${hexToBinSql('$19')},${hexToBinSql('$20')})`,[siteId,start,end,revision,2,archive.codec,archive.axis,archive.sha256,pointer?null:archive.data,sampleCount,archive.expectedSlots,attributionComplete,metadata.first,metadata.last,metadata.maxInteriorGapMs,metadata.checksum,3,pointer?null:JSON.stringify(latest.data),pointer?null:latest.checksum,payloadChecksum,
             JSON.stringify(record.attribution),record.status,record.fetchedAt,
             pointer?.bucket??null,pointer?.object??null,pointer?.offset??null,pointer?.length??null]);
         // One statement for all of the day's summary rows.

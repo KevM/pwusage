@@ -4,6 +4,7 @@ import { formatSiteDate } from '../date-utils';
 import { withIoDeadline } from '../io-deadline';
 import { DAY_GAP_HEAL_DAYS } from '../prototypes/day-attribution';
 import { ArchiveBusyError, type CompactHistoryStore, type MonthArchiveDay } from '../prototypes/compact-history-store';
+import { checksumHexSql } from './checksum-columns';
 import { monthKey, newRevisionSuffix, packArchiveObject, type PackedEntry } from './archive-object';
 import { ObjectExistsError, type ArchiveObjectStore } from './object-store';
 
@@ -33,7 +34,7 @@ export async function findArchiveCandidates(
        SELECT a.site_id, s.timezone,
               date_trunc('month', a.day_start AT TIME ZONE s.timezone) AS local_month
        FROM "EnergyDayArchive" a JOIN "Site" s ON s.id = a.site_id
-       WHERE a.payload IS NOT NULL AND a.payload_checksum IS NOT NULL AND a.status IS DISTINCT FROM 'empty'
+       WHERE a.payload IS NOT NULL AND ${checksumHexSql('payload_checksum', 'a.')} IS NOT NULL AND a.status IS DISTINCT FROM 'empty'
          AND ($2::text[] IS NULL OR a.site_id = ANY($2::text[]))
        GROUP BY a.site_id, s.timezone, local_month
      ), bounded AS (
