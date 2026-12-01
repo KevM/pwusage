@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 
 import { redirect } from 'next/navigation';
 import { isUserAdmin } from '@/lib/auth-checks';
+import { resolveReauthReason } from '@/lib/reauth';
+import { SignInRequired } from '@/components/auth/SignInRequired';
 import { UserRepo } from '@/lib/user-repo';
 import { SiteRepo } from '@/lib/site-repo';
 import { AdminDashboard } from './AdminDashboard';
@@ -11,6 +13,9 @@ export const metadata: Metadata = { title: 'Admin Dashboard | Powerwall Usage' }
 export const dynamic = 'force-dynamic';
 
 export default async function AdminPage() {
+    const reason = await resolveReauthReason();
+    if (reason) return <SignInRequired reason={reason} callbackPath="/admin" />;
+
     const isAdmin = await isUserAdmin();
     if (!isAdmin) {
         redirect('/'); // Or show unauthorized message

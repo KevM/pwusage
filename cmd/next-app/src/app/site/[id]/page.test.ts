@@ -11,6 +11,7 @@ const {
     loadBillOutlookMock,
     getSolarForecastMock,
     evaluateSmartShiftMock,
+    reauthMock,
 } = vi.hoisted(() => ({
     loadMock: vi.fn(),
     memberEmailsMock: vi.fn(),
@@ -21,6 +22,7 @@ const {
     loadBillOutlookMock: vi.fn(),
     getSolarForecastMock: vi.fn(),
     evaluateSmartShiftMock: vi.fn(),
+    reauthMock: vi.fn(),
 }));
 
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => ({ value: 'token' }) }) }));
@@ -30,6 +32,7 @@ vi.mock('@/lib/site-service', () => ({ SiteService: class { loadSitePageData = l
 vi.mock('@/lib/user-repo', () => ({ UserRepo: class { getSiteMemberEmails = memberEmailsMock; } }));
 vi.mock('@/lib/tariff-timeline-repo', () => ({ TariffTimelineRepo: class { getTimeline = timelineMock; } }));
 vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: currentUserMock }));
+vi.mock('@/lib/reauth', () => ({ resolveReauthReason: reauthMock }));
 vi.mock('@/lib/tesla-client-factory', () => ({ getSiteConnectionTokens: connectionMock }));
 vi.mock('@/lib/tesla-refresh-outcome', () => ({ requiresTeslaReconnect: () => false }));
 vi.mock('@/lib/pwusage-core-wasm', () => ({ warmPWUsageCoreWasm: warmWasmMock }));
@@ -50,6 +53,8 @@ vi.mock('@/components/BillDateNav', () => ({ BillDateNav: () => null }));
 vi.mock('@/components/DataSyncer', () => ({ DataSyncer: () => null }));
 vi.mock('@/components/SiteSetup', () => ({ SiteSetup: () => null }));
 
+import { renderToStaticMarkup } from 'react-dom/server';
+import { SignInRequired } from '@/components/auth/SignInRequired';
 import SitePage from './page';
 
 function readyResult(view: string) {
@@ -101,6 +106,7 @@ async function render(view?: string, section?: string, date?: string) {
 describe('site page tabs', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        reauthMock.mockResolvedValue(null);
         connectionMock.mockResolvedValue({ refresh_token: 'r' });
         memberEmailsMock.mockResolvedValue(['a@example.com']);
         currentUserMock.mockResolvedValue({ id: 'u1' });
@@ -257,5 +263,57 @@ describe('site page tabs', () => {
         expect(loadBillOutlookMock).not.toHaveBeenCalled();
         expect(memberEmailsMock).not.toHaveBeenCalled();
         expect(timelineMock).not.toHaveBeenCalled();
+    });
+});
+
+describe('site page sign-in', () => {
+    const pageProps = (query: Record<string, string>) => ({
+        params: Promise.resolve({ id: 'abc' }),
+        searchParams: Promise.resolve(query),
+    });
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        reauthMock.mockResolvedValue(null);
+    });
+
+    it.each(['signed-out', 'session-expired', 'tesla-reconnect'] as const)(
+        'shows the %s sign-in screen before loading site data, keeping the query in the callback',
+        async (reason) => {
+            reauthMock.mockResolvedValue(reason);
+            const tree = await SitePage(pageProps({ view: 'bill', date: '2026-11-01' }));
+            expect(tree).toMatchObject({
+                type: SignInRequired,
+                props: { reason, callbackPath: '/site/abc?view=bill&date=2026-11-01' },
+            });
+            expect(loadMock).not.toHaveBeenCalled();
+        },
+    );
+
+    it('renders Access denied for a signed-in viewer without site access', async () => {
+        loadMock.mockResolvedValue({ status: 'unauthorized' });
+        const html = renderToStaticMarkup(await SitePage(pageProps({})));
+        expect(html).toContain('Access denied');
+        expect(html).not.toContain('Sign in with Tesla');
+    });
+
+    it('shows the shared sign-in screen when the viewer\'s own connection fails after a healthy check', async () => {
+        reauthMock.mockResolvedValueOnce(null).mockResolvedValueOnce('tesla-reconnect');
+        loadMock.mockResolvedValue({ status: 'auth-failure' });
+        const tree = await SitePage(pageProps({ view: 'history' }));
+        expect(reauthMock).toHaveBeenCalledTimes(2);
+        expect(tree).toMatchObject({
+            type: SignInRequired,
+            props: { reason: 'tesla-reconnect', callbackPath: '/site/abc?view=history' },
+        });
+    });
+
+    it('keeps a site-specific connection error, not a relink prompt, for a healthy viewer', async () => {
+        loadMock.mockResolvedValue({ status: 'auth-failure' });
+        const html = renderToStaticMarkup(await SitePage(pageProps({})));
+        expect(html).toContain('Tesla connection unavailable');
+        expect(html).toContain('Ask the person who connected it, or the site owner, to sign in and reconnect it.');
+        expect(html).not.toContain('Sign in with Tesla');
+        expect(html).not.toContain('Reconnect Tesla');
     });
 });

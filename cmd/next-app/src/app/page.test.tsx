@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
     token: null as Record<string, unknown> | null,
     cookie: 'jwt' as string | undefined,
     authState: { is_active: true, session_version: 0, roles: ['user'], created_at_seconds: null } as Record<string, unknown> | null,
+    teslaState: { is_active: true, auth_status: 'active', tesla_refresh_state: 'ok', refresh_lock_expires: null, tesla_refresh_retry_after: null, has_refresh_token: true } as Record<string, unknown>,
     siteRows: [] as { id: string; name: string }[],
     memos: [] as Map<string, unknown>[],
     redirect: vi.fn((url: string) => { throw new Error(`REDIRECT:${url}`); }),
@@ -29,6 +30,7 @@ vi.mock('react', async importOriginal => ({
 vi.mock('@/lib/db', async importOriginal => {
     const query = vi.fn(async (sql: string, params?: unknown[]) => {
         h.queries.push(sql);
+        if (sql.includes('has_refresh_token')) return { rows: [h.teslaState] };
         if (sql.includes('FROM "User"')) return { rows: h.authState ? [h.authState] : [] };
         if (sql.includes('SELECT id, name FROM "Site"')) {
             const ids = /ANY/.test(sql) ? (params as [string[]])[0] : null;
@@ -48,6 +50,7 @@ vi.mock('@/lib/auth-jwt', async importOriginal => ({
     verifySiteToken: () => h.token,
 }));
 
+import { SignInRequired } from '@/components/auth/SignInRequired';
 import Home, { metadata } from './page';
 
 const siteQueries = () => h.queries.filter(q => q.includes('"Site"'));
@@ -60,6 +63,7 @@ describe('Home', () => {
         h.token = { sub: 'user-1', sites: [], roles: ['user'], sv: 0 };
         h.authState = { is_active: true, session_version: 0, roles: ['user'], created_at_seconds: null };
         h.siteRows = [];
+        h.teslaState = { is_active: true, auth_status: 'active', tesla_refresh_state: 'ok', refresh_lock_expires: null, tesla_refresh_retry_after: null, has_refresh_token: true };
         h.redirect.mockClear();
     });
 
@@ -70,11 +74,20 @@ describe('Home', () => {
         expect(h.queries[0]).toContain('"SystemAnnouncement"');
     });
 
-    it('sends a revoked session to login after one auth query', async () => {
+    it('shows the session-expired screen for a revoked session after one auth query', async () => {
         h.authState = { is_active: true, session_version: 2, roles: ['user'], created_at_seconds: null };
-        await expect(Home()).rejects.toThrow('REDIRECT:/login');
+        const tree = await Home();
+        expect(tree).toMatchObject({ type: SignInRequired, props: { reason: 'session-expired', callbackPath: '/' } });
+        expect(h.redirect).not.toHaveBeenCalled();
         expect(h.queries).toHaveLength(1);
         expect(h.queries[0]).toContain('FROM "User"');
+    });
+
+    it('shows the tesla-reconnect screen instead of redirecting when Tesla needs reconnecting', async () => {
+        h.teslaState = { ...h.teslaState, tesla_refresh_state: 'reconnect_required' };
+        const tree = await Home();
+        expect(tree).toMatchObject({ type: SignInRequired, props: { reason: 'tesla-reconnect', callbackPath: '/' } });
+        expect(h.redirect).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -84,23 +97,18 @@ describe('Home', () => {
     ])('redirects %s with one auth and one narrow site query', async (_label, rows, destination) => {
         h.siteRows = rows;
         await expect(Home()).rejects.toThrow(`REDIRECT:${destination}`);
-        expect(h.queries).toHaveLength(2);
+        expect(h.queries).toHaveLength(3);
         expect(siteQueries()).toHaveLength(1);
         expect(siteQueries()[0]).toMatch(/SELECT id, name FROM "Site"/);
         expect(h.queries.some(q => q.includes('Tariff') || q.includes('SystemAnnouncement'))).toBe(false);
     });
 
-    it('drops a legacy token\'s stale site IDs before choosing the redirect', async () => {
+    it('asks a legacy token with no subject to sign in again', async () => {
         h.token = { sites: ['gone', 's1'], roles: ['user'] };
         h.siteRows = [{ id: 's1', name: 'Home' }];
-        await expect(Home()).rejects.toThrow('REDIRECT:/site/s1');
-        expect(h.queries).toHaveLength(1);
-        expect(h.queries[0]).toContain('WHERE id = ANY($1::text[])');
-    });
-
-    it('sends a legacy token whose sites are all gone to products', async () => {
-        h.token = { sites: ['gone'], roles: ['user'] };
-        await expect(Home()).rejects.toThrow('REDIRECT:/products');
+        const tree = await Home();
+        expect(tree).toMatchObject({ type: SignInRequired, props: { reason: 'session-expired', callbackPath: '/' } });
+        expect(h.redirect).not.toHaveBeenCalled();
     });
 
     it('unfurls as a large card with the dashboard summary', () => {

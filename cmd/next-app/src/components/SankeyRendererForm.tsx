@@ -3,6 +3,7 @@
 import { useId, useState } from 'react';
 import { updateSankeyRenderer } from '@/app/site/[id]/settings/actions';
 import { Label, Select } from '@/components/ui/Form';
+import { checkAuthAfterFailure, isAuthRequiredForCurrentPath } from '@/lib/auth-required-client';
 
 interface SankeyRendererFormProps {
     siteId: string;
@@ -28,7 +29,9 @@ export function SankeyRendererForm({ siteId, initialRenderer, options }: SankeyR
             setCurrent(rendererId);
         } catch (error) {
             console.error('Failed to update Sankey renderer:', error);
-            alert('Failed to update settings. Please try again.');
+            // Let the probe finish first: a blocking alert would sit over the sign-in takeover.
+            await checkAuthAfterFailure();
+            if (!isAuthRequiredForCurrentPath()) alert('Failed to update settings. Please try again.');
         } finally {
             setIsPending(false);
         }

@@ -78,6 +78,10 @@ html[data-embedded] [data-site-chrome] {
   display: none;
 }
 
+html:has([data-sign-in-required]) [data-site-chrome] {
+  display: none;
+}
+
 /* A visible focus ring for keyboard users. In the base layer, so a component's own ring wins. */
 @layer base {
   :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {

@@ -1,8 +1,9 @@
 import type { Metadata } from 'next';
 import { observePage, logSessionRejection } from '@/lib/observability';
-import { cookies } from 'next/headers';
-import { redirect } from 'next/navigation';
-import { getAuthorizedSites, getCurrentUser, hasValidSession } from '@/lib/auth-checks';
+import { getAuthorizedSites, getCurrentUser } from '@/lib/auth-checks';
+import { resolveReauthReason } from '@/lib/reauth';
+import { callbackPathWithQuery } from '@/lib/callback-path';
+import { SignInRequired } from '@/components/auth/SignInRequired';
 import { DashboardCards, ProductWithLiveData } from '@/components/DashboardCards';
 import Link from 'next/link';
 import { createTeslaClientForUser } from '@/lib/tesla-client-factory';
@@ -24,22 +25,17 @@ interface VehicleMeta {
 type ProductsSearchParams = Promise<{ debugNoEnergy?: string | string[] }>;
 
 export default observePage('/products', async function ProductsPage({ searchParams }: { searchParams: ProductsSearchParams }) {
-    const cookieStore = await cookies();
-    const siteAuthToken = cookieStore.get('site_auth')?.value;
     const query = await searchParams;
     const debugNoEnergyRaw = query.debugNoEnergy;
     const debugNoEnergy = Array.isArray(debugNoEnergyRaw) ? debugNoEnergyRaw.includes('1') : debugNoEnergyRaw === '1';
     const shouldHideEnergyForDebug = process.env.NODE_ENV !== 'production' && debugNoEnergy;
 
-    if (!siteAuthToken) {
-        logSessionRejection('missing-cookie');
-        redirect('/login');
-    }
-
     // DB-backed: a session revoked by sign-out-everywhere must not reach the
     // user's Tesla account even though its JWT signature is still valid.
-    if (!await hasValidSession()) {
-        redirect('/login');
+    const reason = await resolveReauthReason();
+    if (reason) {
+        if (reason === 'signed-out') logSessionRejection('missing-cookie');
+        return <SignInRequired reason={reason} callbackPath={callbackPathWithQuery('/products', query)} />;
     }
 
     // Start Tesla's product list now so the energy-site read doesn't wait on it.

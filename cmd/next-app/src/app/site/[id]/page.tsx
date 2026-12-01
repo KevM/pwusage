@@ -3,6 +3,9 @@ import type { Metadata } from 'next';
 import { requiresTeslaReconnect } from '@/lib/tesla-refresh-outcome';
 import { getSiteConnectionTokens } from '@/lib/tesla-client-factory';
 import { getCurrentUser } from '@/lib/auth-checks';
+import { resolveReauthReason } from '@/lib/reauth';
+import { callbackPathWithQuery } from '@/lib/callback-path';
+import { SignInRequired } from '@/components/auth/SignInRequired';
 import { TariffTimelineRepo } from '@/lib/tariff-timeline-repo';
 import { UserRepo } from '@/lib/user-repo';
 import { observePage, setLogContext } from '@/lib/observability';
@@ -54,8 +57,13 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
     searchParams: Promise<{ date?: string; view?: string; section?: string; billPricing?: string }>;
 }) {
     const { id } = await params;
+    const query = await searchParams;
+    const callbackPath = callbackPathWithQuery(`/site/${id}`, query);
+    const reason = await resolveReauthReason();
+    if (reason) return <SignInRequired reason={reason} callbackPath={callbackPath} />;
+
     setLogContext({ siteId: id });
-    const { date: queryDate, view, section, billPricing } = await searchParams;
+    const { date: queryDate, view, section, billPricing } = query;
     // The selected tab decides which reads run and which client code loads.
     const activeTab: SiteTabId = parseSiteTab(view);
     const settingsSection = activeTab === 'settings' ? parseSiteSettingsSection(section) : null;
@@ -105,9 +113,22 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
     }
 
     if (result.status === 'auth-failure') {
-        return <PageShell><Alert><AlertTitle>Reconnect Tesla to update your data.</AlertTitle>
-            <Link tabIndex={0} href={`/login?callback=${encodeURIComponent(`/site/${id}`)}`} prefetch={false}>Reconnect Tesla</Link>
-        </Alert></PageShell>;
+        // The site's selected connection can fail while the viewer's own grant
+        // is healthy (admin or shared member). Only a viewer who needs to sign
+        // in gets the sign-in screen; anyone else sees the site-specific error.
+        const lateReason = await resolveReauthReason();
+        if (lateReason) return <SignInRequired reason={lateReason} callbackPath={callbackPath} />;
+        return (
+            <PageShell>
+                <Alert variant="danger">
+                    <AlertTitle>Tesla connection unavailable</AlertTitle>
+                    <AlertDescription>This site’s Tesla connection isn’t working right now. Ask the person who connected it, or the site owner, to sign in and reconnect it.</AlertDescription>
+                </Alert>
+                <Link tabIndex={0} href="/products">
+                    <Button renderAs="span" variant="outline">Return to My Products</Button>
+                </Link>
+            </PageShell>
+        );
     }
 
     if (result.status === 'not-found') {

@@ -4,13 +4,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
     getCurrentUser: vi.fn(),
     getSites: vi.fn(),
+    reauth: vi.fn(),
     redirect: vi.fn((url: string) => { throw new Error(`redirect:${url}`); }),
 }));
 
 vi.mock('@/lib/auth-checks', () => ({ getCurrentUser: mocks.getCurrentUser }));
 vi.mock('@/lib/account-deletion-service', () => ({ getAccountDeletionSites: mocks.getSites }));
 vi.mock('next/navigation', () => ({ redirect: mocks.redirect }));
+vi.mock('@/lib/reauth', () => ({ resolveReauthReason: mocks.reauth }));
 
+import { SignInRequired } from '@/components/auth/SignInRequired';
 import AccountDeletePage, { metadata } from './page';
 
 const render = async () => renderToStaticMarkup(await AccountDeletePage());
@@ -18,15 +21,31 @@ const render = async () => renderToStaticMarkup(await AccountDeletePage());
 describe('/account-delete', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.reauth.mockImplementation(async (options?: { requireTesla?: boolean }) => options?.requireTesla === false ? null : 'tesla-reconnect');
         mocks.getCurrentUser.mockResolvedValue({ id: 'user-1' });
         mocks.getSites.mockResolvedValue([
             { id: 's1', name: 'Lake House', shared: false, otherMembers: [], batterySaverReserve: null, restoredOnLeave: true },
         ]);
     });
 
-    it('sends signed-out visitors through login and back', async () => {
+    it('shows the signed-out sign-in screen, not a login redirect', async () => {
+        mocks.reauth.mockResolvedValue('signed-out');
+        const tree = await AccountDeletePage();
+        expect(tree).toMatchObject({ type: SignInRequired, props: { reason: 'signed-out', callbackPath: '/account-delete' } });
+        expect(mocks.redirect).not.toHaveBeenCalled();
+    });
+
+    it('opens for a signed-in user whose Tesla connection needs reconnecting, checking only the session', async () => {
+        const html = await render();
+        expect(mocks.reauth).toHaveBeenCalledWith({ requireTesla: false });
+        expect(html).toContain('Delete Account');
+        expect(html).not.toContain('data-sign-in-required');
+    });
+
+    it('shows the session-expired screen when the user cannot be resolved', async () => {
         mocks.getCurrentUser.mockResolvedValue(null);
-        await expect(render()).rejects.toThrow('redirect:/login?callback=/account-delete');
+        const tree = await AccountDeletePage();
+        expect(tree).toMatchObject({ type: SignInRequired, props: { reason: 'session-expired', callbackPath: '/account-delete' } });
     });
 
     it('stays out of search results', () => {

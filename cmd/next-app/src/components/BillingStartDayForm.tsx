@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react';
 import { updateBillingStartDay } from '@/app/site/[id]/settings/actions';
 import { Button } from '@/components/ui/Button';
 import { Input, Label } from '@/components/ui/Form';
+import { checkAuthAfterFailure } from '@/lib/auth-required-client';
 
 interface Props {
     siteId: string;
@@ -38,6 +39,7 @@ export function BillingStartDayForm({ siteId, initialDay }: Props) {
                 setTimeout(() => setSaved(false), 3000);
             } catch (error) {
                 console.error('Failed to update billing day:', error);
+                void checkAuthAfterFailure();
                 // Optionally handle error state
             }
         });

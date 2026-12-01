@@ -77,6 +77,17 @@ export class UserRepo {
         return res.rows.length > 0 && res.rows[0].is_active === true;
     }
 
+    /** Tesla connection metadata for reauthentication checks, without reading or decrypting credentials. */
+    async getTeslaConnectionState(userId: string): Promise<(TeslaConnectionState & { has_refresh_token: boolean }) | null> {
+        const res = await pool.query(`
+            SELECT is_active, auth_status, tesla_refresh_state, refresh_lock_expires,
+                   tesla_refresh_retry_after,
+                   (refresh_token IS NOT NULL AND refresh_token <> '') AS has_refresh_token
+            FROM "User" WHERE id = $1
+        `, [userId]);
+        return res.rows.length ? res.rows[0] as TeslaConnectionState & { has_refresh_token: boolean } : null;
+    }
+
     /**
      * Single-query auth state for per-request authorization. The DB is the
      * source of truth for active status, session_version (sign-out-everywhere),

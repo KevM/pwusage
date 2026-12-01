@@ -7,6 +7,7 @@ import { Footer } from "@/components/Footer";
 import { getAppBaseUrl } from "@/lib/url-utils";
 import { APP_TITLE, DEFAULT_DESCRIPTION, socialMetadata } from "@/lib/social-metadata";
 import { ToastProvider } from "@/components/ui/Toast";
+import { AuthRequiredProvider } from "@/components/auth/AuthRequiredProvider";
 
 
 const geistSans = localFont({
@@ -64,7 +65,9 @@ export default async function RootLayout({
         <ToastProvider>
           <GlobalHeader showStyleGuide={showStyleGuide} />
           <main id="main-content" tabIndex={-1} className="flex-grow min-h-screen focus:outline-none">
-            {children}
+            <AuthRequiredProvider>
+              {children}
+            </AuthRequiredProvider>
           </main>
           <Footer />
         </ToastProvider>

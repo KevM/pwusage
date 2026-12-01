@@ -6,6 +6,7 @@ const h = vi.hoisted(() => ({
     queries: [] as string[],
     token: null as Record<string, unknown> | null,
     authState: { is_active: true, session_version: 0, roles: ['user'], created_at_seconds: null } as Record<string, unknown> | null,
+    teslaState: { is_active: true, auth_status: 'active', tesla_refresh_state: 'ok', refresh_lock_expires: null, tesla_refresh_retry_after: null, has_refresh_token: true } as Record<string, unknown>,
     siteRows: [] as { id: string; name: string }[],
     memos: [] as Map<string, unknown>[],
     getProducts: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock('react', async importOriginal => ({
 vi.mock('@/lib/db', async importOriginal => {
     const query = vi.fn(async (sql: string, params?: unknown[]) => {
         h.queries.push(sql);
+        if (sql.includes('has_refresh_token')) return { rows: [h.teslaState] };
         if (sql.includes('FROM "User"')) return { rows: h.authState ? [h.authState] : [] };
         if (sql.includes('SELECT id, name FROM "Site"')) {
             const ids = /ANY/.test(sql) ? (params as [string[]])[0] : null;
@@ -47,6 +49,7 @@ vi.mock('@/lib/auth-jwt', async importOriginal => ({
 }));
 vi.mock('@/lib/tesla-client-factory', () => ({ createTeslaClientForUser: h.createClient }));
 
+import { SignInRequired } from '@/components/auth/SignInRequired';
 import ProductsPage from './page';
 
 const props = () => ({ searchParams: Promise.resolve({}) });
@@ -72,6 +75,7 @@ describe('ProductsPage', () => {
         h.queries.length = 0;
         h.memos.forEach(m => m.clear());
         h.token = { sub: 'user-1', sites: [], roles: ['user'], sv: 0 };
+        h.teslaState = { is_active: true, auth_status: 'active', tesla_refresh_state: 'ok', refresh_lock_expires: null, tesla_refresh_retry_after: null, has_refresh_token: true };
         h.authState = { is_active: true, session_version: 0, roles: ['user'], created_at_seconds: null };
         h.siteRows = [];
         h.getProducts.mockReset().mockResolvedValue([]);
@@ -88,8 +92,10 @@ describe('ProductsPage', () => {
         expect(cards(page).map(c => [c.id, c.site_name])).toEqual([
             ['s1', 'Home'], ['s2', 'Cabin'], ['vehicle-7', 'Model Y'],
         ]);
-        expect(h.queries).toHaveLength(2);
+        // resolveAuth loads the site summaries; the Tesla state read follows.
+        expect(h.queries).toHaveLength(3);
         expect(h.queries[1]).toMatch(/SELECT id, name FROM "Site"/);
+        expect(h.queries[2]).toContain('has_refresh_token');
         expect(h.queries.some(q => q.includes('Tariff'))).toBe(false);
     });
 
@@ -125,19 +131,28 @@ describe('ProductsPage', () => {
         expect(cards(await ProductsPage(props())).map(c => c.id)).toEqual(['vehicle-7']);
     });
 
-    it('sends a revoked session to login without reading sites or Tesla', async () => {
+    it('shows the session-expired screen for a revoked session without reading sites or Tesla', async () => {
         h.authState = { is_active: false, session_version: 0, roles: ['user'], created_at_seconds: null };
-        await expect(ProductsPage(props())).rejects.toThrow('REDIRECT:/login');
+        const tree = await ProductsPage(props());
+        expect(tree).toMatchObject({ type: SignInRequired, props: { reason: 'session-expired', callbackPath: '/products' } });
+        expect(h.redirect).not.toHaveBeenCalled();
         expect(h.queries).toHaveLength(1);
         expect(h.createClient).not.toHaveBeenCalled();
     });
 
-    it('drops a legacy token\'s stale site IDs and skips the vehicle lookup', async () => {
+    it('shows the tesla-reconnect screen with the query kept in the callback', async () => {
+        h.teslaState = { ...h.teslaState, auth_status: 'revoked' };
+        const tree = await ProductsPage({ searchParams: Promise.resolve({ debugNoEnergy: '1' }) });
+        expect(tree).toMatchObject({ type: SignInRequired, props: { reason: 'tesla-reconnect', callbackPath: '/products?debugNoEnergy=1' } });
+        expect(h.createClient).not.toHaveBeenCalled();
+    });
+
+    it('asks a legacy token with no subject to sign in again, without the vehicle lookup', async () => {
         h.token = { sites: ['s2', 'gone', 's1'], roles: ['user'] };
         h.siteRows = [{ id: 's1', name: 'Home' }, { id: 's2', name: 'Cabin' }];
 
-        expect(cards(await ProductsPage(props())).map(c => c.id)).toEqual(['s2', 's1']);
-        expect(h.queries).toHaveLength(1);
+        const tree = await ProductsPage(props());
+        expect(tree).toMatchObject({ type: SignInRequired, props: { reason: 'session-expired', callbackPath: '/products' } });
         expect(h.createClient).not.toHaveBeenCalled();
     });
 });

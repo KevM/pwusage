@@ -5,7 +5,9 @@ import { cookies } from 'next/headers';
 import Link from 'next/link';
 import Image from 'next/image';
 import { redirect } from 'next/navigation';
-import { getAuthorizedSites, hasValidSession } from '@/lib/auth-checks';
+import { getAuthorizedSites } from '@/lib/auth-checks';
+import { resolveReauthReason } from '@/lib/reauth';
+import { SignInRequired } from '@/components/auth/SignInRequired';
 import { AnnouncementRepo } from '@/lib/announcement-repo';
 import { LoginAnnouncement } from '@/components/LoginAnnouncement';
 import { Button } from '@/components/ui/Button';
@@ -83,11 +85,10 @@ export default observePage('/', async function Home() {
     );
   }
 
-  // DB-backed: revoked sessions go to login; site membership comes from the DB,
-  // not the JWT claims.
-  if (!await hasValidSession()) {
-    redirect('/login');
-  }
+  // DB-backed: a revoked or Tesla-disconnected session shows the sign-in
+  // screen; site membership comes from the DB, not the JWT claims.
+  const reason = await resolveReauthReason();
+  if (reason) return <SignInRequired reason={reason} callbackPath="/" />;
 
   // id + name is all the redirect needs; legacy tokens' stale IDs are dropped.
   // One site opens its dashboard; none (car-only) or several go to Products.
