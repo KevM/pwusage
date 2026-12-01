@@ -695,9 +695,10 @@ The solar-analysis refresh caches Savings one billing cycle at a time
   `reattribution` and the cost figures can change without changing prices. Savings prices raw flows
   directly against the timeline, so an attribution-only rewrite needs no re-price. `holidayDates`
   covers only this year and next, so every cycle re-prices once a year when it rolls over.
-- **A partial refresh is a checkpoint, never a snapshot.** Work stops at a time budget; caches are saved,
-  the snapshot and revision are not, and the next run resumes 10 s later. Each phase may price one cycle
-  even past the budget so Solar Health's current year (≈ 20 s on Vercel) can't starve Savings forever.
+- **A partial refresh is a checkpoint, never a snapshot.** The worker schedules work against a time budget
+  and saves the caches for a later cron invocation. The published snapshot and revision stay as they were.
+  Savings can price one cycle past the budget so Solar Health's current year (≈ 20 s on Vercel) can't
+  starve it forever.
   A health year with no usable samples is also checkpointed so the next run can move past it.
 - **Year day files are a read path, not a cache.** A year is read from its `SiteDayYearFile` only while
   the file's digest matches the year's rows (`readCurrentYearFiles`); its flow slots are exactly what the

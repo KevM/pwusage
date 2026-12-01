@@ -186,9 +186,9 @@ A refresh reads days a site-local year at a time, and only for years with work t
 year with a matching year day file comes from R2 in one GET, other years from Postgres and R2 (no
 data cache). Solar Health caches each year (`health_years`) and Savings each billing cycle
 (`savings_cycles`, read only when the revision changed), keyed by per-month row digests, the pricing
-inputs and, for Savings, the simulated battery state entering the cycle. Work stops at a 25 s budget
-(`SOLAR_ANALYSIS_WORK_BUDGET_MS`); what was done is saved and the next run resumes 10 s later, and a
-partial result is never published. See
+inputs and, for Savings, the simulated battery state entering the cycle. The worker schedules work
+against a 25 s budget (`SOLAR_ANALYSIS_WORK_BUDGET_MS`). It saves unfinished work without publishing a
+partial result. The site becomes eligible again after 10 s and resumes on a later cron tick. See
 [the design](../../docs/superpowers/specs/2026-12-01-solar-analysis-checkpoints-design.md).
 Historical precipitation covers
 the model's dates through seven days ago and extends by one missing range per

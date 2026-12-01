@@ -84,12 +84,13 @@ falls back to `readEnergyHistoryDays` for that year.
 
 ### Budget
 
-`WORK_BUDGET_MS` = 25 s from the start of the invocation. A health year or a Savings run (the dirty
+`SOLAR_ANALYSIS_WORK_BUDGET_MS` defaults to 25 s from the start of the refresh. A health year or a Savings run (the dirty
 cycles starting in one calendar year) starts only if its estimate (last measured time, else a default)
-fits, or if the invocation has made no progress yet. When work remains, the health years and Savings
-cycles done so far are saved with `CHECKPOINT_RETRY_SECONDS` and `solar-analysis.checkpoint` is logged;
-the snapshot and revision are untouched. When the inputs change during a run, the caches are still saved
-(their keys describe what was read) but the snapshot is not.
+fits, or if the invocation has made no progress yet. Savings can price one cycle during the grace
+period after Solar Health completes. When work remains, the worker saves both caches, logs
+`solar-analysis.checkpoint`, and makes the site eligible after `CHECKPOINT_RETRY_SECONDS` for a later
+cron tick. The published snapshot and revision stay as they were. If the inputs change during a run,
+the worker keeps the caches and discards the computed snapshot.
 
 ### Logging
 
