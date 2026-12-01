@@ -104,11 +104,16 @@ async function fetchWasmBytes(): Promise<Uint8Array<ArrayBuffer>> {
     const errors: string[] = [];
 
     for (const url of urls) {
-        const response = await fetch(url, { headers });
-        if (response.ok) {
-            return new Uint8Array(await response.arrayBuffer());
+        try {
+            const response = await fetch(url, { headers });
+            if (response.ok) {
+                return new Uint8Array(await response.arrayBuffer());
+            }
+            errors.push(`${url} -> HTTP ${response.status}`);
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : String(error);
+            errors.push(`${url} -> ${message}`);
         }
-        errors.push(`${url} -> HTTP ${response.status}`);
     }
     throw new Error(`Failed to fetch pwusage-core.wasm: ${errors.join('; ')}`);
 }
