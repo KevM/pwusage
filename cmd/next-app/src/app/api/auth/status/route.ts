@@ -9,7 +9,7 @@ async function handler(): Promise<NextResponse> {
     const headers = { 'Cache-Control': 'private, no-store' };
     if (!reason) return new NextResponse(null, { status: 204, headers });
     if (reason === 'signed-out' || reason === 'session-expired') {
-        return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers });
+        return NextResponse.json({ error: 'Unauthorized', reason }, { status: 401, headers });
     }
     return NextResponse.json({ error: 'Reconnect Tesla to update your data.', code: 'TESLA_CONNECTION_REQUIRED' }, { status: 409, headers });
 }

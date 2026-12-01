@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { __resetAuthRequiredForTests } from '@/lib/auth-required-client';
 import { AuthRequiredProvider } from './AuthRequiredProvider';
 
-vi.mock('next/navigation', () => ({ usePathname: () => '/site/a/live', useSearchParams: () => new URLSearchParams('view=bill') }));
+const nav = vi.hoisted(() => ({ pathname: '/site/a/live' }));
+vi.mock('next/navigation', () => ({ usePathname: () => nav.pathname }));
 
 function MountRequest(): null {
     useEffect(() => { void window.fetch('/api/site/a/live'); }, []);
@@ -16,6 +17,7 @@ function MountRequest(): null {
 describe('AuthRequiredProvider', () => {
     afterEach(() => {
         cleanup();
+        nav.pathname = '/site/a/live';
         __resetAuthRequiredForTests();
         vi.unstubAllGlobals();
     });
@@ -30,5 +32,17 @@ describe('AuthRequiredProvider', () => {
         await waitFor(() => expect(screen.getByText('Your session expired')).toBeTruthy());
         expect(screen.queryByText('private site data')).toBeNull();
         expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it('clears a takeover from the previous path when the pathname changes', async () => {
+        window.history.replaceState({}, '', '/site/a/live');
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 401 })));
+        const { rerender } = render(<AuthRequiredProvider><><MountRequest /><div>private site data</div></></AuthRequiredProvider>);
+        await waitFor(() => expect(screen.getByText('Your session expired')).toBeTruthy());
+        nav.pathname = '/trmnl/manage';
+        window.history.replaceState({}, '', '/trmnl/manage');
+        rerender(<AuthRequiredProvider><div>trmnl page</div></AuthRequiredProvider>);
+        await waitFor(() => expect(screen.getByText('trmnl page')).toBeTruthy());
+        expect(screen.queryByText('Your session expired')).toBeNull();
     });
 });

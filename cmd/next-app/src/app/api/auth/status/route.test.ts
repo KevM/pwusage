@@ -19,7 +19,7 @@ describe('GET /api/auth/status', () => {
     mocks.resolveReauthReason.mockResolvedValue(reason);
     const response = await GET(new Request('https://pwusage.test/api/auth/status'));
     expect(response.status).toBe(401);
-    expect(await response.json()).toEqual({ error: 'Unauthorized' });
+    expect(await response.json()).toEqual({ error: 'Unauthorized', reason });
     expect(response.headers.get('Cache-Control')).toBe('private, no-store');
   });
 

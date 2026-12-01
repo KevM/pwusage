@@ -123,6 +123,9 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                     <AlertTitle>Tesla connection unavailable</AlertTitle>
                     <AlertDescription>This site’s Tesla connection isn’t working right now. Ask the person who connected it, or the site owner, to sign in and reconnect it.</AlertDescription>
                 </Alert>
+                <Link tabIndex={0} href="/products">
+                    <Button renderAs="span" variant="outline">Return to My Products</Button>
+                </Link>
             </PageShell>
         );
     }
