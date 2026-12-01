@@ -9,7 +9,8 @@ import { Spinner } from '@/components/ui/Spinner';
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import { todayDateStrInTimeZone } from '@/lib/format-utils';
 import { useDeferredCommit } from '@/lib/use-deferred-commit';
-import { HISTORY_CHANGED_EVENT, addDaysYmd, changedDaysTouchDate, type HistoryChangedDetail } from '@/lib/data-sync-client';
+import { HISTORY_CHANGED_EVENT, changedDaysTouchDate, type HistoryChangedDetail } from '@/lib/data-sync-client';
+import { HISTORY_EARLIEST_DATE, historyDaysUrl, neighbourHistoryDaysUrls } from '@/lib/history-days-urls';
 import { energyToAveragePower } from '@/lib/energy-utils';
 import type { DayEnergyTotals, DayRecordJson } from '@/lib/day-records';
 
@@ -28,8 +29,6 @@ interface SiteDaysResponse {
     nextFrom: string | null;
 }
 
-/** Before any Powerwall history. */
-const EARLIEST_DATE = '2015-01-01';
 const SLOT_MS = 5 * 60 * 1000;
 
 function mapDayRecordToPowerPoints(day: DayRecordJson | undefined): HistoryPowerPoint[] {
@@ -162,10 +161,14 @@ function mapDaysToHistoryView(
     return { points, status, totals };
 }
 
-function buildDaysUrl(siteId: string, date: string, displayMode: 'SITE' | 'BROWSER'): string {
-    const from = displayMode === 'BROWSER' ? addDaysYmd(date, -1) : date;
-    const to = displayMode === 'BROWSER' ? addDaysYmd(date, 1) : date;
-    return `/api/site/${encodeURIComponent(siteId)}/days?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+/**
+ * Warm the browser cache with a neighbouring date's read. The body is read to the end so the browser
+ * stores the whole response; failures are ignored (the navigation simply fetches again).
+ */
+function prefetchDays(url: string): void {
+    fetch(url)
+        .then(res => (res.ok ? res.arrayBuffer() : null))
+        .catch(() => undefined);
 }
 
 function emptyMessageForStatus(status: DayRecordJson['status'] | null): string {
@@ -246,12 +249,13 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
         () => false,
     );
 
+    // Re-reads after a sync or for today's live refresh: always revalidate, never reuse a cached copy.
     const fetchData = React.useCallback(async (showLoading = true) => {
         if (!siteId) return;
         if (showLoading) setLoadedKey(null);
         try {
-            const url = buildDaysUrl(siteId, date, displayMode);
-            const res = await fetch(url);
+            const url = historyDaysUrl(siteId, date, displayMode);
+            const res = await fetch(url, { cache: 'no-cache' });
             if (!res.ok) throw new Error('Failed to fetch day records');
             const json = await res.json() as SiteDaysResponse;
             const view = mapDaysToHistoryView(json.days ?? [], date, displayMode);
@@ -268,7 +272,7 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
     useEffect(() => {
         if (!siteId) return;
         let cancelled = false;
-        const url = buildDaysUrl(siteId, date, displayMode);
+        const url = historyDaysUrl(siteId, date, displayMode);
         fetch(url)
             .then((res) => {
                 if (!res.ok) throw new Error('Failed to fetch day records');
@@ -281,6 +285,10 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
                 setDayStatus(view.status);
                 setTotals(view.totals);
                 setLoadedKey(`${siteId}|${date}|${displayMode}`);
+                // Arrow navigation then reads finished neighbours from the browser cache.
+                for (const neighbour of neighbourHistoryDaysUrls(siteId, date, displayMode, todayDateStrInTimeZone(siteTimezone))) {
+                    prefetchDays(neighbour);
+                }
             })
             .catch((err) => {
                 if (cancelled) return;
@@ -290,7 +298,7 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
         return () => {
             cancelled = true;
         };
-    }, [siteId, date, displayMode]);
+    }, [siteId, date, displayMode, siteTimezone]);
 
     // The page's sync imported days near this one: re-read the chart. History
     // fetches on the client, so a server refresh alone would not update it.
@@ -321,7 +329,7 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
             updateUrl(next);
         },
         // A year still being typed reads as 0002, 0020, ...
-        (next) => next >= EARLIEST_DATE && next <= todayDateStrInTimeZone(siteTimezone),
+        (next) => next >= HISTORY_EARLIEST_DATE && next <= todayDateStrInTimeZone(siteTimezone),
     );
 
     const changeDate = (days: number) => {
@@ -361,7 +369,7 @@ export default function LoadAnalysisClientPage({ siteId, defaultDate, siteTimezo
                                     aria-describedby="history-date-hint"
                                     title="Click to pick a date, or type one and press Enter"
                                     className="absolute inset-0 w-full h-full cursor-pointer z-10 rounded bg-bg-base text-center text-sm text-foreground opacity-0 focus:opacity-100"
-                                    min={EARLIEST_DATE}
+                                    min={HISTORY_EARLIEST_DATE}
                                     max={todayDateStrInTimeZone(siteTimezone)}
                                     {...dateField}
                                     onClick={(e) => {
