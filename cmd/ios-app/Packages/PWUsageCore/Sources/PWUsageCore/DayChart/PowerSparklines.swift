@@ -9,14 +9,33 @@ public struct PowerSparkline: Equatable, Sendable {
     public static let minimumScaleKw: Double = 0.5
 
     public let values: [Double]
+    /// Optional reference curve (such as the solar forecast) on the same Y scale across the full tile width.
+    public let reference: [Double]?
+    /// Fraction of the horizontal width (`0 ... 1`) covered by `values` when `reference` extends further.
+    public let valuesSpan: Double
 
-    public init?(kilowatts: [Double]) {
-        guard kilowatts.count >= 2 else { return nil }
+    public init?(
+        kilowatts: [Double],
+        referenceKilowatts: [Double]? = nil,
+        valuesSpan: Double = 1
+    ) {
         let magnitudes = kilowatts.map { $0.isFinite ? abs($0) : 0 }
-        let peak = magnitudes.max() ?? 0
+        let refMagnitudes = referenceKilowatts?.map { $0.isFinite ? max($0, 0) : 0 }
+        let hasValues = magnitudes.count >= 2
+        let hasReference = (refMagnitudes?.count ?? 0) >= 2
+        guard hasValues || hasReference else { return nil }
+
+        let peak = max(magnitudes.max() ?? 0, refMagnitudes?.max() ?? 0)
         guard peak > Self.noiseFloorKw else { return nil }
         let scale = max(peak, Self.minimumScaleKw)
-        values = magnitudes.map { min(max($0 / scale, 0), 1) }
+
+        values = hasValues ? magnitudes.map { min(max($0 / scale, 0), 1) } : []
+        if let refMagnitudes, hasReference, (refMagnitudes.max() ?? 0) > Self.noiseFloorKw {
+            reference = refMagnitudes.map { min(max($0 / scale, 0), 1) }
+        } else {
+            reference = nil
+        }
+        self.valuesSpan = min(max(valuesSpan, 0), 1)
     }
 
     public init?(normalizedValues: [Double]) {
@@ -24,6 +43,8 @@ public struct PowerSparkline: Equatable, Sendable {
         values = normalizedValues.map { value in
             value.isFinite ? min(max(value, 0), 1) : 0
         }
+        reference = nil
+        valuesSpan = 1
     }
 }
 
@@ -55,21 +76,26 @@ public struct PowerSparklines: Equatable, Sendable {
         self.battery = battery
     }
 
-    /// Recent window ending at the latest recorded slot, optionally terminated with the live reading.
+    /// Recent window ending at the latest recorded slot, optionally terminated with the live reading
+    /// and overlaid with the solar forecast across the same window.
     public static func recent(
         day: EnergyFlowDay,
         live: MobileLiveResponse.Live? = nil,
         liveAt: Date? = nil,
+        solarForecast: [SolarForecastInterval] = [],
         windowSlots: Int = defaultRecentWindowSlots
     ) -> Self {
         guard let lastReading = lastReadingSlot(in: day) else { return .empty }
         let startSlot = max(0, lastReading - max(1, windowSlots) + 1)
         let lastSlotStart = day.dayStart.addingTimeInterval(Double(lastReading) * slotSeconds)
         let trailingLive = (live != nil && liveAt.map { $0 > lastSlotStart } == true) ? live : nil
-
         let range = startSlot ... lastReading
+
         return Self(
-            solar: sparkline(day.solarWh, range: range, liveWatts: trailingLive?.solarPower),
+            solar: recentSolarSparkline(
+                day: day, range: range, liveWatts: trailingLive?.solarPower,
+                liveAt: trailingLive == nil ? nil : liveAt, forecast: solarForecast
+            ),
             home: sparkline(day.loadWh, range: range, liveWatts: trailingLive?.loadPower),
             grid: sparkline(day.gridWh, range: range, liveWatts: trailingLive?.gridPower),
             battery: sparkline(day.batteryWh, range: range, liveWatts: trailingLive?.batteryPower)
@@ -77,14 +103,16 @@ public struct PowerSparklines: Equatable, Sendable {
     }
 
     /// Isolated full-day curve from midnight through the latest recorded slot, downsampled for tile width.
+    /// When `solarForecast` covers today, the solar tile extends to sunset with a dotted forecast overlay.
     public static func daySoFar(
         day: EnergyFlowDay,
+        solarForecast: [SolarForecastInterval] = [],
         maxPoints: Int = defaultDayMaxPoints
     ) -> Self {
         guard let lastReading = lastReadingSlot(in: day) else { return .empty }
         let range = 0 ... lastReading
         return Self(
-            solar: sparkline(day.solarWh, range: range, maxPoints: maxPoints),
+            solar: daySolarSparkline(day: day, lastReading: lastReading, forecast: solarForecast, maxPoints: maxPoints),
             home: sparkline(day.loadWh, range: range, maxPoints: maxPoints),
             grid: sparkline(day.gridWh, range: range, maxPoints: maxPoints),
             battery: sparkline(day.batteryWh, range: range, maxPoints: maxPoints)
@@ -117,6 +145,68 @@ public struct PowerSparklines: Equatable, Sendable {
         return PowerSparkline(normalizedValues: downsample(fractions, maxPoints: maxPoints))
     }
 
+    private static func recentSolarSparkline(
+        day: EnergyFlowDay,
+        range: ClosedRange<Int>,
+        liveWatts: Double?,
+        liveAt: Date?,
+        forecast: [SolarForecastInterval]
+    ) -> PowerSparkline? {
+        let actuals = magnitudes(day.solarWh, range: range, liveWatts: liveWatts)
+        guard !forecast.isEmpty else { return PowerSparkline(kilowatts: actuals) }
+        var forecastSamples = range.map { slot in
+            forecastKw(at: day.dayStart.addingTimeInterval(Double(slot) * slotSeconds), in: forecast)
+        }
+        if let liveAt {
+            forecastSamples.append(forecastKw(at: liveAt, in: forecast))
+        }
+        return PowerSparkline(kilowatts: actuals, referenceKilowatts: forecastSamples)
+    }
+
+    private static func daySolarSparkline(
+        day: EnergyFlowDay,
+        lastReading: Int,
+        forecast: [SolarForecastInterval],
+        maxPoints: Int
+    ) -> PowerSparkline? {
+        let range = 0 ... lastReading
+        let dayEnd = day.dayStart.addingTimeInterval(86_400)
+        let productiveEnd = forecast
+            .filter {
+                $0.powerKw > PowerSparkline.noiseFloorKw
+                    && $0.periodStart < dayEnd
+                    && $0.periodEnd > day.dayStart
+            }
+            .map { min($0.periodEnd, dayEnd) }
+            .max()
+        guard let productiveEnd else {
+            return sparkline(day.solarWh, range: range, maxPoints: maxPoints)
+        }
+
+        let actualEnd = day.dayStart.addingTimeInterval(Double(lastReading + 1) * slotSeconds)
+        let axisEnd = min(dayEnd, max(actualEnd, productiveEnd))
+        let totalDuration = max(slotSeconds, axisEnd.timeIntervalSince(day.dayStart))
+        let totalSlots = max(2, Int((totalDuration / slotSeconds).rounded()))
+        let span = min(max(actualEnd.timeIntervalSince(day.dayStart) / totalDuration, 0), 1)
+
+        let forecastSeries = (0 ..< totalSlots).map { slot in
+            forecastKw(at: day.dayStart.addingTimeInterval(Double(slot) * slotSeconds), in: forecast)
+        }
+        let actualBudget = max(2, Int((Double(maxPoints) * span).rounded()))
+        let actualSampled = downsample(magnitudes(day.solarWh, range: range), maxPoints: actualBudget)
+        let forecastSampled = downsample(forecastSeries, maxPoints: maxPoints)
+        return PowerSparkline(
+            kilowatts: actualSampled,
+            referenceKilowatts: forecastSampled,
+            valuesSpan: span
+        )
+    }
+
+    private static func forecastKw(at time: Date, in intervals: [SolarForecastInterval]) -> Double {
+        let value = intervals.last { $0.periodStart <= time && time < $0.periodEnd }?.powerKw ?? 0
+        return value.isFinite ? max(value, 0) : 0
+    }
+
     private static func lastReadingSlot(in day: EnergyFlowDay) -> Int? {
         let series = [day.solarWh, day.loadWh, day.gridWh, day.batteryWh]
         let maxCount = series.map(\.count).max() ?? 0
@@ -125,23 +215,32 @@ public struct PowerSparklines: Equatable, Sendable {
         }
     }
 
+    private static func magnitudes(
+        _ slots: [Float?],
+        range: ClosedRange<Int>,
+        liveWatts: Double? = nil
+    ) -> [Double] {
+        var result: [Double] = []
+        result.reserveCapacity(range.count + (liveWatts == nil ? 0 : 1))
+        for slot in range where slot < slots.count {
+            if let wattHours = slots[slot] {
+                result.append(abs(Double(wattHours)) * 12 / 1000)
+            }
+        }
+        if let liveWatts {
+            result.append(abs(liveWatts) / 1000)
+        }
+        return result
+    }
+
     private static func sparkline(
         _ slots: [Float?],
         range: ClosedRange<Int>,
         liveWatts: Double? = nil,
         maxPoints: Int? = nil
     ) -> PowerSparkline? {
-        var magnitudes: [Double] = []
-        magnitudes.reserveCapacity(range.count + (liveWatts == nil ? 0 : 1))
-        for slot in range where slot < slots.count {
-            if let wattHours = slots[slot] {
-                magnitudes.append(abs(Double(wattHours)) * 12 / 1000)
-            }
-        }
-        if let liveWatts {
-            magnitudes.append(abs(liveWatts) / 1000)
-        }
-        let sampled = maxPoints.map { downsample(magnitudes, maxPoints: $0) } ?? magnitudes
+        let raw = magnitudes(slots, range: range, liveWatts: liveWatts)
+        let sampled = maxPoints.map { downsample(raw, maxPoints: $0) } ?? raw
         return PowerSparkline(kilowatts: sampled)
     }
 

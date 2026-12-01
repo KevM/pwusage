@@ -1,3 +1,4 @@
+import PWUsageCore
 import SwiftUI
 
 struct MetricTile: View {
@@ -18,7 +19,7 @@ struct MetricTile: View {
     var numericValue: Double?
     var spokenRole: String?
     var surface = Surface.card
-    var sparkline: [Double]?
+    var sparkline: PowerSparkline?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -57,8 +58,8 @@ struct MetricTile: View {
         let shape = RoundedRectangle(cornerRadius: compact ? 10 : 16, style: .continuous)
         return ZStack {
             shape.fill(backgroundColor)
-            if surface == .card, !compact, let sparkline, sparkline.count >= 2 {
-                MetricTileSparkline(values: sparkline, tint: tint, isMuted: isMuted)
+            if surface == .card, !compact, let sparkline {
+                MetricTileSparkline(sparkline: sparkline, tint: tint, isMuted: isMuted)
                     .clipShape(shape)
             }
         }

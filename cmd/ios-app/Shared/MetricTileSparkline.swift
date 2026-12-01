@@ -1,10 +1,12 @@
+import PWUsageCore
 import SwiftUI
 
-/// A subtle area-and-line sparkline drawn behind a metric tile's text.
-/// Uses quadratic midpoint smoothing so the curve stays within `0 ... 1` without overshoot,
+/// A subtle area-and-line sparkline drawn behind a metric tile's text, with an optional
+/// dotted reference curve (such as the solar forecast) on the same vertical scale.
+/// Uses quadratic midpoint smoothing so curves stay within `0 ... 1` without overshoot,
 /// and softens on the leading edge where the tile's left-aligned labels sit.
 struct MetricTileSparkline: View {
-    let values: [Double]
+    let sparkline: PowerSparkline
     let tint: Color
     var isMuted = false
 
@@ -16,32 +18,44 @@ struct MetricTileSparkline: View {
         let strokeOpacity = isMuted ? (isDark ? 0.20 : 0.16) : (isDark ? 0.30 : 0.24)
         let fillTopOpacity = isMuted ? (isDark ? 0.10 : 0.07) : (isDark ? 0.16 : 0.12)
         let fillBottomOpacity = isDark ? 0.02 : 0.01
+        let referenceOpacity = isMuted ? (isDark ? 0.24 : 0.18) : (isDark ? 0.38 : 0.30)
 
         ZStack {
-            SparklineShape(values: values, closed: true)
-                .fill(LinearGradient(
-                    colors: [color.opacity(fillTopOpacity), color.opacity(fillBottomOpacity)],
-                    startPoint: UnitPoint(x: 0.5, y: 0.34),
-                    endPoint: .bottom
-                ))
-            SparklineShape(values: values, closed: false)
-                .stroke(
-                    color.opacity(strokeOpacity),
-                    style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
-                )
+            if sparkline.values.count >= 2 {
+                SparklineShape(values: sparkline.values, closed: true, widthFraction: sparkline.valuesSpan)
+                    .fill(LinearGradient(
+                        colors: [color.opacity(fillTopOpacity), color.opacity(fillBottomOpacity)],
+                        startPoint: UnitPoint(x: 0.5, y: 0.34),
+                        endPoint: .bottom
+                    ))
+                SparklineShape(values: sparkline.values, closed: false, widthFraction: sparkline.valuesSpan)
+                    .stroke(
+                        color.opacity(strokeOpacity),
+                        style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
+                    )
+            }
+            if let reference = sparkline.reference, reference.count >= 2 {
+                SparklineShape(values: reference, closed: false)
+                    .stroke(
+                        color.opacity(referenceOpacity),
+                        style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round, dash: [1, 4])
+                    )
+            }
         }
-        .mask(
-            LinearGradient(
-                stops: [
-                    .init(color: .black.opacity(0.35), location: 0),
-                    .init(color: .black.opacity(0.7), location: 0.35),
-                    .init(color: .black, location: 0.7)
-                ],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-        )
+        .mask(leadingFadeMask)
         .accessibilityHidden(true)
+    }
+
+    private var leadingFadeMask: some View {
+        LinearGradient(
+            stops: [
+                .init(color: .black.opacity(0.35), location: 0),
+                .init(color: .black.opacity(0.7), location: 0.35),
+                .init(color: .black, location: 0.7)
+            ],
+            startPoint: .leading,
+            endPoint: .trailing
+        )
     }
 }
 
@@ -50,13 +64,15 @@ struct SparklineShape: Shape {
     let closed: Bool
     var topFraction: CGFloat = 0.34
     var bottomFraction: CGFloat = 0.90
+    var widthFraction: CGFloat = 1
 
     func path(in rect: CGRect) -> Path {
-        guard values.count >= 2, rect.width > 0, rect.height > 0 else { return Path() }
+        guard values.count >= 2, rect.width > 0, rect.height > 0, widthFraction > 0 else { return Path() }
         let topY = rect.minY + rect.height * topFraction
         let bottomY = rect.minY + rect.height * bottomFraction
         let spanY = bottomY - topY
-        let stepX = rect.width / CGFloat(values.count - 1)
+        let spanX = rect.width * min(max(widthFraction, 0), 1)
+        let stepX = spanX / CGFloat(values.count - 1)
 
         let points = values.enumerated().map { index, value in
             let clamped = min(max(value, 0), 1)
@@ -82,7 +98,7 @@ struct SparklineShape: Shape {
             }
         }
         if closed {
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.minX + spanX, y: rect.maxY))
             path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
             path.closeSubpath()
         }

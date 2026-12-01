@@ -69,7 +69,7 @@ enum TodayEnergyPresentation {
         let series = [sparklines.home, sparklines.solar, sparklines.grid, sparklines.battery]
         return zip(tiles, series).map { tile, sparkline in
             var copy = tile
-            copy.sparkline = sparkline?.values
+            copy.sparkline = sparkline
             return copy
         }
     }

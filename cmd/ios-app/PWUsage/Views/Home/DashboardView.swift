@@ -220,7 +220,11 @@ struct DashboardView: View {
             gridNetKwh: live.today.gridNetKwh, batteryNetKwh: live.today.batteryNetKwh
         )
         guard !coordinator.live.isRestored, let day = coordinator.todayFlowDay else { return tiles }
-        return TodayEnergyPresentation.applying(.daySoFar(day: day), to: tiles)
+        let sparklines = PowerSparklines.daySoFar(
+            day: day,
+            solarForecast: coordinator.solarForecastPublication?.intervals ?? []
+        )
+        return TodayEnergyPresentation.applying(sparklines, to: tiles)
     }
 
     /// Solar and usage so far today, under the tiles; opens the day screen. Only once readings exist.

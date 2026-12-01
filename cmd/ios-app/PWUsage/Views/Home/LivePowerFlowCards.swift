@@ -62,13 +62,13 @@ struct LivePowerFlowCards: View {
                 ?? Double(49 - (flow.receiving.firstIndex(of: card) ?? 0)))
     }
 
-    private func sparkline(for card: DashboardPresentation.PowerCard) -> [Double]? {
+    private func sparkline(for card: DashboardPresentation.PowerCard) -> PowerSparkline? {
         guard card.role != .unknown else { return nil }
         switch card.id {
-        case .solar: return sparklines.solar?.values
-        case .home: return sparklines.home?.values
-        case .grid: return sparklines.grid?.values
-        case .battery: return sparklines.battery?.values
+        case .solar: return sparklines.solar
+        case .home: return sparklines.home
+        case .grid: return sparklines.grid
+        case .battery: return sparklines.battery
         }
     }
 }

@@ -48,12 +48,15 @@ struct LivePowerFlowLayoutTests {
 
     @Test("Today so far tiles render isolated day-so-far sparklines without shifting geometry")
     func todayTilesWithSparklines() throws {
-        let midday = Calendar.current.date(bySettingHour: 15, minute: 30, second: 0, of: .now) ?? .now
+        let midday = Calendar.current.date(bySettingHour: 12, minute: 30, second: 0, of: .now) ?? .now
         let day = DemoFixtures.todayFlowDay(asOf: midday)
+        let forecast = sampleForecast(dayStart: day.dayStart)
         let baseTiles = TodayEnergyPresentation.tiles(
-            homeKwh: 18.4, solarKwh: 24.6, gridNetKwh: -3.2, batteryNetKwh: -4.1
+            homeKwh: 18.4, solarKwh: 14.8, gridNetKwh: -3.2, batteryNetKwh: -4.1
         )
-        let sparklineTiles = TodayEnergyPresentation.applying(.daySoFar(day: day), to: baseTiles)
+        let sparklineTiles = TodayEnergyPresentation.applying(
+            .daySoFar(day: day, solarForecast: forecast), to: baseTiles
+        )
         let plain = try renderToday(baseTiles, name: "today-plain")
         let withSparklines = try renderToday(sparklineTiles, name: "today-sparklines")
         #expect(withSparklines == plain)
@@ -63,8 +66,9 @@ struct LivePowerFlowLayoutTests {
     func liveCardWithBatteryChargeSparkline() throws {
         let midday = Calendar.current.date(bySettingHour: 13, minute: 30, second: 0, of: .now) ?? .now
         let day = DemoFixtures.todayFlowDay(asOf: midday)
+        let forecast = sampleForecast(dayStart: day.dayStart)
         let chargeSparkline = try #require(PowerSparklines.batteryCharge(day: day))
-        let flowSparklines = PowerSparklines.recent(day: day)
+        let flowSparklines = PowerSparklines.recent(day: day, solarForecast: forecast)
         let middayFlow = flow(solar: 4180, home: 1260, grid: 0, battery: -2920)
 
         let card = StatusCard {
@@ -99,6 +103,15 @@ struct LivePowerFlowLayoutTests {
         try data.write(to: output)
         print("Power flow render: \(output.path)")
         #expect(image.size.height > 200)
+    }
+
+    private func sampleForecast(dayStart: Date) -> [SolarForecastInterval] {
+        (0 ..< 48).map { halfHour in
+            let start = dayStart.addingTimeInterval(Double(halfHour) * 1800)
+            let hour = Double(halfHour) * 0.5 + 0.25
+            let watts = (6.5 ... 18.5).contains(hour) ? 6.2 * pow(sin((hour - 6.5) / 12 * .pi), 1.3) : 0
+            return SolarForecastInterval(periodStart: start, periodEnd: start.addingTimeInterval(1800), powerKw: watts)
+        }
     }
 
     private func renderToday(_ tiles: [MetricTile], name: String) throws -> CGSize {

@@ -132,4 +132,38 @@ struct PowerSparklinesTests {
         )
         #expect(PowerSparklines.batteryCharge(day: single) == nil)
     }
+
+    @Test("Solar forecast shares Y scale on recent window and extends Today so far to sunset")
+    func solarForecastOverlay() throws {
+        // 6 hours of actual solar (2.0 kW); forecast runs 12 hours and peaks at 4.0 kW.
+        let solar = Array(repeating: wattHours(2.0), count: 72)
+        let day = EnergyFlowDay(
+            day: "2026-06-15", dayStart: dayStart,
+            solarWh: solar, loadWh: solar, gridWh: [], batteryWh: [], batterySoc: []
+        )
+        let forecast = [
+            SolarForecastInterval(
+                periodStart: dayStart,
+                periodEnd: dayStart.addingTimeInterval(12 * 3600),
+                powerKw: 4.0
+            )
+        ]
+
+        let recent = PowerSparklines.recent(day: day, solarForecast: forecast)
+        let recentSolar = try #require(recent.solar)
+        #expect(recentSolar.valuesSpan == 1)
+        // Actual 2 kW sits at 0.5 against the 4 kW forecast peak.
+        #expect(abs((recentSolar.values.last ?? 0) - 0.5) < 0.001)
+        let recentRef = try #require(recentSolar.reference)
+        #expect(abs((recentRef.last ?? 0) - 1.0) < 0.001)
+
+        let today = PowerSparklines.daySoFar(day: day, solarForecast: forecast)
+        let todaySolar = try #require(today.solar)
+        // 6 hours actual out of 12 hours forecast -> valuesSpan ~ 0.5.
+        #expect(abs(todaySolar.valuesSpan - 0.5) < 0.02)
+        #expect(abs((todaySolar.values.last ?? 0) - 0.5) < 0.001)
+        let todayRef = try #require(todaySolar.reference)
+        #expect(todayRef.count == PowerSparklines.defaultDayMaxPoints)
+        #expect(abs((todayRef.last ?? 0) - 1.0) < 0.001)
+    }
 }

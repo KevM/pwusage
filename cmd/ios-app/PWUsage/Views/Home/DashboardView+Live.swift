@@ -70,7 +70,8 @@ extension DashboardView {
         return PowerSparklines.recent(
             day: day,
             live: isCurrent ? power.live : nil,
-            liveAt: isCurrent ? power.sources.liveStatusAt : nil
+            liveAt: isCurrent ? power.sources.liveStatusAt : nil,
+            solarForecast: coordinator.solarForecastPublication?.intervals ?? []
         )
     }
 
