@@ -1,10 +1,21 @@
 import Foundation
 import PWUsageCore
 
-/// A settled year merged from the server's year file: its version and the dates it held.
+/// A settled year merged from the server's year file: its version and the dates it settled.
 struct SolarHistoryYearFileMark: Codable, Equatable, Sendable {
     let version: String
+    /// Only `final` days: the server still retries a day that is not (an empty day after Tesla
+    /// re-authorization, say), so deep history must keep filling it.
     let days: [String]
+
+    init(version: String, days: [String]) {
+        self.version = version
+        self.days = days
+    }
+
+    init(version: String, file: SiteDayYearFile) {
+        self.init(version: version, days: file.days.filter(\.final).map(\.day))
+    }
 }
 
 /// Settled-year day files (`GET /api/site/{id}/days/years`). Their days merge like a fill's, never
@@ -27,7 +38,7 @@ extension SolarHistoryStore {
         try save(state, scope: scope)
         if activeSyncs[scope] != nil { lateDays[scope, default: []].append(contentsOf: file.days) }
         var marks = try yearFileMarks(scope: scope)
-        marks[file.year] = SolarHistoryYearFileMark(version: version, days: file.days.map(\.day))
+        marks[file.year] = SolarHistoryYearFileMark(version: version, file: file)
         try JSONEncoder().encode(marks).write(
             to: yearFileMarksURL(scope), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }

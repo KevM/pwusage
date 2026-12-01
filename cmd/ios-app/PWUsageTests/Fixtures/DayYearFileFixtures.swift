@@ -15,6 +15,19 @@ enum DayYearFileFixtures {
 
     static var gzip: Data { Data(base64Encoded: gzipBase64) ?? Data() }
 
+    /// The same two days, but 2024-03-02 is an empty day that is not final
+    /// (the owner re-authorized).
+    static let openEmptyGzipBase64 = """
+    H4sIAAAAAAACE+3ZwWqDQBAG4HeZ86ZdbdPD3kIfIYFCSg5bnejC6so6lork3bsJgaQtufRSCz/Ih7Muw6IwB/+J3jn2LrRkMkXi\
+    Gt6GlsnQquHoCnv/XCerQIpGtpFMrvNHRaUdezKv0/EmbT4uLvTDQmd0erYWG+XL+kY/Ga3Tdae13qZdvVgZUg8qQtN5Fk5re9da\
+    T0biwKlgKWouV+c+y4XOj32y/Fuf4G18qdNhlqodvAcAADAndop8sOVpTuN1AADAXEd1FR1GNQAAzHtUv1kRjiOmNQAA/IdpvQ4F\
+    xjUAAMx4XEsQ63sy0yVlXF5+ZGtFrulClHPBH1dFUdtY8bkoXX9VHw7qR26a38hN89u5KTedjJfQdJ9O+pvUFF8aAAAQnAIAAEBw\
+    CgAACE4BAAAgOAUAAPAnwenu8AnOcvjjsDoAAA==
+    """
+    static let openEmptySha256 = "eb50c80d46fbee07cac372a1206754e133c8dfceb691797b0831f132dafb07fc"
+    static let openEmptyByteCount = 328
+    static var openEmptyGzip: Data { Data(base64Encoded: openEmptyGzipBase64) ?? Data() }
+
     static func entry(
         year: Int = 2024, version: String = "v1", sha256: String = sha256, bytes: Int = byteCount
     ) -> SiteDayYearFileEntry {

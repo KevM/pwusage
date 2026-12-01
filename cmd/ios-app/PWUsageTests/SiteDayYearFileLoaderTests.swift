@@ -78,4 +78,22 @@ struct SiteDayYearFileLoaderTests {
         let loader = SiteDayYearFileLoader(api: fake, history: SolarHistoryStore(directory: directory))
         await #expect(throws: PWUsageAPIError.self) { try await loader.load(scope: scope) }
     }
+
+    /// The server still retries a non-final empty day (`planMissingWindows`), so the walk must not skip it.
+    @Test("Only final days count as covered")
+    func nonFinalDaysAreNotCovered() async throws {
+        let entry = DayYearFileFixtures.entry(
+            sha256: DayYearFileFixtures.openEmptySha256, bytes: DayYearFileFixtures.openEmptyByteCount)
+        let fake = FakeDayYearFilesAPI(
+            manifest: DayYearFileFixtures.manifest([entry]), files: [entry.url: DayYearFileFixtures.openEmptyGzip])
+        let store = SolarHistoryStore(directory: directory)
+        let coverage = try await SiteDayYearFileLoader(api: fake, history: store).load(scope: scope)
+        #expect(coverage.covers("2024-03-01"))
+        #expect(!coverage.covers("2024-03-02"))
+        // A relaunch reads the same answer from the saved marks.
+        let again = try await SiteDayYearFileLoader(api: fake, history: SolarHistoryStore(directory: directory))
+            .load(scope: scope)
+        #expect(!again.covers("2024-03-02"))
+        #expect(fake.downloads == [2024])
+    }
 }

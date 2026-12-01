@@ -34,8 +34,8 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   (`{prefix}v1/{siteId}/days/{yyyy}.{sha16}.json.gz`, `application/gzip`). `findYearFileCandidates` (one
   metadata query: settled years whose non-empty days are all archived and whose `SiteDayYearFile` row is
   missing or was built from different rows), `buildYearFile` (read, `dayRecordJson`, deterministic gzip,
-  create-only put, record the row only if the year's digest is unchanged, then delete the year's other
-  keys) and `readCurrentYearFiles` (the rows whose digest still matches, for the manifest route
+  create-only put, record the row only if the year's digest is unchanged, then delete keys the row doesn't
+  reference; all under a per site-year advisory lock, `busy` if held) and `readCurrentYearFiles` (the rows whose digest still matches, for the manifest route
   `GET /api/site/[id]/days/years`). Design: `docs/superpowers/specs/2026-11-30-day-year-files-design.md`.
 - `sweep-tombstones.ts` — `sweepTombstones` deletes objects in this bucket that no row references:
   `delete_now` tombstones at once, others after `TOMBSTONE_DELAY_DAYS` (90). References are re-checked in

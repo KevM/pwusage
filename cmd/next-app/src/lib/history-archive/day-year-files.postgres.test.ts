@@ -226,4 +226,41 @@ describe.skipIf(!socket)('settled year day files on private local PostgreSQL', {
         await pool.query(`DELETE FROM "Site" WHERE id = 'gone'`);
         expect((await pool.query('SELECT site_id FROM "SiteDayYearFile"')).rows).toEqual([{ site_id: 'site' }]);
     });
+
+    it('serializes builders of one site-year, so a slower builder never deletes the published object', async () => {
+        const o = new MemoryObjectStore('test-bucket');
+        const store = new CompactHistoryStore(pool, 15000, undefined, o);
+        await archiveYear(store, o);
+        const [candidate] = await find(settledNow.toISOString());
+        let competing: Awaited<ReturnType<typeof buildYearFile>> | undefined;
+        const first = await buildYearFile({
+            pool, store, objects: o, prefix: '', now: settledNow,
+            beforeRecord: async () => {
+                // A second pass starts the same year while the first holds it.
+                competing = await buildYearFile({ pool, store, objects: o, prefix: '', now: settledNow }, candidate);
+            },
+        }, candidate);
+        expect(competing).toEqual({ status: 'busy' });
+        if (first.status !== 'written') throw new Error('not written');
+        const [row] = await readCurrentYearFiles(pool, 'site', 'test-bucket', settledNow);
+        expect(row.objectKey).toBe(first.key);
+        expect(o.bytes(row.objectKey)).toBeDefined();
+        // The lock is released afterwards.
+        await pool.query('DELETE FROM "SiteDayYearFile"');
+        expect((await buildYearFile({ pool, store, objects: o, prefix: '', now: settledNow }, candidate)).status).toBe('written');
+    });
+
+    it('cleans up only keys the recorded row does not reference', async () => {
+        const o = new MemoryObjectStore('test-bucket');
+        const store = new CompactHistoryStore(pool, 15000, undefined, o);
+        await archiveYear(store, o);
+        await o.put('v1/site/days/2025.ffffffffffffffff.json.gz', Buffer.from('orphan'));
+        await o.put('v1/site/days/2024.ffffffffffffffff.json.gz', Buffer.from('other year'));
+        const [candidate] = await find(settledNow.toISOString());
+        const result = await buildYearFile({ pool, store, objects: o, prefix: '', now: settledNow }, candidate);
+        expect(result).toMatchObject({ status: 'written', removed: 1 });
+        const left: string[] = [];
+        for await (const k of o.list('v1/site/days/')) left.push(k);
+        expect(left.sort()).toEqual(['v1/site/days/2024.ffffffffffffffff.json.gz', (result as { key: string }).key].sort());
+    });
 });

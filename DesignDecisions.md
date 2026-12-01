@@ -606,6 +606,11 @@ has to invalidate anything, and a missed hook cannot serve stale days. Don't swa
 "dirty" flag set by writers. `YEAR_FILE_SCHEMA` is part of the digest: bump it whenever
 `dayRecordJson`, the decoder or the body shape changes, and every file is rebuilt.
 
+Each build holds a per site-year advisory lock from read to cleanup, and its cleanup keeps the key
+the row references. Without the lock, one pass's cleanup could delete the object another pass had
+just published, and the row (digest still matching) would keep serving a 404. Phones count only
+`final` days as covered by a file, so a day the server still retries is still filled.
+
 Keys are content-addressed (`{yyyy}.{sha16}.json.gz`) and created with create-only puts, like
 archive objects, so a signed link returns exactly the listed bytes or a 404. These files are
 derived data. They're not referenced by `EnergyDayArchive`, so they have no tombstones. A rebuild

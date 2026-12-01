@@ -89,9 +89,12 @@ and the JSON doesn't include rate periods, so it doesn't change the file and doe
   or with a different digest. The builder reads the digest, reads and encodes the days, puts the
   object, then upserts the row only if the digest is still the one it started from (checked in
   SQL in the same statement). If a day changed mid-build, the row isn't written and the next run
-  rebuilds. After the upsert, other keys under `…/days/{yyyy}.` are deleted, which also clears
-  orphans from a crash between the put and the upsert. A phone holding a URL to a superseded key
-  gets a 404 and falls back.
+  rebuilds. Then every key under `…/days/{yyyy}.` that the row doesn't reference is deleted,
+  which also clears orphans from a crash between the put and the upsert. The whole build holds a
+  per site-year Postgres advisory lock, and a second pass that finds it held skips the year. So
+  overlapping passes can't interleave one builder's cleanup with another's publish and leave a
+  row pointing at a deleted object. A phone holding a URL to a superseded key gets a 404 and
+  falls back.
 
 ### Table
 
@@ -141,7 +144,10 @@ payloads.
   already merged, download each new file over a cookieless ephemeral `URLSession`, check
   `bytes` and SHA-256, gunzip (`PWUsageCore` `Gzip`, header parse plus raw DEFLATE), decode,
   and merge into `SolarHistoryStore` without moving the `changedSince` watermark. The store
-  remembers each year's merged version and its dates.
+  remembers each year's merged version and its `final` dates. A non-final day, for example an
+  empty day after Tesla re-authorization, is merged but not covered, so deep history keeps asking
+  the fill for it, as the server's import planning still retries it. The file stays an exact
+  mirror of `/days`, and when the day settles the digest changes and the next version covers it.
 - **Deep history:** before walking, the run loads year files once. A slice whose every date is in
   a covered year and present in the file advances without a fill. A slice with a date the file
   lacks still posts the fill, and the server skips every day it already stores, so Tesla is asked

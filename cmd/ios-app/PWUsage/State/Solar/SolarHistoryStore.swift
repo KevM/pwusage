@@ -365,9 +365,9 @@ actor SolarHistoryStore {
         directory.appendingPathComponent("\(scopeHash(scope)).json")
     }
 
-    /// Which server year files were merged (`SolarHistoryStore+YearFiles.swift`).
+    /// Which server year files were merged (`SolarHistoryStore+YearFiles.swift`). v2 keeps only final days.
     func yearFileMarksURL(_ scope: SolarForecastSiteScope) -> URL {
-        directory.appendingPathComponent("\(scopeHash(scope))-year-files.marks")
+        directory.appendingPathComponent("\(scopeHash(scope))-year-files-v2.marks")
     }
 
     /// A site's per-year day files, inside the store's directory so removing the directory removes them.

@@ -36,7 +36,7 @@ struct SiteDayYearFileLoader: Sendable {
             do {
                 let file = try await download(entry)
                 try await history.mergeYearFile(file, version: entry.version, scope: scope)
-                marks[entry.year] = SolarHistoryYearFileMark(version: entry.version, days: file.days.map(\.day))
+                marks[entry.year] = SolarHistoryYearFileMark(version: entry.version, file: file)
             } catch is CancellationError {
                 throw CancellationError()
             } catch {

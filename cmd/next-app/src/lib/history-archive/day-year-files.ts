@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { parseSiteLocalDateToMidnight } from '../date-utils';
 import { dayRecordJson } from '../day-records';
 import type { DayYearFileBody } from '../day-year-files-contract';
@@ -152,15 +152,36 @@ export interface BuildYearFileDeps {
 export type BuildYearFileResult =
     | { status: 'written'; key: string; bytes: number; days: number; removed: number }
     /** A day changed while building; the next pass rebuilds. */
-    | { status: 'changed' };
+    | { status: 'changed' }
+    /** Another pass is building this site-year; it publishes. */
+    | { status: 'busy' };
 
 /**
  * Encodes one site-year's stored days exactly as `/days` serves them, puts the object
  * (create-only, content-addressed), records it only if the year's digest is still the candidate's,
- * then deletes the year's other keys (superseded files and crash orphans).
+ * then deletes the year's keys the row does not reference (superseded files and crash orphans).
+ * The whole build holds a per site-year advisory lock, so overlapping passes can't interleave a
+ * publish with another builder's cleanup; a pass that finds it held answers `busy`.
  */
 export async function buildYearFile(deps: BuildYearFileDeps, c: YearFileCandidate): Promise<BuildYearFileResult> {
-    const { pool, store, objects, prefix, now } = deps;
+    const client = await deps.pool.connect();
+    const lockKey = `${c.siteId}:${c.year}:${deps.objects.bucket}`;
+    try {
+        const { rows } = await client.query<{ locked: boolean }>(
+            `SELECT pg_try_advisory_lock(hashtext('SiteDayYearFile'), hashtext($1)) AS locked`, [lockKey]);
+        if (!rows[0]?.locked) return { status: 'busy' };
+        try {
+            return await buildLocked(deps, client, c);
+        } finally {
+            await client.query(`SELECT pg_advisory_unlock(hashtext('SiteDayYearFile'), hashtext($1))`, [lockKey]);
+        }
+    } finally {
+        client.release();
+    }
+}
+
+async function buildLocked(deps: BuildYearFileDeps, db: PoolClient, c: YearFileCandidate): Promise<BuildYearFileResult> {
+    const { store, objects, prefix, now } = deps;
     const start = parseSiteLocalDateToMidnight(`${c.year}-01-01`, c.timezone);
     const end = parseSiteLocalDateToMidnight(`${c.year + 1}-01-01`, c.timezone);
     const days = await store.readEnergyDays(c.siteId, start, end, null, MAX_YEAR_DAYS);
@@ -182,7 +203,7 @@ export async function buildYearFile(deps: BuildYearFileDeps, c: YearFileCandidat
     }
     await deps.beforeRecord?.();
 
-    const recorded = await pool.query(
+    const recorded = await db.query(
         `WITH ${siteYearsSql()}
          INSERT INTO "SiteDayYearFile" (site_id, year, bucket, object_key, sha256, bytes, day_count, source_digest, built_at)
          SELECT y.site_id, y.year, $4, $5, $6, $7, $8, y.digest, $1
@@ -192,19 +213,17 @@ export async function buildYearFile(deps: BuildYearFileDeps, c: YearFileCandidat
              day_count = EXCLUDED.day_count, source_digest = EXCLUDED.source_digest, built_at = EXCLUDED.built_at`,
         [now, [c.siteId], YEAR_FILE_SCHEMA, objects.bucket, key, encoded.sha256, encoded.bytes.length, days.length, c.year, c.digest],
     );
-    if (!recorded.rowCount) {
-        const current = await pool.query<{ object_key: string }>(
-            'SELECT object_key FROM "SiteDayYearFile" WHERE site_id = $1 AND year = $2 AND bucket = $3',
-            [c.siteId, c.year, objects.bucket],
-        );
-        if (current.rows[0]?.object_key !== key) await objects.delete(key);
-        return { status: 'changed' };
-    }
+    const current = (await db.query<{ object_key: string }>(
+        'SELECT object_key FROM "SiteDayYearFile" WHERE site_id = $1 AND year = $2 AND bucket = $3',
+        [c.siteId, c.year, objects.bucket],
+    )).rows[0]?.object_key;
+    // Still under the lock: no other builder can publish between this read and the deletes.
     let removed = 0;
     for await (const other of objects.list(dayYearFilePrefix({ prefix, siteId: c.siteId, year: c.year }))) {
-        if (other === key) continue;
+        if (other === current) continue;
         await objects.delete(other);
-        removed++;
+        if (other !== key) removed++;
     }
+    if (!recorded.rowCount) return { status: 'changed' };
     return { status: 'written', key, bytes: encoded.bytes.length, days: days.length, removed };
 }
