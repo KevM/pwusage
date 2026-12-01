@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { updateTimezoneDisplayMode } from '@/app/site/[id]/settings/actions';
 import { Label, Radio } from '@/components/ui/Form';
+import { checkAuthAfterFailure, isAuthRequiredForCurrentPath } from '@/lib/auth-required-client';
 
 interface TimezoneDisplayFormProps {
     siteId: string;
@@ -26,7 +27,9 @@ export function TimezoneDisplayForm({ siteId, initialMode }: TimezoneDisplayForm
             setCurrentMode(mode);
         } catch (error) {
             console.error('Failed to update timezone display mode:', error);
-            alert('Failed to update settings. Please try again.');
+            // Let the probe finish first: a blocking alert would sit over the sign-in takeover.
+            await checkAuthAfterFailure();
+            if (!isAuthRequiredForCurrentPath()) alert('Failed to update settings. Please try again.');
         } finally {
             setIsPending(false);
         }

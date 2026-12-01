@@ -6,6 +6,7 @@ import { updateBillingStartDay } from '@/app/site/[id]/settings/actions';
 import { HomeLocationPicker, type SelectedLocationValue } from '@/components/site/solar/HomeLocationPicker';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
+import { checkAuthAfterFailure } from '@/lib/auth-required-client';
 
 interface SiteSetupProps {
     siteId: string;
@@ -58,6 +59,7 @@ export function SiteSetup({ siteId }: SiteSetupProps) {
             router.replace(`/site/${siteId}`);
             router.refresh();
         } catch (err) {
+            void checkAuthAfterFailure();
             const message = err instanceof Error ? err.message : String(err);
             setError(message || 'Could not save setup.');
             setSaving(false);
