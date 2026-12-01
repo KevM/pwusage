@@ -572,6 +572,18 @@ original Prod keys (no `dev/` prefix), rewrites only `archive_bucket` on the row
 nothing references. The `dev/` prefix is only for the archive writes Dev/beta makes itself. Without it Dev reads would
 reach into Prod, or fail.
 
+Why history reads go straight to R2, with no data cache in front: settled months used to be cached
+per site-month in the Next data cache (`unstable_cache`, decoded JSON, 30 days) to save Supabase egress.
+Once payloads moved to R2 that reason went away, and the cache cost more than it saved. A whole-history
+read (about 1,100 days for Harrison) was about 37 cache lookups of roughly 85 ms each, each returning
+about 0.5 MB of JSON (around 10× the brotli bytes), plus about 120 ms of `JSON.parse`. The direct read is
+one Postgres query for rows and pointers, then one ranged GET per archive object (a year roll-up is one
+GET for a whole year, about 0.6 MB), then decode at about 0.13 ms a day. There is also nothing to
+invalidate, so no write path can leave a stale month behind. `readEnergyDaysWithSettledCache` and
+`readSolarDaysWithSettledCache` keep their names only until the read path is renamed. Re-add a cache
+only if `readR2Ms` in Prod shows R2 is the bottleneck, and if you do, cache the compressed payloads, not
+decoded JSON.
+
 Why there is no second copy: Tesla re-import is the recovery path. Day records come from Tesla's
 history, so a lost or corrupt object is repaired by refetching those days; the read path checks the
 checksum and reports the failure instead of serving wrong numbers. Sites whose Tesla access was revoked
