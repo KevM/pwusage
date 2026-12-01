@@ -7,7 +7,7 @@ import { errorFields, logEvent } from './observability';
 import { HAS_SAMPLES_SQL, type EnergyHistoryDay } from './prototypes/compact-history-store';
 import { PWUsageCoreWasmError } from './pwusage-core-wasm';
 import { evaluateSavingsWasm, makeSavingsWasmInput } from './savings-wasm';
-import { readEnergyDaysWithSettledCache } from './settled-solar-archive-cache';
+import { readEnergyHistoryDays } from './history-day-reads';
 import type { SolarAnalysisSnapshot } from './solar-analysis-contract';
 import { claimSolarAnalysis, finishSolarAnalysis, type SolarAnalysisClaim } from './solar-analysis-repo';
 import { refreshSolarAnalysisWeather, weatherLocation } from './solar-analysis-weather';
@@ -261,7 +261,7 @@ async function refresh(claim: SolarAnalysisClaim, now: Date) {
     const timeZone = timeline.timezone;
     const daysStart = performance.now();
     const readStats = newHistoryReadStats();
-    const days = history.first && history.last ? await readEnergyDaysWithSettledCache({
+    const days = history.first && history.last ? await readEnergyHistoryDays({
         siteId, timeZone, from: history.first, end: addDaysInSiteTimezone(getSiteMidnight(now, timeZone), 1, timeZone),
         changedSince: null, limit: history.days, stats: readStats,
     }) : [];

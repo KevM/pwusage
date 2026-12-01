@@ -36,7 +36,7 @@ vi.mock('./prototypes/compact-history-store', () => {
   };
 });
 
-import { readEnergyDaysWithSettledCache, readSolarDaysWithSettledCache } from './settled-solar-archive-cache';
+import { readEnergyHistoryDays, readSolarHistoryDays } from './history-day-reads';
 import { newHistoryReadStats } from './history-read-stats';
 import { ArchiveReadError } from './history-archive/object-store';
 import { addDaysInSiteTimezone, formatSiteDate, parseSiteLocalDateToMidnight } from './date-utils';
@@ -61,8 +61,8 @@ function dayOf(date: string, fetchedAt: string | null = '2026-12-01T00:00:00Z'):
   };
 }
 
-const read = (over: Partial<Parameters<typeof readEnergyDaysWithSettledCache>[0]> = {}) =>
-  readEnergyDaysWithSettledCache({
+const read = (over: Partial<Parameters<typeof readEnergyHistoryDays>[0]> = {}) =>
+  readEnergyHistoryDays({
     siteId: 'site-a',
     timeZone: TZ,
     from: midnight('2026-03-15'),
@@ -90,7 +90,7 @@ beforeEach(() => {
   days.push(dayOf('2026-04-03', null));
 });
 
-describe('readEnergyDaysWithSettledCache', () => {
+describe('readEnergyHistoryDays', () => {
   it('returns exactly what readEnergyDays returns for the same window and watermark, oldest first', async () => {
     for (const [from, end, changedSince, limit] of [
       [midnight('2026-03-01'), midnight('2026-11-29'), null, 400],
@@ -133,10 +133,10 @@ describe('readEnergyDaysWithSettledCache', () => {
   });
 });
 
-describe('readSolarDaysWithSettledCache', () => {
+describe('readSolarHistoryDays', () => {
   it('reads every day of a site-local range with one store read, oldest first', async () => {
     const stats = newHistoryReadStats();
-    const result = await readSolarDaysWithSettledCache({ siteId: 'site-a', timeZone: TZ, fromDay: '2026-03-01', endDay: '2026-11-29', stats });
+    const result = await readSolarHistoryDays({ siteId: 'site-a', timeZone: TZ, fromDay: '2026-03-01', endDay: '2026-11-29', stats });
     expect(solarReads).toHaveBeenCalledTimes(1);
     const [siteId, from, end, changedSince, limit, passedStats] = solarReads.mock.calls[0] as [string, Date, Date, null, number, unknown];
     expect([siteId, from, end, changedSince, passedStats]).toEqual(['site-a', midnight('2026-03-01'), midnight('2026-11-29'), null, stats]);
@@ -153,18 +153,18 @@ describe('readSolarDaysWithSettledCache', () => {
       days.push(dayOf(formatSiteDate(cursor, TZ)));
       cursor = addDaysInSiteTimezone(cursor, 1, TZ);
     }
-    const result = await readSolarDaysWithSettledCache({ siteId: 'site-a', timeZone: TZ, fromDay: '2023-01-01', endDay: '2026-11-29' });
+    const result = await readSolarHistoryDays({ siteId: 'site-a', timeZone: TZ, fromDay: '2023-01-01', endDay: '2026-11-29' });
     expect(result).toHaveLength(days.length);
   });
 
   it('returns nothing for an empty range without reading', async () => {
-    expect(await readSolarDaysWithSettledCache({ siteId: 'site-a', timeZone: TZ, fromDay: '2026-03-01', endDay: '2026-03-01' })).toEqual([]);
+    expect(await readSolarHistoryDays({ siteId: 'site-a', timeZone: TZ, fromDay: '2026-03-01', endDay: '2026-03-01' })).toEqual([]);
     expect(solarReads).not.toHaveBeenCalled();
   });
 
   it('fails loudly on an archive read failure', async () => {
     readGate.current = async () => { throw new ArchiveReadError('checksum mismatch'); };
-    await expect(readSolarDaysWithSettledCache({ siteId: 'site-a', timeZone: TZ, fromDay: '2026-03-01', endDay: '2026-11-29' }))
+    await expect(readSolarHistoryDays({ siteId: 'site-a', timeZone: TZ, fromDay: '2026-03-01', endDay: '2026-11-29' }))
       .rejects.toBeInstanceOf(ArchiveReadError);
   });
 });

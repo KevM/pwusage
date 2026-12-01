@@ -582,8 +582,8 @@ read (about 1,100 days for Harrison) was about 37 cache lookups of roughly 85 ms
 about 0.5 MB of JSON (around 10× the brotli bytes), plus about 120 ms of `JSON.parse`. The direct read is
 one Postgres query for rows and pointers, then one ranged GET per archive object (a year roll-up is one
 GET for a whole year, about 0.6 MB), then decode at about 0.13 ms a day. There is also nothing to
-invalidate, so no write path can leave a stale month behind. `readEnergyDaysWithSettledCache` and
-`readSolarDaysWithSettledCache` keep their names only until the read path is renamed. Re-add a cache
+invalidate, so no write path can leave a stale month behind. `readEnergyHistoryDays` and
+`readSolarHistoryDays` live in `history-day-reads.ts`. Re-add a cache
 only if `readR2Ms` in Prod shows R2 is the bottleneck, and if you do, cache the compressed payloads, not
 decoded JSON.
 

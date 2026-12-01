@@ -10,7 +10,7 @@ import {
 } from './history-onboarding-repo';
 import { Importer, planMissingWindows } from './importer';
 import { logEvent } from './observability';
-import { readSolarDaysWithSettledCache } from './settled-solar-archive-cache';
+import { readSolarHistoryDays } from './history-day-reads';
 import { SiteRepo } from './site-repo';
 import {
   SolarLayoutRepo,
@@ -100,7 +100,7 @@ export interface OnboardingServiceDeps {
     start: Date,
     end: Date,
   ) => Promise<{ complete: boolean; totalWindows: number }>;
-  readSolarDays?: typeof readSolarDaysWithSettledCache;
+  readSolarDays?: typeof readSolarHistoryDays;
   classifySolarDays?: typeof classifySolarDaysWasm;
   evaluateCheckpoint?: typeof evaluateHistoryCheckpointWasm;
   detectSolarLayout?: typeof detectSolarLayoutWasm;
@@ -186,7 +186,7 @@ export async function runOnboardingStepForSite(
   const siteRepo = deps.siteRepo ?? new SiteRepo();
   const planMissing = deps.planMissingWindows ?? planMissingWindows;
   const createClient = deps.createTeslaClientForSite ?? createTeslaClientForSite;
-  const readSolarDays = deps.readSolarDays ?? readSolarDaysWithSettledCache;
+  const readSolarDays = deps.readSolarDays ?? readSolarHistoryDays;
   const classifyDays = deps.classifySolarDays ?? classifySolarDaysWasm;
   const evaluateCheckpoint = deps.evaluateCheckpoint ?? evaluateHistoryCheckpointWasm;
   const detectLayout = deps.detectSolarLayout ?? detectSolarLayoutWasm;
@@ -291,7 +291,7 @@ async function executeClaimedStep(params: {
     planMissing: typeof planMissingWindows;
     createClient: typeof createTeslaClientForSite;
     ensureDataForRange?: OnboardingServiceDeps['ensureDataForRange'];
-    readSolarDays: typeof readSolarDaysWithSettledCache;
+    readSolarDays: typeof readSolarHistoryDays;
     classifyDays: typeof classifySolarDaysWasm;
     evaluateCheckpoint: typeof evaluateHistoryCheckpointWasm;
     detectLayout: typeof detectSolarLayoutWasm;
@@ -819,7 +819,7 @@ async function executeClaimedStep(params: {
 }
 
 function toWasmSamples(
-  solarDays: Awaited<ReturnType<typeof readSolarDaysWithSettledCache>>,
+  solarDays: Awaited<ReturnType<typeof readSolarHistoryDays>>,
 ): SolarLayoutSample[] {
   const samples: SolarLayoutSample[] = [];
   for (const day of solarDays) {
@@ -847,7 +847,7 @@ export async function onboardSitesHistory(options: {
   const solarLayoutRepo = deps.solarLayoutRepo ?? new SolarLayoutRepo();
   const planMissing = deps.planMissingWindows ?? planMissingWindows;
   const createClient = deps.createTeslaClientForSite ?? createTeslaClientForSite;
-  const readSolarDays = deps.readSolarDays ?? readSolarDaysWithSettledCache;
+  const readSolarDays = deps.readSolarDays ?? readSolarHistoryDays;
   const classifyDays = deps.classifySolarDays ?? classifySolarDaysWasm;
   const evaluateCheckpoint = deps.evaluateCheckpoint ?? evaluateHistoryCheckpointWasm;
   const detectLayout = deps.detectSolarLayout ?? detectSolarLayoutWasm;

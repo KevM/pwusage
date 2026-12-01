@@ -4,9 +4,9 @@ import { pool } from './db';
 import { CompactHistoryStore, type SolarHistoryDay } from './prototypes/compact-history-store';
 import {
   isNextCacheUnavailableError,
-  readSolarDaysWithSettledCache,
+  readSolarHistoryDays,
   solarActualsClosedTag,
-} from './settled-solar-archive-cache';
+} from './history-day-reads';
 import type { SolarActualsHourDTO } from './solar-forecast-wasm';
 
 export const SOLAR_ACTUALS_DAYS = 14;
@@ -64,7 +64,7 @@ async function loadClosedSolarActualsDirect(
   windowStartMs: number,
   todayMidnightMs: number,
 ): Promise<ClosedSolarActualsPayload> {
-  const days = await readSolarDaysWithSettledCache({
+  const days = await readSolarHistoryDays({
     siteId,
     timeZone,
     fromDay,

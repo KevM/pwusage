@@ -93,7 +93,7 @@ async function main(id: string): Promise<void> {
         const { readSolarSystemRows } = await import('../src/lib/solar-system-body');
         const { SolarLayoutRepo } = await import('../src/lib/solar-layout-repo');
         const { formatSiteDate } = await import('../src/lib/date-utils');
-        const { readSolarDaysWithSettledCache } = await import('../src/lib/settled-solar-archive-cache');
+        const { readSolarHistoryDays } = await import('../src/lib/history-day-reads');
         const { detectSolarLayoutWasm } = await import('../src/lib/solar-layout-wasm');
 
         // Egress
@@ -127,7 +127,7 @@ async function main(id: string): Promise<void> {
         const fromDay = formatSiteDate(new Date(now.getTime() - 365 * 86_400_000), site.timezone);
         const bytesBefore = socketBytes(client);
         const readStart = performance.now();
-        const solarDays = await readSolarDaysWithSettledCache({
+        const solarDays = await readSolarHistoryDays({
             siteId: id, timeZone: site.timezone, fromDay, endDay,
         });
         const readMs = performance.now() - readStart;

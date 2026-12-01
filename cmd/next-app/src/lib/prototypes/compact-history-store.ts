@@ -20,7 +20,7 @@ import type { ScalarHistoryMode, ScalarHistorySnapshot, AggregateHistorySnapshot
 import { siteAuthRestoredSql, siteConnectionUserSql } from '../site-outage-sql';
 import { siteLocalDateString } from '../tariff-timeline';
 import { TariffTimelineRepo } from '../tariff-timeline-repo';
-import { invalidateClosedDayDerivedCaches } from '../settled-solar-archive-cache';
+import { invalidateClosedDayDerivedCaches } from '../history-day-reads';
 
 type ArchiveRecord=EnergyDayRecord;
 /**

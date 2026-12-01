@@ -13,7 +13,7 @@ import { withRequestContext } from '@/lib/request-context';
 import { readMobileHistoryRevision } from '@/lib/mobile-history-revision';
 import { historyReadStatsFields, newHistoryReadStats } from '@/lib/history-read-stats';
 import { observeRoute, setLogContext, setRequestMetrics } from '@/lib/observability';
-import { readEnergyDaysWithSettledCache } from '@/lib/settled-solar-archive-cache';
+import { readEnergyHistoryDays } from '@/lib/history-day-reads';
 import { SiteRepo } from '@/lib/site-repo';
 import { TeslaRateLimitError } from '@/lib/tesla-client';
 import { createTeslaClientForSite } from '@/lib/tesla-client-factory';
@@ -146,7 +146,7 @@ async function readDays(request: Request, params: Promise<{ id: string }>): Prom
             }
 
             const stats = newHistoryReadStats();
-            const rows = await readEnergyDaysWithSettledCache({ siteId, timeZone, from: start, end, changedSince: null, limit: PAGE_DAYS, stats });
+            const rows = await readEnergyHistoryDays({ siteId, timeZone, from: start, end, changedSince: null, limit: PAGE_DAYS, stats });
             setRequestMetrics(historyReadStatsFields(stats));
             const settledEmptyStarts = new Set(versions.filter(v => v.settledEmpty).map(v => +v.dayStart));
             const days = withMissingDays(rows.map(day => dayRecordJson(day, timeZone, settledEmptyStarts)), from.toString(), windowEnd.toString(), timeZone);
@@ -166,7 +166,7 @@ async function readChangedDays(params: { siteId: string; timeZone: string; start
     const { siteId, timeZone, start, end, changedSince } = params;
     const stats = newHistoryReadStats();
     // One more than a page reveals whether a next page exists.
-    const read = await readEnergyDaysWithSettledCache({ siteId, timeZone, from: start, end, changedSince, limit: PAGE_DAYS + 1, stats });
+    const read = await readEnergyHistoryDays({ siteId, timeZone, from: start, end, changedSince, limit: PAGE_DAYS + 1, stats });
     setRequestMetrics(historyReadStatsFields(stats));
     const rows = read.slice(0, PAGE_DAYS);
     let nextFrom: string | null = null;
@@ -258,7 +258,7 @@ async function fillDays(request: Request, params: Promise<{ id: string }>): Prom
                 }
             }
             const stats = newHistoryReadStats();
-            const rows = await readEnergyDaysWithSettledCache({ siteId, timeZone, from: start, end, changedSince: null, limit: days, stats });
+            const rows = await readEnergyHistoryDays({ siteId, timeZone, from: start, end, changedSince: null, limit: days, stats });
             setRequestMetrics({ ...historyReadStatsFields(stats), days: rows.length, changedDays: changedDaysSet.size });
             const states = await new CompactHistoryStore(pool).getEmptyDays(siteId, start, end, new Date());
             const settledEmptyStarts = new Set(states.filter(state => state.settled).map(state => +state.dayStart));

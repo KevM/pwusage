@@ -55,8 +55,8 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
 
 Outside this folder:
 
-- `src/lib/settled-solar-archive-cache.ts` — the multi-month readers (`readEnergyDaysWithSettledCache`,
-  `readSolarDaysWithSettledCache`; the names are historical, nothing is cached). A read is one
+- `src/lib/history-day-reads.ts` — the multi-month readers (`readEnergyHistoryDays`,
+  `readSolarHistoryDays`; nothing is cached). A read is one
   `CompactHistoryStore` query for the whole range, then one ranged GET per archive object (a year object
   serves a year in one GET); days come back oldest first and an archived-day read failure fails the whole
   read. Pass a `HistoryReadStats` (`src/lib/history-read-stats.ts`) to log Postgres, R2 (time, days, GETs,
