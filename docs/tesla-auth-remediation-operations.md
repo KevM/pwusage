@@ -68,6 +68,7 @@ Unique affected accounts versus event/poll volume:
 ```apl
 ['pwusage']
 | where event == 'tesla.refresh.failed'
+| extend exchangeId=tostring(['data']['exchangeId']), stage=tostring(['data']['stage'])
 | summarize failures=count(), accounts=dcount(accountId), attempts=dcount(exchangeId)
     by bin(_time, 1h), outcome, stage, errorCode
 ```
@@ -77,7 +78,7 @@ Confirmed state changes and restorations:
 ```apl
 ['pwusage']
 | where event in ('tesla.refresh.state-changed', 'tesla.refresh.succeeded', 'tesla.connection.credentials-restored')
-| where persisted == true
+| where tobool(['data']['persisted']) == true
 | summarize transitions=count(), accounts=dcount(accountId) by bin(_time, 1h), event, toState
 ```
 
@@ -91,7 +92,7 @@ Persistence problems and prevented replays:
 
 For one account, filter on its hashed `accountId`, sort by `_time asc`, and inspect
 all refresh, token-endpoint, verification, and restoration events. For orphan
-starts, compare distinct started `exchangeId`s with succeeded/failed/superseded
+starts, compare distinct started `['data']['exchangeId']`s with succeeded/failed/superseded
 IDs after the 60-second lease horizon, then corroborate with DB state, runtime
 termination logs, and delivery warnings. Correlation must span requests and sites.
 Investigate any second dispatch for a generation already marked
