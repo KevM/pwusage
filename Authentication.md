@@ -287,6 +287,33 @@ Protected surfaces include:
 - Server actions for settings updates
 - API routes like `/api/hourly-data`, `/api/site/[id]/live`, `/api/site/[id]/analysis`
 
+#### Sign-in screen for failed session or Tesla checks
+
+`resolveReauthReason()` (`cmd/next-app/src/lib/reauth.ts`) returns why a signed-in
+page cannot run, or `null`:
+- `signed-out`: no `site_auth` cookie.
+- `session-expired`: the cookie no longer resolves to an active session.
+- `tesla-reconnect`: no Tesla refresh token, or the connection needs reconnecting.
+  Calls with `requireTesla: false` skip this check.
+
+These pages render the shared `SignInRequired` screen for a reason instead of
+redirecting to login: `/`, `/site/[id]`, `/site/[id]/live`, `/site/[id]/usage`,
+`/products`, `/profile`, `/admin`, and `/account-delete` (session-only, so a
+Tesla reconnect prompt does not block account deletion). A site page also shows it
+when a healthy viewer's own Tesla connection fails during a render.
+
+`GET /api/auth/status` (`cmd/next-app/src/app/api/auth/status/route.ts`) runs the
+same check and answers 204 when the session and Tesla connection are good, 401 for
+`signed-out` or `session-expired`, and 409 `TESLA_CONNECTION_REQUIRED` for
+`tesla-reconnect`. Responses are `Cache-Control: private, no-store`.
+
+The client provider (`cmd/next-app/src/components/auth/AuthRequiredProvider.tsx`,
+logic in `cmd/next-app/src/lib/auth-required-client.ts`) wraps `window.fetch` for the
+current page. When a `/api/site/*` or `/api/sites` request returns 401, 403 (with
+`Unauthorized`) or 409, it probes `/api/auth/status` once and swaps the page to
+`SignInRequired` only if that probe confirms a reason. A site API failure without
+an auth signal leaves the page and its error message in place.
+
 ### 4. Session refresh behavior
 
 Middleware/proxy (`src/proxy.ts`):
