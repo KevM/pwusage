@@ -1,5 +1,8 @@
+// @vitest-environment happy-dom
+
+import { cleanup, render as renderInBrowser, screen } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { ReauthReason } from '@/lib/reauth-reason';
 import { SignInRequired } from './SignInRequired';
 
@@ -23,6 +26,8 @@ const render = (reason: ReauthReason) => renderToStaticMarkup(
 );
 
 describe('SignInRequired', () => {
+    afterEach(cleanup);
+
     it.each(Object.entries(messages) as [ReauthReason, (typeof messages)[ReauthReason]][])(
         'renders the %s copy and sign-in-required marker',
         (reason, message) => {
@@ -35,11 +40,16 @@ describe('SignInRequired', () => {
     );
 
     it('encodes the callback path and exposes named sign-in and sign-out controls', () => {
-        const html = render('signed-out');
-        expect(html).toContain('href="/login?callback=%2Fsite%2Fabc%3Fview%3Dbill"');
-        expect(html).toContain('>Sign in with Tesla</span>');
-        expect(html).toMatch(/<form[^>]*action="\/logout"[^>]*method="post"/);
-        expect(html).toContain('type="submit"');
-        expect(html).toContain('>Sign out</button>');
+        renderInBrowser(<SignInRequired reason="signed-out" callbackPath="/site/abc?view=bill" />);
+
+        const signIn = screen.getByRole('link', { name: 'Sign in with Tesla' });
+        expect(signIn.getAttribute('href')).toBe('/login?callback=%2Fsite%2Fabc%3Fview%3Dbill');
+        expect(signIn.getAttribute('tabindex')).toBe('0');
+
+        const signOut = screen.getByRole('button', { name: 'Sign out' });
+        expect(signOut.getAttribute('type')).toBe('submit');
+        expect(signOut.getAttribute('tabindex')).toBe('0');
+        expect(signOut.closest('form')?.getAttribute('action')).toBe('/logout');
+        expect(signOut.closest('form')?.getAttribute('method')).toBe('post');
     });
 });

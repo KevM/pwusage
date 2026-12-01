@@ -32,8 +32,8 @@ export function SignInRequired({ reason, callbackPath }: SignInRequiredProps): J
         <PageShell maxWidth="md" data-sign-in-required>
             <SectionCard bodyClassName="space-y-6">
                 <div className="space-y-2">
-                    <h1 className="text-xl font-semibold leading-tight tracking-tight text-gray-900 dark:text-white">{message.title}</h1>
-                    <p className="text-sm text-gray-700 dark:text-gray-300">{message.body}</p>
+                    <h1 className="text-xl font-semibold leading-tight tracking-tight text-foreground">{message.title}</h1>
+                    <p className="text-sm text-foreground">{message.body}</p>
                 </div>
                 <a tabIndex={0} href={loginHref} className="block">
                     <Button renderAs="span">Sign in with Tesla</Button>
