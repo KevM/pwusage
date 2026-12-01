@@ -54,6 +54,19 @@ describe('auth-required client', () => {
         expect(getAuthRequired()).toBe('session-expired');
     });
 
+    it('returns the site response without waiting for a deferred status probe', async () => {
+        let resolveProbe: ((response: Response) => void) | undefined;
+        const probe = new Promise<Response>(resolve => { resolveProbe = resolve; });
+        const fetch = vi.fn().mockResolvedValueOnce(Response.json({ message: 'usable' }, { status: 401 })).mockReturnValueOnce(probe);
+        const win = { location: { origin: 'https://app.test', pathname: '/site/x/live' }, fetch } as unknown as Window;
+        installAuthFetchInterceptor(win);
+        const response = await win.fetch('/api/site/x/live');
+        expect(await response.json()).toEqual({ message: 'usable' });
+        expect(getAuthRequired()).toBeNull();
+        resolveProbe?.(new Response(null, { status: 401 }));
+        await vi.waitFor(() => expect(getAuthRequired()).toBe('session-expired'));
+    });
+
     it('probes status and does not take over for an authorized user without site access', async () => {
         const fetch = vi.fn().mockResolvedValueOnce(new Response(null, { status: 401 })).mockResolvedValueOnce(new Response(null, { status: 204 }));
         const win = { location: { origin: 'https://app.test', pathname: '/site/x/live' }, fetch } as unknown as Window;
@@ -70,7 +83,7 @@ describe('auth-required client', () => {
         const win = { location: { origin: 'https://app.test', pathname: '/site/x/live' }, fetch } as unknown as Window;
         installAuthFetchInterceptor(win);
         await win.fetch('/api/site/x/live');
-        expect(fetch).toHaveBeenCalledTimes(2);
+        await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
         expect(getAuthRequired()).toBeNull();
     });
 
@@ -80,13 +93,56 @@ describe('auth-required client', () => {
         const win = { location: { origin: 'https://app.test', pathname: '/site/x/live' }, fetch } as unknown as Window;
         installAuthFetchInterceptor(win);
         await win.fetch('/api/site/x/live');
-        expect(getAuthRequired()).toBe('tesla-reconnect');
+        await vi.waitFor(() => expect(getAuthRequired()).toBe('tesla-reconnect'));
         __resetAuthRequiredForTests();
         const slow = vi.fn().mockResolvedValueOnce(new Response(null, { status: 401 }));
         const moving = { location: { origin: 'https://app.test', pathname: '/site/x/live' }, fetch: slow } as unknown as Window;
         installAuthFetchInterceptor(moving);
         moving.location.pathname = '/';
         await moving.fetch('/api/site/x/live');
+        expect(getAuthRequired()).toBeNull();
+    });
+
+    it('ignores an A visit probe after A to B to A and accepts the next A visit request', async () => {
+        let resolveOldProbe: ((response: Response) => void) | undefined;
+        const oldProbe = new Promise<Response>(resolve => { resolveOldProbe = resolve; });
+        const fetch = vi.fn()
+            .mockResolvedValueOnce(new Response(null, { status: 401 }))
+            .mockReturnValueOnce(oldProbe)
+            .mockResolvedValueOnce(new Response(null, { status: 401 }))
+            .mockResolvedValueOnce(new Response(null, { status: 401 }));
+        const win = { location: { origin: 'https://app.test', pathname: '/site/a/live' }, fetch } as unknown as Window;
+        let uninstall = installAuthFetchInterceptor(win);
+        await win.fetch('/api/site/a/live');
+        await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+        win.location.pathname = '/site/b/live';
+        uninstall();
+        uninstall = installAuthFetchInterceptor(win);
+        win.location.pathname = '/site/a/live';
+        uninstall();
+        uninstall = installAuthFetchInterceptor(win);
+        resolveOldProbe?.(new Response(null, { status: 401 }));
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(getAuthRequired()).toBeNull();
+        await win.fetch('/api/site/a/live');
+        await vi.waitFor(() => expect(getAuthRequired()).toBe('session-expired'));
+        uninstall();
+    });
+
+    it('uninstall restores the original fetch identity and invalidates pending work', async () => {
+        let resolveProbe: ((response: Response) => void) | undefined;
+        const probe = new Promise<Response>(resolve => { resolveProbe = resolve; });
+        const originalFetch = vi.fn().mockResolvedValueOnce(new Response(null, { status: 401 })).mockReturnValueOnce(probe);
+        const win = { location: { origin: 'https://app.test', pathname: '/site/a/live' }, fetch: originalFetch } as unknown as Window;
+        const uninstall = installAuthFetchInterceptor(win);
+        await win.fetch('/api/site/a/live');
+        await vi.waitFor(() => expect(originalFetch).toHaveBeenCalledTimes(2));
+        uninstall();
+        expect(win.fetch).toBe(originalFetch);
+        resolveProbe?.(new Response(null, { status: 401 }));
+        await Promise.resolve();
+        await Promise.resolve();
         expect(getAuthRequired()).toBeNull();
     });
 

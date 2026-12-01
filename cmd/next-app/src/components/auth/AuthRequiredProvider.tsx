@@ -13,13 +13,13 @@ const subscribe = (listener: () => void) => subscribeAuthRequired(listener);
 const getSnapshot = () => getAuthRequiredSnapshot();
 
 export function AuthRequiredProvider({ children }: AuthRequiredProviderProps): JSX.Element {
+    const pathname = usePathname() ?? '/';
     useLayoutEffect(() => {
         if (typeof window === 'undefined') return;
         return installAuthFetchInterceptor(window);
-    }, []);
+    }, [pathname]);
 
     const snapshot = useSyncExternalStore(subscribe, getSnapshot, () => null);
-    const pathname = usePathname() ?? '/';
     const reason = snapshot?.reason ?? null;
     const isCurrentRoute = snapshot !== null && snapshot.path === pathname;
 

@@ -371,6 +371,7 @@ export function HeaderLiveStats({ siteId }: { siteId: string }) {
         } catch (error) {
             if (error instanceof DOMException && error.name === 'AbortError') return;
             if (error instanceof SiteLiveDataFetchError && error.status === 401) {
+                setLoading(false);
                 return;
             }
             console.warn('Failed to refresh header stats:', error);

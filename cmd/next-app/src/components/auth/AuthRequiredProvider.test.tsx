@@ -1,11 +1,17 @@
 // @vitest-environment happy-dom
 
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { __resetAuthRequiredForTests } from '@/lib/auth-required-client';
 import { AuthRequiredProvider } from './AuthRequiredProvider';
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/site/a/live', useSearchParams: () => new URLSearchParams('view=bill') }));
+
+function MountRequest(): null {
+    useEffect(() => { void window.fetch('/api/site/a/live'); }, []);
+    return null;
+}
 
 describe('AuthRequiredProvider', () => {
     afterEach(() => {
@@ -20,8 +26,7 @@ describe('AuthRequiredProvider', () => {
             .mockResolvedValueOnce(new Response(null, { status: 401 }))
             .mockResolvedValueOnce(new Response(null, { status: 401 }));
         vi.stubGlobal('fetch', fetch);
-        render(<AuthRequiredProvider><div>private site data</div></AuthRequiredProvider>);
-        act(() => { void window.fetch('/api/site/a/live'); });
+        render(<AuthRequiredProvider><><MountRequest /><div>private site data</div></></AuthRequiredProvider>);
         await waitFor(() => expect(screen.getByText('Your session expired')).toBeTruthy());
         expect(screen.queryByText('private site data')).toBeNull();
         expect(fetch).toHaveBeenCalledTimes(2);
