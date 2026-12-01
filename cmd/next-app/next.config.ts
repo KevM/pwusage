@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  outputFileTracingExcludes: {
+    '*': ['wasm/**', 'public/wasm/**'],
+  },
   allowedDevOrigins: ['entodermal-unswatheable-diana.ngrok-free.dev'],
 
   experimental: {
@@ -19,6 +22,12 @@ const nextConfig: NextConfig = {
         headers: [
           { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
           { key: 'X-Frame-Options', value: 'DENY' },
+        ],
+      },
+      {
+        source: '/wasm/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
         ],
       },
     ];

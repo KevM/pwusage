@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "next dev -p 5173",
     "dev:agent": "next dev -p 5174",
-    "build": "next build",
+    "build": "mkdir -p public/wasm && if [ -f wasm/pwusage-core.wasm ]; then cp -f wasm/pwusage-core.wasm public/wasm/pwusage-core.wasm; fi && next build",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
