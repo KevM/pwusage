@@ -135,4 +135,15 @@ describe('battery hold monitoring', () => {
     expect(seedHoldMonitoring({ ...hold, mode: 'timer' }, live, at)).toMatchObject({
       phase: 'timer', battery_percent: 74.6, home_load_w: 1612, baseline_load_w: null, peak_load_w: null });
   });
+  it('treats a load already running at park as the job, against the quiet load before park', () => {
+    const running = { ...hold, baseline_load_w: 8723 };
+    const before = [-60, -55, -50, -45].map(m => point(m, 600)).concat([-40, -35, -30, -25, -20, -15, -10, -5].map(m => point(m, 8800)));
+    let monitoring = summarizeHoldMonitoring(running, [...before, point(5, 8800)], new Date('2026-10-02T10:11:00Z'), null);
+    for (const minute of [10, 15, 20, 25]) {
+      monitoring = summarizeHoldMonitoring({ ...running, monitoring }, [...before, point(minute, 8800)],
+        new Date(start.getTime() + (minute + 6) * 60000), null);
+    }
+    expect(monitoring).toMatchObject({ job_detected: true, no_load_checks: 0, baseline_load_w: 600, phase: 'load_running', estimated_load_w: 8200 });
+    expect(noLoadConfirmed(monitoring)).toBe(false);
+  });
 });

@@ -84,7 +84,9 @@ interval) + 10 min, so a Live Activity that never receives a push still turns st
 
 Optional keys added to schema 1 (older payloads omit them; apps that predate
 them ignore them): `sampledAt` (when `homeLoadW` was measured),
-`baselineLoadW` (home load when an Auto hold started), `homeLoadW` (the current
+`baselineLoadW` (the home load an Auto hold measures a job against: the load
+when it started, or the quieter load in the two hours before when a job was
+already running at the start), `homeLoadW` (the current
 home load), `peakLoadW` (highest load since the start) and `batteryPercent`
 (the battery's charge, 0–100, unrounded).
 
