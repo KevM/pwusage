@@ -84,7 +84,20 @@ binary_dir="$(swift build "${build_args[@]}" --show-bin-path)"
 wasm_in="$binary_dir/PWUsageCoreWasm.wasm"
 wasm_out="$app_dir/wasm/pwusage-core.wasm"
 if command -v wasm-opt >/dev/null 2>&1; then
-    wasm-opt -Os --all-features --strip-debug --strip-producers "$wasm_in" -o "$wasm_out"
+    # Enable standard Wasm 2.0 features explicitly rather than --all-features:
+    # Binaryen 133+ enables experimental proposals (e.g. compact-imports, 0x7e)
+    # under --all-features that Node's V8 rejects at WebAssembly.compile time.
+    wasm-opt -Os \
+        --enable-bulk-memory \
+        --enable-sign-ext \
+        --enable-mutable-globals \
+        --enable-nontrapping-float-to-int \
+        --enable-reference-types \
+        --enable-multivalue \
+        --enable-simd \
+        --enable-tail-call \
+        --enable-extended-const \
+        --strip-debug --strip-producers "$wasm_in" -o "$wasm_out"
 elif [ "${CI:-}" = "true" ]; then
     echo "error: wasm-opt (binaryen) is required in CI" >&2
     exit 1
