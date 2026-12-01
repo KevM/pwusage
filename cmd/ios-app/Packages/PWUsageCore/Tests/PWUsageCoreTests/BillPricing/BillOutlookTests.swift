@@ -88,8 +88,8 @@ struct BillOutlookTests {
         let below = shiftPoint(cushionKwh: 1, gapBuy: 0.2)
         #expect(BillOutlook.bestShift(projected: below.point, remaining: below.remaining) == nil)
         // 1 kWh × (0.30 − 0.05) = 0.25, exactly the minimum.
-        let at = shiftPoint(cushionKwh: 1, gapBuy: 0.3)
-        let shift = try #require(BillOutlook.bestShift(projected: at.point, remaining: at.remaining))
+        let minimum = shiftPoint(cushionKwh: 1, gapBuy: 0.3)
+        let shift = try #require(BillOutlook.bestShift(projected: minimum.point, remaining: minimum.remaining))
         #expect(abs(shift.energyKwh - 1) < 0.000001)
         #expect(abs(shift.savings - 0.25) < 0.000001)
         #expect(shift.cushion.periodName == "Off-Peak")

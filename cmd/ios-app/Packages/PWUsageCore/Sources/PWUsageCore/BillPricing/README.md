@@ -2,8 +2,8 @@
 
 Everything that prices a bill or edits a rate plan without touching the UI:
 
-- **Pricing**: billing cycles, the rate period resolver, shared pricing for Savings and Wasm, Bill
-  Outlook projections and shifts, marginal cost and the next cheaper period.
+- **Pricing**: billing cycles, the rate period resolver, shared pricing for Savings and Wasm, and Bill
+  Outlook projections and shifts. The server builds the bill; the app no longer assembles one.
 - **Rate plans**: the timeline cache, tariff timeline validation, drafts and their write requests,
   the rate plan history guide's walk-back, fixed comparison pairing and staging, Rate Plans polling
   and scroll targets.
@@ -17,6 +17,6 @@ Everything that prices a bill or edits a rate plan without touching the UI:
 - `PWUsage/Networking/PWUsageAPI+Tariffs.swift` and `+RatePlanSelection.swift`: transport.
 - `PWUsage/Views/Bill/`: the screens.
 
-**Tests:** `Tests/PWUsageCoreTests/BillPricing/`, including server pricing parity against
-`Fixtures/BillPricing/`. Shared fixtures: `Support/TariffTimelineFixture.swift` and
+**Tests:** `Tests/PWUsageCoreTests/BillPricing/`. `Fixtures/BillPricing/` holds server-generated
+timelines and flows that billing cycle, Savings and timeline tests read. Shared fixtures: `Support/TariffTimelineFixture.swift` and
 `Support/RatePlanResponseFixture.swift`.

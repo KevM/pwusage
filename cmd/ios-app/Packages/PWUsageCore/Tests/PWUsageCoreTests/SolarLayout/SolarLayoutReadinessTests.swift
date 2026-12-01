@@ -22,25 +22,10 @@ struct SolarLayoutReadinessTests {
         #expect(Self.chicago.identifier == "America/Chicago")
     }
 
-    private static func readiness(_ samples: [(timestamp: Date, solarWh: Double)]) -> SolarLayoutReadiness {
-        SolarLayoutDetector.readiness(samples: samples, latitude: latitude, longitude: longitude, timeZone: chicago)
-    }
-
-    @Test func requiresTheDetectorsProducingDayMinimum() {
-        let short = Self.readiness(Self.producing(days: SolarLayoutDetector.minHistoryDays - 1))
-        #expect(short.producingDays == 41)
-        #expect(!short.isReady)
-        #expect(short.daysNeeded == 1)
-
-        let enough = Self.readiness(Self.producing(days: SolarLayoutDetector.minHistoryDays))
-        #expect(enough.isReady)
-        #expect(enough.daysNeeded == 0)
-    }
-
-    @Test func noHistoryIsNotReady() {
-        let none = Self.readiness([])
-        #expect(none.producingDays == 0)
-        #expect(none.daysNeeded == SolarLayoutDetector.minHistoryDays)
+    private static func producingDays(_ samples: [(timestamp: Date, solarWh: Double)]) -> Int {
+        let series = layoutSeries(
+            samples: samples, latitude: latitude, longitude: longitude, siteTimeZone: SiteTimeZone(chicago))
+        return SolarLayoutDetector.producingDays(in: series).count
     }
 
     @Test func countsSiteLocalDaysAcrossUTCMidnightAndFallBack() throws {
@@ -53,18 +38,7 @@ struct SolarLayoutReadinessTests {
         let samples = try zeros + [
             at("2026-10-20T04:00:00Z", 50), at("2026-10-20T16:00:00Z", 50),
             at("2026-11-01T05:30:00Z", 50), at("2026-11-01T06:30:00Z", 50)]
-        #expect(Self.readiness(samples).producingDays == 3)
-    }
-
-    @Test(arguments: SolarLayoutDetectorTests.fixtureNames)
-    func agreesWithTheDetectorsRecordedHistoryDays(name: String) throws {
-        let fixture = try SolarLayoutFixture.load(name)
-        let timeZone = try #require(TimeZone(identifier: fixture.input.timeZone))
-        let readiness = SolarLayoutDetector.readiness(
-            samples: SolarLayoutDetectorTests.samples(fixture), latitude: fixture.input.latitude,
-            longitude: fixture.input.longitude, timeZone: timeZone)
-        #expect(readiness.producingDays == fixture.result.historyDays)
-        #expect(readiness.isReady == (fixture.result.status != "not-enough-history"))
+        #expect(Self.producingDays(samples) == 3)
     }
 
     @Test func detectorTypesTooFewProducingDays() throws {
