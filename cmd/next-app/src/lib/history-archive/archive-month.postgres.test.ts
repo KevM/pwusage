@@ -80,7 +80,7 @@ describe.skipIf(!socket)('archive a month on private local PostgreSQL', { timeou
         await pool.query(`CREATE TABLE "User" (id text PRIMARY KEY, auth_restored_at timestamptz); INSERT INTO "User" VALUES ('owner', NULL)`);
         const files = readdirSync(migrationDir);
         for (const suffix of ['_historic_effective_tariffs.sql', '_tariff_reference_periods.sql', '_urdb_estimated_rate_plans.sql',
-            '_compact_day_range_verification.sql', '_history_archive_r2.sql', '_day_row_footprint.sql', '_day_checksums_bytea.sql']) {
+            '_compact_day_range_verification.sql', '_history_archive_r2.sql', '_day_row_footprint.sql', '_day_checksums_bytea.sql', '_day_checksums_binary_writers.sql']) {
             const f = files.find(n => n.endsWith(suffix));
             if (!f) throw new Error(`Missing migration ${suffix}`);
             await apply(f);

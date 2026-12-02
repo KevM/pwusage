@@ -55,7 +55,7 @@ public struct PowerSparklines: Equatable, Sendable {
     public static let defaultRecentWindowSlots = 36
     /// Maximum plotted points for a full day-so-far sparkline so long days stay smooth in a tile.
     public static let defaultDayMaxPoints = 48
-    private static let slotSeconds: TimeInterval = 300
+    private static let slotSeconds = EnergyFlowDay.slotSeconds
 
     public static let empty = Self(solar: nil, home: nil, grid: nil, battery: nil)
 
@@ -85,7 +85,7 @@ public struct PowerSparklines: Equatable, Sendable {
         solarForecast: [SolarForecastInterval] = [],
         windowSlots: Int = defaultRecentWindowSlots
     ) -> Self {
-        guard let lastReading = lastReadingSlot(in: day) else { return .empty }
+        guard let lastReading = day.lastReadingSlot else { return .empty }
         let startSlot = max(0, lastReading - max(1, windowSlots) + 1)
         let lastSlotStart = day.dayStart.addingTimeInterval(Double(lastReading) * slotSeconds)
         let trailingLive = (live != nil && liveAt.map { $0 > lastSlotStart } == true) ? live : nil
@@ -109,7 +109,7 @@ public struct PowerSparklines: Equatable, Sendable {
         solarForecast: [SolarForecastInterval] = [],
         maxPoints: Int = defaultDayMaxPoints
     ) -> Self {
-        guard let lastReading = lastReadingSlot(in: day) else { return .empty }
+        guard let lastReading = day.lastReadingSlot else { return .empty }
         let range = 0 ... lastReading
         return Self(
             solar: daySolarSparkline(day: day, lastReading: lastReading, forecast: solarForecast, maxPoints: maxPoints),
@@ -205,14 +205,6 @@ public struct PowerSparklines: Equatable, Sendable {
     private static func forecastKw(at time: Date, in intervals: [SolarForecastInterval]) -> Double {
         let value = intervals.last { $0.periodStart <= time && time < $0.periodEnd }?.powerKw ?? 0
         return value.isFinite ? max(value, 0) : 0
-    }
-
-    private static func lastReadingSlot(in day: EnergyFlowDay) -> Int? {
-        let series = [day.solarWh, day.loadWh, day.gridWh, day.batteryWh]
-        let maxCount = series.map(\.count).max() ?? 0
-        return (0 ..< maxCount).last { slot in
-            series.contains { slot < $0.count && $0[slot] != nil }
-        }
     }
 
     private static func magnitudes(

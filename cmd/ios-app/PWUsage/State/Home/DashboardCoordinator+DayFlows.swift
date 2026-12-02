@@ -19,7 +19,20 @@ extension DashboardCoordinator {
         let scope = SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: siteID)
         let days = try? await history.flowDays(scope: scope, from: midnight, to: midnight)
         guard generation == siteGeneration, !Task.isCancelled else { return }
-        todayFlowDay = days?.first { $0.day == today }
+        if let stored = days?.first(where: { $0.day == today }) {
+            todayFlowDay = stored
+        } else if todayFlowDay?.day != today {
+            todayFlowDay = nil
+        }
+        if todayFlowDay == nil, canRequestAccountData, let api = api as? any SiteDaysAPI {
+            let response = try? await api.fetchSiteDays(siteID: siteID, from: today, changedSince: nil)
+            guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled else { return }
+            if todayFlowDay == nil, SolarHistoryStore.dayString(now(), timeZone: timeZone) == today,
+               let record = response?.days.first(where: { $0.day == today && $0.status != .missing }),
+               let flowDay = EnergyFlowDay(record: record) {
+                todayFlowDay = flowDay
+            }
+        }
         // The chart's rate bands need the plan; the saved copy is on disk even before the Bill tab opens.
         if savingsTimeline == nil, let saved = await savedTimeline(for: scope)?.timeline,
            generation == siteGeneration, savingsTimeline == nil {

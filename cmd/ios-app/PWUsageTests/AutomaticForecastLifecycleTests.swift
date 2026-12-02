@@ -40,7 +40,8 @@ struct AutomaticForecastLifecycleTests {
         await harness.coordinator.loadTimingDetailAppeared()
         await harness.coordinator.loadTimingDetailAppeared()
         // A record exists, so no forecast history sync is due.
-        #expect(harness.api.forecastHistoryFetches.isEmpty)
+        let today = SolarHistoryStore.dayString(harness.api.now, timeZone: .gmt)
+        #expect(harness.api.forecastHistoryFetches.allSatisfy { $0.from == today })
         #expect(await harness.records.record(scope: SolarForecastSiteScope(
             accountScopeID: "account-a", siteID: "site-a"))?.result == nil)
     }

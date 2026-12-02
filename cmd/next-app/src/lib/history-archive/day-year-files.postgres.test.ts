@@ -10,7 +10,6 @@ import { gunzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { dayRecordJson } from '../day-records';
 import { buildYearFile, findYearFileCandidates, readCurrentYearFiles, YEAR_FILE_SCHEMA, type YearFileCandidate } from './day-year-files';
-import { convertDayChecksums } from './convert-day-checksums';
 import { DAY_GAP_HEAL_DAYS } from '../prototypes/day-attribution';
 import { siteAuthRestoredSql, siteConnectionUserSql } from '../site-outage-sql';
 
@@ -90,7 +89,7 @@ describe.skipIf(!socket)('settled year day files on private local PostgreSQL', {
         await pool.query(`CREATE TABLE "User" (id text PRIMARY KEY, auth_restored_at timestamptz); INSERT INTO "User" VALUES ('owner', NULL)`);
         const files = readdirSync(migrationDir);
         for (const suffix of ['_historic_effective_tariffs.sql', '_tariff_reference_periods.sql', '_urdb_estimated_rate_plans.sql',
-            '_compact_day_range_verification.sql', '_history_archive_r2.sql', '_day_year_files.sql', '_day_row_footprint.sql', '_day_checksums_bytea.sql']) {
+            '_compact_day_range_verification.sql', '_history_archive_r2.sql', '_day_year_files.sql', '_day_row_footprint.sql', '_day_checksums_bytea.sql', '_day_checksums_binary_writers.sql']) {
             const f = files.find(n => n.endsWith(suffix));
             if (!f) throw new Error(`Missing migration ${suffix}`);
             await apply(f);
@@ -325,33 +324,15 @@ describe.skipIf(!socket)('settled year day files on private local PostgreSQL', {
              WHERE a.status IS NOT NULL AND a.site_id = $2
                AND date_trunc('year', a.day_start AT TIME ZONE s.timezone) = timestamp '2025-01-01'`,
             [now, 'site', YEAR_FILE_SCHEMA])).rows[0].digest;
-        const twinsOf = async () => (await pool.query<{ set: boolean }>(
-            'SELECT payload_checksum_bin IS NOT NULL AS set FROM "EnergyDayArchive" ORDER BY day_start')).rows.map(r => r.set);
-
-        it('keeps the year digest, the candidate list and the file listing unchanged across hex-only, converted and mixed rows', async () => {
+        it('keeps the year digest, the candidate list and the file listing unchanged using binary checksum reads', async () => {
             const o = new MemoryObjectStore('test-bucket');
             const store = new CompactHistoryStore(pool, 15000, undefined, o);
             await archiveYear(store, o);
-            expect((await twinsOf()).every(Boolean)).toBe(true);
             const [candidate] = await find(settledNow.toISOString());
             expect(candidate.digest).toBe(await hexColumnDigest(settledNow));
             const built = await buildYearFile({ pool, store, objects: o, prefix: '', now: settledNow }, candidate);
             if (built.status !== 'written') throw new Error('not written');
 
-            // Rows written by the code before the bytea twins: hex only. The file stays current, nothing rebuilds.
-            await pool.query('UPDATE "EnergyDayArchive" SET checksum_bin = NULL, payload_checksum_bin = NULL, metadata_checksum_bin = NULL, latest_checksum_bin = NULL');
-            expect((await twinsOf()).some(Boolean)).toBe(false);
-            expect(await find(settledNow.toISOString())).toEqual([]);
-            expect((await readCurrentYearFiles(pool, 'site', 'test-bucket', settledNow))[0].digest).toBe(candidate.digest);
-
-            // Half converted, then fully converted: still the same digest.
-            expect(await convertDayChecksums(pool, { limit: 10 })).toBe(10);
-            const mixed = await twinsOf();
-            expect(mixed.some(Boolean) && !mixed.every(Boolean)).toBe(true);
-            expect(await find(settledNow.toISOString())).toEqual([]);
-            expect(await convertDayChecksums(pool, { limit: 1000 })).toBe(26);
-            expect((await twinsOf()).every(Boolean)).toBe(true);
-            expect(await find(settledNow.toISOString())).toEqual([]);
             const files = await readCurrentYearFiles(pool, 'site', 'test-bucket', settledNow);
             expect(files.map(f => ({ key: f.objectKey, digest: f.digest }))).toEqual([{ key: built.key, digest: candidate.digest }]);
             expect(await hexColumnDigest(settledNow)).toBe(candidate.digest);
@@ -370,6 +351,24 @@ describe.skipIf(!socket)('settled year day files on private local PostgreSQL', {
             const [changed] = await find(settledNow.toISOString());
             expect(changed.digest).not.toBe(candidate.digest);
             expect(changed.digest).toBe(await hexColumnDigest(settledNow));
+        });
+        it('keeps the stored year file current after the old checksum columns are dropped', async () => {
+            const objects = new MemoryObjectStore('test-bucket');
+            const store = new CompactHistoryStore(pool, 15000, undefined, objects);
+            await archiveYear(store, objects);
+            const [candidate] = await find(settledNow.toISOString());
+            expect(candidate.digest).toBe(await hexColumnDigest(settledNow));
+            const built = await buildYearFile({ pool, store, objects, prefix: '', now: settledNow }, candidate);
+            if (built.status !== 'written') throw new Error('not written');
+            const dir = new URL('../../../db-migrations/', import.meta.url);
+            const file = readdirSync(dir).find(name => name.endsWith('_drop_day_checksum_hex.sql'));
+            if (!file) throw new Error('Missing migration _drop_day_checksum_hex.sql');
+            await pool.query(readFileSync(new URL(file, dir), 'utf8'));
+
+            expect(await find(settledNow.toISOString())).toEqual([]);
+            const files = await readCurrentYearFiles(pool, 'site', objects.bucket, settledNow);
+            expect(files.map(row => ({ key: row.objectKey, digest: row.digest })))
+                .toEqual([{ key: built.key, digest: candidate.digest }]);
         });
     });
 });

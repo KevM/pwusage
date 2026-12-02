@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { IoDeadlineError, withIoDeadline } from '../io-deadline';
 import { ArchiveBusyError } from './archive-month';
-import { CHECKSUM_CONVERT_LIMIT, COMPACT_ROW_LIMIT, runArchivePass, YEAR_FILE_LIMIT, YEAR_FILE_MIN_REMAINING_MS, type ArchivePassFns } from './run-archive-pass';
+import { COMPACT_ROW_LIMIT, runArchivePass, YEAR_FILE_LIMIT, YEAR_FILE_MIN_REMAINING_MS, type ArchivePassFns } from './run-archive-pass';
 
 const cand = (siteId: string, month = 1) => ({
   siteId, timezone: 'UTC', monthStart: new Date(Date.UTC(2025, month - 1, 1)), monthEnd: new Date(Date.UTC(2025, month, 1)),
@@ -12,7 +12,6 @@ function setup(overrides: Partial<ArchivePassFns> = {}, clock = { t: 0 }) {
   const fns = {
     sweepTombstones: vi.fn().mockResolvedValue({ deleted: 2, skipped: 0 }),
     compactDayRows: vi.fn().mockResolvedValue(0),
-    convertDayChecksums: vi.fn().mockResolvedValue(0),
     findReauthRefetchDays: vi.fn().mockResolvedValue([]),
     refetchReauthDays: vi.fn().mockResolvedValue('ready'),
     findArchiveCandidates: vi.fn().mockResolvedValue([]),
@@ -47,29 +46,6 @@ describe('runArchivePass', () => {
     });
     const summary = await runArchivePass(deps, opts);
     expect(summary).toMatchObject({ rowsCompacted: 0, failed: 1, monthsArchived: 1 });
-    expect(fns.archiveMonth).toHaveBeenCalledTimes(1);
-  });
-
-  it('converts one bounded batch of checksums to bytea right after the compaction and counts it', async () => {
-    const order: string[] = [];
-    const { fns, deps } = setup({
-      compactDayRows: vi.fn().mockImplementation(async () => { order.push('compact'); return 0; }),
-      convertDayChecksums: vi.fn().mockImplementation(async () => { order.push('convert'); return 11; }),
-      findReauthRefetchDays: vi.fn().mockImplementation(async () => { order.push('reauth'); return []; }),
-    });
-    const summary = await runArchivePass(deps, opts);
-    expect(fns.convertDayChecksums).toHaveBeenCalledWith(deps.pool, { limit: CHECKSUM_CONVERT_LIMIT });
-    expect(order).toEqual(['compact', 'convert', 'reauth']);
-    expect(summary).toMatchObject({ checksumsConverted: 11, failed: 0 });
-  });
-
-  it('logs a failed checksum conversion and carries on with the archive', async () => {
-    const { fns, deps } = setup({
-      convertDayChecksums: vi.fn().mockRejectedValue(new Error('lock timeout')),
-      findArchiveCandidates: vi.fn().mockResolvedValue([cand('a')]),
-    });
-    const summary = await runArchivePass(deps, opts);
-    expect(summary).toMatchObject({ checksumsConverted: 0, failed: 1, monthsArchived: 1 });
     expect(fns.archiveMonth).toHaveBeenCalledTimes(1);
   });
 

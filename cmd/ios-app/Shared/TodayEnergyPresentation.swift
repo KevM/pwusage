@@ -24,10 +24,15 @@ enum TodayEnergyPresentation {
     static func tile(for metric: TodayEnergyMetric, snapshot: TodayEnergySnapshot?, at date: Date,
                      availability: TodayEnergySnapshot.Availability? = nil) -> MetricTile? {
         guard let snapshot, (availability ?? snapshot.availability(at: date)) != .missing else { return nil }
-        return tiles(homeKwh: snapshot.energy.homeKwh, solarKwh: snapshot.energy.solarKwh,
-                     gridNetKwh: snapshot.energy.gridNetKwh, batteryNetKwh: snapshot.energy.batteryNetKwh,
-                     compact: true, showsStateOfCharge: true,
-                     stateOfCharge: snapshot.stateOfCharge(at: date))[metric.index]
+        return widgetTiles(snapshot: snapshot, at: date, compact: true)[metric.index]
+    }
+
+    /// The four widget tiles for a snapshot, each carrying its day sparkline when the snapshot has one.
+    static func widgetTiles(snapshot: TodayEnergySnapshot, at date: Date, compact: Bool) -> [MetricTile] {
+        applying(snapshot.sparklines, to: tiles(
+            homeKwh: snapshot.energy.homeKwh, solarKwh: snapshot.energy.solarKwh,
+            gridNetKwh: snapshot.energy.gridNetKwh, batteryNetKwh: snapshot.energy.batteryNetKwh,
+            compact: compact, showsStateOfCharge: true, stateOfCharge: snapshot.stateOfCharge(at: date)))
     }
 
     /// Same charge bands as the app's battery glyph. Unknown has no filled segments.
@@ -103,16 +108,13 @@ struct TodayEnergyWidgetContent: View {
                 }
             }
             if let snapshot, snapshot.availability(at: date) != .missing {
-                let tiles = TodayEnergyPresentation.tiles(
-                    homeKwh: snapshot.energy.homeKwh, solarKwh: snapshot.energy.solarKwh,
-                    gridNetKwh: snapshot.energy.gridNetKwh, batteryNetKwh: snapshot.energy.batteryNetKwh,
-                    compact: compact, showsStateOfCharge: true, stateOfCharge: snapshot.stateOfCharge(at: date)
-                ).map { original in
-                    var tile = original
-                    tile.reducedPadding = !compact
-                    tile.showsDetail = compact
-                    return tile
-                }
+                let tiles = TodayEnergyPresentation.widgetTiles(snapshot: snapshot, at: date, compact: compact)
+                    .map { original in
+                        var tile = original
+                        tile.reducedPadding = !compact
+                        tile.showsDetail = compact
+                        return tile
+                    }
                 if compact {
                     VStack(spacing: 6) {
                         HStack(spacing: 6) { tiles[0]; tiles[1] }

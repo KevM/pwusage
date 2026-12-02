@@ -62,17 +62,9 @@ Spec: [docs/superpowers/specs/2026-12-01-day-row-footprint-design.md](docs/super
        OR (metadata_checksum IS NOT NULL AND metadata_checksum_bin IS NULL) OR (latest_checksum IS NOT NULL AND latest_checksum_bin IS NULL);
     ```
     Run the same on Dev after its next full copy lands.
-  - **Contract PR (drop the hex columns), before `HISTORY_BACKFILL_ENABLED` goes on in Prod.** Rows written
-    dual-form carry both until the columns are dropped, and a dropped column's bytes stay in written tuples until
-    a rewrite, so backfilling first forfeits the ≈ 100 B a day. The migration drops `checksum`, `payload_checksum`,
-    `metadata_checksum` and `latest_checksum`, and must first recreate the constraints that mention them against
-    the `bytea` columns (a dropped column takes its constraints with it). List them first, on a database with the
-    current schema: `SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = '"EnergyDayArchive"'::regclass
-    AND pg_get_constraintdef(oid) ~ 'checksum'`. Expect the empty-record check, the latest-metadata pair, the v2 metadata
-    check and the `~ '^[0-9a-f]{64}$'` shape checks (`octet_length(x_bin) = 32` instead). Then `CREATE OR REPLACE` the three digest
-    functions to `encode(x_bin,'hex')`, make `checksumHexSql` the same, drop `hexToBinSql`, the hex writes in
-    `replaceDay`, `convertDayChecksums` and its `archive-history` step, and update the checks in tests that set
-    both forms. Keep the hex form in code: the ETag, year digest and R2 index still hash hex.
+  - **Deploy the binary-write compatibility release before merging the column-drop migration.** The
+    app then works on both schemas. After both deployments, confirm the table was rewritten and the
+    four legacy columns are absent before enabling `HISTORY_BACKFILL_ENABLED` in Prod.
 - [ ] **Summaries are now the bulk** (≈ 0.8 KB a day of ≈ 1.5 KB). Look at their unique key (≈ 265 B a day)
   before anything else if the quota gets tight.
 

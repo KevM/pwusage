@@ -4,7 +4,10 @@
     import Foundation
 #endif
 
-public struct EnergyFlowDay: Decodable, Equatable, Sendable {
+public struct EnergyFlowDay: Codable, Equatable, Sendable {
+    /// Length of one flow slot in seconds (5 minutes).
+    static let slotSeconds: TimeInterval = 300
+
     public let day: String
     public let dayStart: Date
     public let solarWh: [Float?]
@@ -29,5 +32,20 @@ public struct EnergyFlowDay: Decodable, Equatable, Sendable {
         self.gridWh = gridWh
         self.batteryWh = batteryWh
         self.batterySoc = batterySoc
+    }
+
+    /// Index of the last slot that holds any reading on any series, or `nil` when none does.
+    var lastReadingSlot: Int? {
+        let series = [solarWh, loadWh, gridWh, batteryWh]
+        let maxCount = series.map(\.count).max() ?? 0
+        return (0 ..< maxCount).last { slot in
+            series.contains { slot < $0.count && $0[slot] != nil }
+        }
+    }
+
+    /// End of the last slot with a reading; `nil` when no slot has one.
+    public var lastReadingEnd: Date? {
+        guard let slot = lastReadingSlot else { return nil }
+        return dayStart.addingTimeInterval(Double(slot + 1) * Self.slotSeconds)
     }
 }

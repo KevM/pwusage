@@ -5,7 +5,8 @@ day of 5-minute `EnergyFlowDay` slots (Wh) into kW points, today's solar forecas
 axis end and the day's totals. `selection(at:)` snaps a drag to its slot and carries the forecast
 there, including past the last reading. `DayChartRateBands` splits the day into rate period bands.
 `PowerSparklines` builds recent and day-so-far normalized sparklines from the same flow slots for
-the Live power and Today so far tiles. The iOS Home preview, Live power card, Today so far card and
+the Live power and Today so far tiles. `TodayEnergySnapshot+Sparklines.swift` gives the widget snapshot the
+same day-so-far sparklines. The iOS Home preview, Live power card, Today so far card and
 day screen render these. Nothing here fetches data or formats text.
 
 **Tests:** `Tests/PWUsageCoreTests/DayChart/`.
