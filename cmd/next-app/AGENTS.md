@@ -142,7 +142,7 @@ record's segment timeline.
   ```
 
 - Apply locally with `supabase migration up --db-url "postgresql://user:pass@localhost/pwusage"`.
-  It wraps the file in a transaction, so `CONCURRENTLY` cannot be used.
+  Use explicit `BEGIN` and `COMMIT` when the migration relies on transaction-scoped locks or atomic changes.
 - Migrations must be idempotent (safe to run twice).
 - PRs: migrations are tested against a fresh production copy dumped into the Dev DB (full day-record
   history included). On merge to `main`: production is backed up to Vercel Blob, then

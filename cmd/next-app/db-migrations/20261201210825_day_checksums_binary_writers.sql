@@ -1,7 +1,8 @@
 -- Keep the expanded schema compatible with both deployed applications.
 -- The next application uses only the binary columns. This trigger keeps the
 -- hex columns populated until that version is live and the contract can run.
-SET lock_timeout = '5s';
+BEGIN;
+SET LOCAL lock_timeout = '5s';
 LOCK TABLE public."EnergyDayArchive" IN SHARE ROW EXCLUSIVE MODE;
 
 -- A Dev copy or an older writer can still leave a small tail after the cron.
@@ -43,4 +44,4 @@ CREATE OR REPLACE TRIGGER day_checksum_hex_bridge
 BEFORE INSERT OR UPDATE OF latest_checksum_bin ON public."EnergyDayArchive"
 FOR EACH ROW EXECUTE FUNCTION public.bridge_day_checksum_hex();
 
-RESET lock_timeout;
+COMMIT;
