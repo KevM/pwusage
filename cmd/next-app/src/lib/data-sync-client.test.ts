@@ -400,6 +400,17 @@ describe('refreshTodayViaDayRefresh', () => {
         expect(lastEtag.current).toBe('"c"');
     });
 
+    it('compares a first look against the rendered etag, so a change another caller fetched first still counts', async () => {
+        const lastEtag = { current: null as string | null };
+        const { d, onHistoryChanged } = makeDeps([]);
+        const refresh = vi.fn().mockResolvedValue(ok('current', '"b"', true));
+        expect(await refreshTodayViaDayRefresh(d, refresh, lastEtag, () => '"a"')).toBe(true);
+        expect(onHistoryChanged).toHaveBeenCalledTimes(1);
+        expect(lastEtag.current).toBe('"b"');
+        // Same rendered etag on a later look no longer matters.
+        expect(await refreshTodayViaDayRefresh(d, refresh, lastEtag, () => '"a"')).toBe(false);
+    });
+
     it('changes nothing when Tesla needs reconnecting or the request failed', async () => {
         const lastEtag = { current: '"a"' };
         const { d, onHistoryChanged } = makeDeps([]);

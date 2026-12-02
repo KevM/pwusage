@@ -76,6 +76,15 @@ describe('buildSparklines', () => {
         expect(series.load).toEqual([{ timestamp: '2026-12-02T00:00:00.000Z', watts: 42 }]);
     });
 
+    it('drops a live reading older than the latest history bin so the series stays in time order', () => {
+        const today = day('2026-12-02', () => ({ solar: 1, grid: 1, load: 1 }), 12);
+        const now = new Date('2026-12-02T01:00:00.000Z');
+        const { series } = buildSparklines([today], power('2026-12-02T00:20:00.000Z', { loadPower: 42 }), now);
+        const times = series.load.map(point => Date.parse(point.timestamp));
+        expect(times).toEqual([...times].sort((a, b) => a - b));
+        expect(series.load.at(-1)?.timestamp).toBe('2026-12-02T00:45:00.000Z');
+    });
+
     it('returns empty series and zero scales without data', () => {
         const { series, scales } = buildSparklines([null, undefined], null, new Date());
         expect(series).toEqual({ solar: [], grid: [], load: [] });

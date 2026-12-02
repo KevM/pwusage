@@ -59,6 +59,7 @@ function harness(routes: Record<string, () => Response>) {
         now: () => clock,
         visibility: () => undefined,
         startPolling,
+        hydrationWaitMs: 20,
     };
     const store = new SiteStore('s1', deps);
     return {
@@ -147,6 +148,34 @@ describe('SiteStore', () => {
         expect(state.yesterday?.day).toBe('2026-12-02');
         expect(state.todayEtag).toBe('"t2"');
         expect(state.historyStatus).toBe('changed');
+    });
+
+    it('holds a cold-load today refresh until hydration so the first request carries the rendered etag', async () => {
+        const release = h.store.retain();
+        await h.settle();
+        // Power goes out at once; today waits for the streamed render.
+        expect(h.fetchMock.mock.calls.map(([url]) => String(url))).toEqual([powerUrl]);
+        const fromDataSyncer = h.store.refreshToday();
+        h.store.hydrate(initial());
+        await fromDataSyncer;
+        const refreshCalls = h.fetchMock.mock.calls.filter(([url]) => String(url) === refreshUrl);
+        expect(refreshCalls).toHaveLength(1);
+        expect(JSON.parse(String(refreshCalls[0][1]?.body))).toEqual({ knownEtag: '"t1"' });
+        expect(h.store.getState().hydratedTodayEtag).toBe('"t1"');
+        release();
+    });
+
+    it('stops waiting for hydration when the render brings nothing or takes too long', async () => {
+        const pending = h.store.refreshToday();
+        h.store.endHydrationWait();
+        await pending;
+        expect(h.fetchMock).toHaveBeenCalledWith(refreshUrl, expect.anything());
+
+        const slow = harness({ [refreshUrl]: () => json({ version: 1, timeZone: 'UTC', status: 'current', unchanged: false, day: null, etag: null }) });
+        await slow.store.refreshToday();
+        expect(slow.fetchMock).toHaveBeenCalledTimes(1);
+        const refreshCall = slow.fetchMock.mock.calls[0];
+        expect(JSON.parse(String(refreshCall[1]?.body)).knownEtag ?? null).toBeNull();
     });
 
     it('records Tesla reconnection and keeps stored data', async () => {

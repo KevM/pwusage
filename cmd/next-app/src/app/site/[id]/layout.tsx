@@ -19,7 +19,7 @@ export default async function SiteLayout({ children, params }: {
 }) {
     const { id } = await params;
     return (
-        <SiteStoreProvider initial={loadAuthorizedSiteStoreData(id)}>
+        <SiteStoreProvider siteId={id} initial={loadAuthorizedSiteStoreData(id)}>
             {children}
         </SiteStoreProvider>
     );

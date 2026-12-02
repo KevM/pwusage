@@ -95,7 +95,10 @@ export function buildSparklines(
         };
         for (const metric of Object.keys(METRIC_SLOTS) as Metric[]) {
             const points = series[metric];
-            if (points.at(-1)?.timestamp === liveAt) points.pop();
+            const last = points.at(-1);
+            // A stale reading older than the newest bin would break time order.
+            if (last && Date.parse(liveAt) < Date.parse(last.timestamp)) continue;
+            if (last?.timestamp === liveAt) points.pop();
             points.push({ timestamp: liveAt, watts: live[metric] });
         }
     }

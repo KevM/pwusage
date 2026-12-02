@@ -12,11 +12,15 @@ function browserStore(siteId: string): SiteStore | null {
     return typeof window === 'undefined' || !isValidSiteId(siteId) ? null : getSiteStore(siteId);
 }
 
-function SiteStoreHydrator({ initial }: { initial: Promise<SiteStoreInitialData | null> }) {
+function SiteStoreHydrator({ siteId, initial }: { siteId: string; initial: Promise<SiteStoreInitialData | null> }) {
     const data = use(initial);
     useEffect(() => {
-        if (data) browserStore(data.site.id)?.hydrate(data);
-    }, [data]);
+        const store = browserStore(siteId);
+        // Nothing to hydrate (no access, no site, a failed read): let held
+        // today refreshes go now rather than after the wait times out.
+        if (data) store?.hydrate(data);
+        else store?.endHydrationWait();
+    }, [siteId, data]);
     return null;
 }
 
@@ -25,7 +29,8 @@ function SiteStoreHydrator({ initial }: { initial: Promise<SiteStoreInitialData 
  * Children render at once; the data streams in and hydrates the store when
  * it arrives (the global header, outside the layout, shares the same store).
  */
-export function SiteStoreProvider({ initial, children }: {
+export function SiteStoreProvider({ siteId, initial, children }: {
+    siteId: string;
     initial: Promise<SiteStoreInitialData | null>;
     children: ReactNode;
 }) {
@@ -33,7 +38,7 @@ export function SiteStoreProvider({ initial, children }: {
         <>
             {children}
             <Suspense fallback={null}>
-                <SiteStoreHydrator initial={initial} />
+                <SiteStoreHydrator siteId={siteId} initial={initial} />
             </Suspense>
         </>
     );

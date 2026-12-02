@@ -27,6 +27,12 @@ import type { PriorCycleBalances } from './derive';
 
 export const POWER_POLL_INTERVAL_MS = 60 * 1000;
 export const TODAY_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
+/**
+ * How long a today refresh waits for the streamed render on a cold load, so
+ * its first request carries the rendered `knownEtag` and can come back
+ * `unchanged`. Pages outside `/site/[id]` never hydrate and wait this long once.
+ */
+export const HYDRATION_WAIT_MS = 3 * 1000;
 
 export interface SiteStoreSite {
     id: string;
@@ -58,6 +64,8 @@ export interface SiteStoreState {
     priorCycle: PriorCycleBalances | null;
     today: DayRecordJson | null;
     todayEtag: string | null;
+    /** The etag of the `today` the latest server render showed: the baseline for "did today move since the page rendered". */
+    hydratedTodayEtag: string | null;
     yesterday: DayRecordJson | null;
     historyStatus: TodayHistoryStatus | null;
     power: MobileLivePowerContract | null;
@@ -76,6 +84,7 @@ export interface SiteStoreDeps {
     visibility: () => VisibilitySource | undefined;
     /** Starts the visible-only ticker; returns a stop function. */
     startPolling: (source: VisibilitySource | undefined, fire: () => void, intervalMs: number, immediate: boolean) => () => void;
+    hydrationWaitMs: number;
 }
 
 const defaultDeps = (): SiteStoreDeps => ({
@@ -83,6 +92,7 @@ const defaultDeps = (): SiteStoreDeps => ({
     now: () => Date.now(),
     visibility: () => (typeof document === 'undefined' ? undefined : document),
     startPolling: startVisiblePolling,
+    hydrationWaitMs: HYDRATION_WAIT_MS,
 });
 
 function emptyState(siteId: string, now: number): SiteStoreState {
@@ -94,6 +104,7 @@ function emptyState(siteId: string, now: number): SiteStoreState {
         priorCycle: null,
         today: null,
         todayEtag: null,
+        hydratedTodayEtag: null,
         yesterday: null,
         historyStatus: null,
         power: null,
@@ -125,6 +136,8 @@ export class SiteStore {
     private todayCheckedAt: number | null = null;
     private powerInFlight: Promise<void> | null = null;
     private todayInFlight: Promise<TodayRefreshOutcome> | null = null;
+    private hydrationWaitOver = false;
+    private hydrationGate: { promise: Promise<void>; release: () => void } | null = null;
     private readonly deps: SiteStoreDeps;
 
     constructor(siteId: string, deps: Partial<SiteStoreDeps> = {}) {
@@ -160,6 +173,7 @@ export class SiteStore {
             site: initial.site,
             tariffs: initial.tariffs,
             priorCycle: initial.priorCycle,
+            hydratedTodayEtag: initial.todayEtag,
         };
         if (initial.today && dayIsNewerOrSame(initial.today, this.state.today)) {
             const sameRecord = this.state.today?.day === initial.today.day
@@ -175,6 +189,25 @@ export class SiteStore {
             patch.power = initial.power;
         }
         this.update(patch, options.notify ?? true);
+        this.endHydrationWait();
+    }
+
+    /** Stop holding today refreshes for a render (it arrived, brought nothing, or failed). */
+    endHydrationWait(): void {
+        this.hydrationWaitOver = true;
+        this.hydrationGate?.release();
+        this.hydrationGate = null;
+    }
+
+    private waitForHydration(): Promise<void> {
+        if (this.state.hydrated || this.hydrationWaitOver) return Promise.resolve();
+        if (!this.hydrationGate) {
+            let resolve!: () => void;
+            const promise = new Promise<void>(r => { resolve = r; });
+            const timer = setTimeout(() => this.endHydrationWait(), this.deps.hydrationWaitMs);
+            this.hydrationGate = { promise, release: () => { clearTimeout(timer); resolve(); } };
+        }
+        return this.hydrationGate.promise;
     }
 
     /** Keep polling while at least one view holds the store; returns a release function. */
@@ -236,13 +269,16 @@ export class SiteStore {
      * `POST /days/today/refresh` with the held etag. Concurrent callers (the
      * header poll and DataSyncer) share one request. `unchanged` keeps the
      * stored record; a record for a later site day moves `today` to `yesterday`.
+     * Before the first hydration it waits (briefly) for the streamed render,
+     * so a cold load sends the rendered etag instead of refetching the day.
      */
     refreshToday(request: Omit<TodayRefreshRequest, 'knownEtag'> = {}): Promise<TodayRefreshOutcome> {
         if (this.todayInFlight) return this.todayInFlight;
         this.todayCheckedAt = this.deps.now();
-        const knownEtag = this.state.today ? this.state.todayEtag : null;
         this.todayInFlight = (async () => {
             try {
+                await this.waitForHydration();
+                const knownEtag = this.state.today ? this.state.todayEtag : null;
                 const outcome = await requestTodayRefresh(this.deps.fetch, this.state.siteId, { ...request, knownEtag });
                 if (outcome.kind === 'connection-required') {
                     this.update({ connectionRequired: true });

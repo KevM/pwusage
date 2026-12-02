@@ -29,8 +29,8 @@ export function DataSyncer({ siteId, siteTimezone, start, end, viewDate, history
 
     // Track unique sync requests to prevent duplicates
     const [lastSyncKey, setLastSyncKey] = useState<string | null>(null);
-    // Today's record revision as of this component's last look.
-    const lastTodayEtag = useRef<{ current: string | null }>({ current: null });
+    // Today's record revision as of this component's last look, per site.
+    const lastTodayEtag = useRef<{ siteId: string; current: string | null }>({ siteId, current: null });
 
     // Each server render brings the revision it shows; sync compares against it
     // without restarting when it changes.
@@ -79,7 +79,11 @@ export function DataSyncer({ siteId, siteTimezone, start, end, viewDate, history
 
         // Today goes through the shared SiteStore, so this and the header's
         // poll share one `POST /days/today/refresh` and its etag.
-        const refreshToday = () => getSiteStore(siteId).refreshToday();
+        const store = getSiteStore(siteId);
+        const refreshToday = () => store.refreshToday();
+        const renderedEtag = () => store.getState().hydratedTodayEtag;
+        if (lastTodayEtag.current.siteId !== siteId) lastTodayEtag.current = { siteId, current: null };
+        const seenEtag = lastTodayEtag.current;
 
         const now = new Date();
         const targetDate = currentViewDate || now;
@@ -92,7 +96,7 @@ export function DataSyncer({ siteId, siteTimezone, start, end, viewDate, history
             // for the same per-site import lease.
             const runInitial = async () => {
                 if (rangeIncludesToday) {
-                    await refreshTodayViaDayRefresh(deps, refreshToday, lastTodayEtag.current);
+                    await refreshTodayViaDayRefresh(deps, refreshToday, seenEtag, renderedEtag);
                 }
                 if (signal.aborted) return false;
                 return runDataSync(deps, { start: startDate, end: endDate, viewDate: currentViewDate });
@@ -106,7 +110,7 @@ export function DataSyncer({ siteId, siteTimezone, start, end, viewDate, history
         let intervalId: ReturnType<typeof setInterval> | undefined;
         if (isToday) {
             intervalId = setInterval(() => {
-                void refreshTodayViaDayRefresh(deps, refreshToday, lastTodayEtag.current);
+                void refreshTodayViaDayRefresh(deps, refreshToday, seenEtag, renderedEtag);
             }, 60 * 60 * 1000); // 1 hour
         }
 

@@ -520,9 +520,12 @@ export async function refreshTodayViaDayRefresh(
     deps: Pick<DataSyncDeps, 'siteTimezone' | 'signal' | 'onHistoryChanged' | 'now'>,
     refreshToday: () => Promise<TodayRefreshOutcome>,
     lastSeenEtag: { current: string | null },
+    /** The etag the page rendered with: the first look's baseline, so a change another caller fetched first still counts. */
+    renderedEtag: () => string | null = () => null,
 ): Promise<boolean> {
     const outcome = await refreshToday();
     if (deps.signal.aborted || outcome.kind !== 'ok') return false;
+    lastSeenEtag.current ??= renderedEtag();
     const { status, etag } = outcome.response;
     const etagMoved = etag !== null && lastSeenEtag.current !== null && etag !== lastSeenEtag.current;
     if (etag !== null) lastSeenEtag.current = etag;
