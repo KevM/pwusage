@@ -129,8 +129,12 @@ async function readCurrentBillingInternal(siteId: string, {
     const observedThrough = billing.value.outlook?.observedThrough
         ? new Date(billing.value.outlook.observedThrough)
         : null;
-    const effectiveThrough = observedThrough && Number.isFinite(+observedThrough)
-        ? (latest && +latest < +observedThrough ? latest : observedThrough)
+    // `buildBillOutlook` reports exclusive `lastSample + 5m`; convert to inclusive last-sample watermark.
+    const inclusiveObservedThrough = observedThrough && Number.isFinite(+observedThrough)
+        ? new Date(+observedThrough - 300_000)
+        : null;
+    const effectiveThrough = inclusiveObservedThrough
+        ? (latest && +latest < +inclusiveObservedThrough ? latest : inclusiveObservedThrough)
         : latest;
     const { estimatedCost, periods } = summarizeBillUsage(usage);
     const timingParams = { schedule, usage, now, timezone: site.timezone, hasTariffs: site.tariffs.length > 0 };

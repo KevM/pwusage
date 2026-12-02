@@ -132,7 +132,8 @@ public struct RatePeriodResolver: Sendable {
         let windows: [TimePeriodWindowInput]
         if let daily = season.dailyPeriods, daily.count == 7 {
             // Calendar `.weekday` is 1 = Sunday ... 7 = Saturday; `dailyPeriods` is 0 = Sunday ... 6 = Saturday.
-            windows = isHoliday ? daily[0] : daily[weekday - 1]
+            // Server `Schedule.getTariffPeriodByComponents` treats observed holidays as Saturday (index 6).
+            windows = isHoliday ? daily[6] : daily[weekday - 1]
         } else {
             let isWeekend = weekday == 1 || weekday == 7 || isHoliday
             windows = isWeekend ? season.weekendPeriods : season.weekdayPeriods

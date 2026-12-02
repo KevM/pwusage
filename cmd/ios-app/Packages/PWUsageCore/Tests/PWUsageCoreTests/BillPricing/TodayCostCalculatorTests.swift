@@ -349,5 +349,14 @@ struct TodayCostCalculatorTests {
         ))
         #expect(abs(cost.netCost - 0.50) < 1e-9)
         #expect(abs(cost.importCharges - 0.50) < 1e-9)
+
+        // Observed holiday on a weekday uses Saturday's schedule (10c), matching server Schedule.
+        let holidayCost = try #require(TodayCostCalculator.cost(
+            day: sunday,
+            timeline: Self.makeTimeline(periods: [period], holidayDates: ["2026-06-14"]),
+            currency: "USD",
+            timeZone: Self.denver
+        ))
+        #expect(abs(holidayCost.netCost - 0.10) < 1e-9)
     }
 }

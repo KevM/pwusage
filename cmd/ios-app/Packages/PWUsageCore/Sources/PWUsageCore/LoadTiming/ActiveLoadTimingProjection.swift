@@ -31,7 +31,10 @@ public enum ActiveLoadTimingProjection {
             cycleStart = bill.currentBill.cycleStart
             cycleEnd = bill.currentBill.cycleEnd
             if let observed = bill.outlook?.observedThrough {
-                energyDataThrough = bill.sources.energyDataThrough.map { min($0, observed) } ?? observed
+                // Server `buildBillOutlook` sets `observedThrough` to `lastSample + 5m` (exclusive end).
+                let inclusiveObserved = observed.addingTimeInterval(-EnergyFlowDay.slotSeconds)
+                energyDataThrough = bill.sources.energyDataThrough.map { min($0, inclusiveObserved) }
+                    ?? inclusiveObserved
                 hasVerifiedWatermark = true
             } else {
                 energyDataThrough = bill.sources.energyDataThrough
