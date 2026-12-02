@@ -54,7 +54,7 @@ struct ActiveLoadTimingProjectionTests {
         )
     }
 
-    private static func makeTimeline(
+    static func makeTimeline(
         offPeakBuy: Double = 0.11,
         offPeakSell: Double = 0.04,
         onPeakBuy: Double = 0.32,
@@ -92,11 +92,12 @@ struct ActiveLoadTimingProjectionTests {
         )
     }
 
-    private static func makeBill(
+    static func makeBill(
         cycleStart: Date,
         cycleEnd: Date,
         through: Date?,
-        periods: [Period]
+        periods: [Period],
+        revision: String? = "rev-verified"
     ) -> MobileBillResponse {
         MobileBillResponse(
             version: 1,
@@ -110,11 +111,12 @@ struct ActiveLoadTimingProjectionTests {
             ),
             loadTiming: nil,
             tariffReattribution: nil,
-            sources: MobileBillResponse.Sources(calculatedAt: cycleStart, energyDataThrough: through)
+            sources: MobileBillResponse.Sources(calculatedAt: cycleStart, energyDataThrough: through),
+            revision: revision
         )
     }
 
-    private static func denverTime(
+    static func denverTime(
         _ year: Int,
         _ month: Int,
         _ day: Int,

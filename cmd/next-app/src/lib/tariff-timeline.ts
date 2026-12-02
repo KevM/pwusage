@@ -342,13 +342,22 @@ function resolveDayWindows(
   starts.forEach((start, i) => {
     const end = i + 1 < starts.length ? starts[i + 1] : 1440;
     const match = sortedSchedules.find(sch => matchesScheduleForDay(jsWeekday, Math.floor(start / 60), start % 60, sch));
+    const touName = normalizeTouName(match?.name);
+    const rawName = match?.name?.trim() || undefined;
     const cur = {
-      touName: normalizeTouName(match?.name),
+      touName,
+      ...(rawName && rawName !== touName ? { periodKey: rawName } : {}),
       buyRate: match?.buy_rate ?? fallbackBuy,
       sellRate: match?.sell_rate ?? fallbackSell,
     };
     const prev = windows[windows.length - 1];
-    if (prev && prev.touName === cur.touName && prev.buyRate === cur.buyRate && prev.sellRate === cur.sellRate) {
+    if (
+      prev
+      && prev.touName === cur.touName
+      && prev.periodKey === cur.periodKey
+      && prev.buyRate === cur.buyRate
+      && prev.sellRate === cur.sellRate
+    ) {
       prev.toHour = Math.floor(end / 60);
       prev.toMinute = end % 60;
     } else {
@@ -365,17 +374,25 @@ function resolveDayWindows(
 }
 
 export function decompileTariffToSeasons(tariff: Tariff): TariffSeasonInput[] {
+  const same = (a: TimePeriodWindowInput[], b: TimePeriodWindowInput[]) => JSON.stringify(a) === JSON.stringify(b);
   return (tariff.seasons ?? []).map(season => {
     const sorted = sortSchedulesBySpecificity(season.schedules ?? []);
+    const day = (jsWeekday: number) => resolveDayWindows(sorted, jsWeekday, season.buy_rate, season.sell_rate);
+    // Canonical Monday (JS 1 -> Tesla 0) and Saturday (JS 6 -> Tesla 5) resolve layered Tesla rules into clean windows.
+    const weekdayPeriods = day(1);
+    const weekendPeriods = day(6);
+    const allDays = [day(0), weekdayPeriods, day(2), day(3), day(4), day(5), weekendPeriods];
+    const hasDaySpecific = [2, 3, 4, 5].some(d => !same(allDays[d], weekdayPeriods))
+      || !same(allDays[0], weekendPeriods);
     return {
       name: season.name || 'Season',
       fromMonth: season.from_month,
       toMonth: season.to_month,
       fromDay: season.from_day,
       toDay: season.to_day,
-      // Canonical Monday (JS 1 -> Tesla 0) and Saturday (JS 6 -> Tesla 5) resolve layered Tesla rules into clean windows.
-      weekdayPeriods: resolveDayWindows(sorted, 1, season.buy_rate, season.sell_rate),
-      weekendPeriods: resolveDayWindows(sorted, 6, season.buy_rate, season.sell_rate),
+      weekdayPeriods,
+      weekendPeriods,
+      ...(hasDaySpecific ? { dailyPeriods: allDays } : {}),
     };
   });
 }

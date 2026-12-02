@@ -56,7 +56,7 @@ public enum TodayCostCalculator {
             guard buyRate.isFinite, sellRate.isFinite else { return nil }
 
             let planName = match.period.name.isEmpty ? "Unknown" : match.period.name
-            let periodName = match.window.touName.rawValue
+            let periodName = match.window.effectivePeriodKey
             let key = BucketKey(
                 planName: planName,
                 periodName: periodName,

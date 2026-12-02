@@ -27,6 +27,8 @@ export type TariffPeriodName = 'ON_PEAK' | 'PARTIAL_PEAK' | 'OFF_PEAK' | 'SUPER_
 
 export interface TimePeriodWindowInput {
   touName: TariffPeriodName;
+  /** Original server schedule period label when it differs from `touName` (e.g. `"Peak"`, `"On-Peak"`). Read-only. */
+  periodKey?: string;
   fromHour: number;
   fromMinute: number;
   toHour: number;
@@ -45,6 +47,8 @@ export interface TariffSeasonInput {
   toDay?: number;
   weekdayPeriods: TimePeriodWindowInput[];
   weekendPeriods: TimePeriodWindowInput[];
+  /** Exact per-weekday windows (0 = Sunday ... 6 = Saturday) when a season has day-specific exceptions. Read-only. */
+  dailyPeriods?: TimePeriodWindowInput[][];
 }
 
 export interface TariffUpdatedByDTO {

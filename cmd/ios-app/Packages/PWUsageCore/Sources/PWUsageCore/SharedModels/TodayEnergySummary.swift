@@ -58,6 +58,7 @@ public struct TodayEnergySummary: Equatable, Sendable {
             localDate: day.day,
             dayStart: day.dayStart,
             status: day.status,
+            totals: day.totals,
             series: SeriesInput(
                 solarWh: day.solarWh,
                 loadWh: day.loadWh,
@@ -73,6 +74,7 @@ public struct TodayEnergySummary: Equatable, Sendable {
             localDate: flowDay.day,
             dayStart: flowDay.dayStart,
             status: status,
+            totals: nil,
             series: SeriesInput(
                 solarWh: flowDay.solarWh.map { $0.map(Double.init) },
                 loadWh: flowDay.loadWh.map { $0.map(Double.init) },
@@ -123,6 +125,7 @@ public struct TodayEnergySummary: Equatable, Sendable {
         localDate: String,
         dayStart: Date,
         status: SiteDayRecord.Status,
+        totals: DayEnergyTotals?,
         series: SeriesInput
     ) -> Self {
         guard status != .missing else {
@@ -139,16 +142,26 @@ public struct TodayEnergySummary: Equatable, Sendable {
         let energyDataThrough = sums.lastReadingSlot.map {
             dayStart.addingTimeInterval(TimeInterval($0) * slotSeconds)
         }
-        // Avoid -0.0 when batteryWh == 0, matching server sumTodayRows (`0 - batteryWh`).
-        let batteryNetWh = sums.batteryWh == 0 ? 0 : 0 - sums.batteryWh
+
+        // Prefer server-computed `day.totals` when present so off-grid archive samples
+        // (omitted from the 5-minute slot arrays) are still counted in Today's totals.
+        let homeWh = totals?.loadWh ?? sums.loadWh
+        let solarWh = totals?.solarWh ?? sums.solarWh
+        let importWh = totals?.importWh ?? sums.importWh
+        let exportWh = totals?.exportWh ?? sums.exportWh
+        let rawGridNetWh = totals.map { $0.importWh - $0.exportWh } ?? sums.gridNetWh
+        let gridNetWh = rawGridNetWh == 0 ? 0 : rawGridNetWh
+        // Avoid -0.0 when balanced, matching server sumTodayRows (`0 - batteryWh`, +discharge / -charge).
+        let rawBatteryNetWh = totals.map { $0.dischargeWh - $0.chargeWh } ?? (0 - sums.batteryWh)
+        let batteryNetWh = rawBatteryNetWh == 0 ? 0 : rawBatteryNetWh
 
         return Self(
             localDate: localDate,
-            homeKwh: sums.loadWh / 1000,
-            solarKwh: sums.solarWh / 1000,
-            gridNetKwh: sums.gridNetWh / 1000,
-            importKwh: sums.importWh / 1000,
-            exportKwh: sums.exportWh / 1000,
+            homeKwh: homeWh / 1000,
+            solarKwh: solarWh / 1000,
+            gridNetKwh: gridNetWh / 1000,
+            importKwh: importWh / 1000,
+            exportKwh: exportWh / 1000,
             batteryNetKwh: batteryNetWh / 1000,
             todayComplete: status != .gapped && !sums.hasGapBeforeLastReading,
             energyDataThrough: energyDataThrough,

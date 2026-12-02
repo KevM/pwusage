@@ -8,24 +8,35 @@ public enum ActiveLoadTimingProjection {
         public let energyDataThrough: Date?
         public let cycleStart: Date?
         public let cycleEnd: Date?
+        /// True when `energyDataThrough` is guaranteed to come from the same snapshot as `periods`
+        /// (allowing incremental today-delta merges without dropping or double-counting samples).
+        public let hasVerifiedWatermark: Bool
 
         public init(
             periods: [Period],
             energyDataThrough: Date?,
             cycleStart: Date? = nil,
-            cycleEnd: Date? = nil
+            cycleEnd: Date? = nil,
+            hasVerifiedWatermark: Bool = true
         ) {
             self.periods = periods
             self.energyDataThrough = energyDataThrough
             self.cycleStart = cycleStart
             self.cycleEnd = cycleEnd
+            self.hasVerifiedWatermark = hasVerifiedWatermark
         }
 
         public init(bill: MobileBillResponse) {
             periods = bill.currentBill.periods
-            energyDataThrough = bill.sources.energyDataThrough
             cycleStart = bill.currentBill.cycleStart
             cycleEnd = bill.currentBill.cycleEnd
+            if let observed = bill.outlook?.observedThrough {
+                energyDataThrough = bill.sources.energyDataThrough.map { min($0, observed) } ?? observed
+                hasVerifiedWatermark = true
+            } else {
+                energyDataThrough = bill.sources.energyDataThrough
+                hasVerifiedWatermark = bill.revision != nil
+            }
         }
     }
 
@@ -139,14 +150,15 @@ public enum ActiveLoadTimingProjection {
     }
 
     private static func makeActiveLoadTiming(_ request: TimingRequest) -> ActiveLoadTiming? {
-        let periodName = request.activeMatch.window.touName.rawValue
-        let buyRate = request.activeMatch.window.buyRate
-        let sellRate = request.activeMatch.window.sellRate
+        let activeWindow = request.activeMatch.window
+        let periodName = activeWindow.effectivePeriodKey
+        let buyRate = activeWindow.buyRate
+        let sellRate = activeWindow.sellRate
         guard buyRate.isFinite, sellRate.isFinite else { return nil }
 
         let base = resolveCycleBase(
             cycleBalance: request.cycleBalance,
-            periodName: periodName,
+            activeWindow: activeWindow,
             billingDay: request.billingDay,
             timeZone: request.resolver.siteTimeZone,
             now: request.now
@@ -155,12 +167,13 @@ public enum ActiveLoadTimingProjection {
         var balanceKwh = base.balanceKwh
         var energyDataThrough = base.priorThrough
 
-        if let today = request.today, today.status != .missing,
+        if base.canMergeTodayDelta,
+           let today = request.today, today.status != .missing,
            shouldIncludeToday(today, window: base.window, priorThrough: base.priorThrough,
                               timeZone: request.resolver.siteTimeZone, now: request.now) {
             let delta = todayDelta(
                 today: today,
-                periodName: periodName,
+                activeWindow: activeWindow,
                 resolver: request.resolver,
                 after: base.priorThrough,
                 window: base.window
@@ -190,11 +203,12 @@ public enum ActiveLoadTimingProjection {
         let balanceKwh: Double
         let priorThrough: Date?
         let window: DateInterval?
+        let canMergeTodayDelta: Bool
     }
 
     private static func resolveCycleBase(
         cycleBalance: CycleBalanceSnapshot?,
-        periodName: String,
+        activeWindow: TimePeriodWindowInput,
         billingDay: Int?,
         timeZone: TimeZone,
         now: Date
@@ -204,30 +218,54 @@ public enum ActiveLoadTimingProjection {
             return DateInterval(start: cycle.start, end: cycle.end)
         }
         guard let cycleBalance else {
-            return CycleBase(hasObservation: false, balanceKwh: 0, priorThrough: nil, window: fallbackWindow)
+            return CycleBase(
+                hasObservation: false, balanceKwh: 0, priorThrough: nil,
+                window: fallbackWindow, canMergeTodayDelta: true
+            )
         }
+        let resolvedWindow: DateInterval?
         if let start = cycleBalance.cycleStart, let end = cycleBalance.cycleEnd, start < end {
             guard now >= start, now < end else {
                 // Bill belongs to an expired cycle; do not carry its balances into the new cycle.
-                return CycleBase(hasObservation: false, balanceKwh: 0, priorThrough: nil, window: fallbackWindow)
+                return CycleBase(
+                    hasObservation: false, balanceKwh: 0, priorThrough: nil,
+                    window: fallbackWindow, canMergeTodayDelta: true
+                )
             }
-            let matching = cycleBalance.periods.filter { $0.periodName == periodName }
-            let balance = matching.reduce(0.0) { $0 - $1.netGridKwh }
-            return CycleBase(
-                hasObservation: !matching.isEmpty,
-                balanceKwh: balance,
-                priorThrough: cycleBalance.energyDataThrough,
-                window: DateInterval(start: start, end: end)
-            )
+            resolvedWindow = DateInterval(start: start, end: end)
+        } else {
+            resolvedWindow = fallbackWindow
         }
-        let matching = cycleBalance.periods.filter { $0.periodName == periodName }
+        let matching = cycleBalance.periods.filter { periodMatches($0.periodName, window: activeWindow) }
         let balance = matching.reduce(0.0) { $0 - $1.netGridKwh }
         return CycleBase(
             hasObservation: !matching.isEmpty,
             balanceKwh: balance,
             priorThrough: cycleBalance.energyDataThrough,
-            window: fallbackWindow
+            window: resolvedWindow,
+            canMergeTodayDelta: cycleBalance.hasVerifiedWatermark
         )
+    }
+
+    private static func periodMatches(_ billPeriodName: String, window: TimePeriodWindowInput) -> Bool {
+        if billPeriodName == window.effectivePeriodKey || billPeriodName == window.touName.rawValue {
+            return true
+        }
+        guard window.periodKey == nil else { return false }
+        return normalizedPeriodName(billPeriodName) == window.touName
+    }
+
+    /// Mirrors server `normalizeTouName` when an older cached timeline omits `periodKey`.
+    private static func normalizedPeriodName(_ raw: String) -> TariffPeriodName? {
+        if let exact = TariffPeriodName(rawValue: raw) { return exact }
+        let letters = raw.uppercased().filter(\.isLetter)
+        switch letters {
+        case "PEAK", "ONPEAK": return .onPeak
+        case "PARTIALPEAK", "MIDPEAK", "SHOULDER": return .partialPeak
+        case "SUPEROFFPEAK": return .superOffPeak
+        case "OFFPEAK": return .offPeak
+        default: return nil
+        }
     }
 
     private static func shouldIncludeToday(
@@ -249,7 +287,7 @@ public enum ActiveLoadTimingProjection {
 
     private static func todayDelta(
         today: SiteDayRecord,
-        periodName: String,
+        activeWindow: TimePeriodWindowInput,
         resolver: RatePeriodResolver,
         after priorThrough: Date?,
         window: DateInterval?
@@ -270,7 +308,7 @@ public enum ActiveLoadTimingProjection {
             if let priorThrough, slotTime <= priorThrough { continue }
             guard let gridWh = today.gridWh[slot], gridWh.isFinite else { continue }
             guard let match = resolver.scheduleMatch(at: slotTime),
-                  match.window.touName.rawValue == periodName else { continue }
+                  match.window.effectivePeriodKey == activeWindow.effectivePeriodKey else { continue }
             hasObservation = true
             balanceKwh += -gridWh / 1000
         }

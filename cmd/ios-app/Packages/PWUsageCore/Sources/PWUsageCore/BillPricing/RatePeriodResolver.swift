@@ -128,8 +128,15 @@ public struct RatePeriodResolver: Sendable {
             return nil
         }
         let season = period.seasons[seasonIndex]
-        let isWeekend = weekday == 1 || weekday == 7 || holidayDates.contains(today)
-        let windows = isWeekend ? season.weekendPeriods : season.weekdayPeriods
+        let isHoliday = holidayDates.contains(today)
+        let windows: [TimePeriodWindowInput]
+        if let daily = season.dailyPeriods, daily.count == 7 {
+            // Calendar `.weekday` is 1 = Sunday ... 7 = Saturday; `dailyPeriods` is 0 = Sunday ... 6 = Saturday.
+            windows = isHoliday ? daily[0] : daily[weekday - 1]
+        } else {
+            let isWeekend = weekday == 1 || weekday == 7 || isHoliday
+            windows = isWeekend ? season.weekendPeriods : season.weekdayPeriods
+        }
         let minuteOfDay = hour * 60 + minute
         guard let windowIndex = windows.firstIndex(where: {
             Self.windowMatches(minuteOfDay: minuteOfDay, window: $0)

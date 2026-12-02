@@ -317,4 +317,37 @@ struct TodayCostCalculatorTests {
             #expect(abs(cost.netCost - expectedEndPoint.estimatedCost) < 1e-6, "\(name)")
         }
     }
+
+    @Test("Uses exact dailyPeriods for plans with Sunday vs Saturday rate exceptions")
+    func usesDailyPeriodsForDaySpecificSchedules() throws {
+        // 2026-06-14 is a Sunday; Saturday is 10c/kWh and Sunday is 50c/kWh.
+        let sat = [TimePeriodWindowInput(
+            touName: .offPeak, periodKey: "Off-Peak", fromHour: 0, fromMinute: 0, toHour: 24, toMinute: 0,
+            buyRate: 0.10, sellRate: 0.03
+        )]
+        let sun = [TimePeriodWindowInput(
+            touName: .onPeak, periodKey: "Peak", fromHour: 0, fromMinute: 0, toHour: 24, toMinute: 0,
+            buyRate: 0.50, sellRate: 0.03
+        )]
+        let period = TariffPeriodDTO(
+            periodId: 3, tariffId: 103, name: "Day-Specific Plan", version: 1, source: .tesla,
+            effectiveFrom: "2026-01-01", effectiveTo: nil, isCurrentToday: true, updatedBy: nil,
+            seasons: [TariffSeasonInput(
+                name: "All Year", fromMonth: 1, toMonth: 12, weekdayPeriods: sat, weekendPeriods: sat,
+                dailyPeriods: [sun, sat, sat, sat, sat, sat, sat]
+            )]
+        )
+        let sundayStart = try Self.denverMidnight(2026, 6, 14)
+        var gridWh = [Double?](repeating: nil, count: 288)
+        gridWh[120] = 1_000
+        let sunday = SiteDayRecord(
+            day: "2026-06-14", dayStart: sundayStart, status: .open, fetchedAt: nil,
+            solarWh: [Double?](repeating: nil, count: 288), gridWh: gridWh
+        )
+        let cost = try #require(TodayCostCalculator.cost(
+            day: sunday, timeline: Self.makeTimeline(periods: [period]), currency: "USD", timeZone: Self.denver
+        ))
+        #expect(abs(cost.netCost - 0.50) < 1e-9)
+        #expect(abs(cost.importCharges - 0.50) < 1e-9)
+    }
 }

@@ -204,4 +204,39 @@ struct TodayEnergySummaryTests {
         let flowDay = try #require(EnergyFlowDay(record: record))
         #expect(TodayEnergySummary(flowDay: flowDay) == TodayEnergySummary(day: record))
     }
+
+    @Test("Uses day.totals for energy amounts when off-grid samples are absent from 5-minute slots")
+    func usesServerTotalsForOffGridReadings() {
+        let day = SiteDayRecord(
+            day: "2026-10-14",
+            dayStart: Self.dayStart,
+            status: .open,
+            fetchedAt: Self.dayStart.addingTimeInterval(600),
+            totals: DayEnergyTotals(
+                solarWh: 3_200,
+                loadWh: 1_500,
+                importWh: 400,
+                exportWh: 1_900,
+                chargeWh: 800,
+                dischargeWh: 200
+            ),
+            solarWh: [nil, nil, 1_000],
+            loadWh: [nil, nil, 500],
+            gridWh: [nil, nil, -500],
+            batteryWh: [nil, nil, 0],
+            batterySoc: [nil, nil, 72]
+        )
+
+        let summary = TodayEnergySummary(day: day)
+        #expect(summary.solarKwh == 3.2)
+        #expect(summary.homeKwh == 1.5)
+        #expect(summary.importKwh == 0.4)
+        #expect(summary.exportKwh == 1.9)
+        #expect(abs(summary.gridNetKwh - -1.5) < 1e-9)
+        #expect(abs(summary.batteryNetKwh - -0.6) < 1e-9)
+        // Coverage and SoC still come from the 5-minute slot arrays.
+        #expect(!summary.todayComplete)
+        #expect(summary.energyDataThrough == Self.dayStart.addingTimeInterval(2 * 300))
+        #expect(summary.latestBatterySoc == 72)
+    }
 }
