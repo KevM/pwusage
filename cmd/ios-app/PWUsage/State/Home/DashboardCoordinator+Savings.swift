@@ -52,6 +52,14 @@ extension DashboardCoordinator {
     ) async {
         guard flowSyncTask == nil,
               let solarAPI = api as? any SiteDaysAPI else { return }
+        let cycleStartDay = SolarHistoryStore.dayString(cycle.start, timeZone: timeZone)
+        let currentNow = now()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let minimumThrough = calendar.startOfDay(for: currentNow).addingTimeInterval(-300)
+        let hasCoveredCycle = (try? await history.hasSyncedFlows(
+            covering: cycleStartDay, through: minimumThrough, scope: scope
+        )) ?? false
         let flowDays = try? await history.flowDays(scope: scope, from: cycle.start, to: cycle.end)
         let oldestMissing = try? await history.oldestDayMissingFlows(scope: scope)
         let localThrough = flowDays.flatMap {
@@ -64,10 +72,10 @@ extension DashboardCoordinator {
         }
         guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled,
               flowSyncTask == nil else { return }
-        let needsSync = flowDays == nil || flowDays?.isEmpty == true || oldestMissing != nil || isBehindServer
+        let needsSync = !hasCoveredCycle
+            || flowDays == nil || flowDays?.isEmpty == true
+            || oldestMissing != nil || isBehindServer
         guard needsSync else { return }
-        let cycleStartDay = SolarHistoryStore.dayString(cycle.start, timeZone: timeZone)
-        let currentNow = now()
         flowSyncTask = Task { [weak self] in
             defer {
                 if let self, generation == siteGeneration {

@@ -60,6 +60,22 @@ extension SolarHistoryStore {
         return Self.dayString(oldest.dayStart, timeZone: zone)
     }
 
+    /// Whether a full flow sync has covered `[cycleStartDay, …)` through at least `minimumThrough`.
+    /// Single-day merges (such as today's refresh) do not advance `flowsSyncedFrom` or
+    /// `flowsSyncedThrough`, so missing earlier cycle days still trigger a backfill sync.
+    func hasSyncedFlows(
+        covering cycleStartDay: String,
+        through minimumThrough: Date,
+        scope: SolarForecastSiteScope
+    ) throws -> Bool {
+        let state = try load(scope)
+        guard let syncedFrom = state.flowsSyncedFrom, syncedFrom <= cycleStartDay,
+              let syncedThrough = state.flowsSyncedThrough else {
+            return false
+        }
+        return syncedThrough >= minimumThrough
+    }
+
     /// Backfills energy flow series via `GET /api/site/{id}/days`: current billing cycle
     /// first, then forward from the oldest stored day still missing flows. Once a full read has
     /// covered the cycle, later reads ask only for days changed since the flow watermark.
