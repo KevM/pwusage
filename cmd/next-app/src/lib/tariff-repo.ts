@@ -108,9 +108,11 @@ export class TariffRepo {
         [siteId]
       )).rows[0];
       if (latestTesla?.content_hash === newHash) {
+        let metadataUpdated = false;
         if (metadata) {
           const updated = await client.query(`UPDATE "Tariff" SET plan_name = $2, plan_code = $3 WHERE id = $1 AND (plan_name IS DISTINCT FROM $2 OR plan_code IS DISTINCT FROM $3)`, [latestTesla.id, metadata.name, metadata.code]);
           if (updated.rowCount) {
+            metadataUpdated = true;
             if (isUsEligible) {
               await client.query(`INSERT INTO "SiteUtility" (site_id, choice, status) VALUES ($1, 'auto', 'pending') ON CONFLICT (site_id) DO UPDATE SET status = 'pending', updated_at = clock_timestamp()`, [siteId]);
             }
@@ -118,6 +120,7 @@ export class TariffRepo {
           }
         }
         await client.query('COMMIT');
+        if (metadataUpdated) new SiteRepo().invalidateCache(siteId);
         return false;
       }
 

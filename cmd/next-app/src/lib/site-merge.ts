@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { pool } from './db';
 import { BatteryHoldRepo } from './battery-hold-repo';
+import { invalidateClosedDayDerivedCaches } from './history-day-reads';
+import { SiteRepo } from './site-repo';
 import { secondaryDayCoverage } from './site-duplicate-report';
 
 /**
@@ -125,6 +127,8 @@ export async function mergeEmptyDuplicateSite(options: MergeEmptyDuplicateOption
             if (dropDays) await client.query(`DELETE FROM "EnergyDayArchive" WHERE site_id = $1`, [secondaryId]);
             await client.query(`DELETE FROM "Site" WHERE id = $1`, [secondaryId]);
             await client.query('COMMIT');
+            new SiteRepo().invalidateCache(secondaryId);
+            if (dropDays) invalidateClosedDayDerivedCaches(secondaryId);
             return { applied: true, blockers: [], movedMembers: checked.movedMembers, droppedDays: checked.droppedDays };
         } catch (error) {
             await client.query('ROLLBACK').catch(() => undefined);

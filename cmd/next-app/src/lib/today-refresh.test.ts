@@ -411,7 +411,7 @@ describe('refreshLiveStatus', () => {
         userRepoMock.getTokensForSite.mockResolvedValue(tokens);
         userRepoMock.getTokensForSiteMember.mockResolvedValue({ ...tokens, tesla_energy_site_id: 'site-1', is_active: true, tesla_refresh_state: 'ready' });
         userRepoMock.getTokens.mockResolvedValue({ ...tokens, is_active: true, tesla_refresh_state: 'ready' });
-        siteRepoMock.getSite.mockResolvedValue({
+        siteRepoMock.getLiveRefreshState.mockResolvedValue({
             id: 'site-1',
             live_status_cache: null,
             last_live_refresh_at: null,
@@ -428,7 +428,7 @@ describe('refreshLiveStatus', () => {
     }
 
     it('refreshLiveStatus returns cached status when the live cache is fresh', async () => {
-        siteRepoMock.getSite.mockResolvedValue({
+        siteRepoMock.getLiveRefreshState.mockResolvedValue({
             id: 'site-1',
             live_status_cache: { percentage_charged: 61 },
             last_live_refresh_at: Date.now(),
@@ -446,7 +446,7 @@ describe('refreshLiveStatus', () => {
     it('keeps the stored reading on a transient failure so routes degrade instead of failing', async () => {
         const { TeslaRefreshBackoffError } = await import('./tesla-refresh-outcome');
         const staleAt = Date.now() - 17 * 60 * 1000; // past the 16-min TTL
-        siteRepoMock.getSite.mockResolvedValue({ id: 'site-1', live_status_cache: { percentage_charged: 61 }, last_live_refresh_at: staleAt });
+        siteRepoMock.getLiveRefreshState.mockResolvedValue({ id: 'site-1', live_status_cache: { percentage_charged: 61 }, last_live_refresh_at: staleAt });
         teslaClientMock.getLiveStatus.mockRejectedValue(new TeslaRefreshBackoffError(Date.now() + 60_000));
         const { refreshLiveStatus } = await importRefreshLiveStatus();
 
@@ -459,14 +459,14 @@ describe('refreshLiveStatus', () => {
         ['an inactive account', { is_active: false }],
         ['no refresh grant', { refresh_token: null }],
     ])('does not present a fresh cache as healthy for %s', async (_label, connection) => {
-        siteRepoMock.getSite.mockResolvedValue({ id: 'site-1', live_status_cache: { percentage_charged: 61 }, last_live_refresh_at: Date.now() });
+        siteRepoMock.getLiveRefreshState.mockResolvedValue({ id: 'site-1', live_status_cache: { percentage_charged: 61 }, last_live_refresh_at: Date.now() });
         userRepoMock.getTokensForSite.mockResolvedValue({ ...tokens, ...connection });
         const { refreshLiveStatus } = await importRefreshLiveStatus();
         await expect(refreshLiveStatus('site-1')).resolves.toMatchObject({ status: 'connection-required' });
     });
 
     it.each(['reconnect_required', 'uncertain'])('does not present a fresh cache as healthy when the account is %s', async state => {
-        siteRepoMock.getSite.mockResolvedValue({
+        siteRepoMock.getLiveRefreshState.mockResolvedValue({
             id: 'site-1',
             live_status_cache: { percentage_charged: 61 },
             last_live_refresh_at: Date.now(),
@@ -486,7 +486,7 @@ describe('refreshLiveStatus', () => {
 
     it('refreshLiveStatus fetches from Tesla and updates the Site live cache', async () => {
         const liveStatus = { percentage_charged: 72 } as unknown as EnergySiteLiveStatus;
-        siteRepoMock.getSite.mockResolvedValue({ id: 'site-1', live_status_cache: null, last_live_refresh_at: null });
+        siteRepoMock.getLiveRefreshState.mockResolvedValue({ id: 'site-1', live_status_cache: null, last_live_refresh_at: null });
         userRepoMock.getTokensForSite.mockResolvedValue(tokens);
         teslaClientMock.getLiveStatus.mockResolvedValue(liveStatus);
         const { refreshLiveStatus } = await importRefreshLiveStatus();
@@ -501,7 +501,7 @@ describe('refreshLiveStatus', () => {
     it('cancels the Tesla request when the live deadline expires', async () => {
         vi.useFakeTimers();
         try {
-            siteRepoMock.getSite.mockResolvedValue({
+            siteRepoMock.getLiveRefreshState.mockResolvedValue({
                 id: 'site-1',
                 live_status_cache: null,
                 last_live_refresh_at: null,
@@ -531,7 +531,7 @@ describe('refreshLiveStatus', () => {
     });
 
     it('refreshLiveStatus returns no-tokens without fetching Tesla', async () => {
-        siteRepoMock.getSite.mockResolvedValue({ id: 'site-1', live_status_cache: null, last_live_refresh_at: null });
+        siteRepoMock.getLiveRefreshState.mockResolvedValue({ id: 'site-1', live_status_cache: null, last_live_refresh_at: null });
         userRepoMock.getTokensForSite.mockResolvedValue(null);
         const { refreshLiveStatus } = await importRefreshLiveStatus();
 
@@ -540,7 +540,7 @@ describe('refreshLiveStatus', () => {
     });
 
     it('refreshLiveStatus returns error on Tesla failure', async () => {
-        siteRepoMock.getSite.mockResolvedValue({ id: 'site-1', live_status_cache: null, last_live_refresh_at: null });
+        siteRepoMock.getLiveRefreshState.mockResolvedValue({ id: 'site-1', live_status_cache: null, last_live_refresh_at: null });
         userRepoMock.getTokensForSite.mockResolvedValue(tokens);
         teslaClientMock.getLiveStatus.mockRejectedValue(new Error('live down'));
         const { refreshLiveStatus } = await importRefreshLiveStatus();
@@ -549,7 +549,7 @@ describe('refreshLiveStatus', () => {
     });
 
     it('does not report in-flight or lock out cold cache retries after a failed fetch', async () => {
-        siteRepoMock.getSite.mockResolvedValue({ id: 'site-1', live_status_cache: null, last_live_refresh_at: null });
+        siteRepoMock.getLiveRefreshState.mockResolvedValue({ id: 'site-1', live_status_cache: null, last_live_refresh_at: null });
         userRepoMock.getTokensForSite.mockResolvedValue(tokens);
         teslaClientMock.getLiveStatus.mockRejectedValueOnce(new Error('timeout'));
 
@@ -570,7 +570,7 @@ describe('refreshLiveStatus', () => {
         const liveStatus1 = { percentage_charged: 80 } as unknown as EnergySiteLiveStatus;
         const liveStatus2 = { percentage_charged: 85 } as unknown as EnergySiteLiveStatus;
 
-        siteRepoMock.getSite.mockResolvedValue({ id: 'site-1', live_status_cache: null, last_live_refresh_at: null });
+        siteRepoMock.getLiveRefreshState.mockResolvedValue({ id: 'site-1', live_status_cache: null, last_live_refresh_at: null });
         userRepoMock.getTokensForSite.mockResolvedValue(tokens);
         teslaClientMock.getLiveStatus.mockResolvedValueOnce(liveStatus1);
 
@@ -584,7 +584,7 @@ describe('refreshLiveStatus', () => {
         expect(firstResult).toMatchObject({ status: 'refreshed', liveStatus: liveStatus1 });
 
         // Simulate site DB cache updated with first result at now
-        siteRepoMock.getSite.mockResolvedValue({ id: 'site-1', live_status_cache: liveStatus1, last_live_refresh_at: now });
+        siteRepoMock.getLiveRefreshState.mockResolvedValue({ id: 'site-1', live_status_cache: liveStatus1, last_live_refresh_at: now });
 
         // 30 seconds later: cache hit
         vi.setSystemTime(now + 30 * 1000);
@@ -611,7 +611,7 @@ describe('refreshLiveStatus', () => {
     });
 
     it('sets liveInFlight before awaiting tokens to block concurrent requests during token lookup', async () => {
-        siteRepoMock.getSite.mockResolvedValue({ id: 'site-1', live_status_cache: null, last_live_refresh_at: null });
+        siteRepoMock.getLiveRefreshState.mockResolvedValue({ id: 'site-1', live_status_cache: null, last_live_refresh_at: null });
         
         let resolveTokens: (val: typeof tokens) => void;
         userRepoMock.getTokensForSite.mockReturnValue(new Promise((resolve) => {
@@ -633,7 +633,7 @@ describe('refreshLiveStatus', () => {
 
     it('falls back to the stale cache when another request is already in flight', async () => {
         const staleAt = Date.now() - 17 * 60 * 1000; // older than the 16-min TTL
-        siteRepoMock.getSite.mockResolvedValue({
+        siteRepoMock.getLiveRefreshState.mockResolvedValue({
             id: 'site-1',
             live_status_cache: { percentage_charged: 55 },
             last_live_refresh_at: staleAt,
@@ -671,7 +671,7 @@ describe('refreshLiveStatus', () => {
     });
 
     it('returns the stale cache when the claim is lost but a cache exists', async () => {
-        siteRepoMock.getSite.mockResolvedValue({
+        siteRepoMock.getLiveRefreshState.mockResolvedValue({
             id: 'site-1',
             live_status_cache: { percentage_charged: 55 },
             last_live_refresh_at: Date.now() - 17 * 60 * 1000, // expired vs 16-min TTL
@@ -688,7 +688,7 @@ describe('refreshLiveStatus', () => {
 
     it('releases the claim when the Tesla fetch fails', async () => {
         const previous = Date.now() - 20 * 60 * 1000;
-        siteRepoMock.getSite.mockResolvedValue({
+        siteRepoMock.getLiveRefreshState.mockResolvedValue({
             id: 'site-1',
             live_status_cache: null,
             last_live_refresh_at: previous,

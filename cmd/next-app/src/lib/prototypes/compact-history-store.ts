@@ -21,6 +21,7 @@ import type { ScalarHistoryMode, ScalarHistorySnapshot, AggregateHistorySnapshot
 import { siteAuthRestoredSql, siteConnectionUserSql } from '../site-outage-sql';
 import { siteLocalDateString } from '../tariff-timeline';
 import { TariffTimelineRepo } from '../tariff-timeline-repo';
+import { invalidateCycleRollupCache } from '../cycle-rollup-cache';
 import { invalidateClosedDayDerivedCaches } from '../history-day-reads';
 
 type ArchiveRecord=EnergyDayRecord;
@@ -565,6 +566,9 @@ export class CompactHistoryStore implements HistorySnapshotStore {
                 return { status: 'superseded', rewrittenDays: 0 };
             }
             await client.query('COMMIT');
+            if (rewrittenDays > 0) {
+                invalidateCycleRollupCache(siteId);
+            }
             return { status: 'committed', rewrittenDays };
         } catch (error) {
             await client.query('ROLLBACK');
