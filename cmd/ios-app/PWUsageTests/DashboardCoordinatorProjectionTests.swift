@@ -177,6 +177,59 @@ struct DashboardCoordinatorProjectionTests {
         #expect(seeded.etag == "\"tariff-v1\"")
     }
 
+    @Test("Merging updated today flows recomputes cached savings without needing a flow sync")
+    func mergingUpdatedTodayFlowsRecomputesSavings() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let clock = DashboardTestClock()
+        let timeline = DemoFixtures.tariffs(asOf: clock.now)
+        let siteID = timeline.siteId
+        let zone = TimeZone(identifier: timeline.timezone) ?? .gmt
+        let dayStart = Self.midnight(for: clock.now, timeZone: zone)
+        let firstDay = Self.makeDay(
+            dayStart: dayStart, timeZone: zone,
+            solarSlotWh: 1_000, loadSlotWh: 1_000, gridSlotWh: 0, filledSlots: 12
+        )
+        let historyStore = SolarHistoryStore(directory: dir.appendingPathComponent("solar-history"))
+        let timelineStore = RatePlanTimelineStore(directory: dir.appendingPathComponent("timelines"))
+        try await timelineStore.save(
+            timeline, etag: "\"demo-v1\"",
+            scope: SolarForecastSiteScope(accountScopeID: "acct-1", siteID: siteID)
+        )
+
+        let api = UnchangedTariffProjectionSpy(day: firstDay, timeZone: zone, etag: "etag-s1")
+        let coordinator = DashboardCoordinator(
+            siteID: siteID,
+            api: api,
+            accountScopeID: "acct-1",
+            now: { clock.now },
+            cadenceNow: { clock.monotonicNow },
+            timerInterval: nil,
+            history: historyStore,
+            ratePlanTimelines: timelineStore
+        )
+
+        await coordinator.refreshAll(trigger: .userGesture)
+        guard case .ready(let initialReport) = coordinator.savings else {
+            Issue.record("Expected ready savings after initial today merge, got \(coordinator.savings)")
+            return
+        }
+
+        api.nextDay = Self.makeDay(
+            dayStart: dayStart, timeZone: zone,
+            solarSlotWh: 2_000, loadSlotWh: 2_000, gridSlotWh: 0, filledSlots: 24
+        )
+        api.nextStatus = .changed
+        api.nextEtag = "etag-s2"
+        clock.advance(minutes: 10)
+        await coordinator.refreshAll(trigger: .userGesture)
+        guard case .ready(let updatedReport) = coordinator.savings else {
+            Issue.record("Expected ready savings after updated today merge, got \(coordinator.savings)")
+            return
+        }
+        #expect(updatedReport != initialReport)
+    }
+
     private static func midnight(for date: Date, timeZone: TimeZone) -> Date {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone

@@ -181,6 +181,9 @@ extension DashboardCoordinator {
             switch fetch {
             case .unchanged:
                 let saved = await savedTimeline(for: scope)
+                guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled else {
+                    throw CancellationError()
+                }
                 let storedTariffs = siteStore?.tariffs(siteID: siteID)
                 let existing = saved?.timeline ?? storedTariffs?.timeline ?? tariffs.response
                 let existingEtag = saved?.etag ?? storedTariffs?.etag

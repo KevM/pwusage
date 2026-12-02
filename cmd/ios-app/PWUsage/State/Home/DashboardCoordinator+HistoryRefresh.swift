@@ -120,14 +120,24 @@ extension DashboardCoordinator {
             if let flowDay = EnergyFlowDay(record: day) {
                 todayFlowDay = flowDay
             }
-            if let scope = solarScope {
-                try? await history.merge(day: day, timeZone: response.timeZone, scope: scope)
-                guard canPublishToday(generation: generation) else { return }
+            guard await mergeTodayHistory(day, timeZone: response.timeZone, generation: generation) else {
+                return
             }
         } else if isFirstToday || todayFlowDayIsFromEarlierDay {
             Task { await refreshTodayFlowDay() }
         }
         if isFirstToday { loadTodayForecastIfMissing() }
+    }
+
+    private func mergeTodayHistory(_ day: SiteDayRecord, timeZone: TimeZone, generation: Int) async -> Bool {
+        guard let scope = solarScope else { return true }
+        let merged = (try? await history.merge(day: day, timeZone: timeZone, scope: scope)) != nil
+        guard canPublishToday(generation: generation) else { return false }
+        if merged {
+            await refreshSavings()
+            guard canPublishToday(generation: generation) else { return false }
+        }
+        return true
     }
 
     private func historyDidAdvance(
