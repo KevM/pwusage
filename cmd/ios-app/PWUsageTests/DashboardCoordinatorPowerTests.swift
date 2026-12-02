@@ -69,7 +69,8 @@ extension DashboardCoordinatorTests {
         let api = FastDashboardAPISpy(now: { clock.now })
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let siteStore = SiteStore(fileURL: directory.appendingPathComponent("site-store.json"))
+        let storeURL = directory.appendingPathComponent("site-store.json")
+        let siteStore = SiteStore(fileURL: storeURL)
         siteStore.storeSites([MobileSite(id: "site-1", name: "Home", utility: "Utility")])
         let coordinator = DashboardCoordinator(
             siteID: "site-1", api: api, clock: clock, timerInterval: nil, siteStore: siteStore
@@ -85,10 +86,15 @@ extension DashboardCoordinatorTests {
         #expect(coordinator.today.response == today)
         #expect(coordinator.bill.response == bill)
         #expect(siteStore.today(siteID: "site-1") == initialToday)
-        #expect(siteStore.power(siteID: "site-1") == initialPower)
-        coordinator.scenePhaseChanged(isActive: false)
         #expect(siteStore.power(siteID: "site-1")?.response.sources.liveStatusAt == clock.now)
-        #expect(siteStore.today(siteID: "site-1")?.savedAt == initialToday?.savedAt)
+        #expect(SiteStore(fileURL: storeURL).power(siteID: "site-1")?.savedAt == initialPower?.savedAt)
+        #expect(
+            SiteStore(fileURL: storeURL).power(siteID: "site-1")?.response.sources.liveStatusAt
+                == initialPower?.response.sources.liveStatusAt
+        )
+        coordinator.scenePhaseChanged(isActive: false)
+        #expect(SiteStore(fileURL: storeURL).power(siteID: "site-1")?.response.sources.liveStatusAt == clock.now)
+        #expect(SiteStore(fileURL: storeURL).today(siteID: "site-1")?.savedAt == initialToday?.savedAt)
     }
 
     @Test("Power endpoint failure marks live power unavailable without re-fetching today")
