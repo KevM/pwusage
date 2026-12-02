@@ -1100,5 +1100,77 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             await storeWith(objects).readSnapshot('site',day(0),day(3));
             expect(waiting).toBe(0);
         });
+        it('preserves history reads and writes after dropping the hex checksum columns', async () => {
+            await pool.query('UPDATE "TariffSchedule" SET to_hour=24 WHERE id=2');
+            await seed();
+            const objects = new MemoryObjectStore('test-bucket');
+            await archive(objects, [day(0)]);
+            const archived = storeWith(objects);
+            const before = await reads(archived);
+            const fileNode = async () => (await pool.query<{ node: string }>(
+                `SELECT pg_relation_filenode('"EnergyDayArchive"')::text AS node`)).rows[0].node;
+            const originalFile = await fileNode();
+            const migrationDir = new URL('../../../db-migrations/', import.meta.url);
+            const filename = readdirSync(migrationDir).find(name => name.endsWith('_drop_day_checksum_hex.sql'));
+            if (!filename) throw new Error('Missing migration _drop_day_checksum_hex.sql');
+            const sql = readFileSync(new URL(filename, migrationDir), 'utf8');
+
+            // A hex-only legacy row must stop the drop, and rollback must leave the old schema usable.
+            await pool.query(`UPDATE "EnergyDayArchive" SET checksum_bin=NULL WHERE day_start=$1`, [day(2)]);
+            const migrationClient = await pool.connect();
+            try {
+                await expect(migrationClient.query(sql)).rejects.toThrow('Day checksum conversion is incomplete');
+            } finally {
+                await migrationClient.query('ROLLBACK');
+                migrationClient.release();
+            }
+            expect(await fileNode()).toBe(originalFile);
+            await pool.query(`UPDATE "EnergyDayArchive" SET checksum_bin=decode(checksum,'hex') WHERE day_start=$1`, [day(2)]);
+
+            await pool.query(sql);
+            const rewrittenFile = await fileNode();
+            expect(rewrittenFile).not.toBe(originalFile);
+            await pool.query(sql);
+            expect(await fileNode()).toBe(rewrittenFile);
+            const hexColumns = await pool.query(`SELECT 1 FROM information_schema.columns
+                WHERE table_schema='public' AND table_name='EnergyDayArchive'
+                    AND column_name IN ('checksum','payload_checksum','metadata_checksum','latest_checksum')`);
+            expect(hexColumns.rows).toEqual([]);
+            expect(await reads(archived)).toEqual(before);
+
+            const verifiers = await pool.query(`SELECT
+                public.verify_compact_day_metadata('site',$1,true) AS day,
+                public.verify_compact_day_range('site',$1,$2) AS range,
+                public.verify_compact_latest_metadata('site',$1) AS latest`, [day(2), day(3)]);
+            expect(verifiers.rows).toEqual([{ day: true, range: true, latest: true }]);
+            for (const column of ['checksum_bin', 'payload_checksum_bin', 'metadata_checksum_bin', 'latest_checksum_bin']) {
+                await expect(pool.query(`UPDATE "EnergyDayArchive" SET ${column}=decode('ff','hex') WHERE day_start=$1`, [day(2)]))
+                    .rejects.toThrow(`EnergyDayArchive_${column}_check`);
+            }
+            await expect(pool.query(`UPDATE "EnergyDayArchive" SET latest_checksum_bin=NULL WHERE day_start=$1`, [day(2)]))
+                .rejects.toThrow('EnergyDayArchive_latest_metadata_pair');
+            await expect(pool.query(`UPDATE "EnergyDayArchive" SET metadata_checksum_bin=NULL WHERE day_start=$1`, [day(2)]))
+                .rejects.toThrow('EnergyDayArchive_metadata_check');
+            await expect(pool.query(`UPDATE "EnergyDayArchive" SET payload_checksum_bin=NULL WHERE day_start=$1`, [day(0)]))
+                .rejects.toThrow('EnergyDayArchive_empty_record_check');
+
+            expect(await archived.writeDay('site', day(1), slots(day(1), 50), new Date(+t0 + 60000), jobOptions.now))
+                .toMatchObject({ status: 'written' });
+            const rows = await archived.readMonthForArchive('site', day(1), day(2));
+            const { body, entries } = packArchiveObject(rows.map(row => ({
+                dayStart: row.dayStart, payload: row.payload, payloadChecksum: row.payloadChecksum,
+            })));
+            const key = 'post-contract.bin';
+            await objects.put(key, body);
+            const [entry] = entries;
+            expect(await archived.attachArchivePointers('site', [{
+                dayStart: entry.dayStart, revision: rows[0].revision,
+                pointer: { bucket: objects.bucket, object: key, offset: entry.offset, length: entry.length },
+            }])).toEqual({ attached: 1, skipped: 0 });
+            // The fixture attached day zero without using the current writer, so compaction still clears its projection.
+            expect(await compactDayRows(pool, { limit: 1000 })).toBe(1);
+            expect(await compactDayRows(pool, { limit: 1000 })).toBe(0);
+            expect(await archived.readEnergyDays('site', day(0), day(3), null, 10)).toHaveLength(3);
+        });
     });
 });

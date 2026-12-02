@@ -80,8 +80,7 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   `COMPACT_ROW_LIMIT` (1,000). Design: `docs/superpowers/specs/2026-12-01-day-row-footprint-design.md`.
 - `checksum-columns.ts` — the four day checksums live in 32-byte `*_bin` columns. `checksumHexSql`
   encodes them as hex so the `/days` ETag, year-file digest and archive index stay stable.
-  The binary-writer migration mirrors checksums into the legacy hex columns until the column-drop
-  migration runs.
+  The binary-writer deployment works with the expanded schema and the schema after the column drop.
 - `run-archive-pass.ts` — `runArchivePass`, the one entry point for the cron and the manual script.
   Order per pass: sweep tombstones, compact a batch of day rows, re-auth refetches, archive months (limit 20), year roll-ups
   (limit 5) when enabled, then year day files (limit 10). Stops at its time budget (a year roll-up needs
@@ -119,6 +118,10 @@ Outside this folder:
   the dropped SOC index.
 - `db-migrations/20261201125931_day_checksums_bytea.sql` — the `*_bin` columns and their checks, and the digest
   functions reading a checksum through them.
+- `db-migrations/20261201210825_day_checksums_binary_writers.sql` — fills any remaining binary checksums and
+  mirrors writes into the hex columns while the binary-only app rolls out.
+- `db-migrations/20261201211301_drop_day_checksum_hex.sql` — checks that every checksum was converted, drops
+  the hex columns and mirror, recreates their checks and verifier inputs, and rewrites the table.
 - `scripts/archive-history.ts` — manual archive pass (`--site`, `--rollup`), ignores the enabled flag.
 - `scripts/measure-archive-latency.ts` — p50/p95 of a day, a month and a whole-object read for one key.
 - `scripts/copy-dev-archive-objects.ts` — Dev-copy step: copies referenced objects from the prod bucket

@@ -62,10 +62,9 @@ Spec: [docs/superpowers/specs/2026-12-01-day-row-footprint-design.md](docs/super
        OR (metadata_checksum IS NOT NULL AND metadata_checksum_bin IS NULL) OR (latest_checksum IS NOT NULL AND latest_checksum_bin IS NULL);
     ```
     Run the same on Dev after its next full copy lands.
-  - **Deploy the binary-write compatibility PR before merging the column-drop PR.** The app then works
-    on both schemas. After the compatibility deployment is live, the drop migration can verify the
-    converted rows, remove the four hex columns and mirror trigger, and rewrite the table. Deploy the
-    drop before enabling `HISTORY_BACKFILL_ENABLED` in Prod so backfilled rows use the smaller format.
+  - **Deploy the binary-write compatibility release before merging the column-drop migration.** The
+    app then works on both schemas. After both deployments, confirm the table was rewritten and the
+    four legacy columns are absent before enabling `HISTORY_BACKFILL_ENABLED` in Prod.
 - [ ] **Summaries are now the bulk** (≈ 0.8 KB a day of ≈ 1.5 KB). Look at their unique key (≈ 265 B a day)
   before anything else if the quota gets tight.
 
