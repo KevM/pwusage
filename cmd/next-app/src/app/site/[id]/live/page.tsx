@@ -126,7 +126,7 @@ export default async function SiteLivePage({
     }
 
     // One decoded read of today's samples feeds billing, the chart and the totals.
-    const [todayHistory, latestEnergyData, activeHold, activeNotice, forecastResult] = await Promise.all([
+    const [todayHistory, latestEnergyData, activeHold, activeNotice, forecastResult, liveState] = await Promise.all([
         readLiveTodayHistory(repo, id, cycleStart, todayStart, now),
         repo.getLatestEnergyData(id),
         holdRepo.getActiveHold(id),
@@ -140,12 +140,13 @@ export default async function SiteLivePage({
             logEvent('warn', 'live.solar-forecast-failed', { siteId: id, error: errorFields(error) });
             return { status: 'none' as const };
         }),
+        typeof siteRepo.getLiveRefreshState === 'function' ? siteRepo.getLiveRefreshState(id) : Promise.resolve(undefined),
     ]);
     const solarForecast = forecastResult.status === 'ready'
         ? { intervals: forecastResult.intervals, attribution: forecastResult.attribution }
         : null;
     const { billing, todayRows: rawEnergyRows, todayTotals } = todayHistory;
-    const reading = storedLiveReading(site, latestEnergyData, now);
+    const reading = storedLiveReading(liveState ?? site, latestEnergyData, now);
     const liveStatus = reading.liveStatus;
 
     const {cycle,today}=billing;

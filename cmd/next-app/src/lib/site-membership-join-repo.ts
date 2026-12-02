@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { pool } from './db';
 import { logEvent } from './observability';
+import { SiteRepo } from './site-repo';
 import type { EnergySiteInfo } from './tesla-client';
 
 export interface HardwareMember {
@@ -100,6 +101,7 @@ export class SiteMembershipJoinRepo {
                     VALUES ($1, $2, $3, $4)`, [verifiedSiteId, userId, teslaId, fetchedAt]);
                 await client.query('UPDATE "Site" SET orphaned_at = NULL WHERE id = $1', [verifiedSiteId]);
                 await client.query('COMMIT');
+                new SiteRepo().invalidateCache(verifiedSiteId);
                 logEvent('info', 'site.member.joined', { siteId: verifiedSiteId,
                     accountId: createHash('sha256').update(userId).digest('hex').slice(0, 16) });
                 return { kind: 'joined', siteId: verifiedSiteId };
@@ -126,6 +128,7 @@ export class SiteMembershipJoinRepo {
                     tesla_hardware_id = COALESCE(tesla_hardware_id, $3),
                     orphaned_at = NULL WHERE id = $1`, [teslaId, userId, hardwareId]);
                 await client.query('COMMIT');
+                new SiteRepo().invalidateCache(teslaId);
                 logEvent('info', 'site.member.rejoined-retained', { siteId: teslaId,
                     accountId: createHash('sha256').update(userId).digest('hex').slice(0, 16) });
                 return { kind: 'joined', siteId: teslaId };
@@ -156,6 +159,7 @@ export class SiteMembershipJoinRepo {
                 [hardwareId, teslaId]);
             }
             await client.query('COMMIT');
+            new SiteRepo().invalidateCache(teslaId);
             return { kind: 'fresh', siteId: teslaId };
         } catch (error) {
             await client.query('ROLLBACK');

@@ -219,9 +219,7 @@ export async function refreshLiveStatus(
     let fallback: Pick<RefreshLiveStatusResult, 'liveStatus' | 'fetchedAt'> = {};
 
     try {
-        const site = options.liveOnly
-            ? await siteRepo.getLiveRefreshState(siteId)
-            : await siteRepo.getSite(siteId);
+        const site = await siteRepo.getLiveRefreshState(siteId);
         if (!site) {
             return { status: 'site-not-found' };
         }

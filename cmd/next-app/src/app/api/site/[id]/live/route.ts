@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { logEvent, observeRoute, setLogContext } from '@/lib/observability';
-import type { MobileHistoryRefreshStatus, MobileTodayCost } from '@/lib/mobile-dashboard-contract';
+import type { MobileTodayCost } from '@/lib/mobile-dashboard-contract';
 import { NextResponse } from 'next/server';
 import { isTeslaAuthError } from '@/lib/tesla-client';
 import { createEnergyRepo } from '@/lib/energy-repo-factory';
@@ -20,12 +20,20 @@ import { activeLoadTimingForMobile } from '@/lib/mobile-load-timing';
 import { glyphForHeadroom, profileForHeadroom } from '@/lib/load-affordance';
 import {
     buildMobileDashboardContract,
-    buildMobileLivePowerContract,
     maxBucketSampleTimestamp,
     MOBILE_SOC_MAX_AGE_MS,
     MOBILE_SOC_STALE_AFTER_MS,
     sumBucketedTodayRows,
 } from '@/lib/mobile-dashboard-contract';
+import { buildSitePowerResponse } from '@/lib/site-power-response';
+import {
+    latestTodaySample,
+    MOBILE_ENERGY_STALE_AFTER_MS,
+    MOBILE_FOLLOWED_IMPORT_WINDOW_MS,
+    MOBILE_FORCED_IMPORT_TIMEOUT_MS,
+    MOBILE_STALE_RETRY_INTERVAL_MS,
+    resolveHistoryRefreshStatus,
+} from '@/lib/today-refresh-status';
 import type { SiteLiveCardData, SiteLiveDataHeadroom } from '@/lib/site-live-data-client';
 import {
     parseScaleWindowHours,
@@ -36,36 +44,6 @@ import {
 export const dynamic = 'force-dynamic';
 // Token refresh, today's import, and an uncached cycle rollup can exceed 10s.
 export const maxDuration = 60;
-const MOBILE_ENERGY_STALE_AFTER_MS = 30 * 60 * 1000;
-// One attempt per Tesla sample while history stays stale, including through an outage.
-const MOBILE_STALE_RETRY_INTERVAL_MS = 5 * 60 * 1000;
-// Leaves room for the rest of the route inside the app's 20-second request timeout.
-const MOBILE_FORCED_IMPORT_TIMEOUT_MS = 10 * 1000;
-// Tesla can take a while to publish the day's first sample. Past this, an empty day is overdue.
-const MOBILE_EMPTY_DAY_GRACE_MS = 60 * 60 * 1000;
-// The 60-second lease plus the client's short checks. A successful import keeps
-// its claim stamp, and a failed one restores the earlier stamp.
-const MOBILE_FOLLOWED_IMPORT_WINDOW_MS = 90 * 1000;
-
-function latestToday(history: MobileHistoryRevision, midnight: Date) {
-    return history.latest && history.latest >= midnight ? history.latest : null;
-}
-
-function refreshStatus(
-    result: RefreshTodayResult['status'] | undefined, latest: Date | null, now: Date, midnight: Date
-): MobileHistoryRefreshStatus {
-    switch (result) {
-        case 'persisted': return 'changed';
-        case 'in-flight': return 'pending';
-        case 'throttled': return 'throttled';
-        case 'error':
-        case 'connection-required':
-        case 'no-tokens': return 'failed';
-        default:
-            if (latest && +now - +latest <= MOBILE_ENERGY_STALE_AFTER_MS) return 'current';
-            return !latest && +now - +midnight > MOBILE_EMPTY_DAY_GRACE_MS ? 'overdue' : 'awaiting-data';
-    }
-}
 
 function summaryRevision(
     site: NonNullable<Awaited<ReturnType<SiteRepo['getSite']>>>,
@@ -90,32 +68,6 @@ function socIsCurrent(liveStatus: { timestamp: string }, checkedAt: Date): boole
     return Number.isFinite(sourceMs)
         && checkedAt.getTime() - sourceMs >= 0
         && checkedAt.getTime() - sourceMs <= MOBILE_SOC_STALE_AFTER_MS;
-}
-
-/**
- * `view=power`: live power and charge only. Never reads energy history,
- * cycle rollups, or rate plans.
- */
-async function powerResponse(siteID: string) {
-    // A visible app explicitly needs a current Tesla reading. Preserve the
-    // shared refresh implementation and its in-flight coalescing; force is
-    // the existing supported path around the background cache/claim cadence.
-    const result = await refreshLiveStatus(siteID, { force: true, liveOnly: true });
-    if (result.status === 'connection-required' || result.status === 'no-tokens') {
-        return NextResponse.json(
-            { error: 'Reconnect Tesla to update your data.', code: 'TESLA_CONNECTION_REQUIRED' },
-            { status: 409, headers: { 'Cache-Control': 'private, no-store' } }
-        );
-    }
-    if (result.status === 'site-not-found') {
-        return NextResponse.json({ error: 'Site not found' }, { status: 404 });
-    }
-    if (!result.liveStatus) {
-        return NextResponse.json({ error: 'Live readings unavailable' }, { status: 503 });
-    }
-    return NextResponse.json(buildMobileLivePowerContract({
-        siteID, live: result.liveStatus, now: new Date(),
-    }), { headers: { 'Cache-Control': 'private, no-store' } });
 }
 
 /**
@@ -166,7 +118,7 @@ async function handleGET(request: Request, { params }: { params: Promise<{ id: s
 
             setLogContext({ siteId });
             const view = searchParams.get('view');
-            if (view === 'power') return await powerResponse(siteId);
+            if (view === 'power') return await buildSitePowerResponse(siteId);
 
             const siteRepo = new SiteRepo();
             if (view === 'card') return await cardResponse(siteRepo, siteId);
@@ -208,7 +160,7 @@ async function handleGET(request: Request, { params }: { params: Promise<{ id: s
             }
 
             const liveStatus = liveResult.liveStatus;
-            const latestBefore = initialHistory && latestToday(initialHistory, siteMidnight);
+            const latestBefore = initialHistory && latestTodaySample(initialHistory.latest, siteMidnight);
             let result: RefreshTodayResult['status'] | undefined;
             let importDurationMs: number | undefined;
             let importError: string | undefined;
@@ -258,8 +210,8 @@ async function handleGET(request: Request, { params }: { params: Promise<{ id: s
                     }
                 }
             }
-            const latestAfter = history && latestToday(history, siteMidnight);
-            const historyStatus = refreshStatus(result, latestAfter, historyEnd, siteMidnight);
+            const latestAfter = history && latestTodaySample(history.latest, siteMidnight);
+            const historyStatus = resolveHistoryRefreshStatus(result, latestAfter, historyEnd, siteMidnight);
             if (mobileView) {
                 logEvent(result === 'error' ? 'warn' : 'info', 'mobile.history.checked', {
                     manual: forceRefresh, followUp: historyCheck, outcome: historyStatus,

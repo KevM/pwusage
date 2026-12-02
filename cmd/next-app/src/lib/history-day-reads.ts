@@ -1,9 +1,13 @@
 import { revalidateTag } from 'next/cache';
+import { invalidateCycleRollupCache } from './cycle-rollup-cache';
 import { parseSiteLocalDateToMidnight } from './date-utils';
 import { pool } from './db';
 import { clearHouseholdPatternCacheForSite } from './household-pattern-cache';
+import { isNextCacheUnavailableError } from './next-cache-utils';
 import { CompactHistoryStore, type EnergyHistoryDay, type SolarHistoryDay } from './prototypes/compact-history-store';
 import type { HistoryReadStats } from './history-read-stats';
+
+export { isNextCacheUnavailableError };
 
 /*
  * Multi-month day-record reads. Nothing is cached: a read is one Postgres query for rows and pointers
@@ -23,19 +27,15 @@ export function householdPatternTag(siteId: string): string {
 }
 
 export function invalidateClosedDayDerivedCaches(siteId: string): void {
-  // The in-memory household pattern sits in front of the tagged cache, so it must go too.
+  // The in-memory household pattern and cycle rollup sit in front of the tagged caches, so both must go too.
   clearHouseholdPatternCacheForSite(siteId);
+  invalidateCycleRollupCache(siteId);
   try {
     revalidateTag(solarActualsClosedTag(siteId), { expire: 0 });
     revalidateTag(householdPatternTag(siteId), { expire: 0 });
   } catch {
     // No-op outside Next.js request/cache context (e.g. Vitest or CLI scripts).
   }
-}
-
-export function isNextCacheUnavailableError(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  return /incrementalCache|staticGenerationAsyncStorage|headers|workUnitAsyncStorage/i.test(error.message);
 }
 
 /**

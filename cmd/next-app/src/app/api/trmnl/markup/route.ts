@@ -168,13 +168,14 @@ async function handleGET(request: Request) {
         })();
 
         const tariffRepo = new TariffRepo();
-        const [latestData, billing, todayRaw, allTariffVersions, allScheduleVersions, currencyCode] = await Promise.all([
+        const [latestData, billing, todayRaw, allTariffVersions, allScheduleVersions, currencyCode, liveState] = await Promise.all([
             dbLatestPromise,
             dbCyclePromise,
             dbTodayPromise,
             tariffRepo.getTariffsForSite(site!.id),
             tariffRepo.getSchedulesForSite(site!.id),
             siteRepo.getSiteCurrencyCode(site!.id),
+            typeof siteRepo.getLiveRefreshState === 'function' ? siteRepo.getLiveRefreshState(site!.id) : Promise.resolve(undefined),
         ]);
         const priorAggregates=billing.value;
         const billingAvailable=billing.status==='complete';
@@ -196,19 +197,20 @@ async function handleGET(request: Request) {
             })
             : [];
 
-        // Load live status cache from the Site record
+        // Load live status cache from the narrow uncached live-state row (falling back to site in tests).
+        const liveSource = liveState ?? site;
         let liveStatus: EnergySiteLiveStatus | undefined = undefined;
         let lastLiveRefreshAt = 0;
         let hasCachedLiveStatus = false;
         const nowMs = Date.now();
 
-        if (site.live_status_cache) {
-            const cachedAgeMs = nowMs - Number(site.last_live_refresh_at || 0);
+        if (liveSource.live_status_cache) {
+            const cachedAgeMs = nowMs - Number(liveSource.last_live_refresh_at || 0);
             if (cachedAgeMs >= 0 && cachedAgeMs < LIVE_STATUS_CACHE_TTL_MS) {
-                liveStatus = site.live_status_cache as EnergySiteLiveStatus;
+                liveStatus = liveSource.live_status_cache as EnergySiteLiveStatus;
                 hasCachedLiveStatus = true;
             }
-            lastLiveRefreshAt = Number(site.last_live_refresh_at || 0);
+            lastLiveRefreshAt = Number(liveSource.last_live_refresh_at || 0);
         }
 
         let fetchStatus = hasTeslaTokens ? 'background-throttled' : 'skipped';

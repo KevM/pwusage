@@ -1,3 +1,5 @@
+import { unstable_cache } from 'next/cache';
+import { formatSiteDate } from './date-utils';
 import { effectiveTariffIdSql } from './effective-tariff-sql';
 import { pool, Site, SiteWithTariffs, Tariff, TariffSeason } from './db';
 import { getRequestContext } from './request-context';
@@ -8,14 +10,42 @@ import { siteMembershipEnabled } from './site-membership-flag';
 import { logEvent } from './observability';
 import { sweepAfterDeletion } from './history-archive/post-delete-sweep';
 import { HistoryOnboardingRepo } from './history-onboarding-repo';
+import { isNextCacheUnavailableError, revalidateSiteConfig, siteConfigTag } from './next-cache-utils';
 import { createHash } from 'node:crypto';
 import { siteAuthLostSql, siteAuthRestoredSql, siteConnectionUserSql } from './site-outage-sql';
 
 // Use global cache to persist across reloads in dev
-const globalForCache = global as unknown as { siteCache: Map<string, { data: SiteWithTariffs; expires: number }> };
-const siteCache = globalForCache.siteCache || new Map<string, { data: SiteWithTariffs; expires: number }>();
+interface SiteCacheEntry {
+    data: SiteWithTariffs;
+    expires: number;
+    effectiveDate: string;
+}
+
+interface CrossInstanceSiteConfig {
+    site: SiteWithTariffs;
+    effectiveDate: string;
+}
+
+const globalForCache = global as unknown as { siteCache: Map<string, SiteCacheEntry> };
+const siteCache = globalForCache.siteCache || new Map<string, SiteCacheEntry>();
 if (process.env.NODE_ENV !== 'production') globalForCache.siteCache = siteCache;
 const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const SITE_CONFIG_REVALIDATE_SECONDS = 60 * 60 * 24;
+
+function rehydrateSiteWithTariffs(site: SiteWithTariffs): SiteWithTariffs {
+    return {
+        ...site,
+        updated: new Date(site.updated),
+        installed: new Date(site.installed),
+        billing_start_day_confirmed_at: site.billing_start_day_confirmed_at
+            ? new Date(site.billing_start_day_confirmed_at)
+            : null,
+        tariffs: site.tariffs.map(tariff => ({
+            ...tariff,
+            updated: new Date(tariff.updated),
+        })),
+    };
+}
 
 interface SiteIdRow {
     id: string;
@@ -309,7 +339,12 @@ export class SiteRepo {
                 continue;
             }
             const cached = siteCache.get(id);
-            if (cached && cached.expires > now && (!options?.includeJson || cached.data.json !== undefined)) {
+            if (
+                cached
+                && cached.expires > now
+                && cached.effectiveDate === formatSiteDate(new Date(now), cached.data.timezone)
+                && (!options?.includeJson || cached.data.json !== undefined)
+            ) {
                 requestCtx.siteCache.set(id, cached.data);
                 results.push(cached.data);
                 continue;
@@ -318,12 +353,19 @@ export class SiteRepo {
         }
 
         if (uncachedIds.length > 0) {
-            const fresh = await this.loadSitesFromDB(uncachedIds, options);
+            const canUseDataCache = !options?.includeTokens && !options?.includeJson && uncachedIds.length === 1;
+            const fresh = canUseDataCache
+                ? await this.loadSiteConfigCrossInstance(uncachedIds[0]).then(site => (site ? [site] : []))
+                : await this.loadSitesFromDB(uncachedIds, options);
             for (const site of fresh) {
                 // Don't populate the global cache when tokens/auth_status are included —
                 // those fields can change outside this process and shouldn't be cached.
                 if (!options?.includeTokens) {
-                    siteCache.set(site.id, { data: site, expires: now + CACHE_TTL_MS });
+                    siteCache.set(site.id, {
+                        data: site,
+                        expires: now + CACHE_TTL_MS,
+                        effectiveDate: formatSiteDate(new Date(now), site.timezone),
+                    });
                     requestCtx.siteCache.set(site.id, site);
                 }
                 results.push(site);
@@ -340,7 +382,53 @@ export class SiteRepo {
         return results[0];
     }
 
+    private async loadSiteConfigCrossInstance(siteId: string): Promise<SiteWithTariffs | undefined> {
+        const loadEntry = async (): Promise<CrossInstanceSiteConfig | null> => {
+            const rows = await this.loadSitesFromDB([siteId]);
+            const site = rows[0];
+            if (!site) return null;
+            return { site, effectiveDate: formatSiteDate(new Date(), site.timezone) };
+        };
+        const baseLoader = unstable_cache(
+            loadEntry,
+            ['site-config', siteId],
+            {
+                tags: [siteConfigTag(siteId)],
+                revalidate: SITE_CONFIG_REVALIDATE_SECONDS,
+            },
+        );
+        let loaded: CrossInstanceSiteConfig | null;
+        try {
+            loaded = await baseLoader();
+            if (loaded) {
+                // `effectiveTariffIdSql` depends on the site's current local date.
+                // Once site-local midnight passes, switch to a date-keyed entry so
+                // scheduled tariff changes take effect immediately across all instances.
+                const currentLocalDate = formatSiteDate(new Date(), loaded.site.timezone);
+                if (loaded.effectiveDate !== currentLocalDate) {
+                    const dayLoader = unstable_cache(
+                        loadEntry,
+                        ['site-config-day', siteId, currentLocalDate],
+                        {
+                            tags: [siteConfigTag(siteId)],
+                            revalidate: SITE_CONFIG_REVALIDATE_SECONDS,
+                        },
+                    );
+                    loaded = await dayLoader();
+                }
+            }
+        } catch (error) {
+            if (!isNextCacheUnavailableError(error)) throw error;
+            loaded = await loadEntry();
+        }
+        return loaded ? rehydrateSiteWithTariffs(loaded.site) : undefined;
+    }
+
     private async loadSitesFromDB(siteIds: string[], options?: SiteQueryOptions): Promise<SiteWithTariffs[]> {
+        const includeLiveCols = Boolean(options?.includeJson || options?.includeTokens);
+        const liveCols = includeLiveCols
+            ? ', s.last_live_refresh_at, s.last_live_claim_at, s.live_status_cache'
+            : '';
         const jsonCol = options?.includeJson ? ', s.json' : '';
         const tokenCols = options?.includeTokens ? ', u.id AS token_owner_id, u.access_token, u.refresh_token, u.auth_status, u.fleet_api_base_url, u.tesla_refresh_state, u.refresh_lock_expires' : '';
         const userJoin = options?.includeTokens ? 'LEFT JOIN "User" u ON u.id = s.tesla_connection_user_id' : '';
@@ -352,8 +440,7 @@ export class SiteRepo {
         const siteSql = `
             SELECT
                 s.id, s.user_id, s.name, s.utility, s.updated, s.installed,
-                s.timezone, s.billing_start_day, s.billing_start_day_confirmed_at, s.timezone_display_mode, s.sankey_renderer,
-                s.last_live_refresh_at, s.last_live_claim_at, s.live_status_cache${jsonCol}${tokenCols}
+                s.timezone, s.billing_start_day, s.billing_start_day_confirmed_at, s.timezone_display_mode, s.sankey_renderer${liveCols}${jsonCol}${tokenCols}
             FROM "Site" s
             ${userJoin}
             WHERE s.id = ANY($1::text[])
@@ -551,17 +638,17 @@ export class SiteRepo {
     // === Commands ===
     async updateSiteBillingDay(siteId: string, day: number) {
         await pool.query('UPDATE "Site" SET billing_start_day = $1, billing_start_day_confirmed_at = now() WHERE id = $2', [day, siteId]);
-        siteCache.delete(siteId);
+        this.invalidateCache(siteId);
     }
 
     async updateSiteTimezoneDisplayMode(siteId: string, mode: 'SITE' | 'BROWSER') {
         await pool.query('UPDATE "Site" SET timezone_display_mode = $1 WHERE id = $2', [mode, siteId]);
-        siteCache.delete(siteId);
+        this.invalidateCache(siteId);
     }
 
     async updateSiteSankeyRenderer(siteId: string, rendererId: string) {
         await pool.query('UPDATE "Site" SET sankey_renderer = $1 WHERE id = $2', [rendererId, siteId]);
-        siteCache.delete(siteId);
+        this.invalidateCache(siteId);
     }
 
     async assignSiteToUser(siteId: string, userId: string): Promise<void> {
@@ -743,7 +830,7 @@ export class SiteRepo {
             WHERE id = $2
               AND (last_live_claim_at IS NULL OR last_live_claim_at <= $3)
         `, [nowMs, siteId, nowMs - minIntervalMs]);
-        this.invalidateCache(siteId);
+        siteCache.delete(siteId);
         return (result.rowCount ?? 0) > 0;
     }
 
@@ -758,7 +845,7 @@ export class SiteRepo {
             SET last_live_claim_at = $1
             WHERE id = $2 AND last_live_claim_at = $3
         `, [previousMs, siteId, claimMs]);
-        this.invalidateCache(siteId);
+        siteCache.delete(siteId);
     }
 
 
@@ -780,7 +867,7 @@ export class SiteRepo {
             SET live_status_cache = $1, last_live_refresh_at = $2
             WHERE id = $3
         `, [JSON.stringify(status), fetchedAt, siteId]);
-        this.invalidateCache(siteId);
+        siteCache.delete(siteId);
     }
 
     /**
@@ -842,5 +929,6 @@ export class SiteRepo {
     // Utility
     invalidateCache(siteId: string) {
         siteCache.delete(siteId);
+        revalidateSiteConfig(siteId);
     }
 }

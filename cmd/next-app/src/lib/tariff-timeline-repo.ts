@@ -3302,6 +3302,7 @@ export class TariffTimelineRepo {
       if (!(await setPlanLabelOnClient(client, siteId, userId, label, expectedUtility))) throw new UtilityChangedError('Utility changed. Choose a rate plan again.');
       await client.query('COMMIT');
     } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+    new SiteRepo().invalidateCache(siteId);
     return this.getTimeline(siteId, userId);
   }
 
@@ -3438,6 +3439,7 @@ export class TariffTimelineRepo {
       }
       await client.query('COMMIT');
     } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+    new SiteRepo().invalidateCache(siteId);
     return this.getTimeline(siteId, userId);
   }
 
