@@ -411,7 +411,21 @@ describe('refreshTodayViaDayRefresh', () => {
         expect(await refreshTodayViaDayRefresh(d, refresh, lastEtag, () => '"a"')).toBe(false);
     });
 
-    it('changes nothing when Tesla needs reconnecting or the request failed', async () => {
+    it('notifies on the first successful look after a failed one when there is no rendered etag', async () => {
+        const lastEtag: { current: string | null; missedLook?: boolean } = { current: null };
+        const { d, onHistoryChanged } = makeDeps([]);
+        const refresh = vi.fn()
+            .mockResolvedValueOnce({ kind: 'error' })
+            .mockResolvedValueOnce(ok('current', '"b"', true))
+            .mockResolvedValueOnce(ok('current', '"b"', true));
+        expect(await refreshTodayViaDayRefresh(d, refresh, lastEtag)).toBe(false);
+        // The header poll may have imported meanwhile: the page can't tell, so refresh.
+        expect(await refreshTodayViaDayRefresh(d, refresh, lastEtag)).toBe(true);
+        expect(await refreshTodayViaDayRefresh(d, refresh, lastEtag)).toBe(false);
+        expect(onHistoryChanged).toHaveBeenCalledTimes(1);
+    });
+
+        it('changes nothing when Tesla needs reconnecting or the request failed', async () => {
         const lastEtag = { current: '"a"' };
         const { d, onHistoryChanged } = makeDeps([]);
         expect(await refreshTodayViaDayRefresh(d, async () => ({ kind: 'connection-required' }), lastEtag)).toBe(false);

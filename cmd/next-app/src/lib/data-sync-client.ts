@@ -519,15 +519,25 @@ export async function requestTodayRefresh(
 export async function refreshTodayViaDayRefresh(
     deps: Pick<DataSyncDeps, 'siteTimezone' | 'signal' | 'onHistoryChanged' | 'now'>,
     refreshToday: () => Promise<TodayRefreshOutcome>,
-    lastSeenEtag: { current: string | null },
+    /** `missedLook`: an earlier look failed before any baseline was known. */
+    lastSeenEtag: { current: string | null; missedLook?: boolean },
     /** The etag the page rendered with: the first look's baseline, so a change another caller fetched first still counts. */
     renderedEtag: () => string | null = () => null,
 ): Promise<boolean> {
     const outcome = await refreshToday();
-    if (deps.signal.aborted || outcome.kind !== 'ok') return false;
+    if (deps.signal.aborted) return false;
+    if (outcome.kind !== 'ok') {
+        if (lastSeenEtag.current === null) lastSeenEtag.missedLook = true;
+        return false;
+    }
     lastSeenEtag.current ??= renderedEtag();
     const { status, etag } = outcome.response;
-    const etagMoved = etag !== null && lastSeenEtag.current !== null && etag !== lastSeenEtag.current;
+    // With no baseline at all after a failed look, another caller may have
+    // imported in between: refresh rather than assume the page is current.
+    const unknownSinceMiss = lastSeenEtag.current === null && lastSeenEtag.missedLook === true;
+    lastSeenEtag.missedLook = false;
+    const etagMoved = unknownSinceMiss
+        || (etag !== null && lastSeenEtag.current !== null && etag !== lastSeenEtag.current);
     if (etag !== null) lastSeenEtag.current = etag;
     if (status === 'changed' || etagMoved) {
         const today = formatYmdInTimeZone(deps.now?.() ?? new Date(), deps.siteTimezone);

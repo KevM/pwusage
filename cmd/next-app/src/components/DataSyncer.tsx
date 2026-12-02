@@ -30,7 +30,7 @@ export function DataSyncer({ siteId, siteTimezone, start, end, viewDate, history
     // Track unique sync requests to prevent duplicates
     const [lastSyncKey, setLastSyncKey] = useState<string | null>(null);
     // Today's record revision as of this component's last look, per site.
-    const lastTodayEtag = useRef<{ siteId: string; current: string | null }>({ siteId, current: null });
+    const lastTodayEtag = useRef<{ siteId: string; current: string | null; missedLook?: boolean }>({ siteId, current: null });
 
     // Each server render brings the revision it shows; sync compares against it
     // without restarting when it changes.
