@@ -13,7 +13,17 @@ struct TodayEnergyWidgetRefresh: Sendable {
         let selection: TodayEnergySnapshot
         // nil records rejected authorization, preventing offline fallback to revoked data.
         let snapshot: TodayEnergySnapshot?
+        /// The last `/days` top-up request, so a lagging day is not asked for on every refresh. Optional for old files.
+        var daysAttempt: DaysAttempt?
     }
+
+    private struct DaysAttempt: Codable {
+        let attemptedAt: Date
+        let localDate: String
+    }
+
+    /// A lagging open day is re-requested at most this often.
+    private static let daysBackoff: TimeInterval = 15 * 60
 
     private var cacheURL: URL {
         store.refreshFileURL
@@ -74,16 +84,19 @@ struct TodayEnergyWidgetRefresh: Sendable {
             let (data, response) = try await session.data(for: makeRequest(url))
             let outcome = try interpret(data: data, response: response, selection: selection,
                                         fallback: fallback, at: date)
-            guard case let .fresh(live) = outcome else {
-                if case let .settled(value) = outcome { return value }
-                return fallback
+            switch outcome {
+            case let .settled(value):
+                return value
+            case let .fresh(live):
+                let (value, attempt) = await topUpFlowDay(live, selection: selection, at: date ?? Date())
+                let current = store.load()
+                guard current == selection else { return current }
+                save(value, selection: selection, daysAttempt: attempt)
+                return value
             }
-            let value = await topUpFlowDay(live, selection: selection)
-            guard store.load() == selection else { return store.load() }
-            save(value, selection: selection)
-            return value
         } catch {
-            return store.load() == selection ? fallback : store.load()
+            let current = store.load()
+            return current == selection ? fallback : current
         }
     }
 
@@ -110,20 +123,35 @@ struct TodayEnergyWidgetRefresh: Sendable {
     /// Fetches today's day record when the carried flow day stops short of the live reading. Every failure keeps
     /// the carried day: only `/live` decides whether the snapshot is revoked.
     private func topUpFlowDay(
-        _ snapshot: TodayEnergySnapshot, selection: TodayEnergySnapshot
-    ) async -> TodayEnergySnapshot {
-        guard snapshot.flowDayIsBehind,
-              let url = requestURL(for: selection, suffix: "days",
+        _ snapshot: TodayEnergySnapshot, selection: TodayEnergySnapshot, at now: Date
+    ) async -> (TodayEnergySnapshot, DaysAttempt?) {
+        let localDate = snapshot.energy.localDate
+        let previous = lastDaysAttempt(for: selection, localDate: localDate)
+        guard snapshot.flowDayIsBehind else { return (snapshot, previous) }
+        if let previous, now.timeIntervalSince(previous.attemptedAt) < Self.daysBackoff, previous.attemptedAt <= now {
+            return (snapshot, previous)
+        }
+        let attempt = DaysAttempt(attemptedAt: now, localDate: localDate)
+        guard let url = requestURL(for: selection, suffix: "days",
                                    query: [URLQueryItem(name: "from", value: snapshot.energy.localDate)]),
-              let (data, response) = try? await session.data(for: makeRequest(url)),
-              let http = response as? HTTPURLResponse, (200 ..< 300).contains(http.statusCode),
-              let days = try? MobileContractDecoder.make().decode(SiteDaysResponse.self, from: data),
-              let record = days.days.first(where: { $0.day == snapshot.energy.localDate }),
-              let day = EnergyFlowDay(record: record), let end = day.lastReadingEnd,
-              end > (snapshot.flowDay?.lastReadingEnd ?? .distantPast) else { return snapshot }
+            let (data, response) = try? await session.data(for: makeRequest(url)),
+            let http = response as? HTTPURLResponse, (200 ..< 300).contains(http.statusCode),
+            let days = try? MobileContractDecoder.make().decode(SiteDaysResponse.self, from: data),
+            let record = days.days.first(where: { $0.day == snapshot.energy.localDate }),
+            let day = EnergyFlowDay(record: record), let end = day.lastReadingEnd,
+            end > (snapshot.flowDay?.lastReadingEnd ?? .distantPast) else { return (snapshot, attempt) }
         var topped = snapshot
         topped.flowDay = day
-        return topped
+        return (topped, attempt)
+    }
+
+    /// The last `/days` attempt for this site and day, even when the app has since replaced the selection.
+    private func lastDaysAttempt(for selection: TodayEnergySnapshot, localDate: String) -> DaysAttempt? {
+        let cached = (try? Data(contentsOf: cacheURL))
+            .flatMap { try? JSONDecoder().decode(CachedRefresh.self, from: $0) }
+        guard let cached, cached.origin == origin, cached.selection.siteID == selection.siteID,
+              let attempt = cached.daysAttempt, attempt.localDate == localDate else { return nil }
+        return attempt
     }
 
     private func interpret(
@@ -166,9 +194,11 @@ struct TodayEnergyWidgetRefresh: Sendable {
         return (second.lastReadingEnd ?? .distantPast) > (first.lastReadingEnd ?? .distantPast) ? second : first
     }
 
-    private func save(_ snapshot: TodayEnergySnapshot?, selection: TodayEnergySnapshot) {
+    private func save(
+        _ snapshot: TodayEnergySnapshot?, selection: TodayEnergySnapshot, daysAttempt: DaysAttempt? = nil
+    ) {
         // Never write the app's selection file: a late widget write must not undo logout.
-        let value = CachedRefresh(origin: origin, selection: selection, snapshot: snapshot)
+        let value = CachedRefresh(origin: origin, selection: selection, snapshot: snapshot, daysAttempt: daysAttempt)
         try? JSONEncoder().encode(value).write(
             to: cacheURL,
             options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]

@@ -140,4 +140,26 @@ extension PWUsageAPITests {
         #expect(await flowRefresher(store).load(at: Self.flowNow) == nil)
         #expect(!FileManager.default.fileExists(atPath: store.refreshFileURL.path))
     }
+
+    @Test("A lagging days endpoint is asked at most once every fifteen minutes")
+    func widgetBacksOffLaggingDaysFetches() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (store, _) = try Self.selectionStore(slots: 120, directory: directory)
+        var daysRequests = 0
+        StubURLProtocol.requestHandler = { request in
+            if request.url?.path.hasSuffix("/days") == true {
+                daysRequests += 1
+                return (try Self.response(request, status: 200), Self.daysBody(slots: 120))
+            }
+            return (try Self.response(request, status: 200), Self.liveBody(through: Self.flowNow))
+        }
+        let refresher = flowRefresher(store)
+        _ = await refresher.load(at: Self.flowNow)
+        #expect(daysRequests == 1)
+        _ = await refresher.load(at: Self.flowNow.addingTimeInterval(600))
+        #expect(daysRequests == 1, "Ten minutes later the lagging day must not be asked again.")
+        _ = await refresher.load(at: Self.flowNow.addingTimeInterval(16 * 60))
+        #expect(daysRequests == 2)
+    }
 }

@@ -24,6 +24,8 @@ final class DashboardCache {
     private var widgetSiteID: String?
     /// Today's flow day and forecast for the widget sparklines. Memory only, never in the app cache file.
     private var flowDay: EnergyFlowDay?
+    /// The site `flowDay` and `solarForecast` were loaded for.
+    private var flowSiteID: String?
     private var solarForecast: [SolarForecastInterval] = []
     private(set) var lastPublishedAt: Date?
     private let now: () -> Date
@@ -63,11 +65,6 @@ final class DashboardCache {
     }
 
     func selectWidgetSite(_ siteID: String?) {
-        // The flow day and forecast belong to the site they were loaded for, never to the next one.
-        if siteID != widgetSiteID {
-            flowDay = nil
-            solarForecast = []
-        }
         widgetSiteID = siteID
         publishWidget()
     }
@@ -94,8 +91,14 @@ final class DashboardCache {
                                                                           timezone: site.timezone))
             guard value != previous else { return }
             do { try widgetStore.save(value) } catch {
-                widgetStore.clear()
-                removedSnapshot = true
+                // A failed save must not also cost the totals: retry once without the sparkline data.
+                var totalsOnly = value
+                totalsOnly.flowDay = nil
+                totalsOnly.solarForecast = nil
+                if (try? widgetStore.save(totalsOnly)) == nil {
+                    widgetStore.clear()
+                    removedSnapshot = true
+                }
             }
         } else {
             guard previous != nil else { return }
@@ -120,22 +123,26 @@ final class DashboardCache {
         persist()
     }
 
-    /// Publishes today's flow day and solar forecast to the widget sparklines. Callers pass the selected site's data.
-    func storeTodayFlow(_ day: EnergyFlowDay?, forecast: [SolarForecastInterval]) {
+    /// Remembers today's flow day and solar forecast for `siteID` and publishes them to the widget sparklines. Nothing
+    /// is published until the widget selection is that site, so an unverified launch cannot touch the widget file.
+    func storeTodayFlow(_ day: EnergyFlowDay?, forecast: [SolarForecastInterval], siteID: String) {
         flowDay = day
         solarForecast = forecast
+        flowSiteID = siteID
+        guard widgetSiteID == siteID else { return }
         publishWidget()
     }
 
-    /// The flow day only when it belongs to the site's current local day.
+    /// The flow day only when it belongs to the selected site's current local day.
     private func widgetFlowDay(localDate: String) -> EnergyFlowDay? {
-        guard let flowDay, flowDay.day == localDate else { return nil }
+        guard flowSiteID == widgetSiteID, let flowDay, flowDay.day == localDate else { return nil }
         return flowDay
     }
 
     /// Forecast intervals overlapping the site's local day, `nil` when none do.
     private func widgetForecast(localDate: String, timezone: String) -> [SolarForecastInterval]? {
-        guard let day = Self.dayInterval(localDate: localDate, timezone: timezone) else { return nil }
+        guard flowSiteID == widgetSiteID,
+              let day = Self.dayInterval(localDate: localDate, timezone: timezone) else { return nil }
         let overlapping = solarForecast.filter { $0.periodStart < day.end && $0.periodEnd > day.start }
         return overlapping.isEmpty ? nil : overlapping
     }
@@ -164,6 +171,7 @@ final class DashboardCache {
         snapshot = Snapshot()
         flowDay = nil
         solarForecast = []
+        flowSiteID = nil
         selectWidgetSite(nil)
         try? FileManager.default.removeItem(at: fileURL)
     }

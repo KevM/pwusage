@@ -89,7 +89,8 @@ final class DashboardCoordinator: ObservableObject {
     @Published var solarForecastPublication: SolarForecastPublication? {
         didSet {
             if solarForecastPublication != oldValue {
-                cache?.storeTodayFlow(todayFlowDay, forecast: solarForecastPublication?.intervals ?? [])
+                cache?.storeTodayFlow(todayFlowDay, forecast: solarForecastPublication?.intervals ?? [],
+                                      siteID: selectedSiteID)
             }
         }
     }
@@ -103,7 +104,8 @@ final class DashboardCoordinator: ObservableObject {
         didSet {
             if todayFlowDay?.dayStart != oldValue?.dayStart { updateTodayRateBands() }
             if todayFlowDay != oldValue {
-                cache?.storeTodayFlow(todayFlowDay, forecast: solarForecastPublication?.intervals ?? [])
+                cache?.storeTodayFlow(todayFlowDay, forecast: solarForecastPublication?.intervals ?? [],
+                                      siteID: selectedSiteID)
             }
         }
     }
