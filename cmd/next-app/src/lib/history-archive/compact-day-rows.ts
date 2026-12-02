@@ -36,7 +36,6 @@ export async function compactDayRows(pool: Pool, opts: { limit: number }): Promi
            THEN public.intern_day_attribution(a.attribution) ELSE a.attribution_id END,
          attribution = CASE WHEN a.attribution->>'timelineRevision' NOT LIKE 'v1-conversion:%' THEN NULL ELSE a.attribution END,
          latest_metadata = CASE WHEN a.archive_object IS NOT NULL THEN NULL ELSE a.latest_metadata END,
-         latest_checksum = CASE WHEN a.archive_object IS NOT NULL THEN NULL ELSE a.latest_checksum END,
          latest_checksum_bin = CASE WHEN a.archive_object IS NOT NULL THEN NULL ELSE a.latest_checksum_bin END
        FROM picked p
        WHERE a.site_id = p.site_id AND a.day_start = p.day_start`,

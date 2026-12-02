@@ -90,6 +90,27 @@ describe.skipIf(!socket)('history archive R2 schema on private local PostgreSQL'
             WHERE table_name='EnergyDayArchive' AND column_name IN ('checksum','payload_checksum','metadata_checksum','latest_checksum') ORDER BY column_name`)).rows;
         expect(hexColumns).toEqual(['checksum', 'latest_checksum', 'metadata_checksum', 'payload_checksum'].map(column_name => ({ column_name, data_type: 'text' })));
     });
+    it('bridges old hex writes, new binary writes, and the last legacy rows', async () => {
+        const oldDay = await insertDay(pool, { payload: Buffer.from('x') });
+        try {
+            await apply('_day_checksums_binary_writers.sql');
+            await apply('_day_checksums_binary_writers.sql');
+            const nextDay = new Date(+oldDay + dayMs * 100);
+            await pool.query(`INSERT INTO "EnergyDayArchive" (site_id,day_start,day_end,revision,format_version,codec,axis,
+                checksum_bin,payload,sample_count,expected_slots,attribution_complete,metadata_version,status,fetched_at,
+                payload_checksum_bin,attribution,metadata_checksum_bin,first_timestamp,last_timestamp,max_interior_gap_ms)
+                SELECT site_id,$2,$3,$4,format_version,codec,axis,
+                    checksum_bin,payload,sample_count,expected_slots,attribution_complete,metadata_version,status,fetched_at,
+                    payload_checksum_bin,attribution,metadata_checksum_bin,$2,$2,max_interior_gap_ms
+                FROM "EnergyDayArchive" WHERE day_start=$1`, [oldDay,nextDay,new Date(+nextDay + dayMs),randomUUID()]);
+            await insertDay(pool, { payload: Buffer.from('x') });
+            const rows = (await pool.query(`SELECT checksum, encode(checksum_bin, 'hex') AS binary
+                FROM "EnergyDayArchive" ORDER BY day_start`)).rows;
+            expect(rows).toEqual(Array.from({ length: 3 }, () => ({ checksum: 'a'.repeat(64), binary: 'a'.repeat(64) })));
+        } finally {
+            await pool.query('DROP TRIGGER IF EXISTS day_checksum_hex_bridge ON "EnergyDayArchive"');
+        }
+    });
     it('holds a day timeline inline or shared, never both and never neither', async () => {
         const day = await insertDay(pool, { payload: Buffer.from('x') });
         const id = (await pool.query(`SELECT public.intern_day_attribution(attribution)::text AS id FROM "EnergyDayArchive" WHERE day_start=$1`, [day])).rows[0].id;

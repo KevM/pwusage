@@ -680,11 +680,11 @@ archived row keeps no latest-sample projection (spec
   - **The cron converts, the migration doesn't.** `convertDayChecksums` fills twins in bounded, resumable
     batches, same shape as `compactDayRows`. Rows the old code writes during the deploy window are hex-only
     and picked up the same way.
-  - **Contract is a separate, later change** (TODO.md): drop the hex columns only after the read-only
-    verification query shows no unconverted row. Dropping a column also drops the CHECK constraints that
-    mention it, including `empty_record_check`, `latest_metadata_pair` and the `~ '^[0-9a-f]{64}$'` shape
-    checks, so the contract migration must recreate them against the `bytea` columns. Land it before the
-    history backfill runs in Prod: a dropped column's bytes stay in already-written tuples until a rewrite.
+  - **The binary-write deployment precedes the column drop.** CI applies migrations before deploying
+    the app. The compatibility migration fills any final unconverted rows and installs a trigger that
+    mirrors binary inserts and archive compaction into the hex columns. The new app uses only the
+    binary columns and retires the conversion cron step. Once this version is serving production
+    traffic, the contract can drop the hex columns and trigger without breaking the running app.
 
 ## Solar analysis: Savings cached per billing cycle, keyed by the battery carry
 

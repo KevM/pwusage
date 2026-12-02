@@ -78,17 +78,12 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
   inline segment timelines into the shared `DayAttribution` table (legacy `v1-conversion:` ones stay inline)
   and drops the latest-sample projection of archived days. Idempotent; the archive pass runs it once with
   `COMPACT_ROW_LIMIT` (1,000). Design: `docs/superpowers/specs/2026-12-01-day-row-footprint-design.md`.
-- `checksum-columns.ts` — the four day checksums stored as hex text and as `bytea` twins (`*_bin`) while they
-  move to `bytea`. `checksumHexSql` reads a checksum as hex (twin when set, else the hex column) and
-  `hexToBinSql` writes a twin; every query reads and writes checksums through them, so hashes built from
-  checksums (`/days` ETag, year-file digest) don't change. A twin is NULL or exactly its hex column's bytes
-  (`EnergyDayArchive_*_bin_check`).
-- `convert-day-checksums.ts` — `convertDayChecksums`, one bounded statement (`FOR UPDATE SKIP LOCKED`) that
-  fills the twins of rows written before them (or by the code that wrote hex only). Idempotent; the archive
-  pass runs it once with `CHECKSUM_CONVERT_LIMIT` (1,000) and counts `checksumsConverted`. Goes with the hex
-  columns (TODO.md). Design: `docs/superpowers/specs/2026-12-01-day-row-footprint-design.md`, "Checksums as bytea".
+- `checksum-columns.ts` — the four day checksums live in 32-byte `*_bin` columns. `checksumHexSql`
+  encodes them as hex so the `/days` ETag, year-file digest and archive index stay stable.
+  The binary-writer migration mirrors checksums into the legacy hex columns until the column-drop
+  migration runs.
 - `run-archive-pass.ts` — `runArchivePass`, the one entry point for the cron and the manual script.
-  Order per pass: sweep tombstones, compact a batch of day rows, convert a batch of checksums, re-auth refetches, archive months (limit 20), year roll-ups
+  Order per pass: sweep tombstones, compact a batch of day rows, re-auth refetches, archive months (limit 20), year roll-ups
   (limit 5) when enabled, then year day files (limit 10). Stops at its time budget (a year roll-up needs
   25 s left, a year file 10 s); a failing candidate is logged and skipped.
 

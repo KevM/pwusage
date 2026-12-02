@@ -6,7 +6,6 @@ import { ArchiveBusyError, archiveMonth, findArchiveCandidates } from './archive
 import { findReauthRefetchDays, healMonthBeforeArchive, refetchReauthDays, type HealDeps } from './heal-before-archive';
 import type { ArchiveObjectStore } from './object-store';
 import { compactDayRows } from './compact-day-rows';
-import { convertDayChecksums } from './convert-day-checksums';
 import { buildYearFile, findYearFileCandidates } from './day-year-files';
 import { findRollupCandidates, rollUpYear } from './rollup-year';
 import { sweepTombstones } from './sweep-tombstones';
@@ -16,7 +15,6 @@ export interface ArchivePassSummary {
   /** Day rows whose timeline moved to DayAttribution or whose latest projection was dropped (compact-day-rows.ts). */
   rowsCompacted: number;
   /** Day rows whose checksums gained their bytea twins (convert-day-checksums.ts); 0 once every row is converted. */
-  checksumsConverted: number;
   reauthRefetched: number;
   monthsArchived: number;
   yearsRolledUp: number;
@@ -41,7 +39,6 @@ export const SWEEP_LIMIT = 200;
 /** One statement; ~7.4k Prod rows need compacting once, so this drains them in a day of hourly passes. */
 export const COMPACT_ROW_LIMIT = 1000;
 /** One statement; each Prod row converts once, so the ~7.4k existing rows drain in about eight hourly passes. */
-export const CHECKSUM_CONVERT_LIMIT = 1000;
 /** A year roll-up reads and rewrites up to a year of days, so it only starts with this much budget left. */
 export const ROLLUP_MIN_REMAINING_MS = 25_000;
 export const YEAR_FILE_LIMIT = 10;
@@ -52,7 +49,6 @@ export const YEAR_FILE_MIN_REMAINING_MS = 10_000;
 export interface ArchivePassFns {
   sweepTombstones: typeof sweepTombstones;
   compactDayRows: typeof compactDayRows;
-  convertDayChecksums: typeof convertDayChecksums;
   findReauthRefetchDays: typeof findReauthRefetchDays;
   refetchReauthDays: typeof refetchReauthDays;
   findArchiveCandidates: typeof findArchiveCandidates;
@@ -65,7 +61,7 @@ export interface ArchivePassFns {
 }
 
 export const defaultArchivePassFns: ArchivePassFns = {
-  sweepTombstones, compactDayRows, convertDayChecksums, findReauthRefetchDays, refetchReauthDays, findArchiveCandidates,
+  sweepTombstones, compactDayRows, findReauthRefetchDays, refetchReauthDays, findArchiveCandidates,
   healMonthBeforeArchive, archiveMonth, findRollupCandidates, rollUpYear, findYearFileCandidates, buildYearFile,
 };
 
@@ -92,7 +88,7 @@ export async function runArchivePass(
   const startedAt = now().getTime();
   const remainingMs = () => opts.budgetMs - (now().getTime() - startedAt);
   const summary: ArchivePassSummary = {
-    swept: 0, rowsCompacted: 0, checksumsConverted: 0, reauthRefetched: 0, monthsArchived: 0, yearsRolledUp: 0, yearFilesBuilt: 0, failed: 0, skipped: 0, stopped: 'done',
+    swept: 0, rowsCompacted: 0, reauthRefetched: 0, monthsArchived: 0, yearsRolledUp: 0, yearFilesBuilt: 0, failed: 0, skipped: 0, stopped: 'done',
   };
   const outOfBudget = () => {
     if (remainingMs() > 0) return false;
@@ -114,14 +110,6 @@ export async function runArchivePass(
     if (isDeadline(error)) throw error;
     summary.failed++;
     logEvent('error', 'cron.archive-history.compact-failed', { error });
-  }
-
-  try {
-    summary.checksumsConverted = await fns.convertDayChecksums(pool, { limit: CHECKSUM_CONVERT_LIMIT });
-  } catch (error) {
-    if (isDeadline(error)) throw error;
-    summary.failed++;
-    logEvent('error', 'cron.archive-history.checksum-conversion-failed', { error });
   }
 
   const reauth = await fns.findReauthRefetchDays(pool, { limit: REAUTH_DAY_LIMIT, siteIds: opts.siteIds });

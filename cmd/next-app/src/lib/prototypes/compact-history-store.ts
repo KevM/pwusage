@@ -14,7 +14,7 @@ import { Schedule } from '../schedule';
 import {beginTransaction} from '../pg-transaction';
 import { ArchiveReadError, type ArchiveObjectStore } from '../history-archive/object-store';
 import { objectStoreFromEnv } from '../history-archive/config';
-import { checksumHexSql, hexToBinSql } from '../history-archive/checksum-columns';
+import { checksumHexSql } from '../history-archive/checksum-columns';
 import { POINTER_COLUMNS_SQL, resolveArchivedPayloads, type PointerColumns } from '../history-archive/payload-resolver';
 import type { HistoryReadStats } from '../history-read-stats';
 import type { ScalarHistoryMode, ScalarHistorySnapshot, AggregateHistorySnapshot, FinalizedHistoryDay, HistorySnapshot, HistorySnapshotStore } from './compact-history-reader';
@@ -614,7 +614,7 @@ export class CompactHistoryStore implements HistorySnapshotStore {
             for (const e of entries) {
                 const result = await client.query(
                     `UPDATE "EnergyDayArchive" SET payload=NULL,archive_bucket=$4,archive_object=$5,archive_offset=$6,archive_length=$7,
-                        latest_metadata=NULL,latest_checksum=NULL,latest_checksum_bin=NULL
+                        latest_metadata=NULL,latest_checksum_bin=NULL
                      WHERE site_id=$1 AND day_start=$2 AND revision=$3 AND ${HAS_SAMPLES_SQL()} AND ${checksumHexSql('payload_checksum')} IS NOT NULL`,
                     [siteId, e.dayStart, e.revision, e.pointer.bucket, e.pointer.object, e.pointer.offset, e.pointer.length]);
                 attached += result.rowCount ?? 0;
@@ -792,11 +792,8 @@ export class CompactHistoryStore implements HistorySnapshotStore {
         const revision = randomUUID();
         await client.query('DELETE FROM "EnergyDayArchive" WHERE site_id=$1 AND day_start=$2',[siteId,start]);
         // The timeline is shared by content (DayAttribution); an archived day keeps no latest projection.
-        // Every checksum is written as hex and as its bytea twin (migration 20261201125931_day_checksums_bytea).
-        await client.query(`INSERT INTO "EnergyDayArchive" (site_id,day_start,day_end,revision,format_version,codec,axis,checksum,payload,sample_count,expected_slots,attribution_complete,first_timestamp,last_timestamp,max_interior_gap_ms,metadata_checksum,metadata_version,latest_metadata,latest_checksum,payload_checksum,attribution_id,status,fetched_at,archive_bucket,archive_object,archive_offset,archive_length,
-            checksum_bin,metadata_checksum_bin,latest_checksum_bin,payload_checksum_bin)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,public.intern_day_attribution($21::jsonb),$22,$23,$24,$25,$26,$27,
-            ${hexToBinSql('$8')},${hexToBinSql('$16')},${hexToBinSql('$19')},${hexToBinSql('$20')})`,[siteId,start,end,revision,2,archive.codec,archive.axis,archive.sha256,pointer?null:archive.data,sampleCount,archive.expectedSlots,attributionComplete,metadata.first,metadata.last,metadata.maxInteriorGapMs,metadata.checksum,3,pointer?null:JSON.stringify(latest.data),pointer?null:latest.checksum,payloadChecksum,
+        await client.query(`INSERT INTO "EnergyDayArchive" (site_id,day_start,day_end,revision,format_version,codec,axis,checksum_bin,payload,sample_count,expected_slots,attribution_complete,first_timestamp,last_timestamp,max_interior_gap_ms,metadata_checksum_bin,metadata_version,latest_metadata,latest_checksum_bin,payload_checksum_bin,attribution_id,status,fetched_at,archive_bucket,archive_object,archive_offset,archive_length)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,decode($8,'hex'),$9,$10,$11,$12,$13,$14,$15,decode($16,'hex'),$17,$18,decode($19,'hex'),decode($20,'hex'),public.intern_day_attribution($21::jsonb),$22,$23,$24,$25,$26,$27)`,[siteId,start,end,revision,2,archive.codec,archive.axis,archive.sha256,pointer?null:archive.data,sampleCount,archive.expectedSlots,attributionComplete,metadata.first,metadata.last,metadata.maxInteriorGapMs,metadata.checksum,3,pointer?null:JSON.stringify(latest.data),pointer?null:latest.checksum,payloadChecksum,
             JSON.stringify(record.attribution),record.status,record.fetchedAt,
             pointer?.bucket??null,pointer?.object??null,pointer?.offset??null,pointer?.length??null]);
         // One statement for all of the day's summary rows.
