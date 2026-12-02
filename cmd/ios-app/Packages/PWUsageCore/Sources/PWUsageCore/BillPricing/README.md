@@ -2,8 +2,9 @@
 
 Everything that prices a bill or edits a rate plan without touching the UI:
 
-- **Pricing**: billing cycles, the rate period resolver, shared pricing for Savings and Wasm, and Bill
-  Outlook projections and shifts. The server builds the bill; the app no longer assembles one.
+- **Pricing**: billing cycles, the rate period resolver, shared pricing for Savings and Wasm, today's
+  TOU-netted cost projection (`TodayCostCalculator`), and Bill Outlook projections and shifts. The
+  server builds the cycle bill; the app no longer assembles one.
 - **Rate plans**: the timeline cache, tariff timeline validation, drafts and their write requests,
   the rate plan history guide's walk-back, fixed comparison pairing and staging, Rate Plans polling
   and scroll targets.

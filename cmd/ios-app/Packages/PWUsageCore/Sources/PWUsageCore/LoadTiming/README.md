@@ -1,7 +1,8 @@
 # LoadTiming
 
 Smart Shift's engine: the Jobs and their store, car charge steps, the forecast estimator and its
-projections, and `SmartShiftEvaluator`, which picks the projection (solar forecast, then grid history,
+projections, `ActiveLoadTimingProjection` (active tariff label and active-period balance/marginal cost
+from tariffs, cycle bill, and today's flow delta), and `SmartShiftEvaluator`, which picks the projection (solar forecast, then grid history,
 then flat). `SmartShiftDiagnostics` records a pass as JSON and replays it offline.
 `SiteJob`, `SiteJobsSnapshot` and `SiteJobRequest` are the wire model for the server's Jobs API
 (`/api/site/[id]/jobs`), mirroring the web's `SiteLoadProfile`.

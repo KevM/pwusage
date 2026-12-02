@@ -63,6 +63,14 @@ public struct RatePeriodResolver: Sendable {
         )
     }
 
+    public init?(periods: [TariffPeriodDTO], timeZone: TimeZone, holidayDates: [String]? = nil) {
+        self.periods = periods
+        self.holidayDates = Set(holidayDates ?? [])
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        self.calendar = calendar
+    }
+
     public init?(referenceOf timeline: SiteTariffsTimelineResponse) {
         guard !timeline.referencePeriods.isEmpty else { return nil }
         self.init(
