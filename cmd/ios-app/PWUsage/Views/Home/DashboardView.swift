@@ -23,10 +23,9 @@ struct DashboardView: View {
     @State private var liveCardTracking = LiveCardTracking()
     nonisolated static let scrollContentSpace = "homeScrollContent"
 
-    var live: MobileLiveResponse? { coordinator.live.response }
-    var power: MobileLivePowerResponse? {
-        coordinator.power.response ?? live.map(MobileLivePowerResponse.init(snapshot:))
-    }
+    var today: SiteTodayState? { coordinator.today.response }
+    var todaySummary: TodayEnergySummary? { coordinator.todaySummary }
+    var power: MobileLivePowerResponse? { coordinator.power.response }
     var bill: MobileBillResponse? { coordinator.bill.response }
 
     var usesTwoColumns: Bool {
@@ -132,7 +131,7 @@ struct DashboardView: View {
     }
 
     private var historyRefreshStatus: MobileLiveResponse.HistoryRefreshStatus? {
-        coordinator.live.isRestored ? nil : live?.historyRefresh?.status
+        coordinator.todayHistoryRefreshStatus
     }
 
     private var refreshNoticeMessage: String? {
@@ -156,17 +155,18 @@ struct DashboardView: View {
         }
         // A failed request with nothing cached shows as unavailable, so it counts as stale too.
         if power == nil, coordinator.livePowerIsUnavailable { dates.append(nil) }
-        if live == nil, coordinator.live.isUnavailable { dates.append(nil) }
+        if today == nil, coordinator.today.isUnavailable { dates.append(nil) }
         if bill == nil, coordinator.bill.isUnavailable { dates.append(nil) }
         return dates
     }
 
     private var energyReadingTimes: [Date?] {
         var dates: [Date?] = []
-        if let live {
-            dates.append(live.sources.energyDataThrough)
-            if let timing = live.activeLoadTiming {
-                dates.append(timing.energyDataThrough ?? live.sources.energyDataThrough)
+        if today != nil {
+            let todayThrough = todaySummary?.energyDataThrough
+            dates.append(todayThrough)
+            if let timing = coordinator.loadTimingProjection(at: max(clock, .now)).activeLoadTiming {
+                dates.append(timing.energyDataThrough ?? todayThrough)
             }
         }
         if let bill { dates.append(bill.sources.energyDataThrough) }
@@ -175,7 +175,7 @@ struct DashboardView: View {
 
     private var historyOutcomeMessage: String? {
         DashboardPresentation.historyRefreshMessage(
-            historyRefreshStatus, isUnavailable: coordinator.live.isUnavailable,
+            historyRefreshStatus, isUnavailable: coordinator.today.isUnavailable,
             energySources: energyReadingTimes, now: max(clock, .now)
         )
     }
@@ -187,11 +187,11 @@ struct DashboardView: View {
     private var todaySection: some View {
         VStack(alignment: .leading, spacing: 12) {
             sectionHeading(
-                coordinator.live.isRestored ? "Energy · \(live?.site.localDate ?? "Last visit")" : "Today so far"
+                coordinator.today.isRestored ? "Energy · \(today?.localDate ?? "Last visit")" : "Today so far"
             )
             Group {
-                if summaryPhase(at: .now) == .loaded, let live {
-                    todayContent(live)
+                if summaryPhase(at: .now) == .loaded, today != nil {
+                    todayContent
                 } else {
                     HomeWaitingCard(card: .today, phase: summaryPhase(at:)) { todayPlaceholder }
                 }
@@ -203,23 +203,23 @@ struct DashboardView: View {
         .accessibilityIdentifier("home.today")
     }
 
-    @ViewBuilder private func todayContent(_ live: MobileLiveResponse) -> some View {
-        if live.sources.energyDataThrough == nil {
-            EmptyCard(symbol: "chart.bar", title: "No energy data yet", message: missingEnergyMessage)
-        } else {
+    @ViewBuilder private var todayContent: some View {
+        if let summary = todaySummary, summary.energyDataThrough != nil {
             StatusCard {
-                adaptiveGrid(todayTiles(for: live))
+                adaptiveGrid(todayTiles(for: summary))
                 todayChartPreview
             }
+        } else {
+            EmptyCard(symbol: "chart.bar", title: "No energy data yet", message: missingEnergyMessage)
         }
     }
 
-    private func todayTiles(for live: MobileLiveResponse) -> [MetricTile] {
+    private func todayTiles(for summary: TodayEnergySummary) -> [MetricTile] {
         let tiles = TodayEnergyPresentation.tiles(
-            homeKwh: live.today.homeKwh, solarKwh: live.today.solarKwh,
-            gridNetKwh: live.today.gridNetKwh, batteryNetKwh: live.today.batteryNetKwh
+            homeKwh: summary.homeKwh, solarKwh: summary.solarKwh,
+            gridNetKwh: summary.gridNetKwh, batteryNetKwh: summary.batteryNetKwh
         )
-        guard !coordinator.live.isRestored, let day = coordinator.todayFlowDay else { return tiles }
+        guard !coordinator.today.isRestored, let day = coordinator.todayFlowDay else { return tiles }
         let sparklines = PowerSparklines.daySoFar(
             day: day,
             solarForecast: coordinator.solarForecastPublication?.intervals ?? []
@@ -293,24 +293,25 @@ struct DashboardView: View {
         VStack(alignment: .leading, spacing: 12) {
             sectionHeading("Smart Shift")
             Group {
-                if summaryPhase(at: .now) == .loaded, let live {
-                    smartShiftButton(live)
+                if smartShiftPhase(at: .now) == .loaded {
+                    smartShiftButton
                 } else {
-                    HomeWaitingCard(card: .smartShift, phase: summaryPhase(at:), theme: .loadTiming) {
+                    HomeWaitingCard(card: .smartShift, phase: smartShiftPhase(at:), theme: .loadTiming) {
                         smartShiftPlaceholder
                     }
                 }
             }
             .transition(cardTransition)
         }
-        .animation(cardAnimation, value: summaryPhase(at: .now) == .loaded)
+        .animation(cardAnimation, value: smartShiftPhase(at: .now) == .loaded)
     }
 
-    private func smartShiftButton(_ live: MobileLiveResponse) -> some View {
+    private var smartShiftButton: some View {
+        let projection = coordinator.loadTimingProjection(at: max(clock, .now))
         let summary = DashboardPresentation.loadTimingSummary(
-            live.activeLoadTiming,
-            hasTariff: DashboardPresentation.hasActiveTariff(label: live.activeTariff),
-            currencyCode: bill?.currentBill.currency
+            projection.activeLoadTiming,
+            hasTariff: DashboardPresentation.hasActiveTariff(label: projection.activeTariff),
+            currencyCode: coordinator.siteCurrency
         )
         return Button { onOpenTab(.smartShift) } label: {
             StatusCard(theme: .loadTiming, fillAlignment: .leading) {
@@ -324,7 +325,7 @@ struct DashboardView: View {
         .pointerHoverEffect()
     }
 
-    var siteTimeZone: String { bill?.site.timezone ?? live?.site.timezone ?? "UTC" }
+    var siteTimeZone: String { coordinator.siteTimeZoneIdentifier }
 
     func adaptiveGrid(_ tiles: [MetricTile]) -> some View {
         if dynamicTypeSize.isAccessibilitySize {

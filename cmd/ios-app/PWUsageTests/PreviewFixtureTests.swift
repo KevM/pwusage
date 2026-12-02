@@ -14,8 +14,8 @@ struct PreviewFixtureTests {
     /// `SIGTRAP` in the middle of an unrelated suite.
     @Test("A preview payload that cannot decode throws from the fetch, not the process")
     func undecodablePreviewPayloadThrowsFromTheFetch() async throws {
-        let api = DashboardPreviewAPI(mode: .normal, liveJSON: #"{"version":1}"#, billJSON: #"{}"#)
-        await #expect(throws: (any Error).self) { try await api.fetchLive(siteID: "preview-home") }
+        let api = DashboardPreviewAPI(mode: .normal, powerJSON: #"{"version":1}"#, billJSON: #"{}"#)
+        await #expect(throws: (any Error).self) { try await api.fetchLivePower(siteID: "preview-home") }
         await #expect(throws: (any Error).self) { try await api.fetchBill(siteID: "preview-home") }
     }
 
@@ -32,13 +32,14 @@ struct PreviewFixtureTests {
         coordinator.scenePhaseChanged(isActive: true)
         coordinator.authenticationRestored()
         await coordinator.refreshAll(trigger: .userGesture)
-        #expect(coordinator.live.response?.site.id == "preview-home")
+        #expect(coordinator.power.response?.siteID == "preview-home")
+        #expect(coordinator.today.response?.day != nil)
 
         let cabin = MultiSitePreviewAPI.sites[1]
         model.selectSite(cabin)
         await coordinator.refreshAll(trigger: .userGesture)
-        #expect(coordinator.live.response?.site.id == cabin.id)
-        #expect(coordinator.live.response?.site.name == cabin.name)
+        #expect(coordinator.power.response?.siteID == cabin.id)
+        #expect(coordinator.bill.response?.site.name == cabin.name)
     }
 
     @Test("Preview tariff data contrasts on-peak against off-peak")

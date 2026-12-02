@@ -10,9 +10,9 @@ struct BatteryHoldPreviewTests {
     ])
     func fixtures(_ mode: BatteryHoldPreviewAPI.Mode) async throws {
         let api = BatteryHoldPreviewAPI(mode: mode)
-        let live = try await api.fetchLive(siteID: "preview-home")
+        let power = try await api.fetchLivePower(siteID: "preview-home")
         let response = try await api.fetchBatteryHold(siteID: "preview-home").validating(siteID: "preview-home")
-        #expect(live.stateOfCharge == (mode == .ambiguous ? 90 : 72))
+        #expect(power.stateOfCharge == (mode == .ambiguous ? 90 : 72))
         #expect((response.hold != nil) == (mode == .active || mode == .monitoring))
         #expect((response.notice != nil) == (mode == .notice))
     }

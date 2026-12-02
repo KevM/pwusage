@@ -27,15 +27,23 @@
                              notice: mode == .notice ? hold : nil)
         }
 
-        func fetchLive(siteID: String, refresh: Bool) async throws -> MobileLiveResponse {
-            let live = try await dashboard.fetchLive(siteID: siteID)
-            guard mode == .ambiguous else { return live }
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            let encoded = try encoder.encode(live)
-            guard let json = String(bytes: encoded, encoding: .utf8) else { throw URLError(.cannotDecodeContentData) }
-            let patched = json.replacingOccurrences(of: "\"stateOfCharge\":72", with: "\"stateOfCharge\":90")
-            return try MobileContractDecoder.make().decode(MobileLiveResponse.self, from: Data(patched.utf8))
+        func fetchLivePower(siteID: String) async throws -> MobileLivePowerResponse {
+            let power = try await dashboard.fetchLivePower(siteID: siteID)
+            guard mode == .ambiguous else { return power }
+            return MobileLivePowerResponse(
+                version: power.version,
+                siteID: power.siteID,
+                live: power.live,
+                stateOfCharge: 90,
+                sources: power.sources
+            )
+        }
+
+        func refreshToday(
+            siteID: String,
+            request: SiteTodayRefreshRequest
+        ) async throws -> SiteTodayRefreshResponse {
+            try await dashboard.refreshToday(siteID: siteID, request: request)
         }
 
         func fetchBill(siteID: String) async throws -> MobileBillResponse {

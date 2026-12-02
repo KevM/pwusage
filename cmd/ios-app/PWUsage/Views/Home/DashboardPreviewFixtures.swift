@@ -14,22 +14,34 @@ import PWUsageCore
         // for it only looked in `PWUsageTests/`. Decoding inside the two `fetch`
         // methods, which already throw, puts the failure on the one call that needed
         // the value and hands the caller the error that explains it.
-        private let liveJSON: String
+        private let powerJSON: String
         private let billJSON: String
+        private let site: MobileSite
+        private let asOf: Date
 
         init(
             mode: DashboardPreviewMode, site: MobileSite = .preview, asOf: Date = .now,
-            liveJSON: String? = nil, billJSON: String? = nil
+            powerJSON: String? = nil, billJSON: String? = nil
         ) {
             self.mode = mode
+            self.site = site
+            self.asOf = asOf
             let fixture = DashboardPreviewFixture(mode: mode, site: site, asOf: asOf)
-            self.liveJSON = liveJSON ?? fixture.liveJSON
+            self.powerJSON = powerJSON ?? fixture.powerJSON
             self.billJSON = billJSON ?? fixture.billJSON
         }
 
-        func fetchLive(siteID: String, refresh: Bool) async throws -> MobileLiveResponse {
+        func fetchLivePower(siteID: String) async throws -> MobileLivePowerResponse {
             if mode == .error { throw URLError(.notConnectedToInternet) }
-            return try MobileContractDecoder.make().decode(MobileLiveResponse.self, from: Data(liveJSON.utf8))
+            return try MobileContractDecoder.make().decode(MobileLivePowerResponse.self, from: Data(powerJSON.utf8))
+        }
+
+        func refreshToday(
+            siteID: String,
+            request: SiteTodayRefreshRequest
+        ) async throws -> SiteTodayRefreshResponse {
+            if mode == .error { throw URLError(.notConnectedToInternet) }
+            return DashboardPreviewFixture(mode: mode, site: site, asOf: asOf).todayRefreshResponse()
         }
 
         func fetchBill(siteID: String) async throws -> MobileBillResponse {
@@ -51,20 +63,65 @@ import PWUsageCore
         let site: MobileSite
         let asOf: Date
 
-        var liveJSON: String {
+        var powerJSON: String {
             // `stateOfChargeAt` shares the live reading's source instant on purpose: decoding treats an
             // undated charge as unknown (§5.4), so a fixture that omits the key would render `--` for
             // the wrong reason. Every mode reports a charge of 72. The stale mode deliberately reports
             // one anyway, against a source two hours and a minute old, so the `--` it shows is caused
             // by the client-side freshness rule rather than by the fixture withholding the value.
-            #"{"version":1,"site":{"id":"\#(site.id)","name":"\#(site.name)","#
-                + #""timezone":"America/Chicago","localDate":"2026-09-23"},"live":{"solarPower":4180,"#
-                + #""loadPower":1260,"batteryPower":-2920,"gridPower":0},"stateOfCharge":72,"activeTariff":"#
-                + #"\#(tariffJSON),"activeLoadTiming":\#(activeLoadTimingJSON),"today":{"homeKwh":18.4,"#
-                + #""solarKwh":14.8,"#
-                + #""gridNetKwh":3.6,"batteryNetKwh":-2.1},"todayComplete":true,"currentBill":null,"#
-                + #""sources":{"liveStatusAt":"\#(sourceTime)","energyDataThrough":"#
-                + #"\#(hasData ? #""\#(sourceTime)""# : "null"),"stateOfChargeAt":"\#(sourceTime)"}}"#
+            #"{"version":1,"siteID":"\#(site.id)","live":{"solarPower":4180,"#
+                + #""loadPower":1260,"batteryPower":-2920,"gridPower":0},"stateOfCharge":72,"#
+                + #""sources":{"liveStatusAt":"\#(sourceTime)","stateOfChargeAt":"\#(sourceTime)"}}"#
+        }
+
+        func todayRefreshResponse() -> SiteTodayRefreshResponse {
+            let zone = TimeZone(identifier: "America/Chicago") ?? .gmt
+            guard hasData else {
+                return SiteTodayRefreshResponse(
+                    timeZone: zone,
+                    status: .awaitingData,
+                    unchanged: false,
+                    day: nil,
+                    etag: nil
+                )
+            }
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = zone
+            let dayStart = calendar.startOfDay(for: balanceSource)
+            let nextDay = calendar.date(byAdding: .day, value: 1, to: dayStart)
+                ?? dayStart.addingTimeInterval(86_400)
+            let slotCount = max(1, Int(nextDay.timeIntervalSince(dayStart) / 300))
+            let rawSlot = Int(balanceSource.timeIntervalSince(dayStart) / 300)
+            let slot = min(max(rawSlot, 0), slotCount - 1)
+            var solar = [Double?](repeating: nil, count: slotCount)
+            var load = [Double?](repeating: nil, count: slotCount)
+            var grid = [Double?](repeating: nil, count: slotCount)
+            var battery = [Double?](repeating: nil, count: slotCount)
+            var batterySoc = [Double?](repeating: nil, count: slotCount)
+            solar[slot] = 14_800
+            load[slot] = 18_400
+            grid[slot] = 3_600
+            battery[slot] = 2_100
+            batterySoc[slot] = 72
+            let record = SiteDayRecord(
+                day: SiteTimeZone(zone).localDayString(for: dayStart),
+                dayStart: dayStart,
+                status: .open,
+                final: false,
+                fetchedAt: balanceSource,
+                solarWh: solar,
+                loadWh: load,
+                gridWh: grid,
+                batteryWh: battery,
+                batterySoc: batterySoc
+            )
+            return SiteTodayRefreshResponse(
+                timeZone: zone,
+                status: .current,
+                unchanged: false,
+                day: record,
+                etag: nil
+            )
         }
 
         var billJSON: String {
@@ -156,21 +213,6 @@ import PWUsageCore
                     + #"\#(instantString(end))","periodKey":"\#(name)","name":"\#(name)","buyRate":"#
                     + #"\#(buyRate),"sellRate":\#(sellRate)}"#
             }.joined(separator: ",")
-        }
-
-        private var activeLoadTimingJSON: String {
-            if !hasTariff { return "null" }
-            if !hasData {
-                return #"{"periodName":"Peak","buyRate":0.48,"sellRate":0.12,"marginalCost":null,"basis":"unobserved","#
-                    + #""balanceKwh":null,"energyDataThrough":null}"#
-            }
-            return #"{"periodName":"Peak","buyRate":0.48,"sellRate":0.12,"marginalCost":"#
-                + #"\#(peakBalance > 0 ? "0.12" : "0.48"),"basis":\#(peakBalance > 0 ? #""sell""# : #""buy""#),"#
-                + #""balanceKwh":\#(peakBalance),"energyDataThrough":"\#(sourceTime)"}"#
-        }
-
-        private var tariffJSON: String {
-            hasTariff ? #""Residential · Time of use""# : #""Unknown""#
         }
 
         private var observedPeriodsJSON: String {

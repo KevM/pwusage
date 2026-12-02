@@ -6,18 +6,18 @@ extension DashboardCoordinatorTests {
     @Test("Cancelling a refresh caller stops before the bill leg without throwing")
     func cancellingRefreshCallerStopsBeforeTheBill() async {
         let api = DashboardAPISpy()
-        api.holdLive = true
+        api.holdToday = true
         let coordinator = DashboardCoordinator(
             siteID: "site-1", api: api, now: { Date(timeIntervalSince1970: 0) }, timerInterval: nil
         )
 
         let caller = Task { await coordinator.refreshAll(trigger: .userGesture) }
-        await api.waitUntilLiveRequestStarts()
+        await api.waitUntilTodayRequestStarts()
         caller.cancel()
         api.resumeRequests()
         await caller.value
 
-        #expect(coordinator.live.response != nil)
+        #expect(coordinator.today.response != nil)
         #expect(api.billSiteIDs.isEmpty, "A cancelled refresh must not launch the next leg.")
     }
 

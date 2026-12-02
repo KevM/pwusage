@@ -302,7 +302,15 @@ private final class ForecastDashboardAPISpy: MobileDashboardDataAPI, MobileLoadP
 
     init(now: Date = Date(timeIntervalSince1970: 1_800_000_000)) { self.now = now }
 
-    func fetchLive(siteID: String, refresh: Bool) async throws -> MobileLiveResponse {
+    func fetchLivePower(siteID: String) async throws -> MobileLivePowerResponse {
+        liveSiteIDs.append(siteID)
+        throw PWUsageAPIError.invalidResponse
+    }
+
+    func refreshToday(
+        siteID: String,
+        request: SiteTodayRefreshRequest
+    ) async throws -> SiteTodayRefreshResponse {
         liveSiteIDs.append(siteID)
         throw PWUsageAPIError.invalidResponse
     }

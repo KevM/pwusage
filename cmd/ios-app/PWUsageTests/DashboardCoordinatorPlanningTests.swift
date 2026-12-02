@@ -67,13 +67,14 @@ extension DashboardCoordinatorTests {
         #expect(api.contextSiteIDs == ["site-1", "site-1"],
                 "A pull must re-fetch the household profile instead of failing forever.")
         #expect(coordinator.householdPattern != nil)
-        #expect(api.liveRefreshes == [false, true], "The scene's poll, then the pull's history import.")
+        #expect(api.todayRequests.map(\.mode) == [.automatic, .force],
+                "The scene's poll, then the pull's history import.")
     }
 
     @Test("A Smart Shift pull asks for the forecast without waiting for the history import")
     func smartShiftPullDoesNotHoldForecastBehindHistoryImport() async throws {
         let api = DashboardAPISpy()
-        api.holdLive = true
+        api.holdToday = true
         let coordinator = DashboardCoordinator(
             siteID: "site-1", api: api, planningAPI: api,
             accountScopeID: "local-account", now: Date.init, timerInterval: nil
@@ -86,7 +87,8 @@ extension DashboardCoordinatorTests {
         api.resumeRequests()
         await pull.value
 
-        #expect(api.liveRefreshes == [false, true], "The scene's poll, then the pull's history import.")
+        #expect(api.todayRequests.map(\.mode) == [.automatic, .force],
+                "The scene's poll, then the pull's history import.")
     }
 
     @Test("Regression pin: a non-manual forecast refresh does not re-fetch a missing planning context")

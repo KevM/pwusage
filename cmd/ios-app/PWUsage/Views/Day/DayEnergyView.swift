@@ -8,8 +8,7 @@ struct DayEnergyView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var timeZone: TimeZone {
-        let identifier = coordinator.live.response?.site.timezone ?? coordinator.bill.response?.site.timezone
-        return identifier.flatMap(TimeZone.init(identifier:)) ?? .current
+        coordinator.siteTimeZone ?? .current
     }
 
     private var model: DayChartModel? {

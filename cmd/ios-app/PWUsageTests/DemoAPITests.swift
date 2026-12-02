@@ -27,7 +27,6 @@ struct DemoAPITests {
         let api = api
         #expect(try await api.fetchSites() == [DemoFixtures.site])
         #expect(try await api.fetchBill(siteID: DemoFixtures.site.id).site.name == "Cedar House")
-        #expect(try await api.fetchLive(siteID: DemoFixtures.site.id).site.name == "Cedar House")
         _ = try await api.fetchTariffTimeline(siteID: DemoFixtures.site.id).validating(siteID: DemoFixtures.site.id)
         let context = try await api.fetchLoadPlanningContext(siteID: DemoFixtures.site.id)
         _ = try context.validating(siteID: DemoFixtures.site.id, now: clock.now)
@@ -36,6 +35,25 @@ struct DemoAPITests {
         #expect(history.nextFrom == nil)
         #expect(!history.days.isEmpty)
         #expect(history.days.last?.status == .open)
+
+        let power = try await api.fetchLivePower(siteID: DemoFixtures.site.id)
+        #expect(power.siteID == DemoFixtures.site.id)
+        #expect(power.stateOfCharge == Double(DemoFixtures.stateOfCharge))
+
+        let today = try await api.refreshToday(siteID: DemoFixtures.site.id, request: .automatic)
+        #expect(!today.unchanged)
+        let day = try #require(today.day)
+        let summary = TodayEnergySummary(day: day)
+        let expected = DemoFixtures.todayTiles(asOf: api.launchedAt)
+        #expect(abs(summary.homeKwh - (expected["homeKwh"] ?? 0)) < 0.001)
+        #expect(abs(summary.solarKwh - (expected["solarKwh"] ?? 0)) < 0.001)
+
+        let revalidated = try await api.refreshToday(
+            siteID: DemoFixtures.site.id,
+            request: .automatic(knownEtag: today.etag)
+        )
+        #expect(revalidated.unchanged)
+        #expect(revalidated.day == nil)
     }
 
     /// Minute timelines render with the minute's start, so a source inside the
@@ -43,10 +61,10 @@ struct DemoAPITests {
     @Test("Every fetch shares one source instant two minutes back")
     func sourceIsBeforeTheCurrentMinute() async throws {
         let api = api
-        let live = try await api.fetchLive(siteID: DemoFixtures.site.id).sources.liveStatusAt
+        let power = try await api.fetchLivePower(siteID: DemoFixtures.site.id).sources.liveStatusAt
         let bill = try await api.fetchBill(siteID: DemoFixtures.site.id).sources.energyDataThrough
-        #expect(live == bill)
-        #expect(live == clock.now.addingTimeInterval(-120))
+        #expect(power == bill)
+        #expect(power == clock.now.addingTimeInterval(-120))
         #expect(api.launchedAt == clock.now.addingTimeInterval(-120))
     }
 
@@ -55,8 +73,8 @@ struct DemoAPITests {
     func sourceFollowsTheClock() async throws {
         let api = api
         clock.now += 3600
-        let live = try await api.fetchLive(siteID: DemoFixtures.site.id).sources.liveStatusAt
-        #expect(live == clock.now.addingTimeInterval(-120))
+        let power = try await api.fetchLivePower(siteID: DemoFixtures.site.id).sources.liveStatusAt
+        #expect(power == clock.now.addingTimeInterval(-120))
     }
 
     @Test("Parking starts a timed hold")

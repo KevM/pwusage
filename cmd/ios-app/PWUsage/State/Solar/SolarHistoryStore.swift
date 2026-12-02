@@ -96,12 +96,22 @@ actor SolarHistoryStore {
     /// Keep the days a history fill returned. The sync watermark does not move, so the next sync
     /// still reads every day changed since it.
     func merge(_ fill: SiteDaysFill, scope: SolarForecastSiteScope) throws {
+        try mergeDays(fill.days, timeZone: fill.timeZone, scope: scope)
+    }
+
+    /// Merge a single day record (for example from `POST /api/site/[id]/days/today/refresh`)
+    /// so today's flow series and 14-day solar actuals update immediately without a `/days` fetch.
+    func merge(day: SiteDayRecord, timeZone: TimeZone, scope: SolarForecastSiteScope) throws {
+        try mergeDays([day], timeZone: timeZone, scope: scope)
+    }
+
+    private func mergeDays(_ days: [SiteDayRecord], timeZone: TimeZone, scope: SolarForecastSiteScope) throws {
         var state = try load(scope)
-        state.timeZone = state.timeZone ?? fill.timeZone.identifier
+        state.timeZone = state.timeZone ?? timeZone.identifier
         state.isEnabled = true
-        _ = store(days: fill.days, in: &state, maximumFetchedAt: nil)
+        _ = store(days: days, in: &state, maximumFetchedAt: nil)
         try save(state, scope: scope)
-        if activeSyncs[scope] != nil { lateDays[scope, default: []].append(contentsOf: fill.days) }
+        if activeSyncs[scope] != nil { lateDays[scope, default: []].append(contentsOf: days) }
     }
 
     private func fetchPages(_ context: PageSyncContext, state: inout Persisted) async throws -> PageSyncSummary {

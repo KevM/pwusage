@@ -44,8 +44,14 @@ import PWUsageCore
         }
 
         func fetchSites() async throws -> [MobileSite] { sites }
-        func fetchLive(siteID: String, refresh: Bool) async throws -> MobileLiveResponse {
-            try await fixture(for: siteID).fetchLive(siteID: siteID)
+        func fetchLivePower(siteID: String) async throws -> MobileLivePowerResponse {
+            try await fixture(for: siteID).fetchLivePower(siteID: siteID)
+        }
+        func refreshToday(
+            siteID: String,
+            request: SiteTodayRefreshRequest
+        ) async throws -> SiteTodayRefreshResponse {
+            try await fixture(for: siteID).refreshToday(siteID: siteID, request: request)
         }
         func fetchBill(siteID: String) async throws -> MobileBillResponse {
             try await fixture(for: siteID).fetchBill(siteID: siteID)
@@ -105,15 +111,15 @@ import PWUsageCore
             let suiteName = "pwusage.preview.multi-site.\(tab.rawValue)"
             let defaults = PreviewDefaults.suite(suiteName)
             defaults.set(tab.rawValue, forKey: selectedTabDefaultsKey)
-            let cache = DashboardCache(fileURL: FileManager.default.temporaryDirectory
+            let siteStore = SiteStore(fileURL: FileManager.default.temporaryDirectory
                 .appendingPathComponent("\(suiteName)-\(UUID().uuidString).json"))
-            cache.storeSites(api.sites)
+            siteStore.storeSites(api.sites)
             return PWUsageAppModel(
                 configuration: .debugFallback,
                 api: api,
                 userDefaults: defaults,
                 coordinatorFactory: { siteID, _ in DashboardCoordinator(siteID: siteID, api: api, timerInterval: nil) },
-                cache: cache
+                siteStore: siteStore
             )
         }
     }

@@ -40,7 +40,7 @@ extension PWUsageAppModel {
         // An authorized site list is the sign-in a paused job was waiting for.
         await siteHistory?.resumePaused(accountScopeID: accountScopeID, reason: .signIn)
         guard generation == siteInstallGeneration else { return }
-        cache?.storeSites(availableSites)
+        siteStore?.storeSites(availableSites)
         sessionVerified = true
         controlSiteStore?.save(availableSites.map { BatteryHoldControlSite(id: $0.id, name: $0.name) })
         liveActivities?.sitesAuthorized(availableSites)
@@ -114,7 +114,7 @@ extension PWUsageAppModel {
         if let site = sites.first(where: { $0.id == siteID }) {
             nextCoordinator.billingDay = site.billingDay
         }
-        nextCoordinator.restoreLaunchCache(cache, sessionVerified: sessionVerified)
+        nextCoordinator.restoreLaunchCache(siteStore, sessionVerified: sessionVerified)
         nextCoordinator.batteryHoldActivityObserver = liveActivities
         coordinator = nextCoordinator
         coordinatorAuthSubscription = nextCoordinator.$requiresSignIn

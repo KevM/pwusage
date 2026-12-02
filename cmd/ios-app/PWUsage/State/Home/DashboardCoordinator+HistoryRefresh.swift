@@ -2,65 +2,56 @@ import Foundation
 import PWUsageCore
 
 extension DashboardCoordinator {
-    func performLive(siteID: String, generation: Int, importsHistory: Bool = false) async {
+    func performToday(siteID: String, generation: Int, mode: SiteTodayRefreshRequest.Mode) async {
         defer {
             if generation == siteGeneration {
-                liveTask = nil
-                liveTaskImportsHistory = false
+                todayTask = nil
+                todayTaskImportsHistory = false
             }
         }
         do {
-            let response: MobileLiveResponse
-            if let conditionalAPI = api as? any MobileConditionalDashboardDataAPI {
-                response = try await conditionalAPI.fetchLive(
-                    siteID: siteID, refresh: importsHistory, historyCheck: false, reusing: reusableLiveSummary
-                )
-                guard canPublishLive(generation: generation) else { return }
-                publishLive(response)
-                if response.historyRefresh?.status == .pending {
-                    await checkPendingHistory(using: conditionalAPI, siteID: siteID, generation: generation)
-                }
-            } else {
-                response = try await api.fetchLive(siteID: siteID, refresh: importsHistory)
-                guard canPublishLive(generation: generation) else { return }
-                publishLive(response)
+            let request = SiteTodayRefreshRequest(mode: mode, knownEtag: reusableTodayEtag(at: now()))
+            let response = try await api.refreshToday(siteID: siteID, request: request)
+            guard canPublishToday(generation: generation) else { return }
+            await publishToday(response, siteID: siteID, generation: generation)
+            if response.status == .pending {
+                await checkPendingHistory(siteID: siteID, generation: generation)
             }
-            guard canPublishLive(generation: generation) else { return }
-            recordAttempt(.live)
+            guard canPublishToday(generation: generation) else { return }
+            recordAttempt(.today)
         } catch {
             // This task's own cancellation is not a failure, whatever error the
             // transport surfaced. A cancellation the app did not cause is real.
             guard !isAbandonedRequest() else { return }
             guard generation == siteGeneration else { return }
-            recordAttempt(.live)
-            handle(error, generation: generation, endpoint: .live)
+            recordAttempt(.today)
+            handle(error, generation: generation, endpoint: .today)
         }
     }
 
-    private var reusableLiveSummary: MobileLiveResponse? {
-        guard usesLivePowerEndpoint, power.response != nil, !power.isUnavailable else { return nil }
-        return live.response
+    private func reusableTodayEtag(at date: Date) -> String? {
+        guard let existing = today.response, let etag = existing.etag, !etag.isEmpty else { return nil }
+        let currentLocalDate = SiteTimeZone(existing.timeZone).localDayString(for: date)
+        guard existing.localDate == currentLocalDate else { return nil }
+        return etag
     }
 
-    private func canPublishLive(generation: Int) -> Bool {
+    private func canPublishToday(generation: Int) -> Bool {
         generation == siteGeneration && canRequestAccountData && !Task.isCancelled
     }
 
-    private func checkPendingHistory(
-        using api: any MobileConditionalDashboardDataAPI, siteID: String, generation: Int
-    ) async {
+    private func checkPendingHistory(siteID: String, generation: Int) async {
         for delay in pendingHistoryCheckDelays {
             guard isForeground else { return }
             do {
                 // Give the active writer time to finish, then make a read-only check.
                 try await Task.sleep(for: delay)
-                guard isForeground, canPublishLive(generation: generation) else { return }
-                let response = try await api.fetchLive(
-                    siteID: siteID, refresh: false, historyCheck: true, reusing: reusableLiveSummary
-                )
-                guard isForeground, canPublishLive(generation: generation) else { return }
-                publishLive(response)
-                guard response.historyRefresh?.status == .pending else { return }
+                guard isForeground, canPublishToday(generation: generation) else { return }
+                let request = SiteTodayRefreshRequest.checkOnly(knownEtag: reusableTodayEtag(at: now()))
+                let response = try await api.refreshToday(siteID: siteID, request: request)
+                guard isForeground, canPublishToday(generation: generation) else { return }
+                await publishToday(response, siteID: siteID, generation: generation)
+                guard response.status == .pending else { return }
             } catch {
                 handlePendingCheckFailure(error, generation: generation)
                 return
@@ -69,52 +60,102 @@ extension DashboardCoordinator {
     }
 
     private func handlePendingCheckFailure(_ error: any Error, generation: Int) {
-        guard isForeground, canPublishLive(generation: generation),
+        guard isForeground, canPublishToday(generation: generation),
               let failure = error as? PWUsageAPIError else { return }
         // The pending response is still usable on transient failure.
         switch failure {
         case .signInRequired, .requestRejected(statusCode: 409, message: "TESLA_CONNECTION_REQUIRED"):
-            handle(failure, generation: generation, endpoint: .live)
+            handle(failure, generation: generation, endpoint: .today)
         default: break
         }
     }
 
-    private func publishLive(_ response: MobileLiveResponse) {
-        if historyMayHaveChanged(in: response) { historyGeneration += 1 }
-        let isFirstLive = live.response == nil || live.isRestored
-        live.response = response
+    private func publishToday(
+        _ response: SiteTodayRefreshResponse,
+        siteID: String,
+        generation: Int
+    ) async {
         let successTime = now()
-        live.lastSuccess = successTime
-        live.isRestored = false
-        if api is any MobileLivePowerDataAPI,
-           let source = response.sources.liveStatusAt,
-           source >= (power.response?.sources.liveStatusAt ?? .distantPast) {
-            power.response = MobileLivePowerResponse(snapshot: response)
-            power.isUnavailable = false
-            power.freshReadingWait = nil
+        let expectedLocalDate = SiteTimeZone(response.timeZone).localDayString(for: successTime)
+        let previous = today.response
+        let resolvedDay: SiteDayRecord? = response.unchanged
+            ? (previous?.localDate == expectedLocalDate ? previous?.day : nil)
+            : response.day
+        let resolvedEtag = response.unchanged ? (response.etag ?? previous?.etag) : response.etag
+        let localDate = resolvedDay?.day ?? expectedLocalDate
+
+        if historyDidAdvance(in: response, day: resolvedDay, etag: resolvedEtag, previous: previous) {
+            historyGeneration += 1
         }
-        let snapshot = power.response.map { MobileLiveResponse(snapshot: response, power: $0) } ?? response
-        cache?.storeLive(snapshot, at: successTime)
-        live.isUnavailable = false
-        live.freshReadingWait = nil
+
+        let isFirstToday = previous == nil || today.isRestored
+        today.response = SiteTodayState(
+            timeZone: response.timeZone,
+            localDate: localDate,
+            status: response.status,
+            day: resolvedDay,
+            etag: resolvedEtag,
+            checkedAt: successTime
+        )
+        today.lastSuccess = successTime
+        today.isRestored = false
+        today.isUnavailable = false
+        today.freshReadingWait = nil
         teslaConnectionRestored()
-        if isFirstLive || todayFlowDayIsFromEarlierDay { Task { await refreshTodayFlowDay() } }
-        if isFirstLive { loadTodayForecastIfMissing() }
+
+        siteStore?.storeToday(
+            SiteStoreSnapshot.TodayRecord(
+                timeZoneIdentifier: response.timeZone.identifier,
+                localDate: localDate,
+                status: response.status,
+                day: resolvedDay,
+                etag: resolvedEtag,
+                savedAt: successTime,
+                checkedAt: successTime
+            ),
+            for: siteID
+        )
+
+        if !response.unchanged, let day = resolvedDay, day.status != .missing {
+            if let flowDay = EnergyFlowDay(record: day) {
+                todayFlowDay = flowDay
+            }
+            guard await mergeTodayHistory(day, timeZone: response.timeZone, generation: generation) else {
+                return
+            }
+        } else if isFirstToday || todayFlowDayIsFromEarlierDay {
+            Task { await refreshTodayFlowDay() }
+        }
+        if isFirstToday { loadTodayForecastIfMissing() }
     }
 
-    private func historyMayHaveChanged(in response: MobileLiveResponse) -> Bool {
-        // Older servers omit the outcome. Preserve the existing follow-up for them.
-        guard let status = response.historyRefresh?.status else { return true }
-        if status == .changed { return true }
-        // On a fresh sign-in `live.response` is still nil while Smart Shift may have
-        // already priced an older snapshot; recover whenever live reports newer data.
-        if let liveThrough = response.sources.energyDataThrough,
+    private func mergeTodayHistory(_ day: SiteDayRecord, timeZone: TimeZone, generation: Int) async -> Bool {
+        guard let scope = solarScope else { return true }
+        let merged = (try? await history.merge(day: day, timeZone: timeZone, scope: scope)) != nil
+        guard canPublishToday(generation: generation) else { return false }
+        if merged {
+            await refreshSavings()
+            guard canPublishToday(generation: generation) else { return false }
+        }
+        return true
+    }
+
+    private func historyDidAdvance(
+        in response: SiteTodayRefreshResponse,
+        day: SiteDayRecord?,
+        etag: String?,
+        previous: SiteTodayState?
+    ) -> Bool {
+        if response.status == .changed { return true }
+        let through = day.flatMap { TodayEnergySummary(day: $0).energyDataThrough }
+        if let through,
            let billResponse = bill.response,
-           liveThrough > (billResponse.sources.energyDataThrough ?? .distantPast) {
+           through > (billResponse.sources.energyDataThrough ?? .distantPast) {
             return true
         }
-        guard let previous = live.response else { return false }
-        return previous.sources.energyDataThrough != response.sources.energyDataThrough
-            || (previous.historyRevision != nil && previous.historyRevision != response.historyRevision)
+        guard let previous else { return false }
+        let previousThrough = previous.day.flatMap { TodayEnergySummary(day: $0).energyDataThrough }
+        if !response.unchanged, previousThrough != through { return true }
+        return !response.unchanged && etag != nil && previous.etag != nil && etag != previous.etag
     }
 }

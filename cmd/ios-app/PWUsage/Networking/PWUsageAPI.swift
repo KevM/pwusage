@@ -80,16 +80,29 @@ final class PWUsageAPI: MobileAuthAPI, Sendable {
     }
 
     func fetchLivePower(siteID: String) async throws -> MobileLivePowerResponse {
-        let url = try makeSiteURL(
-            siteID: siteID,
-            suffix: "live",
-            queryItems: [URLQueryItem(name: "view", value: "power")]
-        )
+        let url = try makeSiteURL(siteID: siteID, suffix: "power")
         let data = try await request(url: url)
         do {
             return try MobileContractDecoder.make().decode(MobileLivePowerResponse.self, from: data)
                 .validating(siteID: siteID)
         } catch let error as MobileLiveResponse.ContractError { throw error } catch {
+            throw PWUsageAPIError.invalidResponse
+        }
+    }
+
+    func refreshToday(
+        siteID: String,
+        request: SiteTodayRefreshRequest
+    ) async throws -> SiteTodayRefreshResponse {
+        var outgoing = URLRequest(url: try makeSiteURL(siteID: siteID, suffix: "days/today/refresh"))
+        outgoing.httpMethod = "POST"
+        outgoing.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        outgoing.httpBody = try JSONEncoder().encode(request)
+        let (body, http) = try await send(outgoing)
+        let data = try check(http, data: body)
+        do {
+            return try MobileContractDecoder.make().decode(SiteTodayRefreshResponse.self, from: data)
+        } catch {
             throw PWUsageAPIError.invalidResponse
         }
     }

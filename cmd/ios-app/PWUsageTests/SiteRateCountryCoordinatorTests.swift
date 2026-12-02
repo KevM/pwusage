@@ -67,7 +67,14 @@ private final class RateCountryAPISpy: MobileDashboardDataAPI, MobileTariffDataA
         throw PWUsageAPIError.invalidResponse
     }
 
-    func fetchLive(siteID: String, refresh: Bool) async throws -> MobileLiveResponse {
+    func fetchLivePower(siteID: String) async throws -> MobileLivePowerResponse {
+        throw PWUsageAPIError.invalidResponse
+    }
+
+    func refreshToday(
+        siteID: String,
+        request: SiteTodayRefreshRequest
+    ) async throws -> SiteTodayRefreshResponse {
         throw PWUsageAPIError.invalidResponse
     }
 

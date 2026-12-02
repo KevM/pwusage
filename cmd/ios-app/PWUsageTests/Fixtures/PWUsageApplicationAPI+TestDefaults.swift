@@ -2,8 +2,19 @@ import Foundation
 @testable import PWUsage
 import PWUsageCore
 
-/// Application API fakes that predate day-record support return an empty page.
+/// Application API fakes that predate modular power/today support return minimal stubs.
 extension PWUsageApplicationAPI {
+    func fetchLivePower(siteID: String) async throws -> MobileLivePowerResponse {
+        throw PWUsageAPIError.invalidResponse
+    }
+
+    func refreshToday(
+        siteID: String,
+        request: SiteTodayRefreshRequest
+    ) async throws -> SiteTodayRefreshResponse {
+        throw PWUsageAPIError.invalidResponse
+    }
+
     func fetchSiteDays(
         siteID: String, from: String, changedSince: Date?
     ) async throws -> SiteDaysResponse {

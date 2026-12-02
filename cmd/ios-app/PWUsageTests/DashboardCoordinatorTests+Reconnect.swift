@@ -11,19 +11,19 @@ extension DashboardCoordinatorTests {
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, timerInterval: nil)
         coordinator.scenePhaseChanged(isActive: true)
         await coordinator.refreshDue()
-        let stored = coordinator.live.response
-        api.liveError = PWUsageAPIError.requestRejected(statusCode: 409, message: "TESLA_CONNECTION_REQUIRED")
-        clock.advance(minutes: 5)
+        let stored = coordinator.today.response
+        api.todayError = PWUsageAPIError.requestRejected(statusCode: 409, message: "TESLA_CONNECTION_REQUIRED")
+        clock.advance(minutes: 30)
         await coordinator.refreshDue()
-        #expect(coordinator.live.response == stored)
+        #expect(coordinator.today.response == stored)
         #expect(!coordinator.requiresSignIn)
         #expect(coordinator.canRequestAccountData)
         #expect(coordinator.batteryHold.failure == .needsReauthentication)
         #expect(coordinator.requiresTeslaReconnect)
-        api.liveError = nil
-        clock.advance(minutes: 5)
+        api.todayError = nil
+        clock.advance(minutes: 30)
         await coordinator.refreshDue()
-        #expect(!coordinator.live.isUnavailable)
+        #expect(!coordinator.today.isUnavailable)
         #expect(!coordinator.requiresTeslaReconnect)
         #expect(coordinator.batteryHold.failure == nil)
     }
@@ -31,28 +31,28 @@ extension DashboardCoordinatorTests {
     func reconnectImmediatelyRefreshes() async throws {
         let clock = DashboardTestClock()
         let api = DashboardAPISpy()
-        api.liveError = PWUsageAPIError.requestRejected(statusCode: 409, message: "TESLA_CONNECTION_REQUIRED")
+        api.todayError = PWUsageAPIError.requestRejected(statusCode: 409, message: "TESLA_CONNECTION_REQUIRED")
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, timerInterval: nil)
         coordinator.scenePhaseChanged(isActive: true)
         await coordinator.refreshDue()
         #expect(coordinator.requiresTeslaReconnect)
-        let attempts = api.liveSiteIDs.count
-        api.liveError = nil
+        let attempts = api.todaySiteIDs.count
+        api.todayError = nil
         coordinator.authenticationRestored()
-        try await eventually { api.liveSiteIDs.count > attempts && !coordinator.requiresTeslaReconnect }
+        try await eventually { api.todaySiteIDs.count > attempts && !coordinator.requiresTeslaReconnect }
     }
-    @Test("Confirming a reconnect is the app asking: one live request, without forcing a history import")
+    @Test("Confirming a reconnect is the app asking: one request, without forcing a history import")
     func reconnectConfirmationJoinsRestoredPoll() async throws {
         let clock = DashboardTestClock()
         let api = FastDashboardAPISpy(now: { clock.now })
-        api.summary.liveError = PWUsageAPIError.requestRejected(statusCode: 409, message: "TESLA_CONNECTION_REQUIRED")
+        api.summary.todayError = PWUsageAPIError.requestRejected(statusCode: 409, message: "TESLA_CONNECTION_REQUIRED")
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, timerInterval: nil)
         coordinator.scenePhaseChanged(isActive: true)
         await coordinator.refreshAll(trigger: .userGesture)
         #expect(coordinator.requiresTeslaReconnect)
-        api.summary.liveError = nil
+        api.summary.todayError = nil
         api.holdPower = true
-        let liveRequests = api.summary.liveSiteIDs.count
+        let todayRequests = api.summary.todaySiteIDs.count
         let powerRequests = api.powerSiteIDs.count
 
         // Both the restored poll and the reconnect's confirmation park on the same power request.
@@ -64,8 +64,8 @@ extension DashboardCoordinatorTests {
         await confirm.value
 
         #expect(!coordinator.requiresTeslaReconnect)
-        try await staysTrue { api.summary.liveSiteIDs.count == liveRequests + 1 }
-        #expect(api.summary.liveRefreshes.dropFirst(liveRequests).allSatisfy { !$0 })
+        try await staysTrue { api.summary.todaySiteIDs.count == todayRequests + 1 }
+        #expect(api.summary.todayRequests.dropFirst(todayRequests).allSatisfy { $0.mode == .automatic })
     }
 
     @Test("Successful readings do not hide a missing Tesla command permission")

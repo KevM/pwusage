@@ -165,11 +165,11 @@ struct DashboardCoordinatorDayFlowsTests {
         try await fixture.history.merge(
             Self.fill([Self.day("2027-01-15", start: Self.midnight)]), scope: scope
         )
-        let cache = DashboardCache(fileURL: fixture.folder.appendingPathComponent("cache.json"))
-        cache.storeSites([MobileSite(id: "site-a", name: "Home", utility: "Utility")])
-        try cache.storeBill(Self.bill(siteID: "site-a"), at: Self.midnight)
+        let siteStore = SiteStore(fileURL: fixture.folder.appendingPathComponent("site-store.json"))
+        siteStore.storeSites([MobileSite(id: "site-a", name: "Home", utility: "Utility")])
+        try siteStore.storeBill(Self.bill(siteID: "site-a"), at: Self.midnight)
 
-        fixture.coordinator.restoreLaunchCache(cache, sessionVerified: false)
+        fixture.coordinator.restoreLaunchCache(siteStore, sessionVerified: false)
 
         try await eventually { fixture.coordinator.todayFlowDay?.day == "2027-01-15" }
     }
@@ -193,5 +193,29 @@ struct DashboardCoordinatorDayFlowsTests {
         #expect(bands.contains { $0.period == .onPeak })
         #expect(bands.first?.start == Self.midnight)
         #expect(bands.last?.end == Self.midnight.addingTimeInterval(86400))
+    }
+
+    @Test("Merging today alone does not suppress billing-cycle flow backfill")
+    func mergingTodayPreservesCycleBackfill() async throws {
+        let fixture = Fixture()
+        let scope = SolarForecastSiteScope(accountScopeID: "account", siteID: "site-a")
+        let todayDay = Self.day("2027-01-15", start: Self.midnight, solar: 2)
+        let earlierStart = Self.midnight.addingTimeInterval(-86400)
+        let earlierDay = Self.day("2027-01-14", start: earlierStart, solar: 5)
+        try await fixture.history.merge(day: todayDay, timeZone: .gmt, scope: scope)
+        fixture.api.historyResponse = SiteDaysResponse(
+            timeZone: .gmt, days: [earlierDay, todayDay], nextFrom: nil
+        )
+        let billResponse = try Self.bill(siteID: "site-a")
+        fixture.api.clock.set(Self.midnight.addingTimeInterval(8 * 3600))
+
+        await fixture.coordinator.syncSavingsFlows(for: billResponse, generation: fixture.coordinator.siteGeneration)
+        let syncTask = try #require(fixture.coordinator.flowSyncTask)
+        await syncTask.value
+
+        let days = try await fixture.history.flowDays(
+            scope: scope, from: billResponse.currentBill.cycleStart, to: billResponse.currentBill.cycleEnd
+        )
+        #expect(days?.contains(where: { $0.day == "2027-01-14" }) == true)
     }
 }

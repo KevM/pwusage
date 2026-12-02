@@ -33,8 +33,8 @@ enum DemoSession {
         // The demo's solar stores are keyed to this account, so the model must use it too.
         defaults.set(accountScopeID, forKey: PWUsageAppModel.accountScopeDefaultsKey)
         let folder = folder(suiteName: suiteName).appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let cache = DashboardCache(fileURL: folder.appendingPathComponent("dashboard.json"))
-        cache.storeSites([DemoFixtures.site])
+        let siteStore = SiteStore(fileURL: folder.appendingPathComponent("site-store.json"))
+        siteStore.storeSites([DemoFixtures.site])
         let solar = Solar(folder: folder)
         let demoProvider = DemoForecastStore()
         let forecastService = SolarForecastService(
@@ -64,7 +64,7 @@ enum DemoSession {
                     // The bill stays the demo's scripted one; flow history still syncs for savings.
                 )
             },
-            cache: cache,
+            siteStore: siteStore,
             controlSiteStore: nil,
             liveActivities: nil,
             solarHistory: solar.history,

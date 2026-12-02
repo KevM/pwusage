@@ -9,12 +9,12 @@ extension PWUsageAppModelTests {
     func relaunchRestoresDashboard() async throws {
         let defaults = makeDefaults()
         let api = ApplicationAPISpy(sites: [Self.site("site-1")])
-        let cacheURL = FileManager.default.temporaryDirectory
+        let storeURL = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)
-            .appendingPathComponent("dashboard.json")
-        defer { try? FileManager.default.removeItem(at: cacheURL.deletingLastPathComponent()) }
+            .appendingPathComponent("site-store.json")
+        defer { try? FileManager.default.removeItem(at: storeURL.deletingLastPathComponent()) }
         let first = PWUsageAppModel(configuration: try Self.makeConfiguration(), api: api,
-                                    userDefaults: defaults, cache: DashboardCache(fileURL: cacheURL))
+                                    userDefaults: defaults, siteStore: SiteStore(fileURL: storeURL))
         first.scenePhaseChanged(isActive: true)
         await first.bootstrap()
         try await waitUntil { first.coordinator?.bill.response != nil }
@@ -23,46 +23,47 @@ extension PWUsageAppModelTests {
         let offlineAPI = ApplicationAPISpy(sites: [], sitesError: URLError(.notConnectedToInternet))
         let relaunched = PWUsageAppModel(configuration: try Self.makeConfiguration(),
                                          api: offlineAPI, userDefaults: defaults,
-                                         cache: DashboardCache(fileURL: cacheURL))
+                                         siteStore: SiteStore(fileURL: storeURL))
         #expect(relaunched.screenState == .signedIn)
         #expect(relaunched.sites == first.sites)
-        #expect(relaunched.coordinator?.live.response == first.coordinator?.live.response)
+        #expect(relaunched.coordinator?.today.response == first.coordinator?.today.response)
+        #expect(relaunched.coordinator?.power.response == first.coordinator?.power.response)
         #expect(relaunched.coordinator?.bill.response == first.coordinator?.bill.response)
         #expect(offlineAPI.siteFetchCount == 0)
         relaunched.scenePhaseChanged(isActive: true)
         await relaunched.bootstrap()
         #expect(relaunched.screenState == .signedIn)
         #expect(!relaunched.authService.isAuthenticated, "Saved presentation cannot authorize a session.")
-        #expect(offlineAPI.liveSiteIDs.isEmpty, "Poll only after sites have been authorized.")
-        #expect(relaunched.coordinator?.live.cadence.lastAttempt == nil)
-        #expect(relaunched.coordinator?.live.isRestored == true)
+        #expect(offlineAPI.todaySiteIDs.isEmpty, "Poll only after sites have been authorized.")
+        #expect(relaunched.coordinator?.today.cadence.lastAttempt == nil)
+        #expect(relaunched.coordinator?.today.isRestored == true)
         offlineAPI.sitesError = nil
         offlineAPI.sites = first.sites
         await relaunched.refreshDashboard()
         try await waitUntil { relaunched.coordinator?.bill.isRestored == false }
         #expect(relaunched.authService.isAuthenticated)
-        #expect(!offlineAPI.liveSiteIDs.isEmpty)
+        #expect(!offlineAPI.todaySiteIDs.isEmpty)
         relaunched.scenePhaseChanged(isActive: false)
 
         offlineAPI.sitesError = PWUsageAPIError.signInRequired
         await relaunched.reloadSitesAfterSignIn()
         #expect(relaunched.screenState == .signedOut)
         #expect(relaunched.coordinator == nil)
-        #expect(DashboardCache(fileURL: cacheURL).snapshot.sites.isEmpty)
+        #expect(SiteStore(fileURL: storeURL).snapshot.sites.isEmpty)
     }
 
     @Test("Restored detail actions wait for site authorization, including offline and pending launches")
     func restoredDetailActionsWaitForAuthorization() async throws {
         let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: fileURL) }
-        let cache = DashboardCache(fileURL: fileURL)
-        cache.storeSites([Self.site("site-1"), Self.site("site-2")])
+        let siteStore = SiteStore(fileURL: fileURL)
+        siteStore.storeSites([Self.site("site-1"), Self.site("site-2")])
         let api = ApplicationAPISpy(sites: [Self.site("site-1"), Self.site("site-2")],
                                     sitesError: URLError(.notConnectedToInternet))
         let forecast = ForecastServiceSpy()
         let model = PWUsageAppModel(
             configuration: try Self.makeConfiguration(), api: api, userDefaults: makeDefaults(),
-            forecastService: forecast, cache: cache
+            forecastService: forecast, siteStore: siteStore
         )
         let coordinator = try #require(model.coordinator)
 
@@ -86,11 +87,11 @@ extension PWUsageAppModelTests {
 
         #expect(model.screenState == .signedIn)
         #expect(!coordinator.requiresSignIn, "Unverified saved presentation should not force sign-in.")
-        #expect(api.liveSiteIDs.isEmpty)
+        #expect(api.todaySiteIDs.isEmpty)
         #expect(api.billSiteIDs.isEmpty)
         #expect(api.contextSiteIDs.isEmpty)
         #expect(!coordinator.pollingTimerIsActive)
-        #expect(coordinator.live.cadence.lastAttempt == nil)
+        #expect(coordinator.today.cadence.lastAttempt == nil)
         #expect(coordinator.bill.cadence.lastAttempt == nil)
 
         api.resumeSites()
@@ -101,7 +102,7 @@ extension PWUsageAppModelTests {
         #expect(api.contextSiteIDs == ["site-2"])
         #expect(await forecast.refreshCount == 0)
         await coordinator.refreshAll(trigger: .userGesture)
-        #expect(api.liveSiteIDs == ["site-2"])
+        #expect(api.todaySiteIDs == ["site-2"])
     }
 
     @Test("Malformed launch snapshot falls back to normal bootstrap")
@@ -113,7 +114,7 @@ extension PWUsageAppModelTests {
             configuration: try Self.makeConfiguration(),
             api: ApplicationAPISpy(sites: [Self.site("site-1")]),
             userDefaults: makeDefaults(),
-            cache: DashboardCache(fileURL: fileURL)
+            siteStore: SiteStore(fileURL: fileURL)
         )
         #expect(model.screenState == .bootstrapping)
         await model.bootstrap()
@@ -124,11 +125,11 @@ extension PWUsageAppModelTests {
     func pendingBootstrapCannotUndoSignOut() async throws {
         let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: fileURL) }
-        let cache = DashboardCache(fileURL: fileURL)
+        let siteStore = SiteStore(fileURL: fileURL)
         let api = ApplicationAPISpy(sites: [Self.site("site-1")])
         api.holdSites = true
         let model = PWUsageAppModel(configuration: try Self.makeConfiguration(), api: api,
-                                    userDefaults: makeDefaults(), cache: cache)
+                                    userDefaults: makeDefaults(), siteStore: siteStore)
         let bootstrap = Task { await model.bootstrap() }
         try await waitUntil { api.siteFetchCount == 1 }
         await model.signOut()
@@ -137,8 +138,8 @@ extension PWUsageAppModelTests {
         #expect(model.screenState == .signedOut)
         #expect(model.coordinator == nil)
         #expect(!model.authService.isAuthenticated)
-        #expect(cache.snapshot.sites.isEmpty)
-        #expect(DashboardCache(fileURL: fileURL).snapshot.sites.isEmpty)
+        #expect(siteStore.snapshot.sites.isEmpty)
+        #expect(SiteStore(fileURL: fileURL).snapshot.sites.isEmpty)
     }
 
     @Test("Reconnect cancellation and web failures preserve the signed-in dashboard", arguments: [
@@ -257,12 +258,13 @@ extension PWUsageAppModelTests {
         await model.bootstrap()
         model.scenePhaseChanged(isActive: true)
         let coordinator = try #require(model.coordinator)
+        api.powerError = PWUsageAPIError.requestRejected(statusCode: 409, message: "TESLA_CONNECTION_REQUIRED")
         api.liveError = PWUsageAPIError.requestRejected(statusCode: 409, message: "TESLA_CONNECTION_REQUIRED")
         await coordinator.refreshAll(trigger: .userGesture)
         #expect(coordinator.requiresTeslaReconnect)
         api.liveError = nil
         api.holdLive = true
-        let liveRequests = api.liveSiteIDs.count
+        let todayRequests = api.todaySiteIDs.count
 
         let reconnect = Task { await model.reconnectTesla() }
         try await waitUntil { session.completion != nil }
@@ -272,11 +274,13 @@ extension PWUsageAppModelTests {
         let callback = try #require(URL(string:
             "pwusage://auth/callback?code=opaque&attempt=9b47b05a-3f0b-498e-b604-9e43fa7df015&state=\(state)"))
         session.completion?(callback, nil)
-        try await waitUntil { api.liveSiteIDs.count > liveRequests }
+        try await waitUntil { api.todaySiteIDs.count > todayRequests }
         // The auth sheet is gone but Tesla is unconfirmed: still connecting, never the reconnect button.
         try await staysTrue { coordinator.requiresTeslaReconnect && model.isSigningIn }
 
-        if !teslaConfirms {
+        if teslaConfirms {
+            api.powerError = nil
+        } else {
             api.liveError = PWUsageAPIError.requestRejected(statusCode: 409, message: "TESLA_CONNECTION_REQUIRED")
         }
         api.resumeLiveRequests()
@@ -285,6 +289,6 @@ extension PWUsageAppModelTests {
         #expect(coordinator.requiresTeslaReconnect == !teslaConfirms)
         #expect(!model.isSigningIn)
         // One poll confirms the reconnect; recovery joins it instead of sending a second.
-        #expect(api.liveSiteIDs.count == liveRequests + 1)
+        #expect(api.todaySiteIDs.count == todayRequests + 1)
     }
 }

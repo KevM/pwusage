@@ -20,29 +20,39 @@ extension DashboardCoordinator {
             guard let current, !current.hasFailed, next != nil else { return next }
             return current
         }
-        live.freshReadingWait = rehold(live.freshReadingWait, Self.wait(
-            response: live.response,
-            lastSuccess: shownSince(live.lastSuccess, isHeld: live.freshReadingWait != nil), at: date))
+        today.freshReadingWait = rehold(today.freshReadingWait, Self.wait(
+            response: today.response,
+            lastSuccess: shownSince(today.lastSuccess, isHeld: today.freshReadingWait != nil), at: date
+        ))
         bill.freshReadingWait = rehold(bill.freshReadingWait, Self.wait(
             response: bill.response,
-            lastSuccess: shownSince(bill.lastSuccess, isHeld: bill.freshReadingWait != nil), at: date))
+            lastSuccess: shownSince(bill.lastSuccess, isHeld: bill.freshReadingWait != nil), at: date
+        ))
         power.freshReadingWait = rehold(power.freshReadingWait, Self.wait(
             response: power.response,
-            lastSuccess: shownSince(power.lastSuccess, isHeld: power.freshReadingWait != nil), at: date))
+            lastSuccess: shownSince(power.lastSuccess, isHeld: power.freshReadingWait != nil), at: date
+        ))
+        if canFetchTariffs, activeTariffTimeline == nil {
+            tariffs.freshReadingWait = rehold(tariffs.freshReadingWait, FreshReadingWait(since: date))
+        } else {
+            tariffs.freshReadingWait = nil
+        }
     }
 
     /// A pull to refresh sends every failed card back to waiting.
     func retryFailedWaits(at date: Date) {
-        if live.freshReadingWait?.hasFailed == true { live.freshReadingWait = FreshReadingWait(since: date) }
+        if today.freshReadingWait?.hasFailed == true { today.freshReadingWait = FreshReadingWait(since: date) }
         if bill.freshReadingWait?.hasFailed == true { bill.freshReadingWait = FreshReadingWait(since: date) }
         if power.freshReadingWait?.hasFailed == true { power.freshReadingWait = FreshReadingWait(since: date) }
+        if tariffs.freshReadingWait?.hasFailed == true { tariffs.freshReadingWait = FreshReadingWait(since: date) }
     }
 
     func markWaitFailed(_ endpoint: Endpoint) {
         switch endpoint {
-        case .live: live.freshReadingWait?.hasFailed = true
+        case .today: today.freshReadingWait?.hasFailed = true
         case .bill: bill.freshReadingWait?.hasFailed = true
         case .power: power.freshReadingWait?.hasFailed = true
+        case .tariffs: tariffs.freshReadingWait?.hasFailed = true
         }
     }
 
@@ -53,9 +63,10 @@ extension DashboardCoordinator {
         wait.map { !$0.hasFailed } ?? false
     }
 
-    var liveAwaitsFetch: Bool { Self.awaitsFetch(live.freshReadingWait) }
+    var todayAwaitsFetch: Bool { Self.awaitsFetch(today.freshReadingWait) }
     var billAwaitsFetch: Bool { Self.awaitsFetch(bill.freshReadingWait) }
     var powerAwaitsFetch: Bool { Self.awaitsFetch(power.freshReadingWait) }
+    var tariffsAwaitsFetch: Bool { Self.awaitsFetch(tariffs.freshReadingWait) }
 
     private static func wait(response: (some Equatable)?, lastSuccess: Date?, at date: Date) -> FreshReadingWait? {
         guard response != nil, let lastSuccess,

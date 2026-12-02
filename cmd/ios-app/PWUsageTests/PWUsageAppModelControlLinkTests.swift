@@ -27,15 +27,15 @@ extension PWUsageAppModelTests {
         let defaults = makeDefaults()
         let cacheURL = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)
-            .appendingPathComponent("dashboard.json")
+            .appendingPathComponent("site-store.json")
         defer { try? FileManager.default.removeItem(at: cacheURL.deletingLastPathComponent()) }
-        let cache = DashboardCache(fileURL: cacheURL)
-        cache.storeSites([Self.site("site-1"), Self.site("site-2")])
+        let siteStore = SiteStore(fileURL: cacheURL)
+        siteStore.storeSites([Self.site("site-1"), Self.site("site-2")])
 
         let api = ApplicationAPISpy(sites: [Self.site("site-1"), Self.site("site-2")])
         api.holdSites = true
 
-        let model = try makeModel(api: api, cache: cache, userDefaults: defaults)
+        let model = try makeModel(api: api, siteStore: siteStore, userDefaults: defaults)
 
         // 1. Control launcher starts and claims generation 1, then parks in fetchSites
         let hold = Task { await model.openBatteryHold(siteID: "site-2") }
@@ -67,15 +67,15 @@ extension PWUsageAppModelTests {
         let defaults = makeDefaults()
         let cacheURL = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)
-            .appendingPathComponent("dashboard.json")
+            .appendingPathComponent("site-store.json")
         defer { try? FileManager.default.removeItem(at: cacheURL.deletingLastPathComponent()) }
-        let cache = DashboardCache(fileURL: cacheURL)
-        cache.storeSites([Self.site("site-1"), Self.site("site-2")])
+        let siteStore = SiteStore(fileURL: cacheURL)
+        siteStore.storeSites([Self.site("site-1"), Self.site("site-2")])
 
         let api = ApplicationAPISpy(sites: [Self.site("site-1"), Self.site("site-2")])
         api.holdSites = true
 
-        let model = try makeModel(api: api, cache: cache, userDefaults: defaults)
+        let model = try makeModel(api: api, siteStore: siteStore, userDefaults: defaults)
 
         let hold = Task { await model.openBatteryHold(siteID: "site-2") }
         try await waitUntil { api.siteFetchCount == 1 }

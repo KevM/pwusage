@@ -201,7 +201,14 @@ private final class RevalidatingTariffTestAPI: MobileDashboardDataAPI, MobileTar
         try requireMutationResponse()
     }
 
-    func fetchLive(siteID: String, refresh: Bool) async throws -> MobileLiveResponse {
+    func fetchLivePower(siteID: String) async throws -> MobileLivePowerResponse {
+        throw PWUsageAPIError.invalidResponse
+    }
+
+    func refreshToday(
+        siteID: String,
+        request: SiteTodayRefreshRequest
+    ) async throws -> SiteTodayRefreshResponse {
         throw PWUsageAPIError.invalidResponse
     }
 

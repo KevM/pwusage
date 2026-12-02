@@ -81,7 +81,8 @@ extension DashboardCoordinator {
     }
 
     func reportBatteryHold(_ confirmation: BatteryHoldConfirmation, siteID: String) {
-        let timeZone = live.response?.site.timezone ?? bill.response?.site.timezone
+        let timeZone = today.response?.timeZone.identifier ?? bill.response?.site.timezone
+            ?? activeTariffTimeline?.timezone ?? siteStore?.metadata(siteID: selectedSiteID)?.timezone
         batteryHoldActivityObserver?.batteryHoldConfirmed(confirmation, siteID: siteID, timeZone: timeZone)
     }
 
@@ -91,11 +92,8 @@ extension DashboardCoordinator {
                 response.stateOfCharge, takenAt: response.sources.stateOfChargeAt, now: date
             )
         }
-        guard !live.isUnavailable, let response = live.response,
-              response.site.id == selectedSiteID else { return nil }
-        return MobileLiveResponse.validatedStateOfCharge(response.stateOfCharge,
-                                                         takenAt: response.sources.stateOfChargeAt,
-                                                         now: date)
+        guard !today.isUnavailable else { return nil }
+        return todaySummary?.batteryStateOfCharge(at: date)
     }
 
     func handleBatteryHoldError(_ error: any Error) {

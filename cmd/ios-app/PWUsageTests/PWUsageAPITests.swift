@@ -41,8 +41,9 @@ final class PWUsageAPITests {
         StubURLProtocol.requestHandler = { request in
             let url = try #require(request.url)
             let components = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
-            #expect(components.path == "/api/site/site-1/live")
-            #expect(components.queryItems == [URLQueryItem(name: "view", value: "power")])
+            #expect(request.httpMethod == "GET")
+            #expect(components.path == "/api/site/site-1/power")
+            #expect(components.queryItems == nil)
             let json = """
             {"version":1,"siteID":"site-1",
              "live":{"solarPower":1000,"loadPower":500,"batteryPower":-500,"gridPower":0},
@@ -54,6 +55,67 @@ final class PWUsageAPITests {
         #expect(reading.stateOfCharge == 70)
         #expect(reading.live.solarPower == 1000)
         #expect(throws: MobileLiveResponse.ContractError.self) { try reading.validating(siteID: "site-2") }
+    }
+
+    @Test("Today refresh sends POST with encoded request modes and knownEtag")
+    func todayRefreshTransport() async throws {
+        var recorded: [(URLRequest, [String: Any])] = []
+        let etag = "today-etag-1"
+        StubURLProtocol.requestHandler = { request in
+            let body = try Self.bodyData(from: request)
+            let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            recorded.append((request, json))
+            let unchanged = recorded.count == 2
+            let dayPayload = unchanged ? "null" : Self.todayDayRecordJSON(day: "2026-10-20")
+            let responseJSON = """
+            {"version":1,"timeZone":"UTC","status":"current","unchanged":\(unchanged),
+             "day":\(dayPayload),"etag":"\(etag)"}
+            """
+            return (try Self.response(request, status: 200), Data(responseJSON.utf8))
+        }
+
+        let initial = try await api.refreshToday(siteID: "a/b", request: .automatic)
+        #expect(initial.unchanged == false)
+        #expect(initial.day?.day == "2026-10-20")
+        #expect(initial.etag == etag)
+
+        let revalidated = try await api.refreshToday(siteID: "a/b", request: .force(knownEtag: etag))
+        #expect(revalidated.unchanged == true)
+        #expect(revalidated.day == nil)
+        #expect(revalidated.status == .current)
+
+        let followUp = try await api.refreshToday(siteID: "a/b", request: .checkOnly(knownEtag: etag))
+        #expect(followUp.unchanged == false)
+
+        #expect(recorded.count == 3)
+        let firstURL = try #require(recorded[0].0.url)
+        #expect(URLComponents(url: firstURL, resolvingAgainstBaseURL: false)?.percentEncodedPath
+            == "/api/site/a%2Fb/days/today/refresh")
+        #expect(recorded[0].0.httpMethod == "POST")
+        #expect(recorded[0].0.value(forHTTPHeaderField: "Content-Type") == "application/json")
+        #expect(recorded[0].1.isEmpty)
+        #expect(recorded[1].1["force"] as? Bool == true)
+        #expect(recorded[1].1["knownEtag"] as? String == etag)
+        #expect(recorded[2].1["checkOnly"] as? Bool == true)
+        #expect(recorded[2].1["knownEtag"] as? String == etag)
+    }
+
+    @Test("Today refresh maps 401 and 409 TESLA_CONNECTION_REQUIRED")
+    func todayRefreshErrorMapping() async {
+        StubURLProtocol.requestHandler = { request in
+            (try Self.response(request, status: 401), Data(#"{"error":"Unauthorized"}"#.utf8))
+        }
+        await #expect(throws: PWUsageAPIError.signInRequired) {
+            _ = try await api.refreshToday(siteID: "site-1", request: .automatic)
+        }
+
+        StubURLProtocol.requestHandler = { request in
+            let body = #"{"code":"TESLA_CONNECTION_REQUIRED","error":"Reconnect Tesla to update your data."}"#
+            return (try Self.response(request, status: 409), Data(body.utf8))
+        }
+        await #expect(throws: PWUsageAPIError.requestRejected(statusCode: 409, message: "TESLA_CONNECTION_REQUIRED")) {
+            _ = try await api.refreshToday(siteID: "site-1", request: .force)
+        }
     }
 
     @Test("fetchLive appends refresh=1 query item only when refresh is true")
@@ -184,6 +246,15 @@ final class PWUsageAPITests {
         #expect(body["mode"] as? String == "timer")
         #expect(body["durationHours"] as? Int == 6)
         #expect(body["reserveChoice"] as? Int == 80)
+    }
+
+    static func todayDayRecordJSON(day: String) -> String {
+        let nulls = Array(repeating: "null", count: 288).joined(separator: ",")
+        return """
+        {"day":"\(day)","dayStart":"\(day)T00:00:00Z","status":"open","final":false,
+         "fetchedAt":"\(day)T12:00:00Z","solarWh":[\(nulls)],"loadWh":[\(nulls)],
+         "gridWh":[\(nulls)],"batteryWh":[\(nulls)],"batterySoc":[\(nulls)]}
+        """
     }
 
     static func liveFixture(siteID: String) -> String {

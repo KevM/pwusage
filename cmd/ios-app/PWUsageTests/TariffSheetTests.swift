@@ -133,7 +133,14 @@ private final class TariffTestAPI: MobileDashboardDataAPI, MobileTariffDataAPI {
         try await fetchTariffTimeline(siteID: siteID)
     }
 
-    func fetchLive(siteID: String, refresh: Bool) async throws -> MobileLiveResponse {
+    func fetchLivePower(siteID: String) async throws -> MobileLivePowerResponse {
+        throw PWUsageAPIError.invalidResponse
+    }
+
+    func refreshToday(
+        siteID: String,
+        request: SiteTodayRefreshRequest
+    ) async throws -> SiteTodayRefreshResponse {
         throw PWUsageAPIError.invalidResponse
     }
 

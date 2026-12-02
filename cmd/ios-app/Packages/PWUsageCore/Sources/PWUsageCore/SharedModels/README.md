@@ -13,12 +13,13 @@ Wire contracts and value types more than one domain or target uses:
   energy flow days, `TodayEnergySummary`, day totals, Bill Outlook, load timing timeline models, and
   `SiteTimeZone` (DST-aware time zone math shared across Apple and Wasm builds).
 - Today's Energy snapshot (the widget's data, with its local `SiteDayRecord` projection, flow day, and solar forecast
-  for the sparklines) and cost, the TRMNL device and screen contract, and the
-  Connections contract (AI apps and integration tokens from `/api/oauth/grants`).
+  for the sparklines), `SiteStoreSnapshot` (per-site persisted primitives for the App Group `SiteStore`), and cost,
+  the TRMNL device and screen contract, and the Connections contract (AI apps and integration tokens from
+  `/api/oauth/grants`).
 
 **App side**
 
 - `PWUsage/Networking/`: transport and the API protocols.
-- `Shared/`: the widget's snapshot store (app group, file protection), layout and presentation.
+- `Shared/`: `SiteStore` and the widget's snapshot store (app group, file protection), layout and presentation.
 
 **Tests:** `Tests/PWUsageCoreTests/SharedModels/`.

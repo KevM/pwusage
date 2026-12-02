@@ -8,15 +8,22 @@ extension DashboardView {
     }
 
     func livePhase(at now: Date) -> HomeCardPhase {
-        let summary = Self.status(coordinator.live)
-        // On an older server without the fast route, the summary is the only source.
-        let power = coordinator.usesLivePowerEndpoint ? Self.status(coordinator.power) : summary
-        return HomeLoadingPresentation.livePhase(power: power, live: summary, now: now)
+        HomeLoadingPresentation.phase(Self.status(coordinator.power), now: now)
     }
 
-    /// Today and Smart Shift both come from the summary.
     func summaryPhase(at now: Date) -> HomeCardPhase {
-        HomeLoadingPresentation.phase(Self.status(coordinator.live), now: now)
+        HomeLoadingPresentation.phase(Self.status(coordinator.today), now: now)
+    }
+
+    func smartShiftPhase(at now: Date) -> HomeCardPhase {
+        guard coordinator.canFetchTariffs, coordinator.activeTariffTimeline == nil else {
+            return summaryPhase(at: now)
+        }
+        return HomeLoadingPresentation.combinedPhase(
+            Self.status(coordinator.today),
+            Self.status(coordinator.tariffs),
+            now: now
+        )
     }
 
     func billPhase(at now: Date) -> HomeCardPhase {
