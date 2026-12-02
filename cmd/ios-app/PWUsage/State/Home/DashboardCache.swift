@@ -22,6 +22,9 @@ final class DashboardCache {
     private let fileURL: URL
     private let widgetStore: TodayEnergySnapshotStore?
     private var widgetSiteID: String?
+    /// Today's flow day and forecast for the widget sparklines. Memory only, never in the app cache file.
+    private var flowDay: EnergyFlowDay?
+    private var solarForecast: [SolarForecastInterval] = []
     private(set) var lastPublishedAt: Date?
     private let now: () -> Date
     private let reloadTimelines: (String) -> Void
@@ -80,7 +83,10 @@ final class DashboardCache {
                                             fetchedAt: reading.savedAt, energy: energy,
                                             todayCost: response.todayCost,
                                             batteryStateOfCharge: response.stateOfCharge,
-                                            batteryStateOfChargeAt: response.sources.stateOfChargeAt)
+                                            batteryStateOfChargeAt: response.sources.stateOfChargeAt,
+                                            flowDay: widgetFlowDay(localDate: site.localDate),
+                                            solarForecast: widgetForecast(localDate: site.localDate,
+                                                                          timezone: site.timezone))
             guard value != previous else { return }
             do { try widgetStore.save(value) } catch {
                 widgetStore.clear()
@@ -107,6 +113,40 @@ final class DashboardCache {
         snapshot.live[response.site.id] = Reading(response: response, savedAt: date)
         if response.site.id == widgetSiteID { publishWidget() }
         persist()
+    }
+
+    /// Publishes today's flow day and solar forecast to the widget sparklines. Callers pass the selected site's data.
+    func storeTodayFlow(_ day: EnergyFlowDay?, forecast: [SolarForecastInterval]) {
+        flowDay = day
+        solarForecast = forecast
+        publishWidget()
+    }
+
+    /// The flow day only when it belongs to the site's current local day.
+    private func widgetFlowDay(localDate: String) -> EnergyFlowDay? {
+        guard let flowDay, flowDay.day == localDate else { return nil }
+        return flowDay
+    }
+
+    /// Forecast intervals overlapping the site's local day, `nil` when none do.
+    private func widgetForecast(localDate: String, timezone: String) -> [SolarForecastInterval]? {
+        guard let day = Self.dayInterval(localDate: localDate, timezone: timezone) else { return nil }
+        let overlapping = solarForecast.filter { $0.periodStart < day.end && $0.periodEnd > day.start }
+        return overlapping.isEmpty ? nil : overlapping
+    }
+
+    /// `[start, next midnight)` of the site's local day in its time zone.
+    private static func dayInterval(localDate: String, timezone: String) -> DateInterval? {
+        guard let zone = TimeZone(identifier: timezone) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = calendar
+        formatter.timeZone = zone
+        formatter.dateFormat = "yyyy-MM-dd"
+        guard let start = formatter.date(from: localDate) else { return nil }
+        return calendar.dateInterval(of: .day, for: start)
     }
 
     func storeBill(_ response: MobileBillResponse, at date: Date) {

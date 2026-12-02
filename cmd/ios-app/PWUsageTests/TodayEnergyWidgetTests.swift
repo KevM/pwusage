@@ -182,6 +182,71 @@ struct TodayEnergyWidgetTests {
         #expect(TodayEnergySnapshotStore(fileURL: store.fileURL).load() == nil)
     }
 
+    @MainActor
+    @Test func widgetSnapshotCarriesTodayFlowDay() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = TodayEnergySnapshotStore(fileURL: directory.appendingPathComponent("widget.json"))
+        let cache = try selectedWidgetCache(store: store, directory: directory)
+        let day = flowDay(dayStart: todayStart, day: "2026-10-14")
+        cache.storeTodayFlow(day, forecast: [forecastInterval(from: todayStart, hours: 12)])
+        #expect(store.load()?.flowDay == day)
+        #expect(store.load()?.solarForecast?.count == 1)
+    }
+
+    @MainActor
+    @Test func widgetForecastIsTrimmedToSiteDay() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = TodayEnergySnapshotStore(fileURL: directory.appendingPathComponent("widget.json"))
+        let cache = try selectedWidgetCache(store: store, directory: directory)
+        let day = flowDay(dayStart: todayStart, day: "2026-10-14")
+        let yesterday = forecastInterval(from: todayStart, hours: -12)
+        let today = forecastInterval(from: todayStart, hours: 12)
+        cache.storeTodayFlow(day, forecast: [yesterday, today])
+        #expect(store.load()?.solarForecast == [today])
+        cache.storeTodayFlow(day, forecast: [yesterday])
+        #expect(store.load()?.solarForecast == nil)
+    }
+
+    @MainActor
+    @Test func widgetDropsFlowDayFromAnotherDay() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = TodayEnergySnapshotStore(fileURL: directory.appendingPathComponent("widget.json"))
+        let cache = try selectedWidgetCache(store: store, directory: directory)
+        let yesterday = flowDay(dayStart: todayStart.addingTimeInterval(-86400), day: "2026-10-13")
+        cache.storeTodayFlow(yesterday, forecast: [])
+        #expect(store.load()?.flowDay == nil)
+        #expect(store.load()?.siteID == "home")
+    }
+
+    /// The live fixture's site and day: America/Chicago, 2026-10-14, which starts at 05:00 UTC (CDT).
+    private var todayStart: Date { Date(timeIntervalSince1970: 1_791_954_000) }
+
+    private func flowDay(dayStart: Date, day: String) -> EnergyFlowDay {
+        let slots = [Float?](repeating: 1, count: 12)
+        return EnergyFlowDay(day: day, dayStart: dayStart, solarWh: slots, loadWh: slots, gridWh: slots,
+                             batteryWh: slots, batterySoc: slots)
+    }
+
+    private func forecastInterval(from start: Date, hours: Int) -> SolarForecastInterval {
+        let periodStart = start.addingTimeInterval(TimeInterval(hours) * 3600)
+        return SolarForecastInterval(periodStart: periodStart, periodEnd: periodStart.addingTimeInterval(3600),
+                                     powerKw: 3)
+    }
+
+    /// A cache whose widget site is "home" with a live reading at `now`, so flow data can be published.
+    @MainActor
+    private func selectedWidgetCache(store: TodayEnergySnapshotStore, directory: URL) throws -> DashboardCache {
+        let cache = DashboardCache(fileURL: directory.appendingPathComponent("app.json"), widgetStore: store,
+                                   now: { now }, reloadTimelines: { _ in })
+        cache.storeSites([MobileSite(id: "home", name: "Home", utility: "Utility")])
+        cache.storeLive(try liveFixture(at: now), at: now)
+        cache.selectWidgetSite("home")
+        return cache
+    }
+
     /// Decodes the live payload the widget cache stores for the tracking test.
     private func liveFixture(at now: Date) throws -> MobileLiveResponse {
         let decoder = JSONDecoder()
