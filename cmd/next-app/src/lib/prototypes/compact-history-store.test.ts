@@ -21,7 +21,6 @@ import { packArchiveObject } from '../history-archive/archive-object';
 import type { Tariff } from '../db-types';
 import { ArchiveReadError } from '../history-archive/object-store';
 import { compactDayRows } from '../history-archive/compact-day-rows';
-import { convertDayChecksums } from '../history-archive/convert-day-checksums';
 
 const socket = process.env.COMPACT_HISTORY_TEST_SOCKET;
 const start = new Date('2026-01-01T06:00:00Z');
@@ -97,6 +96,9 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
         const checksums = migrations.find(file => file.endsWith('_day_checksums_bytea.sql'));
         if (!checksums) throw new Error('Missing migration _day_checksums_bytea.sql');
         for (let run = 0; run < 2; run++) await pool.query(readFileSync(new URL(checksums, migrationDir), 'utf8'));
+        const bridge = migrations.find(file => file.endsWith('_day_checksums_binary_writers.sql'));
+        if (!bridge) throw new Error('Missing migration _day_checksums_binary_writers.sql');
+        await pool.query(readFileSync(new URL(bridge, migrationDir), 'utf8'));
         store = new CompactHistoryStore(pool,15000,async client=>{await client.query('SELECT 1');});
     });
     beforeEach(async () => {
@@ -587,7 +589,7 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
                 `UPDATE "EnergyDayArchive" SET last_timestamp=last_timestamp-interval '5 minutes'`,
                 `UPDATE "EnergyDayArchive" SET max_interior_gap_ms=max_interior_gap_ms+1`,
                 `UPDATE "EnergyDayArchive" SET attribution_complete=NOT attribution_complete`,
-                `UPDATE "EnergyDayArchive" SET metadata_checksum=repeat('0',64)`,
+                `UPDATE "EnergyDayArchive" SET metadata_checksum=repeat('0',64),metadata_checksum_bin=decode(repeat('0',64),'hex')`,
                 `UPDATE "EnergyDaySummary" SET load_power=load_power+1 WHERE tariff_schedule_id=2`,
                 `UPDATE "EnergyDaySummary" SET sample_import_wh=sample_import_wh+1 WHERE tariff_schedule_id IS NULL`,
                 `UPDATE "EnergyDaySummary" SET sample_count=sample_count+1 WHERE tariff_schedule_id=2`,
@@ -931,7 +933,7 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
                 socMid:await s.getLatestBatterySoc('site',day(1),mid),socNow:await s.getLatestBatterySoc('site',day(0),jobOptions.now),
                 tsMid:await s.getLatestTimestamp('site',mid),tsNow:await s.getLatestTimestamp('site',jobOptions.now)};
         };
-        describe('checksums as bytea (expand phase)',()=>{
+        describe('binary checksums on the compatibility schema',()=>{
             /** Per day: which bytea twins are set, and whether every set twin is its hex column's bytes. */
             const twins=async()=>(await pool.query(`SELECT day_start,checksum_bin IS NOT NULL AS checksum,payload_checksum_bin IS NOT NULL AS payload,
                 metadata_checksum_bin IS NOT NULL AS metadata,latest_checksum_bin IS NOT NULL AS latest,
@@ -940,9 +942,6 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
                     AND latest_checksum_bin IS NOT DISTINCT FROM decode(latest_checksum,'hex')) AS same
                 FROM "EnergyDayArchive" ORDER BY day_start`)).rows;
             const allTwins={checksum:true,payload:true,metadata:true,latest:true,same:true};
-            const noTwins={checksum:false,payload:false,metadata:false,latest:false,same:false};
-            /** Rows as the code before this change wrote them: hex only. */
-            const hexOnly=()=>pool.query(`UPDATE "EnergyDayArchive" SET checksum_bin=NULL,payload_checksum_bin=NULL,metadata_checksum_bin=NULL,latest_checksum_bin=NULL`);
             const stored=async()=>(await pool.query(`SELECT checksum,payload_checksum,metadata_checksum,latest_checksum FROM "EnergyDayArchive" ORDER BY day_start`)).rows;
             it('writes every checksum in both forms, and drops the latest twin with its projection when a day is archived',async()=>{
                 await seed();
@@ -957,68 +956,26 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             });
             it('rewrites both forms when a refetch or a re-attribution replaces a day',async()=>{
                 await seed();
-                await hexOnly();
                 expect(await store.writeDay('site',day(0),slots(day(0),50),new Date(+t0+60000),jobOptions.now)).toMatchObject({status:'written'});
                 expect((await twins())[0]).toEqual({day_start:day(0),...allTwins});
                 expect(await reattribute(store,[await splitTariff()])).toEqual({status:'committed',rewrittenDays:3});
                 expect(await twins()).toEqual([0,1,2].map(n=>({day_start:day(n),...allTwins})));
             });
-            it('serves every read the same from hex-only rows (an old deploy), converted rows and compacted archived rows',async()=>{
-                await seed();
-                const objects=new MemoryObjectStore('test-bucket');
-                await archive(objects,[day(0),day(1)]);
-                const archivedStore=storeWith(objects);
-                const before=await reads(archivedStore);
-                const hex=await stored();
-                await hexOnly();
-                expect(await twins()).toEqual([0,1,2].map(n=>({day_start:day(n),...noTwins})));
-                expect(await reads(archivedStore)).toEqual(before);
-                expect(await convertDayChecksums(pool,{limit:1000})).toBe(3);
-                expect(await twins()).toEqual([0,1,2].map(n=>({day_start:day(n),...allTwins})));
-                expect(await reads(archivedStore)).toEqual(before);
-                // The hex columns are untouched: the old code, if it ever runs again, reads what it wrote.
-                expect(await stored()).toEqual(hex);
-                await compactDayRows(pool,{limit:1000});
-                expect(await twins()).toEqual([{day_start:day(0),...allTwins,latest:false},{day_start:day(1),...allTwins,latest:false},{day_start:day(2),...allTwins}]);
-                expect(await reads(archivedStore)).toEqual(before);
-            });
-            it('converts in bounded batches, idempotently, and skips a row another writer holds',async()=>{
-                await seed();
-                await hexOnly();
-                expect(await convertDayChecksums(pool,{limit:2})).toBe(2);
-                expect(await convertDayChecksums(pool,{limit:2})).toBe(1);
-                expect(await convertDayChecksums(pool,{limit:2})).toBe(0);
-                await hexOnly();
-                const holder=await pool.connect();
-                try {
-                    await holder.query('BEGIN');
-                    await holder.query('SELECT 1 FROM "EnergyDayArchive" WHERE day_start=$1 FOR UPDATE',[day(1)]);
-                    expect(await convertDayChecksums(pool,{limit:1000})).toBe(2);
-                    expect((await twins()).map(r=>r.checksum)).toEqual([true,false,true]);
-                } finally { await holder.query('ROLLBACK');holder.release(); }
-                expect(await convertDayChecksums(pool,{limit:1000})).toBe(1);
-                await expect(convertDayChecksums(pool,{limit:0})).rejects.toThrow('Invalid checksum conversion limit');
-            });
-            it('keeps the revision of an identical refetch of a hex-only row, archived or not',async()=>{
+            it('keeps the revision of an identical refetch, archived or not',async()=>{
                 await seed();
                 const objects=new MemoryObjectStore('test-bucket');
                 await archive(objects,[day(0)]);
-                await hexOnly();
                 const before=await pointerOf();
                 const archivedStore=storeWith(objects);
                 for(const n of [0,1])expect(await archivedStore.writeDay('site',day(n),slots(day(n),n+1),new Date(+t0+60000),jobOptions.now))
                     .toMatchObject({status:'unchanged',revision:before[n].revision});
                 expect(await pointerOf()).toEqual(before);
             });
-            it('verifies the digests in PostgreSQL on hex-only and converted rows alike, and catches a corrupted checksum in either form',async()=>{
+            it('verifies the digests in PostgreSQL and catches a corrupted checksum',async()=>{
                 await seed();
                 const verifies=()=>pool.query<{day:boolean;range:boolean;latest:boolean}>(`SELECT public.verify_compact_day_metadata('site',day_start,true) AS day,
                     public.verify_compact_day_range('site',day_start,day_end) AS range,public.verify_compact_latest_metadata('site',day_start) AS latest
                     FROM "EnergyDayArchive" WHERE day_start=$1`,[day(2)]);
-                expect((await verifies()).rows).toEqual([{day:true,range:true,latest:true}]);
-                await hexOnly();
-                expect((await verifies()).rows).toEqual([{day:true,range:true,latest:true}]);
-                await convertDayChecksums(pool,{limit:1000});
                 expect((await verifies()).rows).toEqual([{day:true,range:true,latest:true}]);
                 for(const column of ['metadata_checksum','latest_checksum','checksum']) {
                     await pool.query(`UPDATE "EnergyDayArchive" SET ${column}=repeat('0',64),${column}_bin=decode(repeat('0',64),'hex') WHERE day_start=$1`,[day(2)]);
@@ -1037,14 +994,10 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
                 await expect(pool.query(`UPDATE "EnergyDayArchive" SET payload_checksum=repeat('0',64) WHERE day_start=$1`,[day(2)])).rejects.toThrow('EnergyDayArchive_payload_checksum_bin_check');
                 await expect(pool.query(`UPDATE "EnergyDayArchive" SET latest_metadata=NULL,latest_checksum=NULL WHERE day_start=$1`,[day(2)])).rejects.toThrow('EnergyDayArchive_latest_checksum_bin_check');
             });
-            it('serves the stored hex as the /days ETag input, whichever form holds it',async()=>{
+            it('serves hex as the /days ETag input',async()=>{
                 await seed();
                 const hex=(await stored()).map(r=>r.payload_checksum);
                 const versions=async()=>(await store.getDayVersions('site',day(0),day(3),jobOptions.now)).map(v=>v.payloadChecksum);
-                expect(await versions()).toEqual(hex);
-                await hexOnly();
-                expect(await versions()).toEqual(hex);
-                await convertDayChecksums(pool,{limit:1000});
                 expect(await versions()).toEqual(hex);
             });
         });
