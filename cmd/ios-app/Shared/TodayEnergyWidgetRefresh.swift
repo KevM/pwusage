@@ -147,11 +147,23 @@ struct TodayEnergyWidgetRefresh: Sendable {
 
     /// The last `/days` attempt for this site and day, even when the app has since replaced the selection.
     private func lastDaysAttempt(for selection: TodayEnergySnapshot, localDate: String) -> DaysAttempt? {
+        guard let attempt = siteCache(for: selection)?.daysAttempt, attempt.localDate == localDate else { return nil }
+        return attempt
+    }
+
+    /// The widget's last saved flow day for this site and day, even when the app has since replaced the selection,
+    /// so a topped-up curve survives an app rewrite from older local history.
+    private func cachedFlowDay(for selection: TodayEnergySnapshot, localDate: String) -> EnergyFlowDay? {
+        guard let day = siteCache(for: selection)?.snapshot?.flowDay, day.day == localDate else { return nil }
+        return day
+    }
+
+    /// The widget cache for the selection's origin and site, whatever selection it was saved against.
+    private func siteCache(for selection: TodayEnergySnapshot) -> CachedRefresh? {
         let cached = (try? Data(contentsOf: cacheURL))
             .flatMap { try? JSONDecoder().decode(CachedRefresh.self, from: $0) }
-        guard let cached, cached.origin == origin, cached.selection.siteID == selection.siteID,
-              let attempt = cached.daysAttempt, attempt.localDate == localDate else { return nil }
-        return attempt
+        guard let cached, cached.origin == origin, cached.selection.siteID == selection.siteID else { return nil }
+        return cached
     }
 
     private func interpret(
@@ -182,7 +194,9 @@ struct TodayEnergyWidgetRefresh: Sendable {
                                 energyDataThrough: live.sources.energyDataThrough),
             todayCost: live.todayCost, batteryStateOfCharge: live.stateOfCharge,
             batteryStateOfChargeAt: live.sources.stateOfChargeAt,
-            flowDay: laterFlowDay(fallback?.flowDay, selection.flowDay), solarForecast: selection.solarForecast)
+            flowDay: laterFlowDay(laterFlowDay(fallback?.flowDay, selection.flowDay),
+                                  cachedFlowDay(for: selection, localDate: live.site.localDate)),
+            solarForecast: selection.solarForecast)
         guard value.availability(at: receivedAt) != .missing else { return .settled(fallback) }
         return .fresh(value)
     }

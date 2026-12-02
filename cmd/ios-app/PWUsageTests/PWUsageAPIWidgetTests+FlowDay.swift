@@ -162,4 +162,35 @@ extension PWUsageAPITests {
         _ = await refresher.load(at: Self.flowNow.addingTimeInterval(16 * 60))
         #expect(daysRequests == 2)
     }
+
+    @Test("A same-site app rewrite keeps the widget's newer topped-up day during the days backoff")
+    func appRewriteKeepsNewerToppedUpDay() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (store, selection) = try Self.selectionStore(slots: 120, directory: directory)
+        var daysRequests = 0
+        StubURLProtocol.requestHandler = { request in
+            if request.url?.path.hasSuffix("/days") == true {
+                daysRequests += 1
+                return (try Self.response(request, status: 200), Self.daysBody(slots: 144))
+            }
+            return (try Self.response(request, status: 200), Self.liveBody(through: Self.flowNow))
+        }
+        let refresher = flowRefresher(store)
+        _ = await refresher.load(at: Self.flowNow)
+        #expect(daysRequests == 1)
+
+        // The app republishes the same site and day from its older local history.
+        var rewritten = selection
+        rewritten.energy.homeKwh += 1
+        try store.save(rewritten)
+        StubURLProtocol.requestHandler = { request in
+            if request.url?.path.hasSuffix("/days") == true { daysRequests += 1 }
+            return (try Self.response(request, status: 200),
+                    Self.liveBody(through: Self.flowNow.addingTimeInterval(600)))
+        }
+        let updated = await refresher.load(at: Self.flowNow.addingTimeInterval(600))
+        #expect(daysRequests == 1, "Still inside the backoff.")
+        #expect(updated?.flowDay?.lastReadingEnd == Self.flowNow)
+    }
 }
