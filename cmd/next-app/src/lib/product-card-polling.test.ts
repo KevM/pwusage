@@ -1,10 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 import { pollProductCards } from './product-card-polling';
 
-const card = { solarPower: 1, loadPower: 2, batteryPower: 3, gridPower: 4, percentageCharged: 50, stateOfCharge: 50, currentTariff: 'Peak' };
+import type { MobileLivePowerContract } from './mobile-dashboard-contract';
+
+const card: MobileLivePowerContract = {
+    version: 1,
+    siteID: '111',
+    live: { solarPower: 1, loadPower: 2, batteryPower: 3, gridPower: 4 },
+    stateOfCharge: 50,
+    sources: { liveStatusAt: '2026-12-02T12:00:00.000Z', stateOfChargeAt: '2026-12-02T12:00:00.000Z' },
+};
 
 describe('pollProductCards', () => {
-    it('polls only energy sites, through the card response', async () => {
+    it('polls only energy sites, through the cached power response', async () => {
         const fetchCard = vi.fn(async () => card);
         const onData = vi.fn();
         await pollProductCards([

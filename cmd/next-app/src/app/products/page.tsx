@@ -8,6 +8,9 @@ import { DashboardCards, ProductWithLiveData } from '@/components/DashboardCards
 import Link from 'next/link';
 import { createTeslaClientForUser } from '@/lib/tesla-client-factory';
 import { NoSupportedProducts } from '@/components/NoSupportedProducts';
+import { SiteRepo } from '@/lib/site-repo';
+import type { SiteWithTariffs } from '@/lib/db-types';
+import { deriveActiveTariffLabel } from '@/lib/site-store/derive';
 import { NoPowerwallYet } from '@/components/no-powerwall-yet';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PageShell } from '@/components/ui/PageShell';
@@ -42,20 +45,29 @@ export default observePage('/products', async function ProductsPage({ searchPara
     // The lookup settles to [] on failure, keeping the energy cards.
     const vehicleProductsPromise = loadVehicleProducts();
 
-    // Cards start from id + name; DashboardCards fetches live data itself.
+    // Cards start from id + name and the site's current tariffs (Data Cache),
+    // so the rate period is shown at once and kept current locally;
+    // DashboardCards fetches live power itself.
     const sites = shouldHideEnergyForDebug ? [] : await getAuthorizedSites();
-    const energyProducts: ProductWithLiveData[] = sites.map(s => ({
-        id: s.id,
-        site_name: s.name,
-        energy_site_id: s.id,
-        percentage_charged: 0,
-        currentTariff: 'Loading...',
-        liveBatteryPower: 0,
-        liveSolarPower: 0,
-        liveLoadPower: 0,
-        liveGridPower: 0,
-        type: 'energy' // Marker
-    }));
+    const siteConfigs = await Promise.all(sites.map(s => loadSiteConfig(s.id)));
+    const now = new Date();
+    const energyProducts: ProductWithLiveData[] = sites.map((s, index) => {
+        const config = siteConfigs[index];
+        const tariffs = config?.tariffs;
+        return {
+            id: s.id,
+            site_name: s.name,
+            energy_site_id: s.id,
+            percentage_charged: null,
+            currentTariff: tariffs ? deriveActiveTariffLabel(tariffs, config?.timezone, now) : 'Unknown',
+            ...(tariffs ? { tariffs, timezone: config?.timezone } : {}),
+            liveBatteryPower: 0,
+            liveSolarPower: 0,
+            liveLoadPower: 0,
+            liveGridPower: 0,
+            type: 'energy' // Marker
+        };
+    });
     const vehicleProducts = await vehicleProductsPromise;
 
     const products = [...energyProducts, ...vehicleProducts];
@@ -82,6 +94,16 @@ export default observePage('/products', async function ProductsPage({ searchPara
         </PageShell>
     );
 });
+
+/** The site's config and current tariffs, or null when it cannot be read (the card still renders). */
+async function loadSiteConfig(siteId: string): Promise<SiteWithTariffs | null> {
+    try {
+        return (await new SiteRepo().getSite(siteId)) ?? null;
+    } catch (error) {
+        console.warn('[ProductsPage] Failed to load site tariffs:', error);
+        return null;
+    }
+}
 
 async function loadVehicleProducts(): Promise<ProductWithLiveData[]> {
     const currentUser = await getCurrentUser();

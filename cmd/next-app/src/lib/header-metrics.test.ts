@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { buildHeaderMetricsModel } from './header-metrics';
-import type { SiteLiveData } from './site-live-data-client';
+import { buildHeaderMetricsModel, type HeaderPowerReading } from './header-metrics';
 
 describe('buildHeaderMetricsModel', () => {
-    const defaultStats: SiteLiveData = {
+    const defaultStats: HeaderPowerReading = {
         solarPower: 0,
         loadPower: 0,
         batteryPower: 0,
         gridPower: 0,
-        percentageCharged: 50,
+        stateOfCharge: 50,
     };
 
     describe('Power formatting', () => {
@@ -58,10 +57,14 @@ describe('buildHeaderMetricsModel', () => {
     });
 
     describe('Battery percentage and activity', () => {
-        it('passes through percentageCharged correctly', () => {
-            const stats = { ...defaultStats, percentageCharged: 82.4 };
+        it('passes through stateOfCharge correctly', () => {
+            const stats = { ...defaultStats, stateOfCharge: 82.4 };
             const model = buildHeaderMetricsModel(stats);
             expect(model.batteryPercentage).toBe(82.4);
+        });
+
+        it('keeps a stale (null) charge unknown instead of showing zero', () => {
+            expect(buildHeaderMetricsModel({ ...defaultStats, stateOfCharge: null }).batteryPercentage).toBeNull();
         });
 
         it('determines battery activity correctly using getBatteryActivity logic', () => {

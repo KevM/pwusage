@@ -50,7 +50,11 @@ vi.mock('@/lib/auth-jwt', async importOriginal => ({
 vi.mock('@/lib/tesla-client-factory', () => ({ createTeslaClientForUser: h.createClient }));
 
 import { SignInRequired } from '@/components/auth/SignInRequired';
+import { SiteRepo } from '@/lib/site-repo';
 import ProductsPage from './page';
+
+/** Site config + current tariffs come from the Vercel Data Cache (`getSite`), not the narrow summary query. */
+const getSiteSpy = vi.spyOn(SiteRepo.prototype, 'getSite');
 
 const props = () => ({ searchParams: Promise.resolve({}) });
 
@@ -81,6 +85,7 @@ describe('ProductsPage', () => {
         h.getProducts.mockReset().mockResolvedValue([]);
         h.createClient.mockReset().mockResolvedValue({ getProducts: h.getProducts });
         h.redirect.mockClear();
+        getSiteSpy.mockReset().mockResolvedValue(undefined);
     });
 
     it('lists energy sites, then vehicles, from one auth and one narrow site query', async () => {
@@ -93,7 +98,9 @@ describe('ProductsPage', () => {
             ['s1', 'Home'], ['s2', 'Cabin'], ['vehicle-7', 'Model Y'],
         ]);
         // resolveAuth loads the site summaries; the Tesla state read follows.
+        // Tariffs come from the cached site config, one read per authorized site.
         expect(h.queries).toHaveLength(3);
+        expect(getSiteSpy.mock.calls.map(([id]) => id)).toEqual(['s1', 's2']);
         expect(h.queries[1]).toMatch(/SELECT id, name FROM "Site"/);
         expect(h.queries[2]).toContain('has_refresh_token');
         expect(h.queries.some(q => q.includes('Tariff'))).toBe(false);
@@ -114,6 +121,34 @@ describe('ProductsPage', () => {
 
         releaseVehicles([{ id: 'v', vehicle_id: 7, display_name: 'Model Y' }]);
         expect(cards(await pending).map(c => c.id)).toEqual(['s1', 'vehicle-7']);
+    });
+
+    it('derives each card\'s rate period from the cached site tariffs, and survives a failed config read', async () => {
+        h.siteRows = [{ id: 's1', name: 'Home' }, { id: 's2', name: 'Cabin' }];
+        const tariffs = [{
+            id: 1, site_id: 's1', name: 'EV2-A', updated: new Date('2026-01-01'),
+            seasons: [{
+                id: 2, tariff_id: 1, name: 'All year', from_month: 1, from_day: 1, to_month: 12, to_day: 31,
+                buy_rate: 0.2, sell_rate: 0.05,
+                schedules: [{
+                    id: 3, season_id: 2, name: 'Standard', buy_rate: 0.2, sell_rate: 0.05,
+                    from_day_of_week: 0, to_day_of_week: 6, from_hour: null, from_minute: null, to_hour: null, to_minute: null,
+                }],
+            }],
+        }];
+        getSiteSpy.mockImplementation(async (id: string) => {
+            if (id === 's2') throw new Error('cache down');
+            return { id, name: 'Home', timezone: 'UTC', billing_start_day: 1, tariffs } as unknown as Awaited<ReturnType<SiteRepo['getSite']>>;
+        });
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        const products = cards(await ProductsPage(props())) as unknown as { id: string; currentTariff: string; tariffs?: unknown; percentage_charged: number | null }[];
+        expect(products.map(p => [p.id, p.currentTariff])).toEqual([['s1', 'All year - EV2-A'], ['s2', 'Unknown']]);
+        expect(products[0].tariffs).toBe(tariffs);
+        expect(products[1].tariffs).toBeUndefined();
+        // Charge stays unknown until the first live reading.
+        expect(products[0].percentage_charged).toBeNull();
+        warn.mockRestore();
     });
 
     it('keeps the energy cards when the vehicle lookup fails', async () => {

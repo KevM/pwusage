@@ -4,7 +4,8 @@ import {
     MAX_FILL_DAYS,
     MAX_SYNC_ATTEMPTS,
     planSyncSlices,
-    refreshTodayViaLiveData,
+    refreshTodayViaDayRefresh,
+    requestTodayRefresh,
     runDataSync,
     runSyncStep,
     type DataSyncDeps,
@@ -338,27 +339,74 @@ describe('runSyncStep', () => {
     });
 });
 
-describe('refreshTodayViaLiveData', () => {
-    it('calls /api/site/[id]/live?view=mobile and notifies when energyDataThrough moves or historyRefresh is changed', async () => {
-        const lastTs = { current: null as string | null };
-        const { d, fetchMock, onHistoryChanged } = makeDeps([
-            () => jsonResponse({ sources: { energyDataThrough: '2026-11-19T17:55:00.000Z' }, historyRefresh: { status: 'current' } }),
-            () => jsonResponse({ sources: { energyDataThrough: '2026-11-19T17:55:00.000Z' }, historyRefresh: { status: 'current' } }),
-            () => jsonResponse({ sources: { energyDataThrough: '2026-11-19T18:55:00.000Z' }, historyRefresh: { status: 'changed' } }),
+describe('requestTodayRefresh', () => {
+    const okBody = { version: 1, timeZone: 'UTC', status: 'current', unchanged: true, day: null, etag: '"e1"' };
+
+    it('POSTs to /days/today/refresh with knownEtag and parses an unchanged answer', async () => {
+        const { d, fetchMock } = makeDeps([() => jsonResponse(okBody)]);
+        const outcome = await requestTodayRefresh(d.fetch, 'site/1', { knownEtag: '"e1"' }, d.signal);
+        expect(fetchMock).toHaveBeenCalledWith('/api/site/site%2F1/days/today/refresh', expect.objectContaining({
+            method: 'POST',
+            body: JSON.stringify({ knownEtag: '"e1"' }),
+        }));
+        expect(outcome).toEqual({ kind: 'ok', response: okBody });
+    });
+
+    it('sends an empty body for the automatic stale check and force for a manual pull', async () => {
+        const { d, fetchMock } = makeDeps([() => jsonResponse(okBody), () => jsonResponse(okBody)]);
+        await requestTodayRefresh(d.fetch, 's1', {}, d.signal);
+        await requestTodayRefresh(d.fetch, 's1', { force: true, knownEtag: null }, d.signal);
+        expect(fetchMock.mock.calls[0][1]?.body).toBe('{}');
+        expect(fetchMock.mock.calls[1][1]?.body).toBe('{"force":true}');
+    });
+
+    it('maps 409 TESLA_CONNECTION_REQUIRED to connection-required and other failures to error', async () => {
+        const { d } = makeDeps([
+            () => jsonResponse({ code: 'TESLA_CONNECTION_REQUIRED' }, 409),
+            () => jsonResponse({ error: 'boom' }, 500),
+            () => { throw new Error('network'); },
         ]);
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        expect(await requestTodayRefresh(d.fetch, 's1', {}, d.signal)).toEqual({ kind: 'connection-required' });
+        expect(await requestTodayRefresh(d.fetch, 's1', {}, d.signal)).toEqual({ kind: 'error', status: 500 });
+        expect(await requestTodayRefresh(d.fetch, 's1', {}, d.signal)).toEqual({ kind: 'error' });
+        errorSpy.mockRestore();
+    });
+});
 
-        expect(await refreshTodayViaLiveData(d, lastTs)).toBe(true);
-        expect(fetchMock).toHaveBeenNthCalledWith(1, '/api/site/s1/live?view=mobile', expect.anything());
-        expect(onHistoryChanged).toHaveBeenCalledTimes(1);
-        expect(onHistoryChanged).toHaveBeenCalledWith(['2026-11-19']);
+describe('refreshTodayViaDayRefresh', () => {
+    const ok = (status: string, etag: string | null, unchanged = false) => ({
+        kind: 'ok' as const,
+        response: { version: 1, timeZone: 'UTC', status: status as 'current', unchanged, day: null, etag },
+    });
 
-        // Unchanged timestamp & current status -> no notification
-        expect(await refreshTodayViaLiveData(d, lastTs)).toBe(false);
-        expect(onHistoryChanged).toHaveBeenCalledTimes(1);
+    it('notifies when the server imported new samples or the etag moved since the last look', async () => {
+        const lastEtag = { current: null as string | null };
+        const { d, onHistoryChanged } = makeDeps([]);
+        const refresh = vi.fn()
+            .mockResolvedValueOnce(ok('current', '"a"'))
+            .mockResolvedValueOnce(ok('current', '"a"', true))
+            .mockResolvedValueOnce(ok('current', '"b"', true))
+            .mockResolvedValueOnce(ok('changed', '"c"'));
 
-        // Moved timestamp / changed status -> notifies again
-        expect(await refreshTodayViaLiveData(d, lastTs)).toBe(true);
+        // First look: nothing to compare against and nothing imported.
+        expect(await refreshTodayViaDayRefresh(d, refresh, lastEtag)).toBe(false);
+        expect(await refreshTodayViaDayRefresh(d, refresh, lastEtag)).toBe(false);
+        // Another client imported meanwhile: the etag moved.
+        expect(await refreshTodayViaDayRefresh(d, refresh, lastEtag)).toBe(true);
+        expect(onHistoryChanged).toHaveBeenLastCalledWith(['2026-11-19']);
+        expect(await refreshTodayViaDayRefresh(d, refresh, lastEtag)).toBe(true);
         expect(onHistoryChanged).toHaveBeenCalledTimes(2);
+        expect(lastEtag.current).toBe('"c"');
+    });
+
+    it('changes nothing when Tesla needs reconnecting or the request failed', async () => {
+        const lastEtag = { current: '"a"' };
+        const { d, onHistoryChanged } = makeDeps([]);
+        expect(await refreshTodayViaDayRefresh(d, async () => ({ kind: 'connection-required' }), lastEtag)).toBe(false);
+        expect(await refreshTodayViaDayRefresh(d, async () => ({ kind: 'error' }), lastEtag)).toBe(false);
+        expect(onHistoryChanged).not.toHaveBeenCalled();
+        expect(lastEtag.current).toBe('"a"');
     });
 });
 

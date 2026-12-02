@@ -34,7 +34,6 @@ Create a `.env` file in the root directory (or use `env_file` in Docker) with th
 - `HISTORY_BACKFILL_ENABLED`: set to `true` to let the backfill cron walk site history back to install (prod only; it also needs the archive on, and refuses a dev-marked database).
 - `HISTORY_BACKFILL_SITE_IDS`: optional comma-separated site ids to restrict the backfill to (default: all sites).
 - `HISTORY_BACKFILL_MAX_DB_MB`: the backfill pauses while the database is larger than this (default: `220`).
-- `SPARKLINE_SCALE_WINDOW_HOURS`: Header sparkline y-axis clamp window in hours (default: `12`, minimum effective value: `4`).
 - `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY`: Apple Push Notification service token-auth key (10-character Key ID, Team ID, and the full `.p8` PEM; `\n` escapes accepted) for battery hold Live Activity updates. `APNS_BUNDLE_ID` is optional (default `fm.rodeo.pwusage`). Without them the delivery cron does nothing. Production APNs is used only when `VERCEL_ENV=production`; Preview deployments send sandbox pushes only. Setup steps: [Live Activity delivery](../../docs/battery-hold-live-activity-delivery.md).
 
 ### Deployment & CI (GitHub Actions Secrets)
@@ -144,6 +143,29 @@ accepts the shared layout, history samples and historical precipitation flags.
 See [Harrison parity evidence](../../task.md#harrison-matched-input-replay) for
 the initial Dev comparison.
 
+
+## Live header and the web SiteStore
+
+Every `/site/[id]` view shares one client `SiteStore` per home
+(`src/lib/site-store/`). The `/site/[id]` layout reads the home's settings and
+current tariffs (Vercel Data Cache), yesterday's and today's day records, today's
+refresh etag, the completed-days cycle balances and the stored live reading, after
+`verifySiteAccess`, without calling Tesla. That read streams in behind the page and
+hydrates the store, so switching tabs or opening Live reuses it.
+
+While the header strip is visible, the store polls `GET /api/site/[id]/power?cached=1`
+every minute and refreshes today every 5 minutes through
+`POST /api/site/[id]/days/today/refresh` with `knownEtag`, so an unchanged check
+reads no payload. It pauses while the tab is hidden. The 24-hour sparklines, the
+active rate period and the active-period headroom glyph are derived in the browser
+from those records, the tariffs and the cycle balances. The headroom is unknown
+after the home's day rolls over until the next server render. DataSyncer's
+today check goes through the same store and request. The Products cards poll
+the same cached `/power` reading and derive the rate period from each home's
+tariffs.
+
+`GET /api/site/[id]/live` now serves only `view=mobile` and `view=power` for
+shipped iOS builds and widgets; other views answer `400`.
 
 ## Day records (`/api/site/[id]/days`)
 

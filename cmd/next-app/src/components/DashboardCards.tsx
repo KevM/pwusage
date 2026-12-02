@@ -3,8 +3,10 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { formatTouName } from '../lib/format-utils';
-import { fetchSiteLiveCardData } from '@/lib/site-live-data-client';
+import type { Tariff } from '@/lib/db-types';
+import { fetchSitePower } from '@/lib/site-live-data-client';
 import { pollProductCards } from '@/lib/product-card-polling';
+import { deriveActiveTariffLabel } from '@/lib/site-store/derive';
 import { useVisiblePolling } from '@/lib/use-visible-polling';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { StatusPill } from '@/components/ui/StatusPill';
@@ -13,8 +15,12 @@ export interface ProductWithLiveData {
     id: string;
     site_name: string;
     energy_site_id: string;
-    percentage_charged: number;
+    /** Null until a current charge reading arrives, or when the reading is stale. */
+    percentage_charged: number | null;
     currentTariff: string;
+    /** Energy sites: current tariffs and time zone, so the rate period is derived locally. */
+    tariffs?: Tariff[];
+    timezone?: string;
     liveBatteryPower: number;
     liveSolarPower: number;
     liveLoadPower: number;
@@ -57,20 +63,24 @@ export function DashboardCards({ initialProducts }: { initialProducts: ProductWi
         return () => controller.abort();
     }, []);
 
-    // Each energy-site card polls the lightweight card response once a minute,
-    // only while the page is visible; returning to the page refreshes at once.
+    // Each energy-site card polls the 60-second cached live power once a
+    // minute, only while the page is visible; returning to the page refreshes
+    // at once. The rate period comes from the site's tariffs, locally.
     useVisiblePolling(async () => {
         const signal = controllerRef.current?.signal;
         if (!signal || signal.aborted) return;
-        await pollProductCards(initialProducts, fetchSiteLiveCardData, signal, (product, data) => {
+        const fetchCachedPower = (siteId: string, fetchSignal?: AbortSignal) =>
+            fetchSitePower(siteId, { cached: true, signal: fetchSignal });
+        await pollProductCards(initialProducts, fetchCachedPower, signal, (product, data) => {
+            const now = new Date();
             setProducts(prev => prev.map(prod => prod.id !== product.id ? prod : {
                 ...prod,
-                liveSolarPower: data.solarPower,
-                liveBatteryPower: data.batteryPower,
-                liveGridPower: data.gridPower,
-                liveLoadPower: data.loadPower,
-                percentage_charged: data.percentageCharged,
-                currentTariff: prod.currentTariff === 'Loading...' ? (data.currentTariff || 'Standard') : prod.currentTariff,
+                liveSolarPower: data.live.solarPower,
+                liveBatteryPower: data.live.batteryPower,
+                liveGridPower: data.live.gridPower,
+                liveLoadPower: data.live.loadPower,
+                percentage_charged: data.stateOfCharge,
+                currentTariff: prod.tariffs ? deriveActiveTariffLabel(prod.tariffs, prod.timezone, now) : prod.currentTariff,
             }));
             setLastUpdate(new Date());
         });
@@ -140,7 +150,9 @@ export function DashboardCards({ initialProducts }: { initialProducts: ProductWi
                                     <div>
                                         <p className="text-amber-700 dark:text-amber-300">Solar: {(product.liveSolarPower / 1000).toFixed(1)} kW</p>
                                         <p className="text-purple-700 dark:text-purple-300">Battery: {(product.liveBatteryPower / 1000).toFixed(1)} kW</p>
-                                        <p className="text-gray-600 dark:text-gray-300">Charge: {Math.round(product.percentage_charged)}%</p>
+                                        <p className="text-gray-600 dark:text-gray-300">
+                                            Charge: {product.percentage_charged === null ? '--' : `${Math.round(product.percentage_charged)}%`}
+                                        </p>
                                     </div>
                                     <div>
                                         <p className="text-orange-700 dark:text-orange-300">Grid: {(product.liveGridPower / 1000).toFixed(1)} kW</p>

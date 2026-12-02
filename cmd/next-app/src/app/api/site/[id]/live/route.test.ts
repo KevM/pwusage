@@ -102,13 +102,10 @@ describe('GET /api/site/[id]/live', () => {
         importStatusMock.mockResolvedValue({ isImporting: false, lastImportAt: 0 });
     });
 
-    it('limits mobile summary history to the site-local day instead of the sparkline scale window', async () => {
+    it('limits mobile summary history to the site-local day', async () => {
         await callLive('site-a', 'view=mobile');
+        expect(bucketedMock).toHaveBeenCalledTimes(1);
         expect(bucketedMock).toHaveBeenCalledWith('site-a', new Date('2026-09-24T00:00:00Z'), new Date(), []);
-        bucketedMock.mockClear();
-        await callLive('site-a');
-        const [, start] = bucketedMock.mock.calls[0] as [string, Date, Date];
-        expect(start.getTime()).toBeLessThan(new Date('2026-09-24T00:00:00Z').getTime());
     });
 
     it('publishes daily canonical tariff charges and credits in the site currency', async () => {
@@ -164,7 +161,7 @@ describe('GET /api/site/[id]/live', () => {
         expect(latestSocMock).not.toHaveBeenCalled();
     });
 
-    it('normalizes a valid unnamed active period to Standard for the mobile summary and web headroom', async () => {
+    it('normalizes a valid unnamed active period to Standard for the mobile summary', async () => {
         siteMock.mockResolvedValue({
             id: 'site-a', name: 'Home', timezone: 'UTC', billing_start_day: 1,
             tariffs: makeCurrentTariffs(null),
@@ -181,12 +178,6 @@ describe('GET /api/site/[id]/live', () => {
         const mobileBody = await mobileResponse.json();
         expect(mobileBody.activeLoadTiming.periodName).toBe('Standard');
         expect(mobileBody.activeLoadTiming.balanceKwh).toBe(1);
-
-        clearCycleRollupCache();
-        const webResponse = await callLive('site-a');
-        const webBody = await webResponse.json();
-        expect(webBody.loadHeadroom.periodName).toBe('Standard');
-        expect(webBody.loadHeadroom.surplusKwh).toBe(1);
     });
 
     it('does not invent a Standard period when no active tariff period exists', async () => {
@@ -468,14 +459,16 @@ describe('GET /api/site/[id]/live', () => {
         expect(refreshTodayMock).not.toHaveBeenCalled();
     });
 
-    it('preserves the existing web fields and adds source freshness fields', async () => {
-        const response = await callLive('site-a');
-        const body = await response.json();
-
-        expect(body.percentageCharged).toBe(73);
-        expect(body.stateOfCharge).toBeNull();
-        expect(body.sourceTimestamps.liveStatusAt).toBeTruthy();
-        expect(body.sourceTimestamps.energyDataThrough).toBeNull();
+    it('rejects the removed web views without reading Tesla, site or history', async () => {
+        for (const query of ['', 'view=card', 'view=web']) {
+            const response = await callLive('site-a', query);
+            expect(response.status).toBe(400);
+            expect(await response.json()).toMatchObject({ error: expect.stringContaining('/power') });
+        }
+        expect(refreshMock).not.toHaveBeenCalled();
+        expect(siteMock).not.toHaveBeenCalled();
+        expect(bucketedMock).not.toHaveBeenCalled();
+        expect(historyRevisionMock).not.toHaveBeenCalled();
     });
 
     it('reports the newest bucket sample time instead of its 15-minute bucket start', async () => {
@@ -495,16 +488,7 @@ describe('GET /api/site/[id]/live', () => {
         expect(body.sources.energyDataThrough).not.toBe(bucketStart.toISOString());
     });
 
-    it('reuses one today detail read for mobile pricing and keeps web queries unchanged', async () => {
-        const webResponse = await callLive('site-a');
-        expect(webResponse.status).toBe(200);
-        expect(usageMock).toHaveBeenCalledTimes(1);
-        expect(rawMock).not.toHaveBeenCalled();
-
-        clearCycleRollupCache();
-        bucketedMock.mockClear();
-        usageMock.mockClear();
-        rawMock.mockClear();
+    it('reuses one today detail read for mobile pricing', async () => {
         const mobileResponse = await callLive('site-a', 'view=mobile');
         expect(mobileResponse.status).toBe(200);
         expect(usageMock).toHaveBeenCalledTimes(2);
@@ -575,57 +559,6 @@ describe('GET /api/site/[id]/live', () => {
             const reconnect = await callLive('site-a', 'view=power');
             expect(reconnect.status).toBe(409);
             expect(await reconnect.json()).toMatchObject({ code: 'TESLA_CONNECTION_REQUIRED' });
-        });
-    });
-
-    describe('Products card view', () => {
-        /** 96 quarter-hour buckets: a full rolling day of synthetic history. */
-        function quarterHourBuckets() {
-            const now = Date.now();
-            return Array.from({ length: 96 }, (_, i) => {
-                const timestamp = new Date(now - (96 - i) * 15 * 60 * 1000);
-                return {
-                    timestamp, sample_timestamp: timestamp, site_id: 'site-a', tariff_id: 1, tariff_schedule_id: 3,
-                    load_power: 900 + i, solar_power: 1200 + i, grid_power: 200 - i, battery_power: -100 + i,
-                    battery_soc: null, sample_count: 3,
-                };
-            });
-        }
-
-        it('reads no chart history and computes no headroom', async () => {
-            bucketedMock.mockResolvedValue(quarterHourBuckets());
-            const response = await callLive('site-a', 'view=card');
-            expect(response.status).toBe(200);
-            const body = await response.json();
-            expect(body).toEqual({
-                solarPower: 1200, loadPower: 900, batteryPower: -100, gridPower: 200,
-                percentageCharged: 73, stateOfCharge: null, currentTariff: 'All year - Current',
-            });
-            expect(bucketedMock).not.toHaveBeenCalled();
-            expect(rawMock).not.toHaveBeenCalled();
-            expect(usageMock).not.toHaveBeenCalled();
-            expect(historyRevisionMock).not.toHaveBeenCalled();
-            expect(refreshTodayMock).not.toHaveBeenCalled();
-            // Power only: the live refresh skips site metadata and tariff rows.
-            expect(refreshMock).toHaveBeenCalledWith('site-a', { cacheTtlMs: 60 * 1000, liveOnly: true });
-        });
-
-        it('is a fraction of the full web payload (synthetic 96-bucket day)', async () => {
-            bucketedMock.mockResolvedValue(quarterHourBuckets());
-            const full = await (await callLive('site-a')).text();
-            const fullBody = JSON.parse(full);
-            const chartBytes = JSON.stringify({ sparklines: fullBody.sparklines, sparklineScales: fullBody.sparklineScales }).length;
-            const card = await (await callLive('site-a', 'view=card')).text();
-            if (process.env.PRINT_PAYLOAD_SIZES) process.stdout.write(`[payload] full web=${full.length} B (chart fields ${chartBytes} B), card=${card.length} B\n`);
-            expect(card.length).toBeLessThan(300);
-            expect(card.length * 10).toBeLessThan(full.length);
-        });
-
-        it('keeps the reconnect and access answers', async () => {
-            refreshMock.mockResolvedValue({ status: 'connection-required' });
-            expect((await callLive('site-a', 'view=card')).status).toBe(409);
-            verifyAccessMock.mockResolvedValue(false);
-            expect((await callLive('site-a', 'view=card')).status).toBe(401);
         });
     });
 });

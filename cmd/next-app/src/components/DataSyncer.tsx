@@ -5,11 +5,12 @@ import { useRouter } from 'next/navigation';
 import {
     HISTORY_CHANGED_EVENT,
     hotZone,
-    refreshTodayViaLiveData,
+    refreshTodayViaDayRefresh,
     runDataSync,
     type DataSyncDeps,
     type HistoryChangedDetail,
 } from '@/lib/data-sync-client';
+import { getSiteStore } from '@/lib/site-store/site-store';
 
 interface DataSyncerProps {
     siteId: string;
@@ -28,7 +29,8 @@ export function DataSyncer({ siteId, siteTimezone, start, end, viewDate, history
 
     // Track unique sync requests to prevent duplicates
     const [lastSyncKey, setLastSyncKey] = useState<string | null>(null);
-    const lastTodayTimestamp = useRef<{ current: string | null }>({ current: null });
+    // Today's record revision as of this component's last look.
+    const lastTodayEtag = useRef<{ current: string | null }>({ current: null });
 
     // Each server render brings the revision it shows; sync compares against it
     // without restarting when it changes.
@@ -75,6 +77,10 @@ export function DataSyncer({ siteId, siteTimezone, start, end, viewDate, history
             },
         };
 
+        // Today goes through the shared SiteStore, so this and the header's
+        // poll share one `POST /days/today/refresh` and its etag.
+        const refreshToday = () => getSiteStore(siteId).refreshToday();
+
         const now = new Date();
         const targetDate = currentViewDate || now;
         const isToday = targetDate.toDateString() === now.toDateString();
@@ -86,7 +92,7 @@ export function DataSyncer({ siteId, siteTimezone, start, end, viewDate, history
             // for the same per-site import lease.
             const runInitial = async () => {
                 if (rangeIncludesToday) {
-                    await refreshTodayViaLiveData(deps, lastTodayTimestamp.current);
+                    await refreshTodayViaDayRefresh(deps, refreshToday, lastTodayEtag.current);
                 }
                 if (signal.aborted) return false;
                 return runDataSync(deps, { start: startDate, end: endDate, viewDate: currentViewDate });
@@ -96,11 +102,11 @@ export function DataSyncer({ siteId, siteTimezone, start, end, viewDate, history
             });
         }
 
-        // Auto-refresh for current day via lightweight live-data poll
+        // Hourly page refresh for the current day when today's record moved
         let intervalId: ReturnType<typeof setInterval> | undefined;
         if (isToday) {
             intervalId = setInterval(() => {
-                void refreshTodayViaLiveData(deps, lastTodayTimestamp.current);
+                void refreshTodayViaDayRefresh(deps, refreshToday, lastTodayEtag.current);
             }, 60 * 60 * 1000); // 1 hour
         }
 

@@ -2,13 +2,13 @@
 
 import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
-import { fetchSiteLiveData, isValidSiteId, SiteLiveDataFetchError } from '@/lib/site-live-data-client';
-import type { SiteLiveData, SiteLiveSparklinePoint, SiteLiveSparklineScale, SiteLiveDataHeadroom } from '@/lib/site-live-data-client';
+import { isValidSiteId } from '@/lib/site-live-data-client';
+import type { SiteLiveSparklinePoint, SiteLiveSparklineScale, SiteLiveDataHeadroom } from '@/lib/site-live-data-client';
 import { Spinner } from '@/components/ui/Spinner';
 import { MiniSparkline } from '@/components/ui/MiniSparkline';
 import { BatteryStatusGlyph } from '@/components/ui/BatteryStatusGlyph';
 import { LoadHeadroomGlyph } from '@/components/ui/LoadHeadroomGlyph';
-import { useVisiblePolling } from '@/lib/use-visible-polling';
+import { useSiteLiveView } from '@/lib/site-store/use-site-store';
 import { useEscapeKey } from '@/lib/use-escape-key';
 import { buildHeaderMetricsModel } from '@/lib/header-metrics';
 import type { HeaderMetricsModel } from '@/lib/header-metrics';
@@ -202,14 +202,17 @@ export function HeaderMetricsStrip({
     loadHeadroom,
     isExpanded = false
 }: HeaderMetricsStripProps) {
+    const batteryPercentage = model.batteryPercentage;
     const batteryValueClassName =
-        model.batteryPercentage >= 80
+        batteryPercentage === null
+            ? 'text-gray-700 dark:text-gray-300'
+            : batteryPercentage >= 80
             ? 'text-green-800 dark:text-green-300'
-            : model.batteryPercentage >= 60
+            : batteryPercentage >= 60
                 ? 'text-green-800 dark:text-green-400'
-                : model.batteryPercentage >= 40
+                : batteryPercentage >= 40
                     ? 'text-green-800 dark:text-green-400'
-                    : model.batteryPercentage >= 20
+                    : batteryPercentage >= 20
                         ? 'text-green-900 dark:text-green-500'
                         : 'text-green-900 dark:text-green-500';
 
@@ -220,16 +223,23 @@ export function HeaderMetricsStrip({
             {/* Battery - hidden below sm, percentage hidden below md */}
             <div className={`${isExpanded ? 'inline-flex' : 'hidden sm:inline-flex'} items-center gap-1 shrink-0`}>
                 <span className="inline-flex items-center gap-0.5 leading-none">
-                    <BatteryStatusGlyph
-                        percentage={model.batteryPercentage}
-                        className="block h-3.5 w-[1.55rem]"
-                    />
+                    {batteryPercentage !== null ? (
+                        <BatteryStatusGlyph
+                            percentage={batteryPercentage}
+                            className="block h-3.5 w-[1.55rem]"
+                        />
+                    ) : null}
                     {model.batteryActivity !== 'idle' ? (
                         <BatteryActivityGlyph status={model.batteryActivity} />
                     ) : null}
                 </span>
                 <span className={`${isExpanded ? 'inline' : 'hidden sm:inline'} text-xs font-semibold tabular-nums ${batteryValueClassName}`}>
-                    {Math.round(model.batteryPercentage)}%
+                    {batteryPercentage !== null ? `${Math.round(batteryPercentage)}%` : (
+                        <>
+                            <span aria-hidden="true">--%</span>
+                            <span className="sr-only">Battery charge unknown</span>
+                        </>
+                    )}
                 </span>
             </div>
 
@@ -330,8 +340,9 @@ export function HeaderMetricsStrip({
 }
 
 export function HeaderLiveStats({ siteId }: { siteId: string }) {
-    const [stats, setStats] = useState<SiteLiveData | null>(null);
-    const [loading, setLoading] = useState(isValidSiteId(siteId));
+    // Shared SiteStore: power every minute while visible, today's record kept
+    // current; sparklines and headroom are derived locally.
+    const view = useSiteLiveView(siteId, { poll: true });
     const [isExpanded, setIsExpanded] = useState(false);
     const shellRef = useRef<HTMLElement | null>(null);
 
@@ -362,26 +373,9 @@ export function HeaderLiveStats({ siteId }: { siteId: string }) {
         };
     }, [isExpanded]);
 
-    useVisiblePolling(async () => {
-        if (!isValidSiteId(siteId)) return;
-        try {
-            const data = await fetchSiteLiveData(siteId);
-            setStats(data);
-            setLoading(false);
-        } catch (error) {
-            if (error instanceof DOMException && error.name === 'AbortError') return;
-            if (error instanceof SiteLiveDataFetchError && error.status === 401) {
-                setLoading(false);
-                return;
-            }
-            console.warn('Failed to refresh header stats:', error);
-            setLoading(false);
-        }
-    }, 300000);
-
     const detailHref = isValidSiteId(siteId) ? `/site/${siteId}/live` : undefined;
 
-    if (loading) {
+    if (view.status === 'loading' && isValidSiteId(siteId)) {
         return (
             <LiveStatsShell href={detailHref} isExpanded={isExpanded} setIsExpanded={setIsExpanded} shellRef={shellRef}>
                 <LiveStateIndicator tone="loading" label="Live" isExpanded={isExpanded} />
@@ -393,7 +387,7 @@ export function HeaderLiveStats({ siteId }: { siteId: string }) {
         );
     }
 
-    if (!stats) {
+    if (!view.power) {
         return (
             <LiveStatsShell href={detailHref} isExpanded={isExpanded} setIsExpanded={setIsExpanded} shellRef={shellRef}>
                 <LiveStateIndicator tone="error" label="Live" isExpanded={isExpanded} />
@@ -404,26 +398,19 @@ export function HeaderLiveStats({ siteId }: { siteId: string }) {
         );
     }
 
-    const model = buildHeaderMetricsModel(stats);
-
-    const solarSparkline = stats.sparklines?.solar ?? [];
-    const gridSparkline = stats.sparklines?.grid ?? [];
-    const loadSparkline = stats.sparklines?.load ?? [];
-    const solarScale = stats.sparklineScales?.solar;
-    const gridScale = stats.sparklineScales?.grid;
-    const loadScale = stats.sparklineScales?.load;
+    const model = buildHeaderMetricsModel({ ...view.power.live, stateOfCharge: view.power.stateOfCharge });
 
     return (
         <LiveStatsShell href={detailHref} isExpanded={isExpanded} setIsExpanded={setIsExpanded} shellRef={shellRef}>
             <HeaderMetricsStrip
                 model={model}
-                solarSparkline={solarSparkline}
-                gridSparkline={gridSparkline}
-                loadSparkline={loadSparkline}
-                solarScale={solarScale}
-                gridScale={gridScale}
-                loadScale={loadScale}
-                loadHeadroom={stats.loadHeadroom}
+                solarSparkline={view.sparklines.solar}
+                gridSparkline={view.sparklines.grid}
+                loadSparkline={view.sparklines.load}
+                solarScale={view.sparklineScales.solar}
+                gridScale={view.sparklineScales.grid}
+                loadScale={view.sparklineScales.load}
+                loadHeadroom={view.loadHeadroom}
                 isExpanded={isExpanded}
             />
         </LiveStatsShell>
