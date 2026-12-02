@@ -331,7 +331,6 @@ final class DashboardCoordinator: ObservableObject {
         guard siteID != selectedSiteID else { return }
         presentedSheet = nil
         selectedSiteID = siteID
-        if canRequestAccountData { cache?.selectWidgetSite(siteID) }
         siteGeneration += 1
         forecastGeneration += 1
         cancelInFlightRequests()
@@ -358,6 +357,8 @@ final class DashboardCoordinator: ObservableObject {
         savings = .notReady(.noTimeline)
         savingsTimeline = nil
         todayFlowDay = nil
+        // Last, so the resets above publish the old site's data while the widget still shows it.
+        if canRequestAccountData { cache?.selectWidgetSite(siteID) }
         Task { await refreshTodayFlowDay() }
         guard isForeground, canRequestAccountData else { return }
         Task { await refreshDue() }

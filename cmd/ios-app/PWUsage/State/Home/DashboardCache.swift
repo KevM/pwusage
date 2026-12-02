@@ -63,6 +63,11 @@ final class DashboardCache {
     }
 
     func selectWidgetSite(_ siteID: String?) {
+        // The flow day and forecast belong to the site they were loaded for, never to the next one.
+        if siteID != widgetSiteID {
+            flowDay = nil
+            solarForecast = []
+        }
         widgetSiteID = siteID
         publishWidget()
     }
@@ -140,12 +145,11 @@ final class DashboardCache {
         guard let zone = TimeZone(identifier: timezone) else { return nil }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = calendar
-        formatter.timeZone = zone
-        formatter.dateFormat = "yyyy-MM-dd"
-        guard let start = formatter.date(from: localDate) else { return nil }
+        let parts = localDate.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        let components = DateComponents(calendar: calendar, timeZone: zone,
+                                        year: parts[0], month: parts[1], day: parts[2])
+        guard let start = calendar.date(from: components) else { return nil }
         return calendar.dateInterval(of: .day, for: start)
     }
 
@@ -158,6 +162,8 @@ final class DashboardCache {
 
     func clear() {
         snapshot = Snapshot()
+        flowDay = nil
+        solarForecast = []
         selectWidgetSite(nil)
         try? FileManager.default.removeItem(at: fileURL)
     }
