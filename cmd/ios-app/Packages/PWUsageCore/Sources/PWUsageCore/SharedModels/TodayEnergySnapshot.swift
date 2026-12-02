@@ -39,10 +39,15 @@ public struct TodayEnergySnapshot: Codable, Equatable, Sendable {
     public var todayCost: TodayEnergyCost?
     public var batteryStateOfCharge: Double?
     public var batteryStateOfChargeAt: Date?
+    /// Today's flow slots for the widget sparklines. Optional so v2 files written before it existed still decode.
+    public var flowDay: EnergyFlowDay?
+    /// Today's corrected solar forecast intervals, for the solar sparkline's reference curve.
+    public var solarForecast: [SolarForecastInterval]?
 
     public init(
         version: Int = 2, siteID: String, siteName: String, timezone: String, fetchedAt: Date, energy: TodayEnergy,
-        todayCost: TodayEnergyCost? = nil, batteryStateOfCharge: Double? = nil, batteryStateOfChargeAt: Date? = nil
+        todayCost: TodayEnergyCost? = nil, batteryStateOfCharge: Double? = nil, batteryStateOfChargeAt: Date? = nil,
+        flowDay: EnergyFlowDay? = nil, solarForecast: [SolarForecastInterval]? = nil
     ) {
         self.version = version
         self.siteID = siteID
@@ -53,6 +58,8 @@ public struct TodayEnergySnapshot: Codable, Equatable, Sendable {
         self.todayCost = todayCost
         self.batteryStateOfCharge = batteryStateOfCharge
         self.batteryStateOfChargeAt = batteryStateOfChargeAt
+        self.flowDay = flowDay
+        self.solarForecast = solarForecast
     }
 
     /// SOC freshness is independent of the daily energy source. Match the app's two-hour rule.

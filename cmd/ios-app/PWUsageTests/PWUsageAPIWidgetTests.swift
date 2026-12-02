@@ -16,8 +16,10 @@ extension PWUsageAPITests {
         try store.save(saved)
         var requests = 0
         StubURLProtocol.requestHandler = { request in
-            requests += 1
             let url = try #require(request.url)
+            // The sample has no flow day, so a top-up request follows; it is outside this test's scope.
+            if url.path.hasSuffix("/days") { return (try Self.response(request, status: 500), Data()) }
+            requests += 1
             let components = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
             #expect(components.path == "/api/site/preview/live")
             #expect(components.queryItems == [URLQueryItem(name: "view", value: "mobile")])

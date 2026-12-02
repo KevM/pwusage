@@ -86,7 +86,14 @@ final class DashboardCoordinator: ObservableObject {
     /// The selected site's beta layout status, for settings and the forecast choice.
     @Published var solarLayoutStatus: MobileSolarLayoutResponse?
     /// The automatic provider's published forecast, already corrected.
-    @Published var solarForecastPublication: SolarForecastPublication?
+    @Published var solarForecastPublication: SolarForecastPublication? {
+        didSet {
+            if solarForecastPublication != oldValue {
+                cache?.storeTodayFlow(todayFlowDay, forecast: solarForecastPublication?.intervals ?? [],
+                                      siteID: selectedSiteID)
+            }
+        }
+    }
     @Published var solarForecastAttempt: SolarForecastPublicationAttempt?
     @Published var savings: SavingsState = .notReady(.noTimeline)
     @Published var savingsTimeline: SiteTariffsTimelineResponse? {
@@ -94,7 +101,13 @@ final class DashboardCoordinator: ObservableObject {
     }
     /// Today's 5-minute readings from the on-device history store; `nil` until stored or when the series is incomplete.
     @Published var todayFlowDay: EnergyFlowDay? {
-        didSet { if todayFlowDay?.dayStart != oldValue?.dayStart { updateTodayRateBands() } }
+        didSet {
+            if todayFlowDay?.dayStart != oldValue?.dayStart { updateTodayRateBands() }
+            if todayFlowDay != oldValue {
+                cache?.storeTodayFlow(todayFlowDay, forecast: solarForecastPublication?.intervals ?? [],
+                                      siteID: selectedSiteID)
+            }
+        }
     }
     /// Today's rate periods for the day chart's background; empty without a day or a rate plan.
     @Published var todayRateBands: [DayChartRateBand] = []
@@ -320,7 +333,6 @@ final class DashboardCoordinator: ObservableObject {
         guard siteID != selectedSiteID else { return }
         presentedSheet = nil
         selectedSiteID = siteID
-        if canRequestAccountData { cache?.selectWidgetSite(siteID) }
         siteGeneration += 1
         forecastGeneration += 1
         cancelInFlightRequests()
@@ -347,6 +359,8 @@ final class DashboardCoordinator: ObservableObject {
         savings = .notReady(.noTimeline)
         savingsTimeline = nil
         todayFlowDay = nil
+        // Last, so the resets above publish the old site's data while the widget still shows it.
+        if canRequestAccountData { cache?.selectWidgetSite(siteID) }
         Task { await refreshTodayFlowDay() }
         guard isForeground, canRequestAccountData else { return }
         Task { await refreshDue() }

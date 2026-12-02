@@ -182,21 +182,27 @@ struct TodayEnergyWidgetTests {
         #expect(TodayEnergySnapshotStore(fileURL: store.fileURL).load() == nil)
     }
 
-    /// Decodes the live payload the widget cache stores for the tracking test.
-    private func liveFixture(at now: Date) throws -> MobileLiveResponse {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        if let key = CodingUserInfoKey.pwusageCurrentDate { decoder.userInfo[key] = now }
-        let json = """
-        {"version":1,"site":{"id":"home","name":"Home","timezone":"America/Chicago","localDate":"2026-10-14"},
-         "live":{"solarPower":1000,"loadPower":2000,"batteryPower":500,"gridPower":500},
-         "today":{"homeKwh":12,"solarKwh":18,"gridNetKwh":-6,"batteryNetKwh":-2},"todayComplete":true,
-         "activeTariff":"Off peak","stateOfCharge":78,
-         "todayCost":{"netCost":2.47,"importCharges":3.12,"exportCredits":0.65,"currency":"EUR"},
-         "sources":{"liveStatusAt":"2026-10-14T19:55:00Z","energyDataThrough":"2026-10-14T19:55:00Z",
-         "stateOfChargeAt":"2026-10-14T19:55:00Z"}}
-        """
-        return try decoder.decode(MobileLiveResponse.self, from: Data(json.utf8))
+    @MainActor
+    @Test func widgetTilesCarrySnapshotSparklines() throws {
+        let withFlow = TodayEnergyPreviewFixtures.snapshot()
+        let sparklines = withFlow.sparklines
+        let expected = [sparklines.home, sparklines.solar, sparklines.grid, sparklines.battery]
+        #expect(expected.allSatisfy { $0 != nil })
+        let reading = TodayEnergyPreviewFixtures.date
+        for compact in [true, false] {
+            let tiles = TodayEnergyPresentation.widgetTiles(snapshot: withFlow, at: reading, compact: compact)
+            #expect(tiles.map(\.sparkline) == expected)
+        }
+        for metric in TodayEnergyMetric.allCases {
+            let tile = try #require(TodayEnergyPresentation.tile(for: metric, snapshot: withFlow, at: reading))
+            #expect(tile.sparkline == expected[metric.index])
+        }
+        let withoutFlow = TodayEnergyPreviewFixtures.snapshot(flowDay: false)
+        #expect(TodayEnergyPresentation.widgetTiles(snapshot: withoutFlow, at: reading, compact: true)
+            .allSatisfy { $0.sparkline == nil })
+        #expect(TodayEnergyMetric.allCases.allSatisfy {
+            TodayEnergyPresentation.tile(for: $0, snapshot: withoutFlow, at: reading)?.sparkline == nil
+        })
     }
 
     /// Writes readings and follows the widget selection through throttling, cost encoding and revocation.

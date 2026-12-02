@@ -22,6 +22,11 @@ final class DashboardCache {
     private let fileURL: URL
     private let widgetStore: TodayEnergySnapshotStore?
     private var widgetSiteID: String?
+    /// Today's flow day and forecast for the widget sparklines. Memory only, never in the app cache file.
+    private var flowDay: EnergyFlowDay?
+    /// The site `flowDay` and `solarForecast` were loaded for.
+    private var flowSiteID: String?
+    private var solarForecast: [SolarForecastInterval] = []
     private(set) var lastPublishedAt: Date?
     private let now: () -> Date
     private let reloadTimelines: (String) -> Void
@@ -80,11 +85,20 @@ final class DashboardCache {
                                             fetchedAt: reading.savedAt, energy: energy,
                                             todayCost: response.todayCost,
                                             batteryStateOfCharge: response.stateOfCharge,
-                                            batteryStateOfChargeAt: response.sources.stateOfChargeAt)
+                                            batteryStateOfChargeAt: response.sources.stateOfChargeAt,
+                                            flowDay: widgetFlowDay(localDate: site.localDate),
+                                            solarForecast: widgetForecast(localDate: site.localDate,
+                                                                          timezone: site.timezone))
             guard value != previous else { return }
             do { try widgetStore.save(value) } catch {
-                widgetStore.clear()
-                removedSnapshot = true
+                // A failed save must not also cost the totals: retry once without the sparkline data.
+                var totalsOnly = value
+                totalsOnly.flowDay = nil
+                totalsOnly.solarForecast = nil
+                if (try? widgetStore.save(totalsOnly)) == nil {
+                    widgetStore.clear()
+                    removedSnapshot = true
+                }
             }
         } else {
             guard previous != nil else { return }
@@ -109,6 +123,43 @@ final class DashboardCache {
         persist()
     }
 
+    /// Remembers today's flow day and solar forecast for `siteID` and publishes them to the widget sparklines. Nothing
+    /// is published until the widget selection is that site, so an unverified launch cannot touch the widget file.
+    func storeTodayFlow(_ day: EnergyFlowDay?, forecast: [SolarForecastInterval], siteID: String) {
+        flowDay = day
+        solarForecast = forecast
+        flowSiteID = siteID
+        guard widgetSiteID == siteID else { return }
+        publishWidget()
+    }
+
+    /// The flow day only when it belongs to the selected site's current local day.
+    private func widgetFlowDay(localDate: String) -> EnergyFlowDay? {
+        guard flowSiteID == widgetSiteID, let flowDay, flowDay.day == localDate else { return nil }
+        return flowDay
+    }
+
+    /// Forecast intervals overlapping the site's local day, `nil` when none do.
+    private func widgetForecast(localDate: String, timezone: String) -> [SolarForecastInterval]? {
+        guard flowSiteID == widgetSiteID,
+              let day = Self.dayInterval(localDate: localDate, timezone: timezone) else { return nil }
+        let overlapping = solarForecast.filter { $0.periodStart < day.end && $0.periodEnd > day.start }
+        return overlapping.isEmpty ? nil : overlapping
+    }
+
+    /// `[start, next midnight)` of the site's local day in its time zone.
+    private static func dayInterval(localDate: String, timezone: String) -> DateInterval? {
+        guard let zone = TimeZone(identifier: timezone) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let parts = localDate.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        let components = DateComponents(calendar: calendar, timeZone: zone,
+                                        year: parts[0], month: parts[1], day: parts[2])
+        guard let start = calendar.date(from: components) else { return nil }
+        return calendar.dateInterval(of: .day, for: start)
+    }
+
     func storeBill(_ response: MobileBillResponse, at date: Date) {
         guard snapshot.sites.contains(where: { $0.id == response.site.id }) else { return }
         snapshot.serverBillSiteIDs = (snapshot.serverBillSiteIDs ?? []).union([response.site.id])
@@ -118,6 +169,9 @@ final class DashboardCache {
 
     func clear() {
         snapshot = Snapshot()
+        flowDay = nil
+        solarForecast = []
+        flowSiteID = nil
         selectWidgetSite(nil)
         try? FileManager.default.removeItem(at: fileURL)
     }
