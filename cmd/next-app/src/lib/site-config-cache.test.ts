@@ -173,4 +173,37 @@ describe('SiteRepo Vercel Data Cache backing', () => {
         await repo.upsertSite({ id: 'site-1', name: 'Updated' });
         expect(revalidateTagMock).toHaveBeenLastCalledWith('site-config:site-1', { expire: 0 });
     });
+
+    it('reloads effective tariff after site-local midnight in both L1 and Data Cache', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        try {
+            // 2026-10-27 23:55 America/Chicago (2026-10-28 04:55Z)
+            vi.setSystemTime(new Date('2026-10-28T04:55:00.000Z'));
+            mockSiteLoad();
+            const repo = new SiteRepo();
+            const beforeMidnight = await repo.getSite('site-1');
+            expect(beforeMidnight?.tariffs[0].name).toBe('E-TOU-C');
+            expect(queryMock).toHaveBeenCalledTimes(2);
+
+            // Advance 10 minutes across America/Chicago midnight (2026-10-28 00:05 local = 05:05Z).
+            // Within the 15-minute L1 TTL, both L1 and Data Cache must detect the local date rollover.
+            vi.setSystemTime(new Date('2026-10-28T05:05:00.000Z'));
+            queryMock.mockResolvedValueOnce({ rows: [makeSiteRow()] });
+            queryMock.mockResolvedValueOnce({ rows: [{ ...makeTariffRow(), tariff_id: 2, tariff_name: 'Winter-TOU' }] });
+
+            const afterMidnight = await repo.getSite('site-1');
+            expect(afterMidnight?.tariffs[0].name).toBe('Winter-TOU');
+            expect(queryMock).toHaveBeenCalledTimes(4);
+
+            // Simulate a cold instance on the same new day: served from the date-keyed Data Cache entry.
+            queryMock.mockReset();
+            await repo.updateLiveStatusCache('site-1', { solar_power: 0 }, Date.now());
+            queryMock.mockReset();
+            const coldAfterMidnight = await repo.getSite('site-1');
+            expect(coldAfterMidnight?.tariffs[0].name).toBe('Winter-TOU');
+            expect(queryMock).not.toHaveBeenCalled();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 });

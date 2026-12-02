@@ -1,4 +1,5 @@
 import { unstable_cache } from 'next/cache';
+import { formatSiteDate } from './date-utils';
 import { effectiveTariffIdSql } from './effective-tariff-sql';
 import { pool, Site, SiteWithTariffs, Tariff, TariffSeason } from './db';
 import { getRequestContext } from './request-context';
@@ -14,8 +15,19 @@ import { createHash } from 'node:crypto';
 import { siteAuthLostSql, siteAuthRestoredSql, siteConnectionUserSql } from './site-outage-sql';
 
 // Use global cache to persist across reloads in dev
-const globalForCache = global as unknown as { siteCache: Map<string, { data: SiteWithTariffs; expires: number }> };
-const siteCache = globalForCache.siteCache || new Map<string, { data: SiteWithTariffs; expires: number }>();
+interface SiteCacheEntry {
+    data: SiteWithTariffs;
+    expires: number;
+    effectiveDate: string;
+}
+
+interface CrossInstanceSiteConfig {
+    site: SiteWithTariffs;
+    effectiveDate: string;
+}
+
+const globalForCache = global as unknown as { siteCache: Map<string, SiteCacheEntry> };
+const siteCache = globalForCache.siteCache || new Map<string, SiteCacheEntry>();
 if (process.env.NODE_ENV !== 'production') globalForCache.siteCache = siteCache;
 const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
 const SITE_CONFIG_REVALIDATE_SECONDS = 60 * 60 * 24;
@@ -327,7 +339,12 @@ export class SiteRepo {
                 continue;
             }
             const cached = siteCache.get(id);
-            if (cached && cached.expires > now && (!options?.includeJson || cached.data.json !== undefined)) {
+            if (
+                cached
+                && cached.expires > now
+                && cached.effectiveDate === formatSiteDate(new Date(now), cached.data.timezone)
+                && (!options?.includeJson || cached.data.json !== undefined)
+            ) {
                 requestCtx.siteCache.set(id, cached.data);
                 results.push(cached.data);
                 continue;
@@ -344,7 +361,11 @@ export class SiteRepo {
                 // Don't populate the global cache when tokens/auth_status are included —
                 // those fields can change outside this process and shouldn't be cached.
                 if (!options?.includeTokens) {
-                    siteCache.set(site.id, { data: site, expires: now + CACHE_TTL_MS });
+                    siteCache.set(site.id, {
+                        data: site,
+                        expires: now + CACHE_TTL_MS,
+                        effectiveDate: formatSiteDate(new Date(now), site.timezone),
+                    });
                     requestCtx.siteCache.set(site.id, site);
                 }
                 results.push(site);
@@ -362,26 +383,45 @@ export class SiteRepo {
     }
 
     private async loadSiteConfigCrossInstance(siteId: string): Promise<SiteWithTariffs | undefined> {
-        const loader = unstable_cache(
-            async () => {
-                const rows = await this.loadSitesFromDB([siteId]);
-                return rows[0] ?? null;
-            },
+        const loadEntry = async (): Promise<CrossInstanceSiteConfig | null> => {
+            const rows = await this.loadSitesFromDB([siteId]);
+            const site = rows[0];
+            if (!site) return null;
+            return { site, effectiveDate: formatSiteDate(new Date(), site.timezone) };
+        };
+        const baseLoader = unstable_cache(
+            loadEntry,
             ['site-config', siteId],
             {
                 tags: [siteConfigTag(siteId)],
                 revalidate: SITE_CONFIG_REVALIDATE_SECONDS,
             },
         );
-        let loaded: SiteWithTariffs | null;
+        let loaded: CrossInstanceSiteConfig | null;
         try {
-            loaded = await loader();
+            loaded = await baseLoader();
+            if (loaded) {
+                // `effectiveTariffIdSql` depends on the site's current local date.
+                // Once site-local midnight passes, switch to a date-keyed entry so
+                // scheduled tariff changes take effect immediately across all instances.
+                const currentLocalDate = formatSiteDate(new Date(), loaded.site.timezone);
+                if (loaded.effectiveDate !== currentLocalDate) {
+                    const dayLoader = unstable_cache(
+                        loadEntry,
+                        ['site-config-day', siteId, currentLocalDate],
+                        {
+                            tags: [siteConfigTag(siteId)],
+                            revalidate: SITE_CONFIG_REVALIDATE_SECONDS,
+                        },
+                    );
+                    loaded = await dayLoader();
+                }
+            }
         } catch (error) {
             if (!isNextCacheUnavailableError(error)) throw error;
-            const rows = await this.loadSitesFromDB([siteId]);
-            loaded = rows[0] ?? null;
+            loaded = await loadEntry();
         }
-        return loaded ? rehydrateSiteWithTariffs(loaded) : undefined;
+        return loaded ? rehydrateSiteWithTariffs(loaded.site) : undefined;
     }
 
     private async loadSitesFromDB(siteIds: string[], options?: SiteQueryOptions): Promise<SiteWithTariffs[]> {

@@ -147,6 +147,18 @@ describe('getCachedCycleRollup', () => {
         expect(load).toHaveBeenCalledTimes(4);
     });
 
+    it('invalidates warm instances via Data Cache tag even without local L1 clear', async () => {
+        const load = vi.fn().mockResolvedValue(rows);
+        await getCachedCycleRollup('s1', CYCLE_START, MIDNIGHT, load);
+        expect(load).toHaveBeenCalledTimes(1);
+
+        // Simulate another instance calling revalidateTag('cycle-rollup:s1') without clearing this process.
+        revalidateTagMock('cycle-rollup:s1');
+
+        await getCachedCycleRollup('s1', CYCLE_START, MIDNIGHT, load);
+        expect(load).toHaveBeenCalledTimes(2);
+    });
+
     it('falls back to direct load when Next.js cache storage is unavailable', async () => {
         unstableCacheImpl.mockImplementationOnce(() => async () => {
             throw new Error('incrementalCache missing');

@@ -145,6 +145,7 @@ describe('POST /api/site/[id]/days/today/refresh', () => {
         ['primitive JSON', '"hello"'],
         ['non-boolean force', JSON.stringify({ force: 'true' })],
         ['non-boolean checkOnly', JSON.stringify({ checkOnly: 1 })],
+        ['non-string knownEtag', JSON.stringify({ knownEtag: 123 })],
         ['both force and checkOnly true', JSON.stringify({ force: true, checkOnly: true })],
     ])('returns 400 for invalid body: %s', async (_label, rawBody) => {
         const res = await callRefresh({ rawBody });
@@ -168,14 +169,15 @@ describe('POST /api/site/[id]/days/today/refresh', () => {
         expect(res.status).toBe(200);
         expect(res.headers.get('Cache-Control')).toBe('private, no-store');
         expect(res.headers.get('X-PWUsage-History-Refresh')).toBe('current');
-        expect(res.headers.get('ETag')).toMatch(/^"[A-Za-z0-9_-]+"$/);
+        expect(body.etag).toMatch(/^"[A-Za-z0-9_-]+"$/);
         expect(refreshTodayMock).not.toHaveBeenCalled();
         expect(readDaysMock).toHaveBeenCalledWith('site-a', todayStart, midnight('2026-10-28'), null, 1);
         expect(body).toEqual({
             version: 1,
             timeZone: TZ,
             status: 'current',
-            etag: res.headers.get('ETag'),
+            unchanged: false,
+            etag: body.etag,
             day: expect.objectContaining({
                 day: '2026-10-27',
                 dayStart: todayStart.toISOString(),
@@ -186,7 +188,7 @@ describe('POST /api/site/[id]/days/today/refresh', () => {
         });
     });
 
-    it('returns 304 Not Modified without reading payloads when If-None-Match matches', async () => {
+    it('returns 200 with unchanged: true and skips reading payloads when knownEtag matches', async () => {
         const todayStart = midnight('2026-10-27');
         const recentSample = new Date(Date.now() - 5 * 60_000);
         const row = dayRow(todayStart, [sample(todayStart, 42)]);
@@ -195,20 +197,27 @@ describe('POST /api/site/[id]/days/today/refresh', () => {
         readDaysMock.mockResolvedValue([row]);
 
         const first = await callRefresh({});
-        const etag = first.headers.get('ETag')!;
+        const { etag } = await first.json();
         expect(etag).toBeTruthy();
 
         readDaysMock.mockClear();
-        const conditional = await callRefresh({ headers: { 'If-None-Match': `W/${etag}` } });
-        expect(conditional.status).toBe(304);
-        expect(await conditional.text()).toBe('');
+        const conditional = await callRefresh({ body: { knownEtag: etag } });
+        const conditionalBody = await conditional.json();
+        expect(conditional.status).toBe(200);
         expect(conditional.headers.get('Cache-Control')).toBe('private, no-store');
-        expect(conditional.headers.get('ETag')).toBe(etag);
         expect(conditional.headers.get('X-PWUsage-History-Refresh')).toBe('current');
+        expect(conditionalBody).toEqual({
+            version: 1,
+            timeZone: TZ,
+            status: 'current',
+            unchanged: true,
+            day: null,
+            etag,
+        });
         expect(readDaysMock).not.toHaveBeenCalled();
     });
 
-    it('returns 200 with updated day and new ETag when If-None-Match is stale', async () => {
+    it('returns 200 with updated day and new etag when knownEtag is stale', async () => {
         const todayStart = midnight('2026-10-27');
         const recentSample = new Date(Date.now() - 5 * 60_000);
         const row = dayRow(todayStart, [sample(todayStart, 42)]);
@@ -216,11 +225,13 @@ describe('POST /api/site/[id]/days/today/refresh', () => {
         historyRevisionMock.mockResolvedValue({ revision: 'r2', priorRevision: '', latest: recentSample, hasFutureSamples: false });
         readDaysMock.mockResolvedValue([row]);
 
-        const res = await callRefresh({ headers: { 'If-None-Match': '"old-etag"' } });
+        const res = await callRefresh({ body: { knownEtag: '"old-etag"' } });
         expect(res.status).toBe(200);
         expect(readDaysMock).toHaveBeenCalledTimes(1);
         const body = await res.json();
-        expect(body.etag).toBe(res.headers.get('ETag'));
+        expect(body.unchanged).toBe(false);
+        expect(body.etag).toMatch(/^"[A-Za-z0-9_-]+"$/);
+        expect(body.day).toBeTruthy();
     });
 
     it('refreshes stale history in default mode with 5-minute minIntervalMs and returns changed', async () => {
@@ -376,7 +387,7 @@ describe('POST /api/site/[id]/days/today/refresh', () => {
         expect(body.day).toBeTruthy();
     });
 
-    it('degrades to 200 without ETag when post-refresh metadata reread fails, even if If-None-Match is *', async () => {
+    it('degrades to full 200 payload with etag=null when post-refresh metadata reread fails, even if knownEtag is *', async () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
         const todayStart = midnight('2026-10-27');
         const row = dayRow(todayStart, [sample(todayStart)]);
@@ -384,11 +395,11 @@ describe('POST /api/site/[id]/days/today/refresh', () => {
         versionsMock.mockRejectedValueOnce(new Error('pooler timeout'));
         readDaysMock.mockResolvedValueOnce([row]);
 
-        const res = await callRefresh({ body: { force: true }, headers: { 'If-None-Match': '*' } });
+        const res = await callRefresh({ body: { force: true, knownEtag: '*' } });
         const body = await res.json();
         expect(res.status).toBe(200);
         expect(res.headers.get('X-PWUsage-History-Refresh')).toBe('changed');
-        expect(res.headers.get('ETag')).toBeNull();
+        expect(body.unchanged).toBe(false);
         expect(body.etag).toBeNull();
         expect(body.day).toBeTruthy();
         warn.mockRestore();

@@ -12,7 +12,8 @@ interface Entry {
 }
 
 const CYCLE_ROLLUP_REVALIDATE_SECONDS = 60 * 60 * 26;
-const cache = new Map<string, Entry>();
+// Fallback cache used only outside Next.js (unit tests / CLI scripts) when `unstable_cache` is unavailable.
+const fallbackCache = new Map<string, Entry>();
 
 function rehydrateUsageRows(rows: UsageData[]): UsageData[] {
     return rows.map(row => ({
@@ -24,14 +25,22 @@ function rehydrateUsageRows(rows: UsageData[]): UsageData[] {
     }));
 }
 
-async function loadCycleRollupCrossInstance(
+/**
+ * Memoises the completed-days portion of the cycle rollup, which only changes
+ * at site-local midnight or on closed-day writes / tariff re-attribution.
+ * Consults Next.js `unstable_cache` directly so `revalidateTag` reaches all
+ * warm instances (not only the writer's process), falling back to an in-memory
+ * map only when Next.js cache storage is unavailable.
+ */
+export async function getCachedCycleRollup(
     siteId: string,
     cycleStart: Date,
     siteMidnight: Date,
     load: () => Promise<UsageData[]>,
-    versionKey?: string,
+    versionKey?: string
 ): Promise<UsageData[]> {
     const rawSiteId = siteId.startsWith('mobile:') ? siteId.slice('mobile:'.length) : siteId;
+    const key = `${cycleStart.toISOString()}|${siteMidnight.toISOString()}|${versionKey ?? ''}`;
     const loader = unstable_cache(
         async () => load(),
         ['cycle-rollup', rawSiteId, cycleStart.toISOString(), siteMidnight.toISOString(), versionKey ?? ''],
@@ -44,37 +53,18 @@ async function loadCycleRollupCrossInstance(
         return rehydrateUsageRows(await loader());
     } catch (error) {
         if (!isNextCacheUnavailableError(error)) throw error;
-        return load();
+        const hit = fallbackCache.get(siteId);
+        if (hit && hit.key === key) return hit.rows;
+        const rows = await load();
+        fallbackCache.set(siteId, { key, rows });
+        return rows;
     }
-}
-
-/**
- * Memoises the completed-days portion of the cycle rollup, which only changes
- * at site-local midnight. Uses an in-memory L1 cache backed by Next.js
- * `unstable_cache` across cold starts (invalidated on closed-day writes and
- * tariff re-attribution).
- */
-export async function getCachedCycleRollup(
-    siteId: string,
-    cycleStart: Date,
-    siteMidnight: Date,
-    load: () => Promise<UsageData[]>,
-    versionKey?: string
-): Promise<UsageData[]> {
-    const key = `${cycleStart.toISOString()}|${siteMidnight.toISOString()}|${versionKey ?? ''}`;
-    const hit = cache.get(siteId);
-    if (hit && hit.key === key) return hit.rows;
-
-    // Awaited before caching so a failed load is never memoised.
-    const rows = await loadCycleRollupCrossInstance(siteId, cycleStart, siteMidnight, load, versionKey);
-    cache.set(siteId, { key, rows });
-    return rows;
 }
 
 export function clearCycleRollupCacheForSite(siteId: string): void {
     const rawSiteId = siteId.startsWith('mobile:') ? siteId.slice('mobile:'.length) : siteId;
-    cache.delete(rawSiteId);
-    cache.delete(`mobile:${rawSiteId}`);
+    fallbackCache.delete(rawSiteId);
+    fallbackCache.delete(`mobile:${rawSiteId}`);
 }
 
 export function invalidateCycleRollupCache(siteId: string): void {
@@ -83,5 +73,5 @@ export function invalidateCycleRollupCache(siteId: string): void {
 }
 
 export function clearCycleRollupCache(): void {
-    cache.clear();
+    fallbackCache.clear();
 }

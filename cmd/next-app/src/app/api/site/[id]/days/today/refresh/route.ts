@@ -33,6 +33,7 @@ const NO_STORE = 'private, no-store';
 interface TodayRefreshBody {
     force: boolean;
     checkOnly: boolean;
+    knownEtag: string | null;
 }
 
 function json(body: unknown, status = 200, headers: Record<string, string> = {}): NextResponse {
@@ -47,7 +48,7 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
 async function parseRefreshBody(request: Request): Promise<{ ok: true; value: TodayRefreshBody } | { ok: false; error: string }> {
     const raw = await request.text();
     if (raw.trim() === '') {
-        return { ok: true, value: { force: false, checkOnly: false } };
+        return { ok: true, value: { force: false, checkOnly: false, knownEtag: null } };
     }
     let parsed: unknown;
     try {
@@ -58,17 +59,27 @@ async function parseRefreshBody(request: Request): Promise<{ ok: true; value: To
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         return { ok: false, error: 'Invalid request' };
     }
-    const { force, checkOnly } = parsed as Record<string, unknown>;
+    const { force, checkOnly, knownEtag } = parsed as Record<string, unknown>;
     if (force !== undefined && typeof force !== 'boolean') {
         return { ok: false, error: 'Invalid force' };
     }
     if (checkOnly !== undefined && typeof checkOnly !== 'boolean') {
         return { ok: false, error: 'Invalid checkOnly' };
     }
+    if (knownEtag !== undefined && knownEtag !== null && typeof knownEtag !== 'string') {
+        return { ok: false, error: 'Invalid knownEtag' };
+    }
     if (force === true && checkOnly === true) {
         return { ok: false, error: 'force and checkOnly cannot both be true' };
     }
-    return { ok: true, value: { force: force === true, checkOnly: checkOnly === true } };
+    return {
+        ok: true,
+        value: {
+            force: force === true,
+            checkOnly: checkOnly === true,
+            knownEtag: typeof knownEtag === 'string' && knownEtag.trim() !== '' ? knownEtag : null,
+        },
+    };
 }
 
 export function POST(request: Request, context: { params: Promise<{ id: string }> }): Promise<NextResponse> {
@@ -91,7 +102,7 @@ async function handlePOST(request: Request, context: { params: Promise<{ id: str
             if (!parsedBody.ok) {
                 return json({ error: parsedBody.error }, 400);
             }
-            const { force, checkOnly } = parsedBody.value;
+            const { force, checkOnly, knownEtag } = parsedBody.value;
 
             const siteRepo = new SiteRepo();
             const site = await siteRepo.getSite(siteId);
@@ -223,16 +234,20 @@ async function handlePOST(request: Request, context: { params: Promise<{ id: str
                 })
                 : null;
 
-            if (etag && metadataConsistent && ifNoneMatchMatches(request.headers.get('If-None-Match'), etag)) {
-                setRequestMetrics({ notModified: true, storedDays: versions.length, responseBytes: 0 });
-                return new NextResponse(null, {
-                    status: 304,
-                    headers: {
-                        'Cache-Control': NO_STORE,
-                        ETag: etag,
-                        'X-PWUsage-History-Refresh': historyStatus,
+            if (etag && metadataConsistent && knownEtag && ifNoneMatchMatches(knownEtag, etag)) {
+                setRequestMetrics({ notModified: true, storedDays: versions.length });
+                return json(
+                    {
+                        version: 1,
+                        timeZone,
+                        status: historyStatus,
+                        unchanged: true,
+                        day: null,
+                        etag,
                     },
-                });
+                    200,
+                    { 'X-PWUsage-History-Refresh': historyStatus },
+                );
             }
 
             const stats = newHistoryReadStats();
@@ -256,14 +271,12 @@ async function handlePOST(request: Request, context: { params: Promise<{ id: str
                     version: 1,
                     timeZone,
                     status: historyStatus,
+                    unchanged: false,
                     day,
                     etag: consistent ? etag : null,
                 },
                 200,
-                {
-                    'X-PWUsage-History-Refresh': historyStatus,
-                    ...(consistent && etag ? { ETag: etag } : {}),
-                },
+                { 'X-PWUsage-History-Refresh': historyStatus },
             );
         } catch (error) {
             console.error('[site-today-refresh] request failed:', error);

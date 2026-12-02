@@ -44,7 +44,7 @@ Every phase must preserve the invariants documented in [`DesignDecisions.md`](..
 | Endpoint | Mutability / Cadence | Cache / Validation | Purpose |
 | --- | --- | --- | --- |
 | `GET /api/site/[id]/power` | Ephemeral (60s while visible) | `no-store`; server `refreshLiveStatus` | Instantaneous watts (`solar`, `load`, `battery`, `grid`) + `stateOfCharge` + source timestamps. Zero DB history reads. Replaces `live?view=power` and `live?view=card`. |
-| `POST /api/site/[id]/days/today/refresh` | Open day (5–30m auto, or manual pull) | `If-None-Match` → `304` + `X-PWUsage-History-Refresh` | Explicit, lease-guarded Tesla refresh for today in the site's timezone. Runs `refreshTodayData`, returns `304` if unchanged or `200 { status, day }` (`SiteDayRecord`). |
+| `POST /api/site/[id]/days/today/refresh` | Open day (5–30m auto, or manual pull) | Body `knownEtag` → `200 { unchanged: true }` + `X-PWUsage-History-Refresh` | Explicit, lease-guarded Tesla refresh for today in the site's timezone. Runs `refreshTodayData`, returns `200 { unchanged: true, day: null }` if unchanged (skipping payload reads) or `200 { unchanged: false, day }` (`SiteDayRecord`). |
 | `GET /api/site/[id]/days` | Past days immutable; today mutable | Existing ETag / `304` & `changedSince` | Read-only 5-minute day records (used for initial sync, 14-day solar actuals, history, Savings). |
 | `POST /api/site/[id]/days` | Ad-hoc historical backfill | Existing `planMissingWindows` budget | Unchanged: idempotent gap-filling of completed past days `[from, from + days)`. |
 | `GET /api/site/[id]/bill-summary` | Changes when cycle days or tariffs change | Existing scalar `knownRevision` → `304` | Authoritative cycle-to-date TOU totals, estimated cost, outlook, load timing, reattribution status. |
@@ -62,16 +62,16 @@ Why a dedicated endpoint instead of overloading `POST /api/site/[id]/days`:
 - The server resolves "today" in the site's timezone — clients never risk midnight/DST date-string mismatches.
 
 **Request:**
-- Headers: optional `If-None-Match: "<today-day-etag>"`
-- Body: `{ force?: boolean, checkOnly?: boolean }`
+- Body: `{ force?: boolean, checkOnly?: boolean, knownEtag?: string }`
   - `force: true` — user pull-to-refresh (bypasses `nextSampleDueAt`, subject to cooldown & import lease).
   - `checkOnly: true` — read-only follow-up while another import holds the lease (replaces `historyCheck=1`).
+  - `knownEtag` — application-level day revision from the prior response; if it still matches today's scalar metadata after refresh, skips reading and returning the day payload (avoiding non-standard `If-None-Match`/`304` on `POST` per RFC 9110 §13.1.2).
   - Default (`{}`) — automatic stale check (imports only if today is missing or older than stale threshold, subject to 5-minute retry interval).
 
 **Response:**
 - Header (always): `X-PWUsage-History-Refresh: changed | current | awaiting-data | overdue | pending | throttled | failed`
-- `304 Not Modified` when the stored today day record's ETag matches `If-None-Match` (zero payload egress).
-- `200 OK` with `{ version: 1, timeZone, status, day: SiteDayRecord | null, etag }` when changed or no `If-None-Match` matched.
+- `200 OK` with `{ version: 1, timeZone, status, unchanged: true, day: null, etag }` when `knownEtag` matches today's metadata (zero payload DB reads).
+- `200 OK` with `{ version: 1, timeZone, status, unchanged: false, day: SiteDayRecord | null, etag }` when changed or no `knownEtag` matched.
 - `409 TESLA_CONNECTION_REQUIRED` when Tesla reauth is needed (preserving stored data on the client).
 
 ---
