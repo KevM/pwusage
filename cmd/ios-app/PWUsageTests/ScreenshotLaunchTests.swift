@@ -30,7 +30,8 @@ import PWUsageCore
             coordinator.scenePhaseChanged(isActive: true)
             coordinator.authenticationRestored()
             await coordinator.refreshAll(trigger: .userGesture)
-            #expect(coordinator.live.response?.site.name == "Cedar House")
+            #expect(coordinator.today.response?.day != nil)
+            #expect(coordinator.bill.response?.site.name == "Cedar House")
             #expect(coordinator.bill.response?.currentBill.estimatedCost != nil)
         }
 

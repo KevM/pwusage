@@ -7,28 +7,37 @@ extension DashboardCoordinator {
     func refreshTodayFlowDay() async {
         let generation = siteGeneration
         let siteID = selectedSiteID
-        guard let accountScopeID, let timeZone = flowDayTimeZone else {
+        guard let timeZone = knownSiteTimeZone else {
             todayFlowDay = nil
             return
         }
         let currentNow = now()
+        let todayDate = SolarHistoryStore.dayString(currentNow, timeZone: timeZone)
+        if let record = today.response?.day, record.day == todayDate,
+           let flowDay = EnergyFlowDay(record: record) {
+            todayFlowDay = flowDay
+            return
+        }
+        guard let accountScopeID else {
+            todayFlowDay = nil
+            return
+        }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let midnight = calendar.startOfDay(for: currentNow)
-        let today = SolarHistoryStore.dayString(currentNow, timeZone: timeZone)
         let scope = SolarForecastSiteScope(accountScopeID: accountScopeID, siteID: siteID)
         let days = try? await history.flowDays(scope: scope, from: midnight, to: midnight)
         guard generation == siteGeneration, !Task.isCancelled else { return }
-        if let stored = days?.first(where: { $0.day == today }) {
+        if let stored = days?.first(where: { $0.day == todayDate }) {
             todayFlowDay = stored
-        } else if todayFlowDay?.day != today {
+        } else if todayFlowDay?.day != todayDate {
             todayFlowDay = nil
         }
         if todayFlowDay == nil, canRequestAccountData, let api = api as? any SiteDaysAPI {
-            let response = try? await api.fetchSiteDays(siteID: siteID, from: today, changedSince: nil)
+            let response = try? await api.fetchSiteDays(siteID: siteID, from: todayDate, changedSince: nil)
             guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled else { return }
-            if todayFlowDay == nil, SolarHistoryStore.dayString(now(), timeZone: timeZone) == today,
-               let record = response?.days.first(where: { $0.day == today && $0.status != .missing }),
+            if todayFlowDay == nil, SolarHistoryStore.dayString(now(), timeZone: timeZone) == todayDate,
+               let record = response?.days.first(where: { $0.day == todayDate && $0.status != .missing }),
                let flowDay = EnergyFlowDay(record: record) {
                 todayFlowDay = flowDay
             }
@@ -43,7 +52,7 @@ extension DashboardCoordinator {
     /// Splits today into rate periods from the rate plan. Runs when the day or the plan changes, not
     /// on every render, since it resolves the plan for each 5-minute slot.
     func updateTodayRateBands() {
-        guard let day = todayFlowDay, let timeZone = flowDayTimeZone,
+        guard let day = todayFlowDay, let timeZone = knownSiteTimeZone,
               let timeline = savingsTimeline, let resolver = RatePeriodResolver(timeline: timeline) else {
             if !todayRateBands.isEmpty { todayRateBands = [] }
             return
@@ -74,12 +83,7 @@ extension DashboardCoordinator {
 
     /// The published day is yesterday's (or older): the site-local date rolled over while the app ran.
     var todayFlowDayIsFromEarlierDay: Bool {
-        guard let day = todayFlowDay?.day, let timeZone = flowDayTimeZone else { return false }
+        guard let day = todayFlowDay?.day, let timeZone = siteTimeZone else { return false }
         return day != SolarHistoryStore.dayString(now(), timeZone: timeZone)
-    }
-
-    private var flowDayTimeZone: TimeZone? {
-        let identifier = live.response?.site.timezone ?? bill.response?.site.timezone
-        return identifier.flatMap(TimeZone.init(identifier:))
     }
 }

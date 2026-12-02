@@ -8,7 +8,7 @@ extension DashboardCoordinator {
         await refreshAll(trigger: .scheduled)
     }
 
-    /// Refreshes live power readings followed by bill estimates.
+    /// Refreshes live power readings followed by today's history and bill estimates.
     func refreshAll(
         trigger: RefreshTrigger, revalidatingHistory: Bool = false, showingBillEarly: Bool = false
     ) async {
@@ -28,75 +28,86 @@ extension DashboardCoordinator {
         await refreshPower(force: trigger.skipsCadence)
         guard canStillRefresh(trigger: trigger, generation: generation) else { return }
         if trigger == .userGesture {
-            await waitForLiveTaskWithoutImport(generation: generation)
+            await waitForTodayTaskWithoutImport(generation: generation)
             guard canStillRefresh(trigger: trigger, generation: generation) else { return }
         }
         let requestTime = now()
 
-        startLiveTaskIfNeeded(
+        startTodayTaskIfNeeded(
             trigger: trigger, generation: generation,
             revalidatingHistory: revalidatingHistory, historyAtStart: historyAtStart
         )
-        guard await waitForRequest(liveTask) else { return }
+        guard await waitForRequest(todayTask) else { return }
         guard canStillRefresh(trigger: trigger, generation: generation) else { return }
 
-        let waitsForBill = await reconcileBillAfterLive(
+        let waitsForBill = await reconcileBillAfterToday(
             trigger: trigger, requestTime: requestTime,
             billStartedDuringRefresh: billWasFetching || billAttempts > billAttemptsAtStart,
-            billNeedsRecovery: revalidatingHistory && hasNewBillInputs(since: historyAtStart),
+            billNeedsRecovery: hasNewBillInputs(since: historyAtStart),
             generation: generation
         )
-        guard waitsForBill else { return }
-        _ = await waitForRequest(billTask)
+        await finishBillAndTariffSync(waitsForBill: waitsForBill, generation: generation)
+    }
+
+    private func finishBillAndTariffSync(waitsForBill: Bool, generation: Int) async {
+        if !waitsForBill || billTask == nil {
+            ensureTariffTimelineIfNeeded(generation: generation)
+        }
+        if waitsForBill {
+            _ = await waitForRequest(billTask)
+        }
+        _ = await waitForRequest(tariffsTask)
     }
 
     private func finishRefresh(trigger: RefreshTrigger, generation: Int) {
         guard generation == siteGeneration else { return }
         if trigger == .userGesture { manualRefreshCount -= 1 }
-        if canRequestAccountData, manualRefreshCount == 0, liveTask == nil, billTask == nil, !Task.isCancelled {
+        if canRequestAccountData, manualRefreshCount == 0,
+           todayTask == nil, billTask == nil, tariffsTask == nil, !Task.isCancelled {
             refreshSettled = true
         }
     }
 
-    /// A poll already running may answer from cache without importing history. A
-    /// pull must not settle for that, so it lets the poll finish and sends its own.
-    private func waitForLiveTaskWithoutImport(generation: Int) async {
-        while generation == siteGeneration, !liveTaskImportsHistory, let liveTask {
-            guard await waitForRequest(liveTask) else { return }
+    /// A poll already running may answer without forcing an import. A pull must
+    /// not settle for that, so it lets the poll finish and sends its own.
+    private func waitForTodayTaskWithoutImport(generation: Int) async {
+        while generation == siteGeneration, !todayTaskImportsHistory, let todayTask {
+            guard await waitForRequest(todayTask) else { return }
         }
     }
 
-    private func startLiveTaskIfNeeded(
+    private func startTodayTaskIfNeeded(
         trigger: RefreshTrigger, generation: Int, revalidatingHistory: Bool, historyAtStart: Int
     ) {
-        guard liveTask == nil else { return }
+        guard todayTask == nil else { return }
         if trigger == .userGesture, historyGeneration > historyAtStart,
-           live.response?.historyRefresh?.status == .changed { return }
-        let through = live.response?.sources.energyDataThrough
+           today.response?.status == .changed { return }
+        let through = todayEnergyDataThrough
         let historyIsStale = through.map { now().timeIntervalSince($0) > 60 * 60 } ?? true
-        let importIsPending = live.response?.historyRefresh?.status == .pending
-        let usesShortInterval = !usesLivePowerEndpoint || (revalidatingHistory && historyIsStale) || importIsPending
+        let importIsPending = today.response?.status == .pending
+        let usesShortInterval = (revalidatingHistory && historyIsStale) || importIsPending
         let interval = usesShortInterval ? Self.liveInterval : Self.summaryInterval
-        guard trigger.skipsCadence || liveAwaitsFetch
-            || live.cadence.isDue(at: cadenceNow(), interval: .seconds(interval)) else { return }
+        guard trigger.skipsCadence || todayAwaitsFetch
+            || today.cadence.isDue(at: cadenceNow(), interval: .seconds(interval)) else { return }
         refreshSettled = false
         let siteID = selectedSiteID
         let importsHistory = trigger == .userGesture
-        liveTaskImportsHistory = importsHistory
-        liveTask = Task { await performLive(siteID: siteID, generation: generation, importsHistory: importsHistory) }
+        let mode: SiteTodayRefreshRequest.Mode = importsHistory ? .force : .automatic
+        todayTaskImportsHistory = importsHistory
+        todayTask = Task { await performToday(siteID: siteID, generation: generation, mode: mode) }
     }
 
     private func hasNewBillInputs(since historyAtStart: Int) -> Bool {
         guard historyGeneration > historyAtStart, latestBillHistoryGeneration < historyGeneration,
-              !live.isUnavailable, let response = live.response else { return false }
-        if response.historyRefresh?.status == .changed { return true }
-        guard let liveThrough = response.sources.energyDataThrough else { return false }
-        return liveThrough > (bill.response?.sources.energyDataThrough ?? .distantPast)
+              !today.isUnavailable, let response = today.response else { return false }
+        if response.status == .changed { return true }
+        guard let todayThrough = todayEnergyDataThrough else { return false }
+        return todayThrough > (bill.response?.sources.energyDataThrough ?? .distantPast)
     }
 
-    /// Reconciles the bill request against the live import that just ran. Returns false
+    /// Reconciles the bill request against the today refresh that just ran. Returns false
     /// when the caller must stop without waiting on the bill task.
-    private func reconcileBillAfterLive(
+    private func reconcileBillAfterToday(
         trigger: RefreshTrigger,
         requestTime: Date,
         billStartedDuringRefresh: Bool,
@@ -110,7 +121,7 @@ extension DashboardCoordinator {
             let billTrigger = billNeedsRecovery ? .automaticRecovery : trigger
             launchBillTaskIfNeeded(trigger: billTrigger, requestTime: requestTime, generation: generation)
         } else if latestBillHistoryGeneration < historyGeneration {
-            // Another caller attempted the bill while live was still importing
+            // Another caller attempted the bill while today was still importing
             // history, so that bill is stale. Let it finish, then recalculate
             // once, whichever waiting refresh gets here first.
             _ = await waitForRequest(billTask)
@@ -123,10 +134,18 @@ extension DashboardCoordinator {
                 launchBillTaskIfNeeded(trigger: .userGesture, requestTime: now(), generation: generation)
             }
         }
-        // Otherwise a bill already followed this live request. Comparing its
-        // newer attempt with the pre-wait time would read as a backwards clock
-        // and send a duplicate request.
         return true
+    }
+
+    private func ensureTariffTimelineIfNeeded(generation: Int) {
+        guard tariffsTask == nil, canFetchTariffs, canRequestAccountData,
+              activeTariffTimeline == nil || tariffsAwaitsFetch else { return }
+        let siteID = selectedSiteID
+        tariffsTask = Task {
+            defer { if generation == siteGeneration { tariffsTask = nil } }
+            _ = try? await revalidateTariffTimeline()
+            guard generation == siteGeneration, siteID == selectedSiteID else { return }
+        }
     }
 
     /// Account, site and foreground still match the refresh that is running.
@@ -204,8 +223,7 @@ extension DashboardCoordinator {
     }
 
     func refreshPower(force: Bool) async {
-        guard canRequestAccountData, usesLivePowerEndpoint,
-              let powerAPI = api as? any MobileLivePowerDataAPI else { return }
+        guard canRequestAccountData else { return }
         if let powerTask {
             _ = await waitForRequest(powerTask)
             return
@@ -217,16 +235,24 @@ extension DashboardCoordinator {
         powerTask = Task {
             defer { if generation == siteGeneration { powerTask = nil } }
             do {
-                let response = try await powerAPI.fetchLivePower(siteID: siteID).validating(siteID: siteID)
+                let response = try await api.fetchLivePower(siteID: siteID).validating(siteID: siteID)
                 guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled else { return }
+                let successTime = now()
                 power.response = response
-                power.lastSuccess = now()
+                power.lastSuccess = successTime
+                power.isRestored = false
                 recordAttempt(.power)
                 power.isUnavailable = false
                 power.freshReadingWait = nil
+                if siteStore?.power(siteID: siteID) == nil || !isForeground {
+                    siteStore?.storePower(response, at: successTime)
+                }
                 teslaConnectionRestored()
             } catch {
-                handlePowerFailure(error, generation: generation)
+                guard !isAbandonedRequest() else { return }
+                guard generation == siteGeneration, canRequestAccountData else { return }
+                recordAttempt(.power)
+                handle(error, generation: generation, endpoint: .power)
             }
         }
         _ = await waitForRequest(powerTask)
@@ -241,28 +267,11 @@ extension DashboardCoordinator {
         Task { await refreshPower(force: false) }
     }
 
-    private func handlePowerFailure(_ error: Error, generation: Int) {
-        guard !isAbandonedRequest() else { return }
-        guard generation == siteGeneration, canRequestAccountData else { return }
-        recordAttempt(.power)
-        if let rejected = error as? PWUsageAPIError,
-           case .requestRejected(let statusCode, _) = rejected, statusCode == 404 {
-            // The fast route is only a fallback: an older server can still serve
-            // the combined endpoint, so this failure is not an unavailable reading.
-            livePowerEndpointAvailable = false
-            power.isUnavailable = false
-            return
-        }
-        handle(error, generation: generation, endpoint: .power)
-    }
-
-    enum Endpoint { case live, bill, power }
+    enum Endpoint { case today, bill, power, tariffs }
 
     func handle(_ error: Error, generation: Int, endpoint: Endpoint) {
         guard generation == siteGeneration else { return }
         if error as? PWUsageAPIError == .signInRequired {
-            // Already nil and cancelled in here; cancelling again would imply
-            // the sign-in-required path does something extra that it does not.
             authenticationInvalidated()
             requiresSignIn = true
             isForeground = false
@@ -274,12 +283,14 @@ extension DashboardCoordinator {
             batteryHold.failure = .needsReauthentication
         }
         switch endpoint {
-        case .live:
-            live.isUnavailable = true
+        case .today:
+            today.isUnavailable = true
         case .bill:
             bill.isUnavailable = true
         case .power:
             power.isUnavailable = true
+        case .tariffs:
+            tariffs.isUnavailable = true
         }
         markWaitFailed(endpoint)
     }
@@ -298,27 +309,23 @@ extension DashboardCoordinator {
     func recordAttempt(_ endpoint: Endpoint) {
         let cadence = cadenceNow()
         switch endpoint {
-        case .live:
-            live.cadence.recordAttempt(at: cadence)
+        case .today:
+            today.cadence.recordAttempt(at: cadence)
         case .bill:
             bill.cadence.recordAttempt(at: cadence)
         case .power:
             power.cadence.recordAttempt(at: cadence)
+        case .tariffs:
+            tariffs.cadence.recordAttempt(at: cadence)
         }
     }
 
-    /// Awaits an in-flight request and reports whether the caller is still active.
-    /// `refreshAll` is non-throwing, so a cancelled caller must stop it explicitly
-    /// between legs rather than by interrupting the `Task.value` await.
     private func waitForRequest(_ task: Task<Void, Never>?) async -> Bool {
         guard let task else { return !Task.isCancelled }
         await task.value
         return !Task.isCancelled
     }
 
-    /// Whether this request was abandoned by the app itself. Only this task's
-    /// cancellation counts: a cancellation error the app did not cause is a real
-    /// failure, and a cancelled task's result is discarded whatever it throws.
     func isAbandonedRequest() -> Bool {
         Task.isCancelled
     }
@@ -328,8 +335,6 @@ extension DashboardCoordinator {
         let token = UUID()
         timerTaskToken = token
         timerTask = Task { [weak self] in
-            // Every exit path — sleep cancellation, a guard failure, or the loop
-            // condition — must clear the handle, or a later startTimer() is a no-op.
             defer { self?.timerTaskDidExit(token: token) }
             while !Task.isCancelled {
                 do {
@@ -350,7 +355,6 @@ extension DashboardCoordinator {
     }
 
     func timerTaskDidExit(token: UUID) {
-        // A loop started after this one owns the property now; leave it alone.
         guard timerTaskToken == token else { return }
         timerTask = nil
         timerTaskToken = nil
@@ -360,15 +364,17 @@ extension DashboardCoordinator {
     /// and sign-out need it, and the task handles must be nil'd as well as
     /// cancelled so the next trigger does not join a doomed request.
     func cancelInFlightRequests() {
-        liveTask?.cancel()
+        todayTask?.cancel()
         powerTask?.cancel()
         billTask?.cancel()
+        tariffsTask?.cancel()
         flowSyncTask?.cancel()
-        liveTask = nil
-        liveTaskImportsHistory = false
+        todayTask = nil
+        todayTaskImportsHistory = false
         manualRefreshCount = 0
         powerTask = nil
         billTask = nil
+        tariffsTask = nil
         flowSyncTask = nil
     }
 }

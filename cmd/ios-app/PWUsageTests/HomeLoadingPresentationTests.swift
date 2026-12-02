@@ -23,17 +23,17 @@ struct HomeLoadingPresentationTests {
                                               now: start.addingTimeInterval(10)) == .waiting(isSlow: true))
     }
 
-    @Test("Live loads from either endpoint and breaks only when both fail")
-    func livePhaseCombinesEndpoints() {
+    @Test("Combined card loads only when both endpoints load and breaks if either fails")
+    func combinedPhaseCombinesEndpoints() {
         let broken = status(response: false, since: start, failed: true)
         let waiting = status(response: false, since: start)
         let slow = status(response: false, since: start.addingTimeInterval(-20))
-        #expect(HomeLoadingPresentation.livePhase(power: broken, live: waiting, now: start)
+        #expect(HomeLoadingPresentation.combinedPhase(waiting, status(response: true), now: start)
             == .waiting(isSlow: false))
-        #expect(HomeLoadingPresentation.livePhase(power: broken, live: status(response: true), now: start)
+        #expect(HomeLoadingPresentation.combinedPhase(status(response: true), status(response: true), now: start)
             == .loaded)
-        #expect(HomeLoadingPresentation.livePhase(power: broken, live: broken, now: start) == .broken)
-        #expect(HomeLoadingPresentation.livePhase(power: slow, live: waiting, now: start)
+        #expect(HomeLoadingPresentation.combinedPhase(broken, waiting, now: start) == .broken)
+        #expect(HomeLoadingPresentation.combinedPhase(slow, waiting, now: start)
             == .waiting(isSlow: true))
     }
 

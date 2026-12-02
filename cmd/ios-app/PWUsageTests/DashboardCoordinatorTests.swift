@@ -18,10 +18,10 @@ struct DashboardCoordinatorTests {
             await coordinator.refreshDue()
         }
         #expect(api.powerSiteIDs.count == 60)
-        #expect(api.summary.liveSiteIDs.count == 2)
+        #expect(api.summary.todaySiteIDs.count == 2)
         #expect(api.summary.billSiteIDs.count == 2)
         #expect(coordinator.power.response?.sources.liveStatusAt == clock.now)
-        #expect(coordinator.live.response?.sources.liveStatusAt != clock.now)
+        #expect(coordinator.today.lastSuccess != clock.now)
     }
 
     @Test("Foregrounding refreshes power even inside its poll cadence without repeating summaries")
@@ -35,7 +35,7 @@ struct DashboardCoordinatorTests {
         coordinator.scenePhaseChanged(isActive: true)
         try await eventually { api.powerSiteIDs.count == 2 && coordinator.power.lastSuccess != nil }
         await coordinator.refreshDue()
-        #expect(api.summary.liveSiteIDs.count == 1)
+        #expect(api.summary.todaySiteIDs.count == 1)
         #expect(api.summary.billSiteIDs.count == 1)
     }
 
@@ -92,44 +92,62 @@ extension DashboardCoordinator {
         accountScopeID: String? = nil,
         clock: DashboardTestClock,
         timerInterval: Duration? = nil,
-        cache: DashboardCache? = nil
+        siteStore: SiteStore? = nil
     ) {
         self.init(
             siteID: siteID, api: api, planningAPI: planningAPI, accountScopeID: accountScopeID,
             now: { clock.now }, cadenceNow: { clock.monotonicNow },
-            timerInterval: timerInterval, cache: cache
+            timerInterval: timerInterval, siteStore: siteStore
         )
     }
 }
 
 @MainActor
 final class DashboardAPISpy: MobileDashboardDataAPI, MobileLoadPlanningDataAPI {
-    private(set) var liveSiteIDs: [String] = []
-    private(set) var liveRefreshes: [Bool] = []
+    private(set) var powerSiteIDs: [String] = []
+    private(set) var todaySiteIDs: [String] = []
+    private(set) var todayRequests: [SiteTodayRefreshRequest] = []
     private(set) var billSiteIDs: [String] = []
     private(set) var contextSiteIDs: [String] = []
-    var liveError: Error?
+    var powerError: Error?
+    var todayError: Error?
     var billError: Error?
     var contextError: Error?
+    var todayStatus: MobileLiveResponse.HistoryRefreshStatus = .current
     var contextAsOf = Date(timeIntervalSince1970: 1_800_000_000)
-    var holdLive = false
+    var holdPower = false
+    var holdToday = false
     var holdBill = false
-    private var liveContinuations: [(String, CheckedContinuation<MobileLiveResponse, Error>)] = []
+    private var powerContinuations: [(String, CheckedContinuation<MobileLivePowerResponse, Error>)] = []
+    private var todayContinuations: [(String, CheckedContinuation<SiteTodayRefreshResponse, Error>)] = []
     private var billContinuations: [(String, CheckedContinuation<MobileBillResponse, Error>)] = []
-    private var liveStartWaiters: [CheckedContinuation<Void, Never>] = []
+    private var powerStartWaiters: [CheckedContinuation<Void, Never>] = []
+    private var todayStartWaiters: [CheckedContinuation<Void, Never>] = []
     private var billStartWaiters: [(Int, CheckedContinuation<Void, Never>)] = []
 
-    func fetchLive(siteID: String, refresh: Bool) async throws -> MobileLiveResponse {
-        liveRefreshes.append(refresh)
-        liveSiteIDs.append(siteID)
-        let waiters = liveStartWaiters
-        liveStartWaiters.removeAll()
+    func fetchLivePower(siteID: String) async throws -> MobileLivePowerResponse {
+        powerSiteIDs.append(siteID)
+        let waiters = powerStartWaiters
+        powerStartWaiters.removeAll()
         waiters.forEach { $0.resume() }
-        if holdLive {
-            return try await withCheckedThrowingContinuation { liveContinuations.append((siteID, $0)) }
+        if holdPower {
+            return try await withCheckedThrowingContinuation { powerContinuations.append((siteID, $0)) }
         }
-        if let liveError { throw liveError }
-        return try Self.liveResponse(siteID: siteID)
+        if let powerError { throw powerError }
+        return try Self.livePowerResponse(siteID: siteID)
+    }
+
+    func refreshToday(siteID: String, request: SiteTodayRefreshRequest) async throws -> SiteTodayRefreshResponse {
+        todayRequests.append(request)
+        todaySiteIDs.append(siteID)
+        let waiters = todayStartWaiters
+        todayStartWaiters.removeAll()
+        waiters.forEach { $0.resume() }
+        if holdToday {
+            return try await withCheckedThrowingContinuation { todayContinuations.append((siteID, $0)) }
+        }
+        if let todayError { throw todayError }
+        return Self.todayResponse(status: todayStatus)
     }
 
     func fetchBill(siteID: String) async throws -> MobileBillResponse {
@@ -155,9 +173,14 @@ final class DashboardAPISpy: MobileDashboardDataAPI, MobileLoadPlanningDataAPI {
         return Self.planningContextResponse(siteID: siteID, asOf: contextAsOf)
     }
 
-    func waitUntilLiveRequestStarts() async {
-        if !liveSiteIDs.isEmpty { return }
-        await withCheckedContinuation { liveStartWaiters.append($0) }
+    func waitUntilPowerRequestStarts() async {
+        if !powerSiteIDs.isEmpty { return }
+        await withCheckedContinuation { powerStartWaiters.append($0) }
+    }
+
+    func waitUntilTodayRequestStarts() async {
+        if !todaySiteIDs.isEmpty { return }
+        await withCheckedContinuation { todayStartWaiters.append($0) }
     }
 
     func waitUntilBillRequestStarts(targetCount: Int = 1) async {
@@ -166,27 +189,36 @@ final class DashboardAPISpy: MobileDashboardDataAPI, MobileLoadPlanningDataAPI {
     }
 
     func resumeRequests() {
-        resumeLiveRequests()
+        resumePowerRequests()
+        resumeTodayRequests()
         resumeBillRequests()
     }
 
-    func resumeLiveRequests() {
-        holdLive = false
-        resumeHeldLiveRequests()
-    }
-
-    /// Answers the live requests held so far; later ones are still held.
-    func resumeHeldLiveRequests() {
-        let livePending = liveContinuations
-        liveContinuations.removeAll()
-        for (siteID, continuation) in livePending {
+    func resumePowerRequests() {
+        holdPower = false
+        let pending = powerContinuations
+        powerContinuations.removeAll()
+        for (siteID, continuation) in pending {
             do {
-                continuation.resume(returning: try Self.liveResponse(siteID: siteID))
+                continuation.resume(returning: try Self.livePowerResponse(siteID: siteID))
             } catch {
-                // A broken fixture fails the one test awaiting this continuation,
-                // with the decode error attached, instead of trapping the binary.
                 continuation.resume(throwing: error)
             }
+        }
+    }
+
+    func resumeTodayRequests() {
+        holdToday = false
+        resumeHeldTodayRequests()
+    }
+
+    /// Answers the today requests held so far; later ones are still held.
+    func resumeHeldTodayRequests() {
+        let status = todayStatus
+        let todayPending = todayContinuations
+        todayContinuations.removeAll()
+        for (_, continuation) in todayPending {
+            continuation.resume(returning: Self.todayResponse(status: status))
         }
     }
 
@@ -204,35 +236,60 @@ final class DashboardAPISpy: MobileDashboardDataAPI, MobileLoadPlanningDataAPI {
     }
 
     func failPendingRequests(_ error: Error) {
-        holdLive = false
+        holdPower = false
+        holdToday = false
         holdBill = false
-        let livePending = liveContinuations
-        liveContinuations.removeAll()
-        for (_, continuation) in livePending {
-            continuation.resume(throwing: error)
-        }
+        let powerPending = powerContinuations
+        powerContinuations.removeAll()
+        for (_, continuation) in powerPending { continuation.resume(throwing: error) }
+        let todayPending = todayContinuations
+        todayContinuations.removeAll()
+        for (_, continuation) in todayPending { continuation.resume(throwing: error) }
         let billPending = billContinuations
         billContinuations.removeAll()
-        for (_, continuation) in billPending {
-            continuation.resume(throwing: error)
-        }
+        for (_, continuation) in billPending { continuation.resume(throwing: error) }
     }
 
-    private static func liveResponse(siteID: String) throws -> MobileLiveResponse {
+    private static func livePowerResponse(siteID: String) throws -> MobileLivePowerResponse {
         // A charge reading older than two hours decodes as unknown, so date it now rather than
-        // reusing the deliberately stale `liveStatusAt` above.
+        // reusing a stale timestamp.
         let chargeAt = ISO8601DateFormatter().string(from: Date())
         let json = #"""
-        {"version":1,
-         "site":{"id":"\#(siteID)","name":"Home","timezone":"UTC","localDate":"2026-09-23"},
+        {"version":1,"siteID":"\#(siteID)",
          "live":{"solarPower":1,"loadPower":2,"batteryPower":3,"gridPower":4},
-         "stateOfCharge":50,"activeTariff":"Peak",
-         "today":{"homeKwh":1,"solarKwh":2,"gridNetKwh":3,"batteryNetKwh":4},
-         "todayComplete":true,"currentBill":null,
-         "sources":{"liveStatusAt":"2026-09-23T12:00:00Z","energyDataThrough":null,
-                    "stateOfChargeAt":"\#(chargeAt)"}}
+         "stateOfCharge":50,
+         "sources":{"liveStatusAt":"2026-09-23T12:00:00Z","stateOfChargeAt":"\#(chargeAt)"}}
         """#
-        return try MobileContractDecoder.make().decode(MobileLiveResponse.self, from: Data(json.utf8))
+        return try MobileContractDecoder.make().decode(MobileLivePowerResponse.self, from: Data(json.utf8))
+    }
+
+    private static func todayResponse(
+        status: MobileLiveResponse.HistoryRefreshStatus = .current
+    ) -> SiteTodayRefreshResponse {
+        let dayStart = Date(timeIntervalSince1970: 1_790_121_600) // 2026-09-23T00:00:00Z
+        let day = SiteDayRecord(
+            day: "2026-09-23",
+            dayStart: dayStart,
+            status: .complete,
+            final: true,
+            fetchedAt: nil,
+            totals: DayEnergyTotals(
+                solarWh: 2_000,
+                loadWh: 1_000,
+                importWh: 3_000,
+                exportWh: 0,
+                chargeWh: 0,
+                dischargeWh: 4_000
+            ),
+            solarWh: Array(repeating: nil, count: 288)
+        )
+        return SiteTodayRefreshResponse(
+            timeZone: TimeZone(identifier: "UTC") ?? .gmt,
+            status: status,
+            unchanged: false,
+            day: day,
+            etag: "etag-default"
+        )
     }
 
     private static func billResponse(siteID: String) throws -> MobileBillResponse {
@@ -271,7 +328,7 @@ final class DashboardAPISpy: MobileDashboardDataAPI, MobileLoadPlanningDataAPI {
 }
 
 @MainActor
-final class FastDashboardAPISpy: MobileDashboardDataAPI, MobileLivePowerDataAPI {
+final class FastDashboardAPISpy: MobileDashboardDataAPI {
     let summary = DashboardAPISpy()
     let now: () -> Date
     var powerSiteIDs: [String] = []
@@ -282,8 +339,8 @@ final class FastDashboardAPISpy: MobileDashboardDataAPI, MobileLivePowerDataAPI 
 
     init(now: @escaping () -> Date) { self.now = now }
 
-    func fetchLive(siteID: String, refresh: Bool) async throws -> MobileLiveResponse {
-        try await summary.fetchLive(siteID: siteID, refresh: refresh)
+    func refreshToday(siteID: String, request: SiteTodayRefreshRequest) async throws -> SiteTodayRefreshResponse {
+        try await summary.refreshToday(siteID: siteID, request: request)
     }
 
     func fetchBill(siteID: String) async throws -> MobileBillResponse {

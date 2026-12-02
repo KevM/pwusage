@@ -248,7 +248,11 @@ private final class BatteryHoldAPISpy: MobileDashboardDataAPI, MobileBatteryHold
     private var continuation: CheckedContinuation<Void, Never>?
     private var started: CheckedContinuation<Void, Never>?
 
-    func fetchLive(siteID: String, refresh: Bool) async throws -> MobileLiveResponse { throw URLError(.unsupportedURL) }
+    func fetchLivePower(siteID: String) async throws -> MobileLivePowerResponse { throw URLError(.unsupportedURL) }
+    func refreshToday(
+        siteID: String,
+        request: SiteTodayRefreshRequest
+    ) async throws -> SiteTodayRefreshResponse { throw URLError(.unsupportedURL) }
     func fetchBill(siteID: String) async throws -> MobileBillResponse { throw URLError(.unsupportedURL) }
     func fetchBatteryHold(siteID: String) async throws -> BatteryHoldResponse {
         readCount += 1

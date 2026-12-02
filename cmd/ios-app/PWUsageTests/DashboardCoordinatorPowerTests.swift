@@ -11,18 +11,18 @@ extension DashboardCoordinatorTests {
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, timerInterval: nil)
         coordinator.scenePhaseChanged(isActive: true)
         try await eventually { coordinator.refreshSettled }
-        #expect(api.summary.liveRefreshes == [false])
+        #expect(api.summary.todayRequests.map(\.mode) == [.automatic])
 
         coordinator.scenePhaseChanged(isActive: false)
         clock.advance(minutes: 6)
         coordinator.scenePhaseChanged(isActive: true)
         try await eventually { coordinator.refreshSettled }
-        #expect(api.summary.liveRefreshes == [false, false])
+        #expect(api.summary.todayRequests.map(\.mode) == [.automatic, .automatic])
 
         coordinator.scenePhaseChanged(isActive: false)
         coordinator.scenePhaseChanged(isActive: true)
         try await eventually { coordinator.refreshSettled }
-        #expect(api.summary.liveRefreshes == [false, false])
+        #expect(api.summary.todayRequests.map(\.mode) == [.automatic, .automatic])
     }
 
     @Test("A failed refresh still settles; a site switch unsettles until the new site refreshes")
@@ -30,13 +30,13 @@ extension DashboardCoordinatorTests {
         let clock = DashboardTestClock()
         let api = FastDashboardAPISpy(now: { clock.now })
         api.powerError = PWUsageAPIError.recoverableServerError(statusCode: 503)
-        api.summary.liveError = URLError(.notConnectedToInternet)
+        api.summary.todayError = URLError(.notConnectedToInternet)
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, timerInterval: nil)
         coordinator.scenePhaseChanged(isActive: true)
         try await eventually { coordinator.refreshSettled }
 
         api.powerError = nil
-        api.summary.liveError = nil
+        api.summary.todayError = nil
         api.holdPower = true
         coordinator.selectSite("site-2")
         #expect(!coordinator.refreshSettled)
@@ -58,8 +58,8 @@ extension DashboardCoordinatorTests {
             api.resumePower()
             await task.value
             #expect(coordinator.power.response == nil)
-            #expect(coordinator.live.response == nil)
-            #expect(api.summary.liveSiteIDs.isEmpty)
+            #expect(coordinator.today.response == nil)
+            #expect(api.summary.todaySiteIDs.isEmpty)
         }
     }
 
@@ -69,53 +69,39 @@ extension DashboardCoordinatorTests {
         let api = FastDashboardAPISpy(now: { clock.now })
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let cache = DashboardCache(fileURL: directory.appendingPathComponent("cache.json"))
-        cache.storeSites([MobileSite(id: "site-1", name: "Home", utility: "Utility")])
+        let siteStore = SiteStore(fileURL: directory.appendingPathComponent("site-store.json"))
+        siteStore.storeSites([MobileSite(id: "site-1", name: "Home", utility: "Utility")])
         let coordinator = DashboardCoordinator(
-            siteID: "site-1", api: api, clock: clock, timerInterval: nil, cache: cache
+            siteID: "site-1", api: api, clock: clock, timerInterval: nil, siteStore: siteStore
         )
         coordinator.scenePhaseChanged(isActive: true)
         await coordinator.refreshDue()
-        let summary = coordinator.live.response
+        let today = coordinator.today.response
         let bill = coordinator.bill.response
-        let initialSnapshot = cache.snapshot.live["site-1"]?.response
+        let initialToday = siteStore.today(siteID: "site-1")
+        let initialPower = siteStore.power(siteID: "site-1")
         clock.advance(minutes: 1)
         await coordinator.refreshDue()
-        #expect(coordinator.live.response == summary)
+        #expect(coordinator.today.response == today)
         #expect(coordinator.bill.response == bill)
-        #expect(cache.snapshot.live["site-1"]?.response == initialSnapshot)
+        #expect(siteStore.today(siteID: "site-1") == initialToday)
+        #expect(siteStore.power(siteID: "site-1") == initialPower)
         coordinator.scenePhaseChanged(isActive: false)
-        #expect(cache.snapshot.live["site-1"]?.response.sources.liveStatusAt == clock.now)
-        #expect(cache.snapshot.live["site-1"]?.response.sources.energyDataThrough == summary?.sources.energyDataThrough)
+        #expect(siteStore.power(siteID: "site-1")?.response.sources.liveStatusAt == clock.now)
+        #expect(siteStore.today(siteID: "site-1")?.savedAt == initialToday?.savedAt)
     }
 
-    @Test("An older server retains the combined endpoint cadence")
-    func fastPowerRouteMissingFallsBack() async {
+    @Test("Power endpoint failure marks live power unavailable without re-fetching today")
+    func powerFailureMarksLivePowerUnavailable() async {
         let clock = DashboardTestClock()
         let api = FastDashboardAPISpy(now: { clock.now })
         api.powerError = PWUsageAPIError.requestRejected(statusCode: 404, message: nil)
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, timerInterval: nil)
         await coordinator.refreshAll(trigger: .userGesture)
-        clock.advance(minutes: 5)
-        await coordinator.refreshAll(trigger: .screenAppearance)
-        #expect(api.powerSiteIDs.count == 1)
-        #expect(api.summary.liveSiteIDs.count == 2)
-    }
-
-    @Test("On an older server a combined-endpoint failure marks live power unavailable")
-    func fallbackFailureMarksLivePowerUnavailable() async {
-        let clock = DashboardTestClock()
-        let api = FastDashboardAPISpy(now: { clock.now })
-        api.powerError = PWUsageAPIError.requestRejected(statusCode: 404, message: nil)
-        let coordinator = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, timerInterval: nil)
-        await coordinator.refreshAll(trigger: .userGesture)
-        #expect(!coordinator.livePowerIsUnavailable)
-
-        api.summary.liveError = PWUsageAPIError.recoverableServerError(statusCode: 503)
-        clock.advance(minutes: 5)
-        await coordinator.refreshAll(trigger: .userGesture)
-        #expect(!coordinator.power.isUnavailable)
         #expect(coordinator.livePowerIsUnavailable)
+        #expect(!coordinator.today.isUnavailable)
+        #expect(api.powerSiteIDs.count == 1)
+        #expect(api.summary.todaySiteIDs.count == 1)
     }
 
     @Test("With the fast endpoint, live power availability follows that endpoint alone")
@@ -124,10 +110,10 @@ extension DashboardCoordinatorTests {
         let api = FastDashboardAPISpy(now: { clock.now })
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, timerInterval: nil)
         await coordinator.refreshAll(trigger: .userGesture)
-        api.summary.liveError = PWUsageAPIError.recoverableServerError(statusCode: 503)
+        api.summary.todayError = PWUsageAPIError.recoverableServerError(statusCode: 503)
         clock.advance(minutes: 1)
         await coordinator.refreshAll(trigger: .userGesture)
-        #expect(coordinator.live.isUnavailable)
+        #expect(coordinator.today.isUnavailable)
         #expect(!coordinator.livePowerIsUnavailable)
 
         api.powerError = PWUsageAPIError.recoverableServerError(statusCode: 503)
@@ -147,7 +133,7 @@ extension DashboardCoordinatorTests {
         clock.advance(minutes: 1)
         await coordinator.refreshDue()
         #expect(api.powerSiteIDs.isEmpty)
-        #expect(api.summary.liveSiteIDs.count == 1, "The summary keeps its own thirty minute cadence.")
+        #expect(api.summary.todaySiteIDs.count == 1, "The summary keeps its own thirty minute cadence.")
     }
 
     @Test("Becoming active with live power hidden does not fetch it")

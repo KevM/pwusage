@@ -44,7 +44,7 @@ final class PWUsageAppModel: ObservableObject {
     /// The Jobs store for each site this session opened. Sign-out ends each so late replies can't save again.
     /// Not published: views reach a store through `loadProfileStore(siteID:)` during body.
     var jobsStores: [String: LoadProfileStore] = [:]
-    let cache: DashboardCache?
+    let siteStore: SiteStore?
     /// Replaced on each external route (widget, Battery Saver control) so every
     /// tab rebuilds its stack, dropping old paths and tab-local modals.
     @Published var externalNavigationID: UUID?
@@ -93,7 +93,7 @@ final class PWUsageAppModel: ObservableObject {
         userDefaults: UserDefaults = .standard,
         forecastService: (any SolarForecastServing)? = nil,
         coordinatorFactory: CoordinatorFactory? = nil,
-        cache: DashboardCache? = nil,
+        siteStore: SiteStore? = nil,
         authService: MobileAuthService? = nil,
         controlSiteStore: BatteryHoldControlSiteStore? = nil,
         liveActivities: BatteryHoldActivityCoordinator? = nil,
@@ -111,7 +111,7 @@ final class PWUsageAppModel: ObservableObject {
         self.liveActivities = liveActivities
         self.api = api
         self.userDefaults = userDefaults
-        self.cache = cache
+        self.siteStore = siteStore
         self.forecastService = forecastService
         self.solarHistory = solarHistory
         self.solarSetup = solarSetup
@@ -313,7 +313,7 @@ final class PWUsageAppModel: ObservableObject {
     }
 
     private func restoreCachedSession() {
-        guard let cachedSites = cache?.snapshot.sites, !cachedSites.isEmpty else { return }
+        guard let cachedSites = siteStore?.snapshot.sites, !cachedSites.isEmpty else { return }
         sites = cachedSites
         let savedID = userDefaults.string(forKey: Self.selectedSiteDefaultsKey)
         let chosen = cachedSites.first(where: { $0.id == savedID }) ?? cachedSites[0]

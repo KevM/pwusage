@@ -12,7 +12,8 @@ extension DashboardCoordinatorTests {
 
         coordinator.scenePhaseChanged(isActive: true)
         await coordinator.refreshDue()
-        #expect(api.liveSiteIDs == ["site-1"])
+        #expect(api.powerSiteIDs == ["site-1"])
+        #expect(api.todaySiteIDs == ["site-1"])
         #expect(api.billSiteIDs == ["site-1"])
 
         for _ in 1 ..< 60 {
@@ -20,7 +21,8 @@ extension DashboardCoordinatorTests {
             await coordinator.refreshDue()
         }
 
-        #expect(api.liveSiteIDs.count == 12, "Live is fetched at t=0,5,...,55 in [0,60m).")
+        #expect(api.powerSiteIDs.count == 60, "Power is fetched every minute in [0,60m).")
+        #expect(api.todaySiteIDs.count == 2, "Today is fetched at t=0,30 in [0,60m).")
         #expect(api.billSiteIDs.count == 2, "Bill is fetched at t=0,30 in [0,60m).")
     }
 
@@ -31,38 +33,38 @@ extension DashboardCoordinatorTests {
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, timerInterval: nil)
         coordinator.isForeground = true
         await coordinator.refreshAll(trigger: .scheduled)
-        #expect(api.liveSiteIDs == ["site-1"])
+        #expect(api.todaySiteIDs == ["site-1"])
 
         // The user's clock jumps back an hour. Cadence is monotonic, so the jump
         // neither triggers a poll nor resets the retry window.
         clock.advanceWallClock(minutes: -60)
         await coordinator.refreshDue()
-        #expect(api.liveSiteIDs == ["site-1"])
+        #expect(api.todaySiteIDs == ["site-1"])
 
         // A forwards jump cannot make a poll due early either.
         clock.advanceWallClock(minutes: 120)
         await coordinator.refreshDue()
-        #expect(api.liveSiteIDs == ["site-1"])
+        #expect(api.todaySiteIDs == ["site-1"])
 
         // Real elapsed time still makes the next poll due.
-        clock.advance(minutes: 5)
+        clock.advance(minutes: 30)
         await coordinator.refreshDue()
-        #expect(api.liveSiteIDs == ["site-1", "site-1"])
+        #expect(api.todaySiteIDs == ["site-1", "site-1"])
     }
 
     @Test("A transport cancellation the app did not cause is a real failure")
     func transportCancellationWithoutOurCancellationMarksTheEndpointUnavailable() async {
         let clock = DashboardTestClock()
         let api = DashboardAPISpy()
-        api.liveError = URLError(.cancelled)
+        api.todayError = URLError(.cancelled)
         api.billError = URLError(.cancelled)
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, timerInterval: nil)
 
         await coordinator.refreshAll(trigger: .userGesture)
 
-        #expect(coordinator.live.isUnavailable)
+        #expect(coordinator.today.isUnavailable)
         #expect(coordinator.bill.isUnavailable)
-        #expect(coordinator.live.cadence.lastAttempt == clock.monotonicNow)
+        #expect(coordinator.today.cadence.lastAttempt == clock.monotonicNow)
         #expect(coordinator.bill.cadence.lastAttempt == clock.monotonicNow)
     }
 
@@ -70,39 +72,40 @@ extension DashboardCoordinatorTests {
     func appCancellationIgnoresAnUnrelatedFailure() async {
         let clock = DashboardTestClock()
         let api = DashboardAPISpy()
-        api.holdLive = true
+        api.holdToday = true
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, timerInterval: nil)
 
         let refresh = Task { await coordinator.refreshAll(trigger: .userGesture) }
-        await api.waitUntilLiveRequestStarts()
-        coordinator.liveTask?.cancel()
+        await api.waitUntilTodayRequestStarts()
+        coordinator.todayTask?.cancel()
         api.failPendingRequests(PWUsageAPIError.recoverableServerError(statusCode: 500))
         await refresh.value
 
-        #expect(!coordinator.live.isUnavailable)
-        #expect(coordinator.live.cadence.lastAttempt == nil, "An abandoned request must not record an attempt.")
+        #expect(!coordinator.today.isUnavailable)
+        #expect(coordinator.today.cadence.lastAttempt == nil, "An abandoned request must not record an attempt.")
     }
 
-    @Test("A cancelled waiter still recalculates a bill that followed live from stale history")
+    @Test("A cancelled waiter still recalculates a bill that followed today from stale history")
     func cancelledWaiterStillRecalculatesStaleBill() async throws {
         let clock = DashboardTestClock()
         let api = DashboardAPISpy()
-        api.holdLive = true
+        api.todayStatus = .changed
+        api.holdToday = true
         api.holdBill = true
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, timerInterval: nil)
         coordinator.isForeground = true
 
         let waiting = Task { await coordinator.refreshAll(trigger: .scheduled) }
-        await api.waitUntilLiveRequestStarts()
-        // A bill that starts while live is still importing history is stale.
+        await api.waitUntilTodayRequestStarts()
+        // A bill that starts while today is still importing history is stale.
         let appearance = Task { await coordinator.refreshBill(trigger: .screenAppearance) }
         await api.waitUntilBillRequestStarts()
         #expect(api.billSiteIDs.count == 1)
 
-        // Let the waiting refresh finish its live leg and block on that bill,
+        // Let the waiting refresh finish its today leg and block on that bill,
         // then cancel it while the stale bill is still in flight.
-        api.resumeLiveRequests()
-        try await eventually { coordinator.live.response != nil }
+        api.resumeTodayRequests()
+        try await eventually { coordinator.today.response != nil }
         await Task.yield()
         waiting.cancel()
         api.resumeBillRequests()
@@ -117,24 +120,24 @@ extension DashboardCoordinatorTests {
     func cadenceStartsWhenTheRequestFinishes() async {
         let clock = DashboardTestClock()
         let api = DashboardAPISpy()
-        api.holdLive = true
+        api.holdToday = true
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, timerInterval: nil)
         coordinator.isForeground = true
 
         let first = Task { await coordinator.refreshAll(trigger: .scheduled) }
-        await api.waitUntilLiveRequestStarts()
+        await api.waitUntilTodayRequestStarts()
         clock.advance(minutes: 4)
         api.resumeRequests()
         await first.value
-        #expect(api.liveSiteIDs.count == 1)
+        #expect(api.todaySiteIDs.count == 1)
 
-        clock.advance(minutes: 2)
+        clock.advance(minutes: 20)
         await coordinator.refreshDue()
-        #expect(api.liveSiteIDs.count == 1, "Only two minutes have elapsed since the request completed.")
+        #expect(api.todaySiteIDs.count == 1, "Only twenty minutes have elapsed since the request completed.")
 
-        clock.advance(minutes: 3)
+        clock.advance(minutes: 10)
         await coordinator.refreshDue()
-        #expect(api.liveSiteIDs.count == 2)
+        #expect(api.todaySiteIDs.count == 2)
     }
 
     @Test("Background suspends polling and foreground return makes one due request")
@@ -151,13 +154,13 @@ extension DashboardCoordinatorTests {
 
         clock.advance(minutes: 60)
         await coordinator.refreshDue()
-        #expect(api.liveSiteIDs.count == 1)
+        #expect(api.todaySiteIDs.count == 1)
         #expect(api.billSiteIDs.count == 1)
 
         coordinator.scenePhaseChanged(isActive: true)
         await coordinator.refreshDue()
         #expect(coordinator.pollingTimerIsActive)
-        #expect(api.liveSiteIDs.count == 2,
+        #expect(api.todaySiteIDs.count == 2,
                 "Returning after missed intervals performs one refresh, not catch-up calls.")
         #expect(api.billSiteIDs.count == 2)
     }
@@ -173,14 +176,14 @@ extension DashboardCoordinatorTests {
         await coordinator.refreshDue()
         await coordinator.refreshDue()
 
-        #expect(api.liveSiteIDs.count == 1)
+        #expect(api.todaySiteIDs.count == 1)
         #expect(api.billSiteIDs.count == 1)
     }
 
     @Test("In-flight refreshes are deduplicated")
     func inFlightRefreshesAreDeduplicated() async {
         let api = DashboardAPISpy()
-        api.holdLive = true
+        api.holdToday = true
         api.holdBill = true
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api,
                                                now: { Date(timeIntervalSince1970: 0) },
@@ -188,10 +191,10 @@ extension DashboardCoordinatorTests {
         coordinator.scenePhaseChanged(isActive: true)
 
         let first = Task { await coordinator.refreshDue() }
-        await api.waitUntilLiveRequestStarts()
+        await api.waitUntilTodayRequestStarts()
         let second = Task { await coordinator.refreshDue() }
         await Task.yield()
-        #expect(api.liveSiteIDs.count == 1)
+        #expect(api.todaySiteIDs.count == 1)
         #expect(api.billSiteIDs.isEmpty)
 
         api.resumeRequests()
@@ -200,17 +203,17 @@ extension DashboardCoordinatorTests {
         #expect(api.billSiteIDs.count == 1)
     }
 
-    @Test("Bill waits for live request so it can see refreshed energy history")
+    @Test("Bill waits for today request so it can see refreshed energy history")
     func billWaitsForLiveRequestSoItCanSeeRefreshedEnergyHistory() async {
         let api = DashboardAPISpy()
-        api.holdLive = true
+        api.holdToday = true
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, now: Date.init, timerInterval: nil)
         coordinator.scenePhaseChanged(isActive: true)
 
         let first = Task { await coordinator.refreshDue() }
-        await api.waitUntilLiveRequestStarts()
+        await api.waitUntilTodayRequestStarts()
 
-        #expect(api.liveSiteIDs.count == 1)
+        #expect(api.todaySiteIDs.count == 1)
         #expect(api.billSiteIDs.isEmpty)
 
         api.resumeRequests()
@@ -218,18 +221,19 @@ extension DashboardCoordinatorTests {
         #expect(api.billSiteIDs.count == 1)
     }
 
-    @Test("A bill fetched while live was still importing history is recalculated once after live")
+    @Test("A bill fetched while today was still importing history is recalculated once after today")
     func billFetchedDuringLiveWaitIsRecalculatedAfterLive() async {
         let clock = DashboardTestClock()
         let api = DashboardAPISpy()
-        api.holdLive = true
+        api.todayStatus = .changed
+        api.holdToday = true
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, timerInterval: nil)
-        // Both the scene-phase refresh and this one wait on the same live request.
+        // Both the scene-phase refresh and this one wait on the same today request.
         coordinator.scenePhaseChanged(isActive: true)
         let waiting = Task { await coordinator.refreshDue() }
-        await api.waitUntilLiveRequestStarts()
+        await api.waitUntilTodayRequestStarts()
 
-        // A screen appearance fetches the bill before live has imported history.
+        // A screen appearance fetches the bill before today has imported history.
         clock.advance(minutes: 1)
         await coordinator.refreshBill(trigger: .screenAppearance)
         #expect(api.billSiteIDs.count == 1)
@@ -238,20 +242,21 @@ extension DashboardCoordinatorTests {
         await waiting.value
         await coordinator.refreshDue()
 
-        #expect(api.liveSiteIDs.count == 1)
-        #expect(api.billSiteIDs.count == 2, "Exactly one bill follows live, however many refreshes waited on it.")
+        #expect(api.todaySiteIDs.count == 1)
+        #expect(api.billSiteIDs.count == 2, "Exactly one bill follows today, however many refreshes waited on it.")
     }
 
-    @Test("A bill still in flight when live finishes is recalculated once after it")
+    @Test("A bill still in flight when today finishes is recalculated once after it")
     func billInFlightWhenLiveFinishesIsRecalculatedAfterIt() async {
         let clock = DashboardTestClock()
         let api = DashboardAPISpy()
-        api.holdLive = true
+        api.todayStatus = .changed
+        api.holdToday = true
         api.holdBill = true
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, timerInterval: nil)
         coordinator.scenePhaseChanged(isActive: true)
         let waiting = Task { await coordinator.refreshDue() }
-        await api.waitUntilLiveRequestStarts()
+        await api.waitUntilTodayRequestStarts()
 
         clock.advance(minutes: 1)
         let appearance = Task { await coordinator.refreshBill(trigger: .screenAppearance) }
@@ -262,7 +267,7 @@ extension DashboardCoordinatorTests {
         await appearance.value
         await coordinator.refreshDue()
 
-        #expect(api.liveSiteIDs.count == 1)
+        #expect(api.todaySiteIDs.count == 1)
         #expect(api.billSiteIDs.count == 2)
     }
 
@@ -270,12 +275,12 @@ extension DashboardCoordinatorTests {
     func siteSwitchResetsCadenceAndIgnoresOldSiteResponse() async {
         let clock = DashboardTestClock()
         let api = DashboardAPISpy()
-        api.holdLive = true
+        api.holdToday = true
         api.holdBill = true
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, timerInterval: nil)
         coordinator.scenePhaseChanged(isActive: true)
         let first = Task { await coordinator.refreshDue() }
-        await api.waitUntilLiveRequestStarts()
+        await api.waitUntilTodayRequestStarts()
 
         coordinator.selectSite("site-2")
         await Task.yield()
@@ -283,16 +288,17 @@ extension DashboardCoordinatorTests {
         await first.value
         await coordinator.refreshDue()
 
-        #expect(api.liveSiteIDs == ["site-1", "site-2"])
+        #expect(api.todaySiteIDs == ["site-1", "site-2"])
         #expect(api.billSiteIDs == ["site-2"])
-        #expect(coordinator.live.response?.site.id == "site-2")
+        #expect(coordinator.selectedSiteID == "site-2")
+        #expect(coordinator.today.response?.day != nil)
         #expect(coordinator.bill.response?.site.id == "site-2")
     }
 
     @Test("Unauthorized stops polling and signals sign-in")
     func unauthorizedStopsPollingAndSignalsSignIn() async {
         let api = DashboardAPISpy()
-        api.liveError = PWUsageAPIError.signInRequired
+        api.todayError = PWUsageAPIError.signInRequired
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api,
                                                now: { Date(timeIntervalSince1970: 0) },
                                                timerInterval: nil)
@@ -301,20 +307,20 @@ extension DashboardCoordinatorTests {
 
         #expect(coordinator.requiresSignIn)
         #expect(!coordinator.isForeground)
-        #expect(coordinator.live.cadence.lastAttempt != nil)
-        #expect(coordinator.live.lastSuccess == nil)
-        let liveRequestsAfterUnauthorized = api.liveSiteIDs.count
+        #expect(coordinator.today.cadence.lastAttempt != nil)
+        #expect(coordinator.today.lastSuccess == nil)
+        let todayRequestsAfterUnauthorized = api.todaySiteIDs.count
         let billRequestsAfterUnauthorized = api.billSiteIDs.count
 
         await coordinator.refreshDue()
-        #expect(api.liveSiteIDs.count == liveRequestsAfterUnauthorized)
+        #expect(api.todaySiteIDs.count == todayRequestsAfterUnauthorized)
         #expect(api.billSiteIDs.count == billRequestsAfterUnauthorized)
 
-        api.liveError = nil
+        api.todayError = nil
         coordinator.authenticationRestored()
         await coordinator.refreshDue()
         #expect(!coordinator.requiresSignIn)
-        #expect(api.liveSiteIDs.count == liveRequestsAfterUnauthorized + 1)
+        #expect(api.todaySiteIDs.count == todayRequestsAfterUnauthorized + 1)
     }
 
     @Test("Server failure keeps stale response and separates attempt from success")
@@ -324,31 +330,31 @@ extension DashboardCoordinatorTests {
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, timerInterval: nil)
         coordinator.scenePhaseChanged(isActive: true)
         await coordinator.refreshDue()
-        let priorLive = coordinator.live.response
-        let priorSuccess = coordinator.live.lastSuccess
-        #expect(priorLive != nil)
+        let priorToday = coordinator.today.response
+        let priorSuccess = coordinator.today.lastSuccess
+        #expect(priorToday != nil)
         #expect(priorSuccess != nil)
 
-        api.liveError = PWUsageAPIError.recoverableServerError(statusCode: 503)
-        clock.advance(minutes: 5)
+        api.todayError = PWUsageAPIError.recoverableServerError(statusCode: 503)
+        clock.advance(minutes: 30)
         await coordinator.refreshDue()
 
-        #expect(coordinator.live.response == priorLive)
-        #expect(coordinator.live.lastSuccess == priorSuccess)
-        #expect(coordinator.live.cadence.lastAttempt == clock.monotonicNow)
-        #expect(coordinator.live.isUnavailable)
-        #expect(api.liveSiteIDs.count == 2)
+        #expect(coordinator.today.response == priorToday)
+        #expect(coordinator.today.lastSuccess == priorSuccess)
+        #expect(coordinator.today.cadence.lastAttempt == clock.monotonicNow)
+        #expect(coordinator.today.isUnavailable)
+        #expect(api.todaySiteIDs.count == 2)
 
-        api.liveError = URLError(.notConnectedToInternet)
-        clock.advance(minutes: 5)
+        api.todayError = URLError(.notConnectedToInternet)
+        clock.advance(minutes: 30)
         await coordinator.refreshDue()
-        #expect(api.liveSiteIDs.count == 3)
-        #expect(coordinator.live.response == priorLive)
-        #expect(coordinator.live.lastSuccess == priorSuccess)
-        #expect(coordinator.live.isUnavailable)
+        #expect(api.todaySiteIDs.count == 3)
+        #expect(coordinator.today.response == priorToday)
+        #expect(coordinator.today.lastSuccess == priorSuccess)
+        #expect(coordinator.today.isUnavailable)
 
         await coordinator.refreshDue()
-        #expect(api.liveSiteIDs.count == 3, "A failed attempt still anchors cadence to prevent rapid retries.")
+        #expect(api.todaySiteIDs.count == 3, "A failed attempt still anchors cadence to prevent rapid retries.")
     }
 
     @Test("Regression pin: a released coordinator is deallocated, so its deinit backstop runs")
@@ -360,13 +366,7 @@ extension DashboardCoordinatorTests {
         )
         coordinator?.scenePhaseChanged(isActive: true)
         #expect(coordinator?.pollingTimerIsActive == true)
-        // What this proves: the polling timer does not retain the coordinator, so
-        // `deinit` is reachable and the `timerTask` cancel in it can run. What it
-        // does not prove: that anything new happened here. The `[weak self]` timer
-        // loop already deallocated before `deinit` existed, so this test passed on
-        // the base revision unchanged. It is kept only because it now guards the
-        // invariant `deinit` depends on — a strongly-capturing timer task added
-        // later would silently make the whole `deinit` unreachable.
+        // Keeps `[weak self]` in the timer loop so `deinit` remains reachable.
         weak let released = coordinator
         coordinator = nil
         for _ in 0 ..< 200 where released != nil {
@@ -375,21 +375,21 @@ extension DashboardCoordinatorTests {
         #expect(released == nil, "The polling timer must not keep the coordinator alive.")
     }
 
-    @Test("Tearing down the coordinator discards a live response that is still in flight")
+    @Test("Tearing down the coordinator discards a today response that is still in flight")
     func teardownDiscardsInFlightLiveResponse() async throws {
         let api = DashboardAPISpy()
-        api.holdLive = true
+        api.holdToday = true
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api,
                                                now: { Date(timeIntervalSince1970: 0) },
                                                timerInterval: .milliseconds(20))
         coordinator.scenePhaseChanged(isActive: true)
         let tick = Task { await coordinator.refreshDue() }
-        await api.waitUntilLiveRequestStarts()
+        await api.waitUntilTodayRequestStarts()
         coordinator.authenticationInvalidated()
         coordinator.scenePhaseChanged(isActive: false)
         api.resumeRequests()
         await tick.value
-        #expect(coordinator.live.response == nil)
-        #expect(coordinator.live.lastSuccess == nil)
+        #expect(coordinator.today.response == nil)
+        #expect(coordinator.today.lastSuccess == nil)
     }
 }

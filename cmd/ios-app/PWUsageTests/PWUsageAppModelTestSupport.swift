@@ -42,15 +42,18 @@ final class ApplicationAPISpy: PWUsageApplicationAPI, MobileBatteryHoldDataAPI {
     private var sitesContinuations: [CheckedContinuation<[MobileSite], Error>] = []
     var holdLive = false
     var liveError: Error?
+    var powerError: Error?
     var holdLogout = false
     private(set) var logoutStarted = false
     private var logoutContinuation: CheckedContinuation<Void, Never>?
     private(set) var siteFetchCount = 0
-    private(set) var liveSiteIDs: [String] = []
+    private(set) var powerSiteIDs: [String] = []
+    private(set) var todaySiteIDs: [String] = []
+    private(set) var todayRequests: [SiteTodayRefreshRequest] = []
     private(set) var billSiteIDs: [String] = []
     private(set) var contextSiteIDs: [String] = []
     private(set) var cookieClearCount = 0
-    private var liveContinuations: [(String, CheckedContinuation<MobileLiveResponse, Error>)] = []
+    private var todayContinuations: [(String, CheckedContinuation<SiteTodayRefreshResponse, Error>)] = []
 
     init(sites: [MobileSite], sitesError: Error? = nil, sitesSequence: [[MobileSite]] = []) {
         self.sites = sites
@@ -79,31 +82,35 @@ final class ApplicationAPISpy: PWUsageApplicationAPI, MobileBatteryHoldDataAPI {
         }
     }
 
-    func fetchLive(siteID: String, refresh: Bool) async throws -> MobileLiveResponse {
-        liveSiteIDs.append(siteID)
+    func fetchLivePower(siteID: String) async throws -> MobileLivePowerResponse {
+        powerSiteIDs.append(siteID)
+        if let powerError { throw powerError }
+        return try Self.powerResponse(siteID: siteID)
+    }
+
+    func refreshToday(
+        siteID: String,
+        request: SiteTodayRefreshRequest
+    ) async throws -> SiteTodayRefreshResponse {
+        todaySiteIDs.append(siteID)
+        todayRequests.append(request)
         if holdLive {
-            return try await withCheckedThrowingContinuation { liveContinuations.append((siteID, $0)) }
+            return try await withCheckedThrowingContinuation { todayContinuations.append((siteID, $0)) }
         }
         if let liveError { throw liveError }
-        return try Self.liveResponse(siteID: siteID)
+        return Self.todayResponse(siteID: siteID)
     }
 
     func resumeLiveRequests() {
         holdLive = false
-        let pending = liveContinuations
-        liveContinuations.removeAll()
+        let pending = todayContinuations
+        todayContinuations.removeAll()
         for (siteID, continuation) in pending {
             if let liveError {
                 continuation.resume(throwing: liveError)
                 continue
             }
-            do {
-                continuation.resume(returning: try Self.liveResponse(siteID: siteID))
-            } catch {
-                // A broken fixture fails the one test awaiting this continuation,
-                // with the decode error attached, instead of trapping the binary.
-                continuation.resume(throwing: error)
-            }
+            continuation.resume(returning: Self.todayResponse(siteID: siteID))
         }
     }
 
@@ -155,19 +162,46 @@ final class ApplicationAPISpy: PWUsageApplicationAPI, MobileBatteryHoldDataAPI {
     }
     func clearSiteAuthCookie() { cookieClearCount += 1 }
 
-    private static func liveResponse(siteID: String) throws -> MobileLiveResponse {
-        // A charge reading older than two hours decodes as unknown, so date it now rather than
-        // reusing the deliberately stale `liveStatusAt` above.
+    private static func powerResponse(siteID: String) throws -> MobileLivePowerResponse {
         let chargeAt = ISO8601DateFormatter().string(from: Date())
         let json = #"""
-        {"version":1,"site":{"id":"\#(siteID)","name":"Home","timezone":"UTC","localDate":"2026-09-23"},
+        {"version":1,"siteID":"\#(siteID)",
          "live":{"solarPower":100,"loadPower":200,"batteryPower":0,"gridPower":100},"stateOfCharge":50,
-         "activeTariff":"Peak","today":{"homeKwh":1,"solarKwh":2,"gridNetKwh":3,"batteryNetKwh":4},
-         "todayComplete":true,"currentBill":null,
-         "sources":{"liveStatusAt":"2026-09-23T12:00:00Z","energyDataThrough":"2026-09-23T12:00:00Z",
-         "stateOfChargeAt":"\#(chargeAt)"}}
+         "sources":{"liveStatusAt":"2026-09-23T12:00:00Z","stateOfChargeAt":"\#(chargeAt)"}}
         """#
-        return try MobileContractDecoder.make().decode(MobileLiveResponse.self, from: Data(json.utf8))
+        return try MobileContractDecoder.make().decode(MobileLivePowerResponse.self, from: Data(json.utf8))
+    }
+
+    private static func todayResponse(siteID _: String) -> SiteTodayRefreshResponse {
+        let dayStart = Date(timeIntervalSince1970: 1_790_121_600)
+        var solar = [Double?](repeating: nil, count: 288)
+        var load = [Double?](repeating: nil, count: 288)
+        var grid = [Double?](repeating: nil, count: 288)
+        var battery = [Double?](repeating: nil, count: 288)
+        var batterySoc = [Double?](repeating: nil, count: 288)
+        solar[0] = 2000
+        load[0] = 1000
+        grid[0] = 3000
+        battery[0] = -4000
+        batterySoc[0] = 50
+        let record = SiteDayRecord(
+            day: "2026-09-23",
+            dayStart: dayStart,
+            status: .open,
+            fetchedAt: dayStart.addingTimeInterval(12 * 3600),
+            solarWh: solar,
+            loadWh: load,
+            gridWh: grid,
+            batteryWh: battery,
+            batterySoc: batterySoc
+        )
+        return SiteTodayRefreshResponse(
+            timeZone: .gmt,
+            status: .current,
+            unchanged: false,
+            day: record,
+            etag: "\"today-\(record.day)\""
+        )
     }
 
     private static func billResponse(siteID: String) throws -> MobileBillResponse {

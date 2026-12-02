@@ -44,6 +44,35 @@ final class DemoAPI: PWUsageApplicationAPI, SmartShiftJobsTransport, MobileBatte
         return [DemoFixtures.site.settingBillingDay(billingDayOverride)]
     }
 
+    func fetchLivePower(siteID: String) async throws -> MobileLivePowerResponse {
+        try DemoFixtures.livePower(asOf: currentSource())
+    }
+
+    func refreshToday(
+        siteID: String,
+        request: SiteTodayRefreshRequest
+    ) async throws -> SiteTodayRefreshResponse {
+        let source = currentSource()
+        let day = DemoFixtures.todayDayRecord(asOf: source)
+        let etag = "\"demo-\(day.day)-\(Int(source.timeIntervalSince1970))\""
+        if request.knownEtag == etag {
+            return SiteTodayRefreshResponse(
+                timeZone: DemoFixtures.timeZone,
+                status: .current,
+                unchanged: true,
+                day: nil,
+                etag: etag
+            )
+        }
+        return SiteTodayRefreshResponse(
+            timeZone: DemoFixtures.timeZone,
+            status: .current,
+            unchanged: false,
+            day: day,
+            etag: etag
+        )
+    }
+
     func fetchLive(siteID: String, refresh: Bool) async throws -> MobileLiveResponse {
         try DemoFixtures.live(asOf: currentSource(), billingDay: billingDayOverride)
     }

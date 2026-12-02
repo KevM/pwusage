@@ -21,7 +21,7 @@ extension PWUsageAppModelTests {
         #expect(model.screenState == .signedIn)
         #expect(model.selectedSiteID == "site-1")
         #expect(model.coordinator?.selectedSiteID == "site-1")
-        #expect(api.liveSiteIDs == ["site-1"])
+        #expect(api.todaySiteIDs == ["site-1"])
         #expect(api.billSiteIDs == ["site-1"])
     }
 
@@ -35,7 +35,7 @@ extension PWUsageAppModelTests {
         try await waitForDashboardRequests(api)
 
         model.selectSite(Self.site("site-2"))
-        try await waitUntil { api.liveSiteIDs.last == "site-2" && api.billSiteIDs.last == "site-2" }
+        try await waitUntil { api.todaySiteIDs.last == "site-2" && api.billSiteIDs.last == "site-2" }
 
         #expect(api.siteFetchCount == 1, "Changing dashboard selection must not bootstrap the API again.")
         #expect(model.selectedSiteID == "site-2")

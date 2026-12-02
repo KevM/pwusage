@@ -50,6 +50,50 @@ extension DemoFixtures {
         )
     }
 
+    /// Today's full site-local day record for `POST /api/site/[id]/days/today/refresh` in demo mode.
+    static func todayDayRecord(asOf: Date) -> SiteDayRecord {
+        let dayStart = calendar.startOfDay(for: asOf)
+        let nextDay = calendar.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
+        let slotCount = max(1, Int(nextDay.timeIntervalSince(dayStart) / slotSeconds))
+        var solar = [Double?](repeating: nil, count: slotCount)
+        var load = [Double?](repeating: nil, count: slotCount)
+        var grid = [Double?](repeating: nil, count: slotCount)
+        var battery = [Double?](repeating: nil, count: slotCount)
+        var batterySoc = [Double?](repeating: nil, count: slotCount)
+        let flowSlots = todayFlowSlots(asOf: asOf)
+        var soc = 32.0
+        for (slot, flow) in flowSlots.enumerated() where slot < slotCount {
+            solar[slot] = flow.solarWh
+            load[slot] = flow.loadWh
+            grid[slot] = flow.gridWh
+            battery[slot] = flow.batteryWh
+            soc = min(max(soc + (flow.batteryWh / 13_500) * 100, 15), 100)
+            batterySoc[slot] = soc
+        }
+        let flow = EnergyFlowDay(
+            day: localDateText(dayStart),
+            dayStart: dayStart,
+            solarWh: solar.map { $0.map(Float.init) },
+            loadWh: load.map { $0.map(Float.init) },
+            gridWh: grid.map { $0.map(Float.init) },
+            batteryWh: battery.map { $0.map(Float.init) },
+            batterySoc: batterySoc.map { $0.map(Float.init) }
+        )
+        return SiteDayRecord(
+            day: localDateText(dayStart),
+            dayStart: dayStart,
+            status: .open,
+            final: false,
+            fetchedAt: source(asOf),
+            totals: DayEnergyTotals.sum(flow),
+            solarWh: solar,
+            loadWh: load,
+            gridWh: grid,
+            batteryWh: battery,
+            batterySoc: batterySoc
+        )
+    }
+
     /// The Home tiles' "today so far" figures, summed from the day's own slots.
     static func todayTiles(asOf: Date) -> [String: Double] {
         let totals = DayEnergyTotals.sum(todayFlowDay(asOf: asOf))

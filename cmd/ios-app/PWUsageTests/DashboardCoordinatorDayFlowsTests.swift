@@ -165,11 +165,11 @@ struct DashboardCoordinatorDayFlowsTests {
         try await fixture.history.merge(
             Self.fill([Self.day("2027-01-15", start: Self.midnight)]), scope: scope
         )
-        let cache = DashboardCache(fileURL: fixture.folder.appendingPathComponent("cache.json"))
-        cache.storeSites([MobileSite(id: "site-a", name: "Home", utility: "Utility")])
-        try cache.storeBill(Self.bill(siteID: "site-a"), at: Self.midnight)
+        let siteStore = SiteStore(fileURL: fixture.folder.appendingPathComponent("site-store.json"))
+        siteStore.storeSites([MobileSite(id: "site-a", name: "Home", utility: "Utility")])
+        try siteStore.storeBill(Self.bill(siteID: "site-a"), at: Self.midnight)
 
-        fixture.coordinator.restoreLaunchCache(cache, sessionVerified: false)
+        fixture.coordinator.restoreLaunchCache(siteStore, sessionVerified: false)
 
         try await eventually { fixture.coordinator.todayFlowDay?.day == "2027-01-15" }
     }

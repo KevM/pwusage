@@ -5,27 +5,57 @@ extension DashboardCoordinator {
     /// Attach the app-owned snapshot even when a custom coordinator factory is used.
     /// Saved presentation does not authorize account requests; the app must verify
     /// site access before enabling polling, detail refreshes, or forecast setup.
-    func restoreLaunchCache(_ cache: DashboardCache?, sessionVerified: Bool = true) {
+    func restoreLaunchCache(_ siteStore: SiteStore?, sessionVerified: Bool = true) {
         self.sessionVerified = sessionVerified
-        self.cache = cache
-        if sessionVerified { cache?.selectWidgetSite(selectedSiteID) }
+        self.siteStore = siteStore
+        if sessionVerified { siteStore?.selectWidgetSite(selectedSiteID) }
         restoreCachedReadings()
     }
 
     func restoreCachedReadings() {
-        if let reading = cache?.snapshot.live[selectedSiteID], reading.response.site.id == selectedSiteID {
-            live.response = reading.response
-            live.lastSuccess = reading.savedAt
-            live.isRestored = true
+        if let meta = siteStore?.metadata(siteID: selectedSiteID) {
+            billingDay = meta.billingDay
         }
-        if let reading = cache?.snapshot.bill[selectedSiteID], reading.response.site.id == selectedSiteID {
-            bill.response = reading.response
-            bill.lastSuccess = reading.savedAt
+        if let storedToday = siteStore?.today(siteID: selectedSiteID) {
+            let zone = TimeZone(identifier: storedToday.timeZoneIdentifier) ?? .gmt
+            today.response = SiteTodayState(
+                timeZone: zone,
+                localDate: storedToday.localDate,
+                status: storedToday.status,
+                day: storedToday.day,
+                etag: storedToday.etag,
+                checkedAt: storedToday.checkedAt
+            )
+            today.lastSuccess = storedToday.savedAt
+            today.isRestored = true
+            if let day = storedToday.day, let flowDay = EnergyFlowDay(record: day) {
+                todayFlowDay = flowDay
+            }
+        }
+        if let storedPower = siteStore?.power(siteID: selectedSiteID),
+           storedPower.response.siteID == selectedSiteID {
+            power.response = storedPower.response
+            power.lastSuccess = storedPower.savedAt
+            power.isRestored = true
+        }
+        if let storedBill = siteStore?.bill(siteID: selectedSiteID),
+           storedBill.response.site.id == selectedSiteID {
+            bill.response = storedBill.response
+            bill.lastSuccess = storedBill.savedAt
             bill.isRestored = true
+        }
+        if let storedTariffs = siteStore?.tariffs(siteID: selectedSiteID),
+           storedTariffs.timeline.siteId == selectedSiteID {
+            tariffs.response = storedTariffs.timeline
+            tariffs.lastSuccess = storedTariffs.savedAt
+            tariffs.isRestored = true
+            savingsTimeline = storedTariffs.timeline
         }
         // Attempts stay nil: every launch/site switch still refreshes immediately.
         holdStaleReadings(at: now())
-        // Today's chart reads the phone's own store, so it can show before any request succeeds.
-        Task { await refreshTodayFlowDay() }
+        if todayFlowDay == nil {
+            // Fall back to the history store when no today day record was cached in SiteStore.
+            Task { await refreshTodayFlowDay() }
+        }
     }
 }

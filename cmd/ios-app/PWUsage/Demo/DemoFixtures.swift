@@ -135,8 +135,24 @@ enum DemoFixtures {
 
     /// Decodes through the production decoder, so the demo meets the same
     /// contract a server response does.
-    private static func decode<T: Decodable>(_ type: T.Type, _ object: [String: Any]) throws -> T {
-        try MobileContractDecoder.make().decode(type, from: JSONSerialization.data(withJSONObject: object))
+    private static func decode<T: Decodable>(
+        _ type: T.Type,
+        _ object: [String: Any],
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) throws -> T {
+        try MobileContractDecoder.make(now: now).decode(type, from: JSONSerialization.data(withJSONObject: object))
+    }
+
+    static func livePower(asOf: Date) throws -> MobileLivePowerResponse {
+        let source = source(asOf)
+        let sourceText = instantText(source)
+        return try decode(MobileLivePowerResponse.self, [
+            "version": 1,
+            "siteID": site.id,
+            "live": ["solarPower": 3900, "loadPower": 1400, "batteryPower": -1800, "gridPower": -700],
+            "stateOfCharge": stateOfCharge,
+            "sources": ["liveStatusAt": sourceText, "stateOfChargeAt": sourceText]
+        ], now: { source })
     }
 
     static func live(asOf: Date, billingDay: Int? = nil) throws -> MobileLiveResponse {

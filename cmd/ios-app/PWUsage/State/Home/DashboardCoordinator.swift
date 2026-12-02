@@ -31,9 +31,10 @@ final class DashboardCoordinator: ObservableObject {
     static let planningContextLifetime: TimeInterval = 24 * 60 * 60
 
     @Published var selectedSiteID: String
-    @Published var live = DashboardEndpointState<MobileLiveResponse>()
+    @Published var today = DashboardEndpointState<SiteTodayState>()
     @Published var power = DashboardEndpointState<MobileLivePowerResponse>()
     @Published var bill = DashboardEndpointState<MobileBillResponse>()
+    @Published var tariffs = DashboardEndpointState<SiteTariffsTimelineResponse>()
     @Published var isForeground = false
     /// False from a raise, site switch or sign-in until that refresh finishes,
     /// successful or not, so a stale-data notice waits for it instead of flashing
@@ -89,8 +90,7 @@ final class DashboardCoordinator: ObservableObject {
     @Published var solarForecastPublication: SolarForecastPublication? {
         didSet {
             if solarForecastPublication != oldValue {
-                cache?.storeTodayFlow(todayFlowDay, forecast: solarForecastPublication?.intervals ?? [],
-                                      siteID: selectedSiteID)
+                siteStore?.storeSolarForecast(solarForecastPublication?.intervals ?? [], for: selectedSiteID)
             }
         }
     }
@@ -103,19 +103,14 @@ final class DashboardCoordinator: ObservableObject {
     @Published var todayFlowDay: EnergyFlowDay? {
         didSet {
             if todayFlowDay?.dayStart != oldValue?.dayStart { updateTodayRateBands() }
-            if todayFlowDay != oldValue {
-                cache?.storeTodayFlow(todayFlowDay, forecast: solarForecastPublication?.intervals ?? [],
-                                      siteID: selectedSiteID)
-            }
         }
     }
     /// Today's rate periods for the day chart's background; empty without a day or a rate plan.
     @Published var todayRateBands: [DayChartRateBand] = []
 
     var pollingTimerIsActive: Bool { timerTask != nil }
-    /// Whichever endpoint supplies Home's power readings owns their availability:
-    /// on an older server without the fast route, the combined endpoint does.
-    var livePowerIsUnavailable: Bool { usesLivePowerEndpoint ? power.isUnavailable : live.isUnavailable }
+    var livePowerIsUnavailable: Bool { power.isUnavailable }
+    var canFetchTariffs: Bool { api is any MobileTariffDataAPI }
 
     let api: any MobileDashboardDataAPI
     let planningAPI: (any MobileLoadPlanningDataAPI)?
@@ -139,7 +134,7 @@ final class DashboardCoordinator: ObservableObject {
     @Published var forecastOperationPending = false
     /// Whether a forecast load has finished for the selected site, whatever its outcome.
     @Published var forecastLoadSettled = false
-    var cache: DashboardCache?
+    var siteStore: SiteStore?
     var sessionVerified = true
     var canRequestAccountData: Bool { sessionVerified && !requiresSignIn }
     let now: () -> Date
@@ -155,18 +150,17 @@ final class DashboardCoordinator: ObservableObject {
     /// Identity of the running timer loop, so a loop that exits can clear its
     /// own handle without clobbering a newer loop started in the meantime.
     var timerTaskToken: UUID?
-    var liveTask: Task<Void, Never>?
-    /// Whether `liveTask` asked the server to import today's history.
-    var liveTaskImportsHistory = false
+    var todayTask: Task<Void, Never>?
+    /// Whether `todayTask` asked the server to import today's history (`force: true`).
+    var todayTaskImportsHistory = false
     var manualRefreshCount = 0
     /// Waits before each read-only check on another request's import.
     var pendingHistoryCheckDelays: [Duration] = [.seconds(2), .seconds(3), .seconds(5)]
     var powerTask: Task<Void, Never>?
-    var livePowerEndpointAvailable = true
     /// Whether a selected screen shows live power. Not published: nothing draws from it.
     var livePowerIsVisible = true
-    var usesLivePowerEndpoint: Bool { livePowerEndpointAvailable && api is any MobileLivePowerDataAPI }
     var billTask: Task<Void, Never>?
+    var tariffsTask: Task<Void, Never>?
     var flowSyncTask: Task<Void, Never>?
     var siteGeneration = 0
     var forecastGeneration = 0
@@ -206,7 +200,7 @@ final class DashboardCoordinator: ObservableObject {
         now: @escaping () -> Date = Date.init,
         cadenceNow: @escaping () -> ContinuousClock.Instant = { ContinuousClock().now },
         timerInterval: Duration? = .seconds(30),
-        cache: DashboardCache? = nil,
+        siteStore: SiteStore? = nil,
         forecastService: (any SolarForecastServing)? = nil,
         history: SolarHistoryStore = .shared,
         records: any SolarLayoutRecordSource = ServerSolarLayoutRecords.shared,
@@ -221,7 +215,7 @@ final class DashboardCoordinator: ObservableObject {
         self.now = now
         self.cadenceNow = cadenceNow
         self.timerInterval = timerInterval
-        self.cache = cache
+        self.siteStore = siteStore
         self.forecastService = forecastService
         self.history = history
         self.records = records
@@ -230,7 +224,7 @@ final class DashboardCoordinator: ObservableObject {
         self.savingsModel = SavingsModel(store: history)
         self.historySync = historySync
         configureHistorySync()
-        if sessionVerified { cache?.selectWidgetSite(selectedSiteID) }
+        if sessionVerified { siteStore?.selectWidgetSite(selectedSiteID) }
         restoreCachedReadings()
     }
 
@@ -270,13 +264,10 @@ final class DashboardCoordinator: ObservableObject {
             batteryHold.isCurrent = false
             stopTimer()
             cancelLayoutRevalidation()
-            // Keep fast polls in memory; persist the combined snapshot once on
-            // backgrounding instead of encoding the entire bill every minute. It keeps
-            // the summary's fetch time, so an old summary never restores as fresh.
-            if let snapshot = live.response, let power = power.response {
-                cache?.storeLive(MobileLiveResponse(snapshot: snapshot, power: power),
-                                 at: live.lastSuccess ?? now())
+            if let currentPower = power.response {
+                siteStore?.storePower(currentPower, at: power.lastSuccess ?? now())
             }
+            siteStore?.persistSnapshot()
         }
     }
 
@@ -285,10 +276,11 @@ final class DashboardCoordinator: ObservableObject {
         guard !canRequestAccountData || requiresTeslaReconnect else { return }
         sessionVerified = true
         requiresSignIn = false
-        cache?.selectWidgetSite(selectedSiteID)
-        live.cadence.reset()
+        siteStore?.selectWidgetSite(selectedSiteID)
+        today.cadence.reset()
         power.cadence.reset()
         bill.cadence.reset()
+        tariffs.cadence.reset()
         guard sceneIsActive else { return }
         isForeground = true
         refreshSettled = false
@@ -298,23 +290,25 @@ final class DashboardCoordinator: ObservableObject {
     }
 
     /// Invalidates all in-flight authenticated work before the app state is
-    /// discarded: optional forecast work, plus any live or bill request that is
+    /// discarded: optional forecast work, plus any today, power, or bill request that is
     /// still on the wire. Without this a response that lands after sign-out
     /// repopulates a coordinator the user has already left.
     func authenticationInvalidated() {
         presentedSheet = nil
-        cache?.selectWidgetSite(nil)
+        siteStore?.selectWidgetSite(nil)
         sessionVerified = false
         forecastGeneration += 1
         siteGeneration += 1
         cancelInFlightRequests()
         refreshSettled = false
         batteryHold = BatteryHoldState()
-        live.response = nil
-        live.isRestored = false
+        today.response = nil
+        today.isRestored = false
         power.reset()
         bill.response = nil
         bill.isRestored = false
+        tariffs.response = nil
+        tariffs.isRestored = false
         requiresSignIn = true
         resetForecastEnhancement(state: .basic, connection: .notConnected)
         householdPattern = nil
@@ -341,9 +335,15 @@ final class DashboardCoordinator: ObservableObject {
         batteryHold = BatteryHoldState()
         requiresTeslaReconnect = false
         requiresTeslaCommandReauthorization = false
-        live.reset()
+        today.reset()
         power.reset()
         bill.reset()
+        tariffs.reset()
+        savingsTimeline = nil
+        todayFlowDay = nil
+        if let site = siteStore?.snapshot.sites.first(where: { $0.id == siteID }) {
+            billingDay = site.billingDay
+        }
         restoreCachedReadings()
         // Checking, not "not connected": the new site's setup is read next, and
         // until then the card waits rather than showing a forecast-free answer.
@@ -356,11 +356,8 @@ final class DashboardCoordinator: ObservableObject {
         householdPattern = nil
         forecastLoadSettled = false
         savingsModel.reset()
-        savings = .notReady(.noTimeline)
-        savingsTimeline = nil
-        todayFlowDay = nil
         // Last, so the resets above publish the old site's data while the widget still shows it.
-        if canRequestAccountData { cache?.selectWidgetSite(siteID) }
+        if canRequestAccountData { siteStore?.selectWidgetSite(siteID) }
         Task { await refreshTodayFlowDay() }
         guard isForeground, canRequestAccountData else { return }
         Task { await refreshDue() }

@@ -104,11 +104,15 @@ struct BatteryHoldSheet: View {
     }
 
     private var hasTariff: Bool {
-        coordinator.bill.response?.loadTiming?.hasTariff ?? (coordinator.live.response?.activeTariff != nil)
+        if let hasTariff = coordinator.bill.response?.loadTiming?.hasTariff {
+            return hasTariff
+        }
+        let label = coordinator.loadTimingProjection(at: .now).activeTariff
+        return DashboardPresentation.hasActiveTariff(label: label)
     }
 
     private var timeZone: String {
-        coordinator.live.response?.site.timezone ?? coordinator.bill.response?.site.timezone
+        coordinator.today.response?.timeZone.identifier ?? coordinator.bill.response?.site.timezone
             ?? TimeZone.current.identifier
     }
 

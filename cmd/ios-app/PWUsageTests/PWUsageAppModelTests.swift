@@ -226,7 +226,7 @@ struct PWUsageAppModelTests {
         timerInterval: Duration? = nil,
         now: @escaping () -> Date = Date.init,
         cadenceNow: @escaping () -> ContinuousClock.Instant = { ContinuousClock().now },
-        cache: DashboardCache? = nil,
+        siteStore: SiteStore? = nil,
         userDefaults: UserDefaults? = nil
     ) throws -> PWUsageAppModel {
         PWUsageAppModel(
@@ -245,7 +245,7 @@ struct PWUsageAppModelTests {
                     forecastService: forecastService
                 )
             },
-            cache: cache
+            siteStore: siteStore
         )
     }
 
@@ -259,7 +259,7 @@ struct PWUsageAppModelTests {
     }
 
     func waitForDashboardRequests(_ api: ApplicationAPISpy) async throws {
-        try await waitUntil { !api.liveSiteIDs.isEmpty && !api.billSiteIDs.isEmpty }
+        try await waitUntil { !api.todaySiteIDs.isEmpty && !api.billSiteIDs.isEmpty }
     }
 
     /// Bounded on purpose: a condition that never comes true must fail the test

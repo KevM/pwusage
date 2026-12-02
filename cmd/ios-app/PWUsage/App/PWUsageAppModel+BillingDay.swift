@@ -29,7 +29,7 @@ extension PWUsageAppModel {
         let saved = try await api.setBillingDay(siteID: siteID, day: day)
         guard let index = sites.firstIndex(where: { $0.id == siteID }) else { return }
         sites[index] = sites[index].settingBillingDay(saved.billingDay)
-        cache?.storeSites(sites)
+        siteStore?.storeSites(sites)
         if siteID == selectedSiteID {
             coordinator?.billingDay = saved.billingDay
             await coordinator?.refreshBillDiscardingRunning()
@@ -58,7 +58,7 @@ extension PWUsageAppModel {
         }
         guard updated != sites else { return }
         sites = updated
-        cache?.storeSites(sites)
+        siteStore?.storeSites(sites)
         if let siteID = selectedSiteID, let match = updated.first(where: { $0.id == siteID }) {
             coordinator?.billingDay = match.billingDay
             await coordinator?.refreshBill(trigger: .automaticRecovery)

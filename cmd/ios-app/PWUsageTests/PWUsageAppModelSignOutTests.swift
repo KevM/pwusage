@@ -97,7 +97,7 @@ extension PWUsageAppModelTests {
 
         let coordinator = try #require(model.coordinator)
         #expect(coordinator.pollingTimerIsActive)
-        let liveBeforeSignOut = api.liveSiteIDs.count
+        let todayBeforeSignOut = api.todaySiteIDs.count
         let billBeforeSignOut = api.billSiteIDs.count
 
         await model.signOut()
@@ -108,7 +108,7 @@ extension PWUsageAppModelTests {
         // would immediately issue another authenticated-shaped request.
         clock.advance(minutes: 10)
         try await staysTrue(for: .milliseconds(300)) {
-            api.liveSiteIDs.count == liveBeforeSignOut && api.billSiteIDs.count == billBeforeSignOut
+            api.todaySiteIDs.count == todayBeforeSignOut && api.billSiteIDs.count == billBeforeSignOut
         }
     }
 
@@ -190,27 +190,27 @@ extension PWUsageAppModelTests {
         let model = try makeModel(api: api, timerInterval: .milliseconds(20), now: { clock.now })
         model.scenePhaseChanged(isActive: true)
         await model.bootstrap()
-        try await waitUntil { !api.liveSiteIDs.isEmpty }
+        try await waitUntil { !api.todaySiteIDs.isEmpty }
 
         let coordinator = try #require(model.coordinator)
         await model.signOut()
         api.resumeLiveRequests()
         try await Task.sleep(for: .milliseconds(200))
 
-        #expect(coordinator.live.response == nil)
-        #expect(coordinator.live.lastSuccess == nil)
+        #expect(coordinator.today.response == nil)
+        #expect(coordinator.today.lastSuccess == nil)
     }
 
     @Test("Sign-out removes the launch snapshot and stops retained coordinator requests")
     func signOutClearsSnapshot() async throws {
-        let cacheURL = FileManager.default.temporaryDirectory
+        let storeURL = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)
-            .appendingPathComponent("dashboard.json")
-        defer { try? FileManager.default.removeItem(at: cacheURL.deletingLastPathComponent()) }
-        let cache = DashboardCache(fileURL: cacheURL)
+            .appendingPathComponent("site-store.json")
+        defer { try? FileManager.default.removeItem(at: storeURL.deletingLastPathComponent()) }
+        let siteStore = SiteStore(fileURL: storeURL)
         let api = ApplicationAPISpy(sites: [Self.site("site-1")])
         let model = PWUsageAppModel(configuration: try Self.makeConfiguration(), api: api,
-                                    userDefaults: makeDefaults(), cache: cache)
+                                    userDefaults: makeDefaults(), siteStore: siteStore)
         model.scenePhaseChanged(isActive: true)
         await model.bootstrap()
         try await waitUntil { model.coordinator?.bill.response != nil }
@@ -218,11 +218,11 @@ extension PWUsageAppModelTests {
         await model.signOut()
         await coordinator.refreshAll(trigger: .userGesture)
         #expect(model.screenState == .signedOut)
-        #expect(cache.snapshot.sites.isEmpty)
-        #expect(DashboardCache(fileURL: cacheURL).snapshot.live.isEmpty)
+        #expect(siteStore.snapshot.sites.isEmpty)
+        #expect(SiteStore(fileURL: storeURL).snapshot.entries.isEmpty)
         #expect(!coordinator.pollingTimerIsActive)
-        #expect(coordinator.live.response == nil)
-        #expect(api.liveSiteIDs.count == 1)
+        #expect(coordinator.today.response == nil)
+        #expect(api.todaySiteIDs.count == 1)
     }
 }
 

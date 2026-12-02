@@ -74,12 +74,11 @@ enum HomeLoadingPresentation {
         return .waiting(isSlow: now.timeIntervalSince(wait.since) >= slowAfter)
     }
 
-    /// The Live card draws from the fast power route or the summary's snapshot,
-    /// so it loads when either arrives and breaks only when both have failed.
-    static func livePhase(power: HomeEndpointStatus, live: HomeEndpointStatus, now: Date) -> HomeCardPhase {
-        let phases = [phase(power, now: now), phase(live, now: now)]
-        if phases.contains(.loaded) { return .loaded }
-        if phases.allSatisfy({ $0 == .broken }) { return .broken }
+    /// Combines two required endpoints: loaded only when both have loaded, broken if either failed.
+    static func combinedPhase(_ first: HomeEndpointStatus, _ second: HomeEndpointStatus, now: Date) -> HomeCardPhase {
+        let phases = [phase(first, now: now), phase(second, now: now)]
+        if phases.allSatisfy({ $0 == .loaded }) { return .loaded }
+        if phases.contains(.broken) { return .broken }
         return .waiting(isSlow: phases.contains(.waiting(isSlow: true)))
     }
 

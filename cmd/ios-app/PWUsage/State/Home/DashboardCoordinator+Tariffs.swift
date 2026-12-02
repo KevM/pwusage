@@ -22,7 +22,9 @@ extension DashboardCoordinator {
     func revalidateTariffTimeline() async throws -> SiteTariffsTimelineResponse? {
         let scope = tariffScope(siteID: selectedSiteID)
         let saved = await savedTimeline(for: scope)
-        return try await runTariffFetch(knownETag: saved?.etag) ?? saved?.timeline
+        let stored = siteStore?.tariffs(siteID: selectedSiteID)
+        let knownETag = saved?.etag ?? stored?.etag
+        return try await runTariffFetch(knownETag: knownETag) ?? saved?.timeline ?? stored?.timeline
     }
 
     func refreshTariffsFromTesla() async throws -> SiteTariffsTimelineResponse {
@@ -178,15 +180,25 @@ extension DashboardCoordinator {
             }
             switch fetch {
             case .unchanged:
+                let existing = await savedTimeline(for: scope)?.timeline
+                    ?? siteStore?.tariffs(siteID: siteID)?.timeline
+                    ?? tariffs.response
+                recordTariffSuccess(existing, siteID: siteID)
                 return nil
             case .changed(let response, let etag):
                 let validated = try response.validating(siteID: siteID)
                 await saveTimeline(
-                    validated, etag: etag, scope: scope, syncsCountryInBackground: syncsCountryInBackground
+                    validated, etag: etag, scope: scope, siteID: siteID,
+                    syncsCountryInBackground: syncsCountryInBackground
                 )
                 return validated
             }
         } catch {
+            if !isAbandonedRequest(), generation == siteGeneration {
+                recordAttempt(.tariffs)
+                tariffs.isUnavailable = true
+                tariffs.freshReadingWait?.hasFailed = true
+            }
             handleTariffError(error, generation: generation)
             throw error
         }
@@ -219,7 +231,7 @@ extension DashboardCoordinator {
             guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled else {
                 throw CancellationError()
             }
-            await saveTimeline(validated, etag: nil, scope: scope)
+            await saveTimeline(validated, etag: nil, scope: scope, siteID: siteID)
             if refreshesBill, generation == siteGeneration, !Task.isCancelled {
                 await refreshBillDiscardingRunning()
             }
@@ -278,14 +290,38 @@ extension DashboardCoordinator {
         return try? await ratePlanTimelines.saved(scope: scope)
     }
 
+    private func recordTariffSuccess(_ timeline: SiteTariffsTimelineResponse?, siteID: String) {
+        let successTime = now()
+        recordAttempt(.tariffs)
+        tariffs.lastSuccess = successTime
+        tariffs.isRestored = false
+        tariffs.isUnavailable = false
+        tariffs.freshReadingWait = nil
+        if let timeline {
+            tariffs.response = timeline
+            if savingsTimeline != timeline { savingsTimeline = timeline }
+            siteStore?.touchTariffs(for: siteID, at: successTime)
+        }
+    }
+
     private func saveTimeline(
         _ timeline: SiteTariffsTimelineResponse,
         etag: String?,
         scope: SolarForecastSiteScope?,
+        siteID: String,
         syncsCountryInBackground: Bool = true
     ) async {
-        guard let scope else { return }
         let generation = siteGeneration
+        let successTime = now()
+        recordAttempt(.tariffs)
+        tariffs.response = timeline
+        tariffs.lastSuccess = successTime
+        tariffs.isRestored = false
+        tariffs.isUnavailable = false
+        tariffs.freshReadingWait = nil
+        savingsTimeline = timeline
+        siteStore?.storeTariffs(timeline, etag: etag, for: siteID, at: successTime)
+        guard let scope else { return }
         try? await ratePlanTimelines.save(timeline, etag: etag, scope: scope)
         guard !Task.isCancelled,
               siteGeneration == generation,

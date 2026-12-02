@@ -5,24 +5,24 @@ import Testing
 
 /// Home hides readings older than 15 minutes on arrival and waits for fresh ones.
 extension DashboardCoordinatorTests {
-    private func makeCache() -> (DashboardCache, URL) {
+    private func makeSiteStore() -> (SiteStore, URL) {
         let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            .appendingPathComponent("dashboard.json")
-        let cache = DashboardCache(fileURL: fileURL)
-        cache.storeSites([MobileSite(id: "site-1", name: "Home", utility: "Utility")])
-        return (cache, fileURL)
+            .appendingPathComponent("site-store.json")
+        let siteStore = SiteStore(fileURL: fileURL)
+        siteStore.storeSites([MobileSite(id: "site-1", name: "Home", utility: "Utility")])
+        return (siteStore, fileURL)
     }
 
     /// Caches one successful run at the clock's current time, then returns a fresh
-    /// coordinator restored from that cache after `minutes` have passed.
+    /// coordinator restored from that store after `minutes` have passed.
     private func restored(after minutes: Int, clock: DashboardTestClock,
                           api: DashboardAPISpy) async -> (DashboardCoordinator, URL) {
-        let (cache, fileURL) = makeCache()
-        let first = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, cache: cache)
+        let (siteStore, fileURL) = makeSiteStore()
+        let first = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, siteStore: siteStore)
         await first.refreshAll(trigger: .userGesture)
         clock.advance(minutes: minutes)
         let coordinator = DashboardCoordinator(
-            siteID: "site-1", api: api, clock: clock, cache: DashboardCache(fileURL: fileURL))
+            siteID: "site-1", api: api, clock: clock, siteStore: SiteStore(fileURL: fileURL))
         return (coordinator, fileURL)
     }
 
@@ -31,9 +31,9 @@ extension DashboardCoordinatorTests {
         let clock = DashboardTestClock()
         let (coordinator, fileURL) = await restored(after: 16, clock: clock, api: DashboardAPISpy())
         defer { try? FileManager.default.removeItem(at: fileURL.deletingLastPathComponent()) }
-        #expect(coordinator.live.freshReadingWait?.since == clock.now)
+        #expect(coordinator.today.freshReadingWait?.since == clock.now)
         #expect(coordinator.bill.freshReadingWait?.since == clock.now)
-        #expect(coordinator.live.response != nil)
+        #expect(coordinator.today.response != nil)
         #expect(coordinator.bill.response != nil)
     }
 
@@ -42,21 +42,21 @@ extension DashboardCoordinatorTests {
         let clock = DashboardTestClock()
         let (coordinator, fileURL) = await restored(after: 15, clock: clock, api: DashboardAPISpy())
         defer { try? FileManager.default.removeItem(at: fileURL.deletingLastPathComponent()) }
-        #expect(coordinator.live.freshReadingWait == nil)
+        #expect(coordinator.today.freshReadingWait == nil)
         #expect(coordinator.bill.freshReadingWait == nil)
-        #expect(coordinator.power.freshReadingWait != nil)
+        #expect(coordinator.power.freshReadingWait == nil)
     }
 
     @Test("A successful refresh clears every wait")
     func successClearsWait() async throws {
         let clock = DashboardTestClock()
         let api = FastDashboardAPISpy(now: { clock.now })
-        let (cache, fileURL) = makeCache()
+        let (siteStore, fileURL) = makeSiteStore()
         defer { try? FileManager.default.removeItem(at: fileURL.deletingLastPathComponent()) }
-        let coordinator = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, cache: cache)
-        #expect(coordinator.live.freshReadingWait != nil)
+        let coordinator = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, siteStore: siteStore)
+        #expect(coordinator.today.freshReadingWait != nil)
         await coordinator.refreshAll(trigger: .userGesture)
-        #expect(coordinator.live.freshReadingWait == nil)
+        #expect(coordinator.today.freshReadingWait == nil)
         #expect(coordinator.bill.freshReadingWait == nil)
         #expect(coordinator.power.freshReadingWait == nil)
     }
@@ -70,7 +70,7 @@ extension DashboardCoordinatorTests {
         await coordinator.refreshAll(trigger: .userGesture)
         #expect(coordinator.bill.freshReadingWait?.hasFailed == true)
         #expect(coordinator.bill.isUnavailable)
-        #expect(coordinator.live.freshReadingWait == nil)
+        #expect(coordinator.today.freshReadingWait == nil)
     }
 
     @Test("Pulling to refresh puts failed cards back to waiting")
@@ -95,15 +95,15 @@ extension DashboardCoordinatorTests {
     func backgroundSaveKeepsFetchTime() async throws {
         let clock = DashboardTestClock()
         let api = FastDashboardAPISpy(now: { clock.now })
-        let (cache, fileURL) = makeCache()
+        let (siteStore, fileURL) = makeSiteStore()
         defer { try? FileManager.default.removeItem(at: fileURL.deletingLastPathComponent()) }
-        let coordinator = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, cache: cache)
+        let coordinator = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, siteStore: siteStore)
         await coordinator.refreshAll(trigger: .userGesture)
         let fetchedAt = clock.now
         clock.advance(minutes: 20)
         await coordinator.refreshPower(force: true)
         coordinator.scenePhaseChanged(isActive: false)
-        #expect(cache.snapshot.live["site-1"]?.savedAt == fetchedAt)
+        #expect(siteStore.today(siteID: "site-1")?.savedAt == fetchedAt)
     }
 
     @Test("Returning after a gap fetches the summary and bill despite their 30 minute cadence")
@@ -117,7 +117,7 @@ extension DashboardCoordinatorTests {
         clock.advance(minutes: 20)
         coordinator.scenePhaseChanged(isActive: true)
         try await eventually { coordinator.refreshSettled && coordinator.bill.freshReadingWait == nil }
-        #expect(api.summary.liveSiteIDs.count == 2)
+        #expect(api.summary.todaySiteIDs.count == 2)
         #expect(api.summary.billSiteIDs.count == 2)
     }
 
@@ -133,10 +133,10 @@ extension DashboardCoordinatorTests {
         // rule could cause an extra request here.
         clock.advance(minutes: 4)
         coordinator.scenePhaseChanged(isActive: true)
-        #expect(coordinator.live.freshReadingWait == nil)
+        #expect(coordinator.today.freshReadingWait == nil)
         #expect(coordinator.bill.freshReadingWait == nil)
         try await eventually { coordinator.refreshSettled }
-        #expect(api.summary.liveSiteIDs.count == 1)
+        #expect(api.summary.todaySiteIDs.count == 1)
         #expect(api.summary.billSiteIDs.count == 1)
     }
 
@@ -170,7 +170,7 @@ extension DashboardCoordinatorTests {
         }
         coordinator.scenePhaseChanged(isActive: false)
         coordinator.scenePhaseChanged(isActive: true)
-        #expect(coordinator.live.freshReadingWait == nil)
+        #expect(coordinator.today.freshReadingWait == nil)
         #expect(coordinator.bill.freshReadingWait == nil)
     }
 
@@ -183,14 +183,14 @@ extension DashboardCoordinatorTests {
         try await eventually { coordinator.refreshSettled }
         coordinator.scenePhaseChanged(isActive: false)
         clock.advance(minutes: 20)
-        api.summary.liveError = URLError(.notConnectedToInternet)
+        api.summary.todayError = URLError(.notConnectedToInternet)
         api.summary.billError = URLError(.notConnectedToInternet)
         coordinator.scenePhaseChanged(isActive: true)
         try await eventually { coordinator.refreshSettled }
         #expect(coordinator.bill.freshReadingWait?.hasFailed == true)
         coordinator.scenePhaseChanged(isActive: false)
         coordinator.scenePhaseChanged(isActive: true)
-        #expect(coordinator.live.freshReadingWait != nil)
+        #expect(coordinator.today.freshReadingWait != nil)
         #expect(coordinator.bill.freshReadingWait != nil)
     }
 
@@ -198,15 +198,15 @@ extension DashboardCoordinatorTests {
     func briefInterruptionKeepsWaitStart() async throws {
         let clock = DashboardTestClock()
         let api = FastDashboardAPISpy(now: { clock.now })
-        api.summary.holdLive = true
+        api.summary.holdToday = true
         let coordinator = DashboardCoordinator(siteID: "site-1", api: api, clock: clock)
         let start = clock.now
         coordinator.scenePhaseChanged(isActive: true)
-        await api.summary.waitUntilLiveRequestStarts()
+        await api.summary.waitUntilTodayRequestStarts()
         clock.advance(minutes: 1)
         coordinator.scenePhaseChanged(isActive: false)
         coordinator.scenePhaseChanged(isActive: true)
-        #expect(coordinator.live.freshReadingWait?.since == start)
+        #expect(coordinator.today.freshReadingWait?.since == start)
         api.summary.resumeRequests()
     }
 
@@ -219,12 +219,12 @@ extension DashboardCoordinatorTests {
         try await eventually { coordinator.refreshSettled }
         coordinator.scenePhaseChanged(isActive: false)
         clock.advance(minutes: 20)
-        api.summary.holdLive = true
+        api.summary.holdToday = true
         api.summary.holdBill = true
         coordinator.scenePhaseChanged(isActive: true)
-        #expect(coordinator.live.freshReadingWait?.since == clock.now)
+        #expect(coordinator.today.freshReadingWait?.since == clock.now)
         #expect(coordinator.bill.freshReadingWait?.since == clock.now)
-        api.summary.holdLive = false
+        api.summary.holdToday = false
         api.summary.holdBill = false
         api.summary.resumeRequests()
     }

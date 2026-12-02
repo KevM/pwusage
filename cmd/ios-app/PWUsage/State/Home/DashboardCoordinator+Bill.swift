@@ -15,7 +15,7 @@ extension DashboardCoordinator {
             }
             guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled else { return }
             publishBillResponse(response)
-            if accountScopeID != nil, api is any MobileTariffDataAPI {
+            if api is any MobileTariffDataAPI {
                 _ = try? await revalidateTariffTimeline()
             }
             guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled else { return }
@@ -35,7 +35,7 @@ extension DashboardCoordinator {
         let successTime = now()
         bill.lastSuccess = successTime
         bill.isRestored = false
-        cache?.storeBill(response, at: successTime)
+        siteStore?.storeBill(response, at: successTime)
         bill.isUnavailable = false
         bill.freshReadingWait = nil
     }

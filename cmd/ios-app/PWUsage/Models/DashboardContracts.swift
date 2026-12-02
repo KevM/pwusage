@@ -3,30 +3,15 @@ import PWUsageCore
 
 @MainActor
 protocol MobileDashboardDataAPI: Sendable {
-    /// `refresh` asks the server to import today's history before answering.
-    func fetchLive(siteID: String, refresh: Bool) async throws -> MobileLiveResponse
+    func fetchLivePower(siteID: String) async throws -> MobileLivePowerResponse
+    func refreshToday(siteID: String, request: SiteTodayRefreshRequest) async throws -> SiteTodayRefreshResponse
     func fetchBill(siteID: String) async throws -> MobileBillResponse
 }
 
-extension MobileDashboardDataAPI {
-    func fetchLive(siteID: String) async throws -> MobileLiveResponse {
-        try await fetchLive(siteID: siteID, refresh: false)
-    }
-}
-
-/// A response can be reused only when the server confirms its revision.
+/// A bill response can be reused only when the server confirms its revision.
 @MainActor
 protocol MobileConditionalDashboardDataAPI: Sendable {
-    func fetchLive(
-        siteID: String, refresh: Bool, historyCheck: Bool, reusing cached: MobileLiveResponse?
-    ) async throws -> MobileLiveResponse
     func fetchBill(siteID: String, reusing cached: MobileBillResponse?) async throws -> MobileBillResponse
-}
-
-/// Optional capability so older servers/preview fixtures retain the combined path.
-@MainActor
-protocol MobileLivePowerDataAPI: Sendable {
-    func fetchLivePower(siteID: String) async throws -> MobileLivePowerResponse
 }
 
 @MainActor
@@ -38,6 +23,15 @@ protocol MobileLoadPlanningDataAPI: Sendable {
 protocol MobileBatteryHoldDataAPI: Sendable {
     func fetchBatteryHold(siteID: String) async throws -> BatteryHoldResponse
     func sendBatteryHoldCommand(siteID: String, command: BatteryHoldCommand) async throws -> BatteryHoldCommandResult
+}
+
+struct SiteTodayState: Equatable, Sendable {
+    var timeZone: TimeZone
+    var localDate: String
+    var status: MobileLiveResponse.HistoryRefreshStatus
+    var day: SiteDayRecord?
+    var etag: String?
+    var checkedAt: Date
 }
 
 /// Home is waiting for a fresh reading from one endpoint: the one it holds, if any,
