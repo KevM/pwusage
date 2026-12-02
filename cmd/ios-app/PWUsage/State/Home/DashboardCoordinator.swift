@@ -356,6 +356,7 @@ final class DashboardCoordinator: ObservableObject {
         householdPattern = nil
         forecastLoadSettled = false
         savingsModel.reset()
+        savings = .notReady(.noTimeline)
         // Last, so the resets above publish the old site's data while the widget still shows it.
         if canRequestAccountData { siteStore?.selectWidgetSite(siteID) }
         Task { await refreshTodayFlowDay() }

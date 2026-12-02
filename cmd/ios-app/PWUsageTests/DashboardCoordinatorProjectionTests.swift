@@ -228,6 +228,9 @@ struct DashboardCoordinatorProjectionTests {
             return
         }
         #expect(updatedReport != initialReport)
+
+        coordinator.selectSite("other-site")
+        #expect(coordinator.savings == .notReady(.noTimeline))
     }
 
     private static func midnight(for date: Date, timeZone: TimeZone) -> Date {
