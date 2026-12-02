@@ -58,33 +58,72 @@ struct TodayEnergyWidgetRefresh: Sendable {
         return snapshot
     }
 
+    private enum LiveOutcome {
+        /// A snapshot built from `/live`, not yet topped up or saved.
+        case fresh(TodayEnergySnapshot)
+        /// Nothing new to save: a fallback, a revoked session or a changed selection.
+        case settled(TodayEnergySnapshot?)
+    }
+
     private func fetch(
         selection: TodayEnergySnapshot, fallback: TodayEnergySnapshot?, at date: Date?
     ) async -> TodayEnergySnapshot? {
         do {
-            guard let url = requestURL(for: selection) else { return fallback }
-            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-            if let appVersion, !appVersion.isEmpty {
-                request.setValue(appVersion, forHTTPHeaderField: SharedWebSession.appVersionHeaderField)
+            guard let url = requestURL(for: selection, suffix: "live",
+                                       query: [URLQueryItem(name: "view", value: "mobile")]) else { return fallback }
+            let (data, response) = try await session.data(for: makeRequest(url))
+            let outcome = try interpret(data: data, response: response, selection: selection,
+                                        fallback: fallback, at: date)
+            guard case let .fresh(live) = outcome else {
+                if case let .settled(value) = outcome { return value }
+                return fallback
             }
-            let (data, response) = try await session.data(for: request)
-            return try interpret(data: data, response: response, selection: selection,
-                                 fallback: fallback, at: date)
+            let value = await topUpFlowDay(live, selection: selection)
+            guard store.load() == selection else { return store.load() }
+            save(value, selection: selection)
+            return value
         } catch {
             return store.load() == selection ? fallback : store.load()
         }
     }
 
-    private func requestURL(for selection: TodayEnergySnapshot) -> URL? {
+    private func makeRequest(_ url: URL) -> URLRequest {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        if let appVersion, !appVersion.isEmpty {
+            request.setValue(appVersion, forHTTPHeaderField: SharedWebSession.appVersionHeaderField)
+        }
+        return request
+    }
+
+    private func requestURL(for selection: TodayEnergySnapshot, suffix: String, query: [URLQueryItem]) -> URL? {
         let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/%?#"))
         guard !selection.siteID.isEmpty,
               let encodedID = selection.siteID.addingPercentEncoding(withAllowedCharacters: allowed),
               var components = URLComponents(url: origin, resolvingAgainstBaseURL: false) else {
             return nil
         }
-        components.percentEncodedPath = "/api/site/\(encodedID)/live"
-        components.queryItems = [URLQueryItem(name: "view", value: "mobile")]
+        components.percentEncodedPath = "/api/site/\(encodedID)/\(suffix)"
+        components.queryItems = query
         return components.url
+    }
+
+    /// Fetches today's day record when the carried flow day stops short of the live reading. Every failure keeps
+    /// the carried day: only `/live` decides whether the snapshot is revoked.
+    private func topUpFlowDay(
+        _ snapshot: TodayEnergySnapshot, selection: TodayEnergySnapshot
+    ) async -> TodayEnergySnapshot {
+        guard snapshot.flowDayIsBehind,
+              let url = requestURL(for: selection, suffix: "days",
+                                   query: [URLQueryItem(name: "from", value: snapshot.energy.localDate)]),
+              let (data, response) = try? await session.data(for: makeRequest(url)),
+              let http = response as? HTTPURLResponse, (200 ..< 300).contains(http.statusCode),
+              let days = try? MobileContractDecoder.make().decode(SiteDaysResponse.self, from: data),
+              let record = days.days.first(where: { $0.day == snapshot.energy.localDate }),
+              let day = EnergyFlowDay(record: record), let end = day.lastReadingEnd,
+              end > (snapshot.flowDay?.lastReadingEnd ?? .distantPast) else { return snapshot }
+        var topped = snapshot
+        topped.flowDay = day
+        return topped
     }
 
     private func interpret(
@@ -93,19 +132,19 @@ struct TodayEnergyWidgetRefresh: Sendable {
         selection: TodayEnergySnapshot,
         fallback: TodayEnergySnapshot?,
         at date: Date?
-    ) throws -> TodayEnergySnapshot? {
+    ) throws -> LiveOutcome {
         // Sign-out or a different app selection invalidates any in-flight widget result.
-        guard store.load() == selection else { return store.load() }
-        guard let http = response as? HTTPURLResponse else { return fallback }
+        guard store.load() == selection else { return .settled(store.load()) }
+        guard let http = response as? HTTPURLResponse else { return .settled(fallback) }
         if http.statusCode == 401 || http.statusCode == 403 {
             save(nil, selection: selection)
-            return nil
+            return .settled(nil)
         }
-        guard (200 ..< 300).contains(http.statusCode) else { return fallback }
+        guard (200 ..< 300).contains(http.statusCode) else { return .settled(fallback) }
         // Validate against receipt time: the server may have refreshed SOC during the request.
         let receivedAt = date ?? Date()
         let live = try MobileContractDecoder.make(now: { receivedAt }).decode(MobileLiveResponse.self, from: data)
-        guard live.site.id == selection.siteID else { return fallback }
+        guard live.site.id == selection.siteID else { return .settled(fallback) }
         let value = TodayEnergySnapshot(
             siteID: live.site.id, siteName: live.site.name, timezone: live.site.timezone, fetchedAt: receivedAt,
             energy: TodayEnergy(localDate: live.site.localDate, homeKwh: live.today.homeKwh,
@@ -114,10 +153,17 @@ struct TodayEnergyWidgetRefresh: Sendable {
                                 todayComplete: live.todayComplete,
                                 energyDataThrough: live.sources.energyDataThrough),
             todayCost: live.todayCost, batteryStateOfCharge: live.stateOfCharge,
-            batteryStateOfChargeAt: live.sources.stateOfChargeAt)
-        guard value.availability(at: receivedAt) != .missing else { return fallback }
-        save(value, selection: selection)
-        return value
+            batteryStateOfChargeAt: live.sources.stateOfChargeAt,
+            flowDay: laterFlowDay(fallback?.flowDay, selection.flowDay), solarForecast: selection.solarForecast)
+        guard value.availability(at: receivedAt) != .missing else { return .settled(fallback) }
+        return .fresh(value)
+    }
+
+    /// The day with the later last reading, so the widget never regresses behind the app's copy.
+    private func laterFlowDay(_ first: EnergyFlowDay?, _ second: EnergyFlowDay?) -> EnergyFlowDay? {
+        guard let first else { return second }
+        guard let second else { return first }
+        return (second.lastReadingEnd ?? .distantPast) > (first.lastReadingEnd ?? .distantPast) ? second : first
     }
 
     private func save(_ snapshot: TodayEnergySnapshot?, selection: TodayEnergySnapshot) {
