@@ -6,19 +6,24 @@ import SwiftUI
 /// Uses quadratic midpoint smoothing so curves stay within `0 ... 1` without overshoot,
 /// and softens on the leading edge where the tile's left-aligned labels sit.
 struct MetricTileSparkline: View {
+    /// `card` is the dashboard's look. `compact` is the same recipe quieter for small widget tiles with
+    /// text over most of the surface. `onFill` is white on a saturated full-bleed fill.
+    enum Style { case card, compact, onFill }
+
     let sparkline: PowerSparkline
     let tint: Color
     var isMuted = false
+    var style = Style.card
 
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let color = isMuted ? Color.secondary : tint
-        let isDark = colorScheme == .dark
-        let strokeOpacity = isMuted ? (isDark ? 0.20 : 0.16) : (isDark ? 0.30 : 0.24)
-        let fillTopOpacity = isMuted ? (isDark ? 0.10 : 0.07) : (isDark ? 0.16 : 0.12)
-        let fillBottomOpacity = isDark ? 0.02 : 0.01
-        let referenceOpacity = isMuted ? (isDark ? 0.24 : 0.18) : (isDark ? 0.38 : 0.30)
+        let color = style == .onFill ? Color.white : (isMuted ? Color.secondary : tint)
+        let opacities = opacities(isDark: colorScheme == .dark)
+        let strokeOpacity = opacities.stroke
+        let fillTopOpacity = opacities.fillTop
+        let fillBottomOpacity = opacities.fillBottom
+        let referenceOpacity = opacities.reference
 
         ZStack {
             if sparkline.values.count >= 2 {
@@ -44,6 +49,31 @@ struct MetricTileSparkline: View {
         }
         .mask(leadingFadeMask)
         .accessibilityHidden(true)
+    }
+
+    private struct Opacities {
+        let stroke: Double
+        let fillTop: Double
+        let fillBottom: Double
+        let reference: Double
+    }
+
+    private func opacities(isDark: Bool) -> Opacities {
+        let card = Opacities(
+            stroke: isMuted ? (isDark ? 0.20 : 0.16) : (isDark ? 0.30 : 0.24),
+            fillTop: isMuted ? (isDark ? 0.10 : 0.07) : (isDark ? 0.16 : 0.12),
+            fillBottom: isDark ? 0.02 : 0.01,
+            reference: isMuted ? (isDark ? 0.24 : 0.18) : (isDark ? 0.38 : 0.30))
+        switch style {
+        case .card:
+            return card
+        case .compact:
+            let scale = 0.7
+            return Opacities(stroke: card.stroke * scale, fillTop: card.fillTop * scale,
+                             fillBottom: card.fillBottom * scale, reference: card.reference * scale)
+        case .onFill:
+            return Opacities(stroke: 0.35, fillTop: 0.18, fillBottom: 0.02, reference: 0.45)
+        }
     }
 
     private var leadingFadeMask: some View {

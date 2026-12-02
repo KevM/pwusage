@@ -257,6 +257,29 @@ struct TodayEnergyWidgetTests {
         #expect(store.load()?.solarForecast == nil)
     }
 
+    @MainActor
+    @Test func widgetTilesCarrySnapshotSparklines() throws {
+        let withFlow = TodayEnergyPreviewFixtures.snapshot()
+        let sparklines = withFlow.sparklines
+        let expected = [sparklines.home, sparklines.solar, sparklines.grid, sparklines.battery]
+        #expect(expected.allSatisfy { $0 != nil })
+        let reading = TodayEnergyPreviewFixtures.date
+        for compact in [true, false] {
+            let tiles = TodayEnergyPresentation.widgetTiles(snapshot: withFlow, at: reading, compact: compact)
+            #expect(tiles.map(\.sparkline) == expected)
+        }
+        for metric in TodayEnergyMetric.allCases {
+            let tile = try #require(TodayEnergyPresentation.tile(for: metric, snapshot: withFlow, at: reading))
+            #expect(tile.sparkline == expected[metric.index])
+        }
+        let withoutFlow = TodayEnergyPreviewFixtures.snapshot(flowDay: false)
+        #expect(TodayEnergyPresentation.widgetTiles(snapshot: withoutFlow, at: reading, compact: true)
+            .allSatisfy { $0.sparkline == nil })
+        #expect(TodayEnergyMetric.allCases.allSatisfy {
+            TodayEnergyPresentation.tile(for: $0, snapshot: withoutFlow, at: reading)?.sparkline == nil
+        })
+    }
+
     /// The live fixture's site and day: America/Chicago, 2026-10-14, which starts at 05:00 UTC (CDT).
     private var todayStart: Date { Date(timeIntervalSince1970: 1_791_954_000) }
 

@@ -58,10 +58,17 @@ struct MetricTile: View {
         let shape = RoundedRectangle(cornerRadius: compact ? 10 : 16, style: .continuous)
         return ZStack {
             shape.fill(backgroundColor)
-            if surface == .card, !compact, let sparkline {
-                MetricTileSparkline(sparkline: sparkline, tint: tint, isMuted: isMuted)
-                    .clipShape(shape)
+            if let sparkline {
+                MetricTileSparkline(sparkline: sparkline, tint: tint, isMuted: isMuted, style: sparklineStyle)
+                    .clipShape(surface == .onFill ? AnyShape(Rectangle()) : AnyShape(shape))
             }
+        }
+    }
+
+    private var sparklineStyle: MetricTileSparkline.Style {
+        switch surface {
+        case .onFill: .onFill
+        case .card: compact ? .compact : .card
         }
     }
 
