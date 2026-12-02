@@ -1,5 +1,5 @@
 import type { LoadGlyph } from './load-profiles';
-import type { MobileBillSummary, MobileDashboardContract } from './mobile-dashboard-contract';
+import type { MobileLivePowerContract } from './mobile-dashboard-contract';
 
 export interface SiteLiveSparklinePoint {
     timestamp: string;
@@ -30,37 +30,15 @@ export interface SiteLiveDataHeadroom {
     profileLabel: string | null;
 }
 
-export interface SiteLiveData {
-    solarPower: number;
-    loadPower: number;
-    batteryPower: number;
-    gridPower: number;
-    percentageCharged: number;
-    currentTariff?: string;
-    loadHeadroom?: SiteLiveDataHeadroom | null;
-    sparklines?: SiteLiveSparklines;
-    sparklineScales?: SiteLiveSparklineScales;
-}
-
-/** `view=card`: the lightweight response a Products card polls. */
-export interface SiteLiveCardData {
-    solarPower: number;
-    loadPower: number;
-    batteryPower: number;
-    gridPower: number;
-    percentageCharged: number;
-    /** `percentageCharged` when the reading is recent enough to be current; otherwise null. */
-    stateOfCharge: number | null;
-    currentTariff?: string;
-}
-
 export class SiteLiveDataFetchError extends Error {
     readonly status: number;
+    readonly code: string | null;
 
-    constructor(status: number, message: string) {
+    constructor(status: number, message: string, code: string | null = null) {
         super(message);
         this.name = 'SiteLiveDataFetchError';
         this.status = status;
+        this.code = code;
     }
 }
 
@@ -68,41 +46,27 @@ export function isValidSiteId(siteId: string | null | undefined): siteId is stri
     return Boolean(siteId && siteId !== 'undefined');
 }
 
-export async function fetchSiteLiveData(siteId: string, signal?: AbortSignal): Promise<SiteLiveData> {
-    const response = await fetch(`/api/site/${encodeURIComponent(siteId)}/live`, {
-        signal
-    });
-
-    if (!response.ok) {
-        throw new SiteLiveDataFetchError(response.status, `Failed to fetch site live data (${response.status})`);
-    }
-
-    return response.json() as Promise<SiteLiveData>;
+export interface FetchSitePowerOptions {
+    /** Read the 60-second cached reading instead of forcing a Tesla poll. */
+    cached?: boolean;
+    signal?: AbortSignal;
+    fetch?: typeof fetch;
 }
 
-export async function fetchSiteLiveCardData(siteId: string, signal?: AbortSignal): Promise<SiteLiveCardData> {
-    const response = await fetch(`/api/site/${encodeURIComponent(siteId)}/live?view=card`, { signal });
+/** `GET /api/site/[id]/power`: live watts and charge only, no history reads. */
+export async function fetchSitePower(siteId: string, options: FetchSitePowerOptions = {}): Promise<MobileLivePowerContract> {
+    const fetchFn = options.fetch ?? fetch;
+    const query = options.cached ? '?cached=1' : '';
+    const response = await fetchFn(`/api/site/${encodeURIComponent(siteId)}/power${query}`, { signal: options.signal });
     if (!response.ok) {
-        throw new SiteLiveDataFetchError(response.status, `Failed to fetch site live data (${response.status})`);
+        let code: string | null = null;
+        try {
+            const body = await response.json() as { code?: unknown };
+            code = typeof body?.code === 'string' ? body.code : null;
+        } catch {
+            code = null;
+        }
+        throw new SiteLiveDataFetchError(response.status, `Failed to fetch site power (${response.status})`, code);
     }
-    return response.json() as Promise<SiteLiveCardData>;
-}
-
-export async function fetchMobileDashboardContract(
-    siteId: string,
-    signal?: AbortSignal
-): Promise<MobileDashboardContract> {
-    const response = await fetch(`/api/site/${encodeURIComponent(siteId)}/live?view=mobile`, { signal });
-    if (!response.ok) {
-        throw new SiteLiveDataFetchError(response.status, `Failed to fetch mobile dashboard (${response.status})`);
-    }
-    return response.json() as Promise<MobileDashboardContract>;
-}
-
-export async function fetchMobileBillSummary(siteId: string, signal?: AbortSignal): Promise<MobileBillSummary> {
-    const response = await fetch(`/api/site/${encodeURIComponent(siteId)}/bill-summary`, { signal });
-    if (!response.ok) {
-        throw new SiteLiveDataFetchError(response.status, `Failed to fetch mobile bill summary (${response.status})`);
-    }
-    return response.json() as Promise<MobileBillSummary>;
+    return response.json() as Promise<MobileLivePowerContract>;
 }

@@ -1,4 +1,3 @@
-import type { SiteLiveData } from './site-live-data-client';
 import { getBatteryActivity, type BatteryActivity } from './live-indicators';
 
 export interface HeaderMetricsModel {
@@ -6,11 +5,21 @@ export interface HeaderMetricsModel {
     gridFormatted: string;
     loadFormatted: string;
     gridDirection: 'import' | 'export' | 'none';
-    batteryPercentage: number;
+    /** Null when the charge reading is too old to show as current. */
+    batteryPercentage: number | null;
     batteryActivity: BatteryActivity;
 }
 
-export function buildHeaderMetricsModel(stats: SiteLiveData): HeaderMetricsModel {
+/** One live power reading (`GET /api/site/[id]/power`'s `live` plus `stateOfCharge`). */
+export interface HeaderPowerReading {
+    solarPower: number;
+    loadPower: number;
+    batteryPower: number;
+    gridPower: number;
+    stateOfCharge: number | null;
+}
+
+export function buildHeaderMetricsModel(stats: HeaderPowerReading): HeaderMetricsModel {
     const threshold = 100; // 100 Watts threshold
 
     const solarFormatted = (Math.abs(stats.solarPower) / 1000).toFixed(1);
@@ -31,7 +40,7 @@ export function buildHeaderMetricsModel(stats: SiteLiveData): HeaderMetricsModel
         gridFormatted,
         loadFormatted,
         gridDirection,
-        batteryPercentage: stats.percentageCharged,
+        batteryPercentage: stats.stateOfCharge,
         batteryActivity,
     };
 }

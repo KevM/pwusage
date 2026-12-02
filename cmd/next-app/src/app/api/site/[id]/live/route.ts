@@ -15,14 +15,12 @@ import { readMobileHistoryRevision, type MobileHistoryRevision } from '@/lib/mob
 import { readCurrentMobileSite, readMobileBillConfiguration } from '@/lib/mobile-bill-revision';
 import { getCurrentCycleStart } from '@/lib/billing-cycle';
 import { getCachedCycleRollup } from '@/lib/cycle-rollup-cache';
-import { activePeriodSurplusKwh, missingTodayInterval, todayNetExportByPeriod } from '@/lib/headroom-from-bins';
+import { todayNetExportByPeriod } from '@/lib/headroom-from-bins';
 import { activeLoadTimingForMobile } from '@/lib/mobile-load-timing';
-import { glyphForHeadroom, profileForHeadroom } from '@/lib/load-affordance';
 import {
     buildMobileDashboardContract,
     maxBucketSampleTimestamp,
     MOBILE_SOC_MAX_AGE_MS,
-    MOBILE_SOC_STALE_AFTER_MS,
     sumBucketedTodayRows,
 } from '@/lib/mobile-dashboard-contract';
 import { buildSitePowerResponse } from '@/lib/site-power-response';
@@ -34,12 +32,6 @@ import {
     MOBILE_STALE_RETRY_INTERVAL_MS,
     resolveHistoryRefreshStatus,
 } from '@/lib/today-refresh-status';
-import type { SiteLiveCardData, SiteLiveDataHeadroom } from '@/lib/site-live-data-client';
-import {
-    parseScaleWindowHours,
-    SPARKLINE_DISPLAY_WINDOW_HOURS,
-    toSparklinePayload,
-} from './sparkline-utils';
 
 export const dynamic = 'force-dynamic';
 // Token refresh, today's import, and an uncached cycle rollup can exceed 10s.
@@ -62,46 +54,6 @@ function summaryRevision(
     ])).digest('hex');
 }
 
-/** True when a live reading's charge is recent enough to show as current. */
-function socIsCurrent(liveStatus: { timestamp: string }, checkedAt: Date): boolean {
-    const sourceMs = new Date(liveStatus.timestamp).getTime();
-    return Number.isFinite(sourceMs)
-        && checkedAt.getTime() - sourceMs >= 0
-        && checkedAt.getTime() - sourceMs <= MOBILE_SOC_STALE_AFTER_MS;
-}
-
-/**
- * `view=card`: what a Products card polls once a minute (power, charge and
- * the current rate period). No history, sparklines or headroom are read or
- * computed; `HeaderLiveStats` and the mobile app keep the full responses.
- */
-async function cardResponse(siteRepo: SiteRepo, siteId: string) {
-    const [liveResult, site] = await Promise.all([
-        refreshLiveStatus(siteId, { cacheTtlMs: 60 * 1000, liveOnly: true }),
-        siteRepo.getSite(siteId),
-    ]);
-    if (liveResult.status === 'connection-required' || liveResult.status === 'no-tokens') {
-        return NextResponse.json({ error: 'Reconnect Tesla to update your data.', code: 'TESLA_CONNECTION_REQUIRED' }, { status: 409, headers: { 'Cache-Control': 'private, no-store' } });
-    }
-    if (liveResult.status === 'site-not-found' || !site) {
-        return NextResponse.json({ error: 'Site not found' }, { status: 404 });
-    }
-    if (!liveResult.liveStatus) {
-        return NextResponse.json({ error: liveResult.errorMessage || 'Failed to fetch live status' }, { status: 500 });
-    }
-    const liveStatus = liveResult.liveStatus;
-    const card: SiteLiveCardData = {
-        solarPower: liveStatus.solar_power,
-        loadPower: liveStatus.load_power,
-        batteryPower: liveStatus.battery_power,
-        gridPower: liveStatus.grid_power,
-        percentageCharged: liveStatus.percentage_charged,
-        stateOfCharge: socIsCurrent(liveStatus, new Date()) ? liveStatus.percentage_charged : null,
-        currentTariff: getCurrentTariffLabel(site, new Date()),
-    };
-    return NextResponse.json(card, { headers: { 'Cache-Control': 'private, no-store' } });
-}
-
 async function handleGET(request: Request, { params }: { params: Promise<{ id: string }> }) {
     return withRequestContext(async () => {
         try {
@@ -120,33 +72,31 @@ async function handleGET(request: Request, { params }: { params: Promise<{ id: s
             const view = searchParams.get('view');
             if (view === 'power') return await buildSitePowerResponse(siteId);
 
-            const siteRepo = new SiteRepo();
-            if (view === 'card') return await cardResponse(siteRepo, siteId);
+            // The web app moved to `/power` and `/days/today/refresh` (SiteStore).
+            // Only the views shipped iOS builds and widgets still call remain.
+            if (view !== 'mobile') {
+                return NextResponse.json(
+                    { error: 'Unsupported view. Use /api/site/[id]/power for live power.' },
+                    { status: 400, headers: { 'Cache-Control': 'private, no-store' } },
+                );
+            }
 
+            const siteRepo = new SiteRepo();
             const now = new Date();
-            const mobileView = view === 'mobile';
-            const historyCheck = mobileView && searchParams.get('historyCheck') === '1';
-            const forceRefresh = mobileView && !historyCheck && searchParams.get('refresh') === '1';
-            const { site, config: validConfig } = mobileView
-                ? await readCurrentMobileSite(siteRepo, siteId)
-                : { site: await siteRepo.getSite(siteId), config: null };
+            const historyCheck = searchParams.get('historyCheck') === '1';
+            const forceRefresh = !historyCheck && searchParams.get('refresh') === '1';
+            const { site, config: validConfig } = await readCurrentMobileSite(siteRepo, siteId);
             const siteTimezone = site?.timezone ?? 'UTC';
             const siteMidnight = EnergyRepo.getSiteMidnight(now, siteTimezone);
             const cycleStart = getCurrentCycleStart(site?.billing_start_day || 1, now, siteTimezone);
-            const scaleWindowHours = parseScaleWindowHours(process.env.SPARKLINE_SCALE_WINDOW_HOURS);
-            const sparklineWindowStart = new Date(now.getTime() - (SPARKLINE_DISPLAY_WINDOW_HOURS * 60 * 60 * 1000));
-            const sparklineScaleStart = mobileView
-                ? siteMidnight
-                : new Date(now.getTime() - (scaleWindowHours * 60 * 60 * 1000));
             const repo = createEnergyRepo(siteTimezone);
             const readRevision = (end: Date) => readMobileHistoryRevision(siteId, cycleStart, end, siteMidnight);
             // Read the lease before history, so a finished import's commit is visible.
             const followedImport = historyCheck ? siteRepo.getImportStatus(siteId) : null;
-            const [liveResult, initialHistory, webHistoryRows] = await Promise.all([
+            const [liveResult, initialHistory] = await Promise.all([
                 // A pull forces live-power first, so this cache already holds its reading.
                 refreshLiveStatus(siteId, { cacheTtlMs: 60 * 1000 }),
-                mobileView ? Promise.resolve(followedImport).then(() => readRevision(now)) : Promise.resolve(null),
-                mobileView ? Promise.resolve(null) : repo.getBucketedEnergyData(siteId, sparklineScaleStart, now),
+                Promise.resolve(followedImport).then(() => readRevision(now)),
             ]);
 
             if (liveResult.status === 'connection-required' || liveResult.status === 'no-tokens') {
@@ -167,7 +117,7 @@ async function handleGET(request: Request, { params }: { params: Promise<{ id: s
             let history = initialHistory;
             let historyIsCurrent = true;
             let historyEnd = now;
-            if (initialHistory) {
+            {
                 const isStale = !latestBefore || +now - +latestBefore > MOBILE_ENERGY_STALE_AFTER_MS;
                 const followed = await followedImport;
                 if (followed) {
@@ -212,15 +162,13 @@ async function handleGET(request: Request, { params }: { params: Promise<{ id: s
             }
             const latestAfter = history && latestTodaySample(history.latest, siteMidnight);
             const historyStatus = resolveHistoryRefreshStatus(result, latestAfter, historyEnd, siteMidnight);
-            if (mobileView) {
-                logEvent(result === 'error' ? 'warn' : 'info', 'mobile.history.checked', {
-                    manual: forceRefresh, followUp: historyCheck, outcome: historyStatus,
-                    importResult: result ?? 'not-requested', importDurationMs, importError,
-                    liveStatusAt: liveStatus.timestamp,
-                    energyBefore: latestBefore?.toISOString() ?? null,
-                    energyAfter: latestAfter?.toISOString() ?? null,
-                });
-            }
+            logEvent(result === 'error' ? 'warn' : 'info', 'mobile.history.checked', {
+                manual: forceRefresh, followUp: historyCheck, outcome: historyStatus,
+                importResult: result ?? 'not-requested', importDurationMs, importError,
+                liveStatusAt: liveStatus.timestamp,
+                energyBefore: latestBefore?.toISOString() ?? null,
+                energyAfter: latestAfter?.toISOString() ?? null,
+            });
             const revision = site && history && historyIsCurrent && !history.hasFutureSamples && validConfig
                 ? summaryRevision(site, history, siteMidnight, cycleStart, now, validConfig.currency)
                 : undefined;
@@ -231,22 +179,16 @@ async function handleGET(request: Request, { params }: { params: Promise<{ id: s
                 });
             }
 
-            const todayDetail = mobileView ? await repo.getRawEnergyData(siteId, siteMidnight, historyEnd) : undefined;
-            const historyRows = webHistoryRows
-                ?? await repo.getBucketedEnergyData(siteId, sparklineScaleStart, historyEnd, todayDetail);
+            const todayDetail = await repo.getRawEnergyData(siteId, siteMidnight, historyEnd);
+            // Today's bins only (from site midnight), built from the detail read above.
+            const historyRows = await repo.getBucketedEnergyData(siteId, siteMidnight, historyEnd, todayDetail);
             const currentTariff = getCurrentTariffLabel(site, now);
-            let todayRows = historyRows;
-            let todayComplete = true;
-            let todayGapFetched = false;
+            const todayComplete = true;
             let calculationsComplete = true;
 
-            // Headroom for the active TOU period. Today's contribution comes
-            // from `historyRows`, already fetched above for the sparklines —
-            // the rolling 24h window covers site-local midnight on every
-            // ordinary day — so the only added query is the completed-days
-            // rollup, cached to the day boundary. The one exception is a DST
-            // fallback evening; see `missingTodayInterval` below.
-            let loadHeadroom: SiteLiveDataHeadroom | null = null;
+            // Active load timing for the current TOU period: today's
+            // contribution comes from `historyRows`; the only added query is
+            // the completed-days rollup, cached to the day boundary.
             let activeLoadTiming: ReturnType<typeof activeLoadTimingForMobile> = null;
             try {
                 if ((site?.tariffs?.length ?? 0) > 0) {
@@ -262,32 +204,13 @@ async function handleGET(request: Request, { params }: { params: Promise<{ id: s
                             history?.priorRevision ?? '',
                         ].join(':');
 
-                        // On a DST fallback evening the local day is longer than
-                        // the rolling sparkline window, so the head of today sits
-                        // outside `historyRows`. Fetch only that sliver, only then.
-                        const gap = missingTodayInterval(siteMidnight, sparklineScaleStart);
-
-                        const [priorCycle, gapRows] = await Promise.all([
-                            getCachedCycleRollup(
-                                mobileView ? `mobile:${siteId}` : siteId, cycleStart, siteMidnight,
-                                () => repo.getUsageByTOU(siteId, cycleStart, siteMidnight),
-                                tariffVersionKey
-                            ),
-                            gap
-                                ? repo.getBucketedEnergyData(siteId, gap.start, gap.end)
-                                : Promise.resolve([])
-                        ]);
-
-                        if (gap) todayGapFetched = true;
-                        if (gapRows.length > 0) todayRows = [...gapRows, ...historyRows];
-
-                        const todayByPeriod = todayNetExportByPeriod(
-                            gapRows.length > 0 ? [...gapRows, ...historyRows] : historyRows,
-                            siteMidnight,
-                            schedule
+                        const priorCycle = await getCachedCycleRollup(
+                            `mobile:${siteId}`, cycleStart, siteMidnight,
+                            () => repo.getUsageByTOU(siteId, cycleStart, siteMidnight),
+                            tariffVersionKey
                         );
 
-                        const surplusKwh = activePeriodSurplusKwh(priorCycle, todayByPeriod, activeName);
+                        const todayByPeriod = todayNetExportByPeriod(historyRows, siteMidnight, schedule);
 
                         activeLoadTiming = activeLoadTimingForMobile(
                             schedule,
@@ -296,50 +219,17 @@ async function handleGET(request: Request, { params }: { params: Promise<{ id: s
                             todayByPeriod,
                             maxBucketSampleTimestamp(historyRows)
                         );
-
-                        // A site with no stored samples this cycle has an unknown
-                        // surplus, not a zero one — leave the glyph off entirely.
-                        if (surplusKwh !== null) {
-                            loadHeadroom = {
-                                surplusKwh,
-                                periodName: activeName,
-                                glyph: glyphForHeadroom(surplusKwh),
-                                profileLabel: profileForHeadroom(surplusKwh)?.label ?? null,
-                            };
-                        }
                     }
                 }
             } catch (headroomError) {
                 calculationsComplete = false;
                 // Never fail the live strip over the glyph.
-                console.warn('[site-live] headroom unavailable:', headroomError);
-            }
-
-            // On a long local day, fetch only the small interval missing from the
-            // existing rolling bucket query. This is the same exceptional gap
-            // needed by headroom and never becomes a full raw-today query.
-            const todayGap = missingTodayInterval(siteMidnight, sparklineScaleStart);
-            if (todayGap && !todayGapFetched) {
-                try {
-                    const gapRows = await repo.getBucketedEnergyData(siteId, todayGap.start, todayGap.end);
-                    todayRows = [...gapRows, ...historyRows];
-                    todayGapFetched = true;
-                    todayComplete = true;
-                } catch (gapError) {
-                    todayComplete = false;
-                    calculationsComplete = false;
-                    console.warn('[site-live] today totals are incomplete:', gapError);
-                }
+                console.warn('[site-live] load timing unavailable:', headroomError);
             }
 
             // `now` predates the Tesla fetch above; a reading newer than it is not from the future.
             const readingsCheckedAt = new Date();
             const liveSourceMs = new Date(liveStatus.timestamp).getTime();
-            const stateOfCharge = Number.isFinite(liveSourceMs)
-                && readingsCheckedAt.getTime() - liveSourceMs >= 0
-                && readingsCheckedAt.getTime() - liveSourceMs <= MOBILE_SOC_STALE_AFTER_MS
-                ? liveStatus.percentage_charged
-                : null;
             const liveSocUsable = typeof liveStatus.percentage_charged === 'number'
                 && Number.isFinite(liveStatus.percentage_charged)
                 && liveStatus.percentage_charged >= 0 && liveStatus.percentage_charged <= 100
@@ -348,13 +238,13 @@ async function handleGET(request: Request, { params }: { params: Promise<{ id: s
                 && readingsCheckedAt.getTime() - liveSourceMs <= MOBILE_SOC_MAX_AGE_MS;
             // Most responses use the already-fetched live cache. Only a missing
             // value incurs one small, indexed DB read; never fetch Tesla again.
-            const fallbackSoc = mobileView && !liveSocUsable
+            const fallbackSoc = !liveSocUsable
                 ? await repo.getLatestBatterySoc(siteId, new Date(readingsCheckedAt.getTime() - MOBILE_SOC_MAX_AGE_MS))
                 : null;
             // Use canonical daily TOU netting, never bucket averages or the current rate.
             // Only the mobile response needs this; it adds no Tesla requests.
             let todayCost: MobileTodayCost | null = null;
-            if (mobileView && (site?.tariffs?.length ?? 0) > 0) {
+            if ((site?.tariffs?.length ?? 0) > 0) {
                 try {
                     const [usage, currency] = await Promise.all([
                         repo.getUsageByTOU(siteId, siteMidnight, historyEnd, todayDetail),
@@ -381,55 +271,33 @@ async function handleGET(request: Request, { params }: { params: Promise<{ id: s
                 now: readingsCheckedAt,
                 activeTariff: currentTariff,
                 activeLoadTiming,
-                today: sumBucketedTodayRows(todayRows, siteMidnight),
+                today: sumBucketedTodayRows(historyRows, siteMidnight),
                 todayComplete,
                 todayCost,
                 bill: null,
                 todayDate: formatSiteDate(now, siteTimezone),
             });
 
-            if (mobileView) {
-                // A concurrent import or configuration edit during detail reads can
-                // make the computed fields a mix of snapshots. Do not tag that result.
-                let stableRevision: string | undefined;
-                if (revision && history && calculationsComplete) {
-                    try {
-                        const [currentHistory, currentConfig] = await Promise.all([
-                            readRevision(historyEnd), readMobileBillConfiguration(siteId),
-                        ]);
-                        if (currentHistory.revision === history.revision
-                            && JSON.stringify(currentConfig) === JSON.stringify(validConfig)) stableRevision = revision;
-                    } catch (error) {
-                        // The summary is still usable; only its later reuse is lost.
-                        console.warn('[site-live] revision check failed:', error);
-                    }
+            // A concurrent import or configuration edit during detail reads can
+            // make the computed fields a mix of snapshots. Do not tag that result.
+            let stableRevision: string | undefined;
+            if (revision && history && calculationsComplete) {
+                try {
+                    const [currentHistory, currentConfig] = await Promise.all([
+                        readRevision(historyEnd), readMobileBillConfiguration(siteId),
+                    ]);
+                    if (currentHistory.revision === history.revision
+                        && JSON.stringify(currentConfig) === JSON.stringify(validConfig)) stableRevision = revision;
+                } catch (error) {
+                    // The summary is still usable; only its later reuse is lost.
+                    console.warn('[site-live] revision check failed:', error);
                 }
-                return NextResponse.json({
-                    ...mobileContract,
-                    historyRefresh: { status: historyStatus },
-                    ...(stableRevision ? { historyRevision: stableRevision } : {}),
-                } satisfies typeof mobileContract, { headers: { 'Cache-Control': 'private, no-store' } });
             }
-
-            const { series: sparklines, scales: sparklineScales } = toSparklinePayload(historyRows, now, {
-                solar: liveStatus.solar_power,
-                grid: liveStatus.grid_power,
-                load: liveStatus.load_power
-            }, sparklineWindowStart);
-
             return NextResponse.json({
-                solarPower: liveStatus.solar_power,
-                loadPower: liveStatus.load_power,
-                batteryPower: liveStatus.battery_power,
-                gridPower: liveStatus.grid_power,
-                percentageCharged: liveStatus.percentage_charged,
-                stateOfCharge,
-                sourceTimestamps: mobileContract.sources,
-                currentTariff,
-                loadHeadroom,
-                sparklines,
-                sparklineScales
-            });
+                ...mobileContract,
+                historyRefresh: { status: historyStatus },
+                ...(stableRevision ? { historyRevision: stableRevision } : {}),
+            } satisfies typeof mobileContract, { headers: { 'Cache-Control': 'private, no-store' } });
         } catch (error) {
             console.error('[site-live] error:', error);
             if (isTeslaAuthError(error)) {

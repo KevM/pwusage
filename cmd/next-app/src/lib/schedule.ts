@@ -1,4 +1,4 @@
-import { Tariff, TariffSeason, TariffSchedule } from './db';
+import type { Tariff, TariffSeason, TariffSchedule } from './db';
 import { isObservedHoliday, type HolidayRule } from './holidays';
 
 export interface TariffPeriod {

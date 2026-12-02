@@ -63,7 +63,7 @@ export function missingTodayInterval(
  * unknown rather than as "avoid large loads".
  */
 export function activePeriodSurplusKwh(
-    priorCycle: UsageData[],
+    priorCycle: readonly Pick<UsageData, 'touName' | 'gridUsage'>[],
     todayByPeriod: Map<string, number>,
     activePeriodName: string
 ): number | null {

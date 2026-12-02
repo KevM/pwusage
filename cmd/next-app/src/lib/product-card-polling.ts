@@ -1,4 +1,5 @@
-import { isValidSiteId, type SiteLiveCardData } from './site-live-data-client';
+import type { MobileLivePowerContract } from './mobile-dashboard-contract';
+import { isValidSiteId } from './site-live-data-client';
 
 export interface PolledProduct {
     id: string;
@@ -8,15 +9,15 @@ export interface PolledProduct {
 }
 
 /**
- * One poll of the Products page: the card response for each energy site
+ * One poll of the Products page: cached live power for each energy site
  * (vehicles and products without a site id are skipped). Each card updates as
  * its answer arrives; a failure leaves that card as it was.
  */
 export async function pollProductCards<P extends PolledProduct>(
     products: readonly P[],
-    fetchCard: (siteId: string, signal?: AbortSignal) => Promise<SiteLiveCardData>,
+    fetchCard: (siteId: string, signal?: AbortSignal) => Promise<MobileLivePowerContract>,
     signal: AbortSignal,
-    onData: (product: P, data: SiteLiveCardData) => void
+    onData: (product: P, data: MobileLivePowerContract) => void
 ): Promise<void> {
     await Promise.all(products.map(async product => {
         if (product.type === 'vehicle' || !isValidSiteId(product.energy_site_id)) return;

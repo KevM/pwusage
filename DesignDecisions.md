@@ -725,3 +725,20 @@ The solar-analysis refresh caches Savings one billing cycle at a time
 - **Year day files are a read path, not a cache.** A year is read from its `SiteDayYearFile` only while
   the file's digest matches the year's rows (`readCurrentYearFiles`); its flow slots are exactly what the
   core reads from the day reader (`-0` aside, which JSON drops). Any read failure falls back.
+
+## Web SiteStore: a module registry, streamed hydration and cached power
+
+The web `SiteStore` (`cmd/next-app/src/lib/site-store/`) is a per-site module registry read with
+`useSyncExternalStore`, not a React context: the header strip that polls it lives in the root
+layout, outside `/site/[id]/layout.tsx`, and must share the instance the layout hydrates. Only the
+browser creates stores (`getSiteStore` throws on the server); module state on the server would be
+shared between requests and users.
+
+The layout hands the provider a promise, so the page renders without waiting for the store's read
+(day records, cycle balances, stored reading); the read checks `verifySiteAccess` before touching
+cached site data and never calls Tesla. The poll uses `GET /power?cached=1`, not the forced
+default, so open tabs go through the live-refresh claim (§1) instead of each forcing a Tesla read.
+Headroom is derived in the browser from the server's completed-days rollup plus today's slots; it
+is unknown once the site day rolls past that rollup rather than guessed, and month-so-far bills
+stay server-authoritative (§2, §6). Design:
+[modular API and SiteStore](docs/plans/2026-12-02-modular-api-and-site-store-design.md).
