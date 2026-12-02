@@ -180,10 +180,11 @@ extension DashboardCoordinator {
             }
             switch fetch {
             case .unchanged:
-                let existing = await savedTimeline(for: scope)?.timeline
-                    ?? siteStore?.tariffs(siteID: siteID)?.timeline
-                    ?? tariffs.response
-                recordTariffSuccess(existing, siteID: siteID)
+                let saved = await savedTimeline(for: scope)
+                let storedTariffs = siteStore?.tariffs(siteID: siteID)
+                let existing = saved?.timeline ?? storedTariffs?.timeline ?? tariffs.response
+                let existingEtag = saved?.etag ?? storedTariffs?.etag
+                recordTariffSuccess(existing, etag: existingEtag, siteID: siteID)
                 return nil
             case .changed(let response, let etag):
                 let validated = try response.validating(siteID: siteID)
@@ -290,7 +291,11 @@ extension DashboardCoordinator {
         return try? await ratePlanTimelines.saved(scope: scope)
     }
 
-    private func recordTariffSuccess(_ timeline: SiteTariffsTimelineResponse?, siteID: String) {
+    private func recordTariffSuccess(
+        _ timeline: SiteTariffsTimelineResponse?,
+        etag: String?,
+        siteID: String
+    ) {
         let successTime = now()
         recordAttempt(.tariffs)
         tariffs.lastSuccess = successTime
@@ -300,7 +305,11 @@ extension DashboardCoordinator {
         if let timeline {
             tariffs.response = timeline
             if savingsTimeline != timeline { savingsTimeline = timeline }
-            siteStore?.touchTariffs(for: siteID, at: successTime)
+            if siteStore?.tariffs(siteID: siteID) == nil {
+                siteStore?.storeTariffs(timeline, etag: etag, for: siteID, at: successTime)
+            } else {
+                siteStore?.touchTariffs(for: siteID, at: successTime)
+            }
         }
     }
 

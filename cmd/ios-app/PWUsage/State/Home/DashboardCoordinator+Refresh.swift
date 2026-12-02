@@ -244,9 +244,8 @@ extension DashboardCoordinator {
                 recordAttempt(.power)
                 power.isUnavailable = false
                 power.freshReadingWait = nil
-                if siteStore?.power(siteID: siteID) == nil || !isForeground {
-                    siteStore?.storePower(response, at: successTime)
-                }
+                let persistPower = siteStore?.power(siteID: siteID) == nil || !isForeground
+                siteStore?.storePower(response, at: successTime, persistToDisk: persistPower)
                 teslaConnectionRestored()
             } catch {
                 guard !isAbandonedRequest() else { return }

@@ -109,6 +109,74 @@ struct DashboardCoordinatorProjectionTests {
         #expect(timing.activeLoadTiming?.buyRate == 0.10)
     }
 
+    @Test("Foreground power polls keep SiteStore in-memory power fresh for widget snapshots")
+    func foregroundPowerPollsUpdateSiteStoreInMemory() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let clock = DashboardTestClock()
+        let dayStart = Self.midnight(for: clock.now, timeZone: .gmt)
+        let day = Self.makeDay(dayStart: dayStart, timeZone: .gmt, solarSlotWh: 500, filledSlots: 6)
+        let api = ProjectionAPISpy(day: day, etag: "etag-power")
+        api.nextSoc = 55
+        let siteStore = SiteStore(fileURL: dir.appendingPathComponent("site-store.json"))
+        siteStore.storeSites([MobileSite(id: "site-1", name: "Home", utility: "Utility")])
+        let coordinator = DashboardCoordinator(
+            siteID: "site-1",
+            api: api,
+            now: { clock.now },
+            cadenceNow: { clock.monotonicNow },
+            timerInterval: nil,
+            siteStore: siteStore
+        )
+        coordinator.isForeground = true
+
+        await coordinator.refreshPower(force: true)
+        #expect(siteStore.power(siteID: "site-1")?.response.stateOfCharge == 55)
+
+        // Second foreground poll updates SiteStore's in-memory SoC even when skipping disk persistence.
+        api.nextSoc = 82
+        clock.advance(minutes: 2)
+        await coordinator.refreshPower(force: false)
+        #expect(siteStore.power(siteID: "site-1")?.response.stateOfCharge == 82)
+    }
+
+    @Test("Unchanged tariff revalidation seeds SiteStore from an existing RatePlanTimelineStore entry")
+    func unchangedTariffRevalidationSeedsSiteStore() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let clock = DashboardTestClock()
+        let dayStart = Self.midnight(for: clock.now, timeZone: .gmt)
+        let day = Self.makeDay(dayStart: dayStart, timeZone: .gmt, solarSlotWh: 500, filledSlots: 6)
+        let timelineStore = RatePlanTimelineStore(directory: dir.appendingPathComponent("timelines"))
+        let scope = SolarForecastSiteScope(accountScopeID: "acct-1", siteID: "a")
+        let timeline = try MobileContractDecoder.make().decode(
+            SiteTariffsTimelineResponse.self,
+            from: Data(TariffTimelineFixture.json.utf8)
+        )
+        try await timelineStore.save(timeline, etag: "\"tariff-v1\"", scope: scope)
+
+        let siteStore = SiteStore(fileURL: dir.appendingPathComponent("site-store.json"))
+        siteStore.storeSites([MobileSite(id: "a", name: "Home", utility: "Utility")])
+        #expect(siteStore.tariffs(siteID: "a") == nil)
+
+        let api = UnchangedTariffProjectionSpy(day: day, etag: "etag-t1")
+        let coordinator = DashboardCoordinator(
+            siteID: "a",
+            api: api,
+            accountScopeID: "acct-1",
+            now: { clock.now },
+            cadenceNow: { clock.monotonicNow },
+            timerInterval: nil,
+            siteStore: siteStore,
+            ratePlanTimelines: timelineStore
+        )
+        _ = try await coordinator.revalidateTariffTimeline()
+
+        let seeded = try #require(siteStore.tariffs(siteID: "a"))
+        #expect(seeded.timeline == timeline)
+        #expect(seeded.etag == "\"tariff-v1\"")
+    }
+
     private static func midnight(for date: Date, timeZone: TimeZone) -> Date {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
@@ -153,12 +221,13 @@ struct DashboardCoordinatorProjectionTests {
 }
 
 @MainActor
-private final class ProjectionAPISpy: MobileDashboardDataAPI {
+private class ProjectionAPISpy: MobileDashboardDataAPI {
     var nextDay: SiteDayRecord
     var nextTimeZone: TimeZone
     var nextStatus: MobileLiveResponse.HistoryRefreshStatus = .current
     var nextEtag: String
     var nextUnchanged = false
+    var nextSoc: Double = 60
     private(set) var todayRequests: [SiteTodayRefreshRequest] = []
     private(set) var billSiteIDs: [String] = []
 
@@ -173,7 +242,7 @@ private final class ProjectionAPISpy: MobileDashboardDataAPI {
             version: 1,
             siteID: siteID,
             live: .init(solarPower: 1_000, loadPower: 500, batteryPower: -500, gridPower: 0),
-            stateOfCharge: 60,
+            stateOfCharge: nextSoc,
             sources: .init(liveStatusAt: Date(), stateOfChargeAt: Date())
         )
     }
@@ -202,5 +271,40 @@ private final class ProjectionAPISpy: MobileDashboardDataAPI {
              "sources":{"calculatedAt":"2026-09-23T12:00:00Z","energyDataThrough":null}}
             """#.utf8)
         )
+    }
+}
+
+@MainActor
+private final class UnchangedTariffProjectionSpy: ProjectionAPISpy, MobileTariffDataAPI {
+    func fetchTariffTimeline(siteID _: String) async throws -> SiteTariffsTimelineResponse {
+        throw PWUsageAPIError.invalidResponse
+    }
+
+    func fetchTariffTimeline(siteID _: String, knownETag _: String?) async throws -> TimelineFetch {
+        .unchanged
+    }
+
+    func refreshTariffsFromTesla(siteID _: String) async throws -> SiteTariffsTimelineResponse {
+        throw PWUsageAPIError.invalidResponse
+    }
+
+    func createTariffPeriod(
+        siteID _: String, body _: TariffPlanWriteRequest
+    ) async throws -> SiteTariffsTimelineResponse {
+        throw PWUsageAPIError.invalidResponse
+    }
+
+    func updateTariffPeriod(
+        siteID _: String, periodID _: Int, body _: TariffPlanPatchRequest
+    ) async throws -> SiteTariffsTimelineResponse {
+        throw PWUsageAPIError.invalidResponse
+    }
+
+    func deleteTariffPeriod(siteID _: String, periodID _: Int) async throws -> SiteTariffsTimelineResponse {
+        throw PWUsageAPIError.invalidResponse
+    }
+
+    func retryTariffReattribution(siteID _: String) async throws -> SiteTariffsTimelineResponse {
+        throw PWUsageAPIError.invalidResponse
     }
 }
