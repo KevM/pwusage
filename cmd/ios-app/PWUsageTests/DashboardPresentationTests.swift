@@ -251,7 +251,18 @@ struct DashboardPresentationTests {
         #expect(DashboardPresentation.loadRate(0.57, code: "USD", locale: Locale(identifier: "en_US")) == "57¢/kWh")
         #expect(DashboardPresentation.loadRate(0.14, code: "USD", locale: Locale(identifier: "en_US")) == "14¢/kWh")
         #expect(DashboardPresentation.loadRate(0.12345, code: "USD", locale: Locale(identifier: "en_US"))
-            == "12.34¢/kWh")
+            == "12¢/kWh")
+        // Below 10¢ keep one decimal so cheap periods stay distinguishable; at 10¢+ whole cents.
+        #expect(DashboardPresentation.loadRate(0.0384, code: "USD", locale: Locale(identifier: "en_US"))
+            == "3.8¢/kWh")
+        #expect(DashboardPresentation.loadRate(0.004, code: "USD", locale: Locale(identifier: "en_US"))
+            == "0.4¢/kWh")
+        #expect(DashboardPresentation.loadRate(0.0996, code: "USD", locale: Locale(identifier: "en_US"))
+            == "10¢/kWh")
+        #expect(DashboardPresentation.loadRate(0.294, code: "USD", locale: Locale(identifier: "en_US"))
+            == "29¢/kWh")
+        #expect(DashboardPresentation.loadRate(-0.0384, code: "USD", locale: Locale(identifier: "en_US"))
+            == "-3.8¢/kWh")
         #expect(DashboardPresentation.loadRate(0.04, code: "GBP", locale: Locale(identifier: "en_GB")) == "£0.04/kWh")
         #expect(DashboardPresentation.liveLoadBalance(3.25, locale: Locale(identifier: "en_US"))
             == "Banked 3.3 kWh")
@@ -272,7 +283,10 @@ struct DashboardPresentationTests {
                 == "1 cent per kilowatt-hour")
         #expect(DashboardPresentation.loadRateAccessibilityLabel(0.12345, code: "USD",
                                                                  locale: Locale(identifier: "en_US"))
-                == "12.34 cents per kilowatt-hour")
+                == "12 cents per kilowatt-hour")
+        #expect(DashboardPresentation.loadRateAccessibilityLabel(0.0384, code: "USD",
+                                                                 locale: Locale(identifier: "en_US"))
+                == "3.8 cents per kilowatt-hour")
     }
 
     @Test("Tariff period titles match website normalization")

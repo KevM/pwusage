@@ -268,12 +268,17 @@ enum DashboardPresentation {
         guard let amountPerKwh else { return "Cost unavailable/kWh" }
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
-        let cents = amountPerKwh * 100
-        let roundedCents = cents.rounded()
-        formatter.minimumFractionDigits = abs(cents - roundedCents) < 0.00000001 ? 0 : 1
-        formatter.maximumFractionDigits = 2
+        // Snap away float noise (0.485 * 100 = 48.499…) before rounding for display.
+        let cents = (amountPerKwh * 100 * 1_000_000).rounded() / 1_000_000
+        // Glanceable precision: one decimal under 10¢ keeps cheap periods distinguishable
+        // (3.6¢ vs 4.4¢); whole cents from 10¢ up. Decide on the tenths-rounded value so
+        // 9.96¢ reads "10¢", not "10.0¢".
+        let usesTenths = abs((cents * 10).rounded() / 10) < 10
+        formatter.minimumFractionDigits = 0
+        formatter.maximumFractionDigits = usesTenths ? 1 : 0
+        formatter.roundingMode = .halfUp
         formatter.locale = locale
-        let fallback = String(format: "%.1f", locale: locale, cents)
+        let fallback = String(format: usesTenths ? "%.1f" : "%.0f", locale: locale, cents)
         return "\(formatter.string(for: cents) ?? fallback)¢/kWh"
     }
 

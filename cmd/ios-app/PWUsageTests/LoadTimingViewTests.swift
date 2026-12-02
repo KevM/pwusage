@@ -83,8 +83,8 @@ struct LoadTimingViewTests {
         let localized = DashboardPresentation.loadTimingSummary(
             timing, hasTariff: true, currencyCode: "USD", locale: Self.locale
         )
-        #expect(localized.rate == "48.5¢/kWh")
-        #expect(localized.accessibilityLabel.contains("48.5 cents per kilowatt-hour"))
+        #expect(localized.rate == "49¢/kWh")
+        #expect(localized.accessibilityLabel.contains("49 cents per kilowatt-hour"))
     }
 
     @Test("Profile chip title honors edited profile values")
