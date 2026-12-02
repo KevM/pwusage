@@ -685,6 +685,10 @@ archived row keeps no latest-sample projection (spec
     mirrors binary inserts and archive compaction into the hex columns. The new app uses only the
     binary columns and retires the conversion cron step. Once this version is serving production
     traffic, the contract can drop the hex columns and trigger without breaking the running app.
+  - **The column-drop migration guards and rewrites the table.** It checks every binary checksum
+    against its hex value while holding the table lock, preserves the empty-day and metadata checks,
+    and rewrites the table to reclaim space from existing rows. The verifier functions still hash
+    the canonical hex text where the digest format requires it.
 
 ## Solar analysis: Savings cached per billing cycle, keyed by the battery carry
 

@@ -352,6 +352,24 @@ describe.skipIf(!socket)('settled year day files on private local PostgreSQL', {
             expect(changed.digest).not.toBe(candidate.digest);
             expect(changed.digest).toBe(await hexColumnDigest(settledNow));
         });
+        it('keeps the stored year file current after the old checksum columns are dropped', async () => {
+            const objects = new MemoryObjectStore('test-bucket');
+            const store = new CompactHistoryStore(pool, 15000, undefined, objects);
+            await archiveYear(store, objects);
+            const [candidate] = await find(settledNow.toISOString());
+            expect(candidate.digest).toBe(await hexColumnDigest(settledNow));
+            const built = await buildYearFile({ pool, store, objects, prefix: '', now: settledNow }, candidate);
+            if (built.status !== 'written') throw new Error('not written');
+            const dir = new URL('../../../db-migrations/', import.meta.url);
+            const file = readdirSync(dir).find(name => name.endsWith('_drop_day_checksum_hex.sql'));
+            if (!file) throw new Error('Missing migration _drop_day_checksum_hex.sql');
+            await pool.query(readFileSync(new URL(file, dir), 'utf8'));
+
+            expect(await find(settledNow.toISOString())).toEqual([]);
+            const files = await readCurrentYearFiles(pool, 'site', objects.bucket, settledNow);
+            expect(files.map(row => ({ key: row.objectKey, digest: row.digest })))
+                .toEqual([{ key: built.key, digest: candidate.digest }]);
+        });
     });
 });
 
