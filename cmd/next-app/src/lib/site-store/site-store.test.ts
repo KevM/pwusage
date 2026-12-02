@@ -178,7 +178,38 @@ describe('SiteStore', () => {
         expect(JSON.parse(String(refreshCall[1]?.body)).knownEtag ?? null).toBeNull();
     });
 
-    it('records Tesla reconnection and keeps stored data', async () => {
+    it('keeps a newer hydrated record over a slower same-day refresh response', async () => {
+        let respond!: (r: Response) => void;
+        const routes = { [refreshUrl]: () => json({}) };
+        h = harness(routes);
+        h.fetchMock.mockImplementationOnce(() => new Promise<Response>(r => { respond = r; }));
+        h.store.hydrate(initial());
+        const pending = h.store.refreshToday();
+        await h.settle();
+        h.store.hydrate(initial({ today: dayRecord('2026-12-02', '2026-12-02T10:10:00.000Z'), todayEtag: '"t3"' }));
+        respond(json({
+            version: 1, timeZone: 'UTC', status: 'changed', unchanged: false,
+            day: dayRecord('2026-12-02', '2026-12-02T10:05:00.000Z'), etag: '"t2"',
+        }));
+        await pending;
+        expect(h.store.getState().today?.fetchedAt).toBe('2026-12-02T10:10:00.000Z');
+        expect(h.store.getState().todayEtag).toBe('"t3"');
+    });
+
+    it('does not pin a stale unchanged etag onto a record hydrated mid-request', async () => {
+        let respond!: (r: Response) => void;
+        h = harness({ [refreshUrl]: () => json({}) });
+        h.fetchMock.mockImplementationOnce(() => new Promise<Response>(r => { respond = r; }));
+        h.store.hydrate(initial());
+        const pending = h.store.refreshToday();
+        await h.settle();
+        h.store.hydrate(initial({ today: dayRecord('2026-12-02', '2026-12-02T10:10:00.000Z'), todayEtag: '"t3"' }));
+        respond(json({ version: 1, timeZone: 'UTC', status: 'current', unchanged: true, day: null, etag: '"t1"' }));
+        await pending;
+        expect(h.store.getState().todayEtag).toBe('"t3"');
+    });
+
+        it('records Tesla reconnection and keeps stored data', async () => {
         h = harness({
             [powerUrl]: () => json({ code: 'TESLA_CONNECTION_REQUIRED' }, 409),
             [refreshUrl]: () => json({ code: 'TESLA_CONNECTION_REQUIRED' }, 409),

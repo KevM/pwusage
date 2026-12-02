@@ -286,13 +286,17 @@ export class SiteStore {
                     const { response } = outcome;
                     const patch: Partial<SiteStoreState> = { historyStatus: response.status };
                     if (!response.unchanged && response.day) {
+                        // A render may have hydrated a fresher record while
+                        // this request was in flight: never roll it back.
                         const current = this.state.today;
-                        if (current && current.day < response.day.day) patch.yesterday = current;
-                        if (!current || current.day <= response.day.day) {
+                        if (dayIsNewerOrSame(response.day, current)) {
+                            if (current && current.day < response.day.day) patch.yesterday = current;
                             patch.today = response.day;
                             patch.todayEtag = response.etag;
                         }
-                    } else if (response.unchanged) {
+                    } else if (response.unchanged && this.state.todayEtag === knownEtag) {
+                        // Only confirm the etag the request was about; a record
+                        // hydrated meanwhile keeps its own.
                         patch.todayEtag = response.etag ?? this.state.todayEtag;
                     }
                     this.update(patch);
