@@ -1,5 +1,6 @@
 -- Apply after the application that uses only binary checksums is serving production.
-SET lock_timeout = '5s';
+BEGIN;
+SET LOCAL lock_timeout = '5s';
 LOCK TABLE public."EnergyDayArchive" IN ACCESS EXCLUSIVE MODE;
 
 DO $$
@@ -189,4 +190,4 @@ BEGIN
 END;
 $$;
 
-RESET lock_timeout;
+COMMIT;

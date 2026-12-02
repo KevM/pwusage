@@ -1117,7 +1117,13 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
 
             // A hex-only legacy row must stop the drop, and rollback must leave the old schema usable.
             await pool.query(`UPDATE "EnergyDayArchive" SET checksum_bin=NULL WHERE day_start=$1`, [day(2)]);
-            await expect(pool.query(sql)).rejects.toThrow('Day checksum conversion is incomplete');
+            const migrationClient = await pool.connect();
+            try {
+                await expect(migrationClient.query(sql)).rejects.toThrow('Day checksum conversion is incomplete');
+            } finally {
+                await migrationClient.query('ROLLBACK');
+                migrationClient.release();
+            }
             expect(await fileNode()).toBe(originalFile);
             await pool.query(`UPDATE "EnergyDayArchive" SET checksum_bin=decode(checksum,'hex') WHERE day_start=$1`, [day(2)]);
 
