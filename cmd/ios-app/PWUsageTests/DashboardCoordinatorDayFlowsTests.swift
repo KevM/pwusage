@@ -107,6 +107,19 @@ struct DashboardCoordinatorDayFlowsTests {
         try await eventually { fixture.coordinator.todayFlowDay?.solarWh.first == 7 }
     }
 
+    @Test("Loads today directly when the history store is empty")
+    func loadsTodayWithoutWaitingForHistorySync() async throws {
+        let fixture = Fixture()
+        fixture.api.historyResponse = SiteDaysResponse(
+            timeZone: .gmt, days: [Self.day("2027-01-15", start: Self.midnight, solar: 7)]
+        )
+        fixture.coordinator.bill.response = try Self.bill(siteID: "site-a")
+
+        await fixture.coordinator.refreshTodayFlowDay()
+
+        #expect(fixture.coordinator.todayFlowDay?.solarWh.first == 7)
+    }
+
     @Test("Opening the day screen reads the store")
     func dayScreenAppearedReads() async throws {
         let fixture = Fixture()
