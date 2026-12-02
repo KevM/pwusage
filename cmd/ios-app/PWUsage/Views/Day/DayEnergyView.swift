@@ -6,6 +6,7 @@ import SwiftUI
 struct DayEnergyView: View {
     @ObservedObject var coordinator: DashboardCoordinator
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var visibility = DayChartVisibility()
 
     private var timeZone: TimeZone {
         let identifier = coordinator.live.response?.site.timezone ?? coordinator.bill.response?.site.timezone
@@ -27,7 +28,8 @@ struct DayEnergyView: View {
                 dateHeader
                 if let model, model.hasReadings {
                     StatusCard {
-                        DayEnergyChart(model: model, timeZone: timeZone, rateBands: coordinator.todayRateBands)
+                        DayEnergyChart(model: model, timeZone: timeZone, rateBands: coordinator.todayRateBands,
+                                       visibleSeries: visibility.visible)
                     }
                     totals(model.totals)
                 } else {
@@ -64,6 +66,7 @@ struct DayEnergyView: View {
             .accessibilityHidden(true)
     }
 
+    /// The day's totals, one tile per chart line: tap to hide or show a line, hold to see only it.
     @ViewBuilder private func totals(_ totals: DayEnergyTotals) -> some View {
         let tiles = TodayEnergyPresentation.tiles(
             homeKwh: totals.loadWh / 1000, solarKwh: totals.solarWh / 1000,
@@ -71,11 +74,17 @@ struct DayEnergyView: View {
             batteryNetKwh: (totals.dischargeWh - totals.chargeWh) / 1000
         )
         if dynamicTypeSize.isAccessibilitySize {
-            VStack(spacing: 10) { ForEach(tiles.indices, id: \.self) { tiles[$0] } }
+            VStack(spacing: 10) { toggleTiles(tiles) }
         } else {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                ForEach(tiles.indices, id: \.self) { tiles[$0] }
+                toggleTiles(tiles)
             }
+        }
+    }
+
+    private func toggleTiles(_ tiles: [MetricTile]) -> some View {
+        ForEach(TodayEnergyMetric.allCases, id: \.self) { metric in
+            DayMetricToggleTile(tile: tiles[metric.index], series: DayChartSeries(metric), visibility: $visibility)
         }
     }
 }

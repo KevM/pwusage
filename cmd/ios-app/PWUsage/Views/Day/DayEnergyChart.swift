@@ -41,22 +41,23 @@ struct DayEnergyChart: View {
     var compact = false
     /// Rate periods shaded behind the lines, with their names. The Home preview leaves them out.
     var rateBands: [DayChartRateBand] = []
+    /// The lines the totals tiles leave on. The Home preview ignores it.
+    var visibleSeries = Set(DayChartSeries.allCases)
     @State private var selectedTime: Date?
 
-    private var series: [DayChartSeries] { compact ? [.solar, .usage] : DayChartSeries.allCases }
+    private var series: [DayChartSeries] {
+        compact ? [.solar, .usage] : DayChartSeries.allCases.filter(visibleSeries.contains)
+    }
+
+    private var showsSolar: Bool { series.contains(.solar) }
 
     private var selection: DayChartSelection? {
         guard !compact, let selectedTime else { return nil }
         return model.selection(at: selectedTime)
     }
 
-    /// The preview draws solar, usage and forecast only, so grid and battery swings must not stretch its scale.
-    private var yDomain: ClosedRange<Double> {
-        guard compact else { return model.yDomain }
-        let readings = model.points.flatMap { [$0.solarKw, $0.loadKw] }.compactMap(\.self)
-        let peak = (readings + model.forecast.map(\.powerKw)).max() ?? 0
-        return 0 ... max(1, peak) * 1.1
-    }
+    /// Fits the drawn lines only, so a hidden grid or battery swing doesn't flatten the rest.
+    private var yDomain: ClosedRange<Double> { DayChartVisibility.yDomain(of: model, series: series) }
 
     private func runs(of value: (DayChartPoint) -> Double?) -> [EnumeratedSequence<[[DayChartSample]]>.Element] {
         Array(DayChartRuns.split(model.points, value: value).enumerated())
@@ -81,11 +82,18 @@ struct DayEnergyChart: View {
     @ViewBuilder private var header: some View {
         Group {
             if let selection {
-                readout(DayEnergyPresentation.readout(selection: selection, timeZone: timeZone))
+                readout(visibleReadout(selection))
             }
         }
         // Room for the readout even before a drag, so the chart doesn't jump when one starts.
         .frame(maxWidth: .infinity, minHeight: 40, alignment: .topLeading)
+    }
+
+    /// The readout trimmed to the drawn lines; the forecast rides with solar.
+    private func visibleReadout(_ selection: DayChartSelection) -> DayEnergyPresentation.Readout {
+        let full = DayEnergyPresentation.readout(selection: selection, timeZone: timeZone)
+        return .init(time: full.time, values: full.values.filter { series.contains($0.series) },
+                     forecast: showsSolar ? full.forecast : nil)
     }
 
     /// One line when it fits (iPad, landscape); otherwise the time and forecast above the values, which
@@ -234,8 +242,13 @@ struct DayEnergyChart: View {
         }
     }
 
+    /// Only with both solar and usage drawn: alone, the shading has no line to sit under.
+    private var coveredRuns: [EnumeratedSequence<[[DayChartSample]]>.Element] {
+        showsSolar && series.contains(.usage) ? runs(of: { $0.solarCoveredKw }) : []
+    }
+
     @ChartContentBuilder private var coveredArea: some ChartContent {
-        ForEach(runs(of: { $0.solarCoveredKw }), id: \.offset) { run in
+        ForEach(coveredRuns, id: \.offset) { run in
             ForEach(run.element, id: \.time) { sample in
                 AreaMark(x: .value("Time", sample.time), y: .value("kW", sample.kilowatts),
                          series: .value("Series", "Covered-\(run.offset)"))
@@ -245,7 +258,7 @@ struct DayEnergyChart: View {
     }
 
     @ChartContentBuilder private var forecastLine: some ChartContent {
-        ForEach(model.forecast, id: \.time) { point in
+        ForEach(showsSolar ? model.forecast : [], id: \.time) { point in
             LineMark(x: .value("Time", point.time), y: .value("kW", point.powerKw),
                      series: .value("Series", "Forecast"))
                 .foregroundStyle(DayChartSeries.solar.color.opacity(0.6))

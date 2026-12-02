@@ -9,6 +9,10 @@ The day energy screen and the chart behind the Home preview.
   Home preview (solar, usage and forecast; no axes, bands or touches, so a tap reaches the Home
   link). Otherwise it shades the rate bands and a drag reads the slot and the forecast.
 - `DayEnergyPresentation` formats the scrub readout and the VoiceOver summary.
+- `DayChartVisibility` is which lines the chart draws, and the Y range that fits them.
+  `DayMetricToggleTile` wraps each totals tile: a tap hides or shows its line (hidden tiles are
+  muted), and a held tile shows only its line until released; several can be held at once. The
+  forecast and the solar-covered shading ride with solar.
 
 Data source: `coordinator.todayFlowDay`, read from the on-device history store,
 `coordinator.todayRateBands` from the saved rate plan, and the solar forecast, which the day screen
