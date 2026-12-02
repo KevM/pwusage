@@ -214,25 +214,27 @@ Unknown charge uses the empty outline and an explicit unknown accessibility labe
 Medium widgets use a short “Today” headline with the update time inline and center the labels and values in equal-height tiles. They keep direction arrows and omit repeated net-direction captions; VoiceOver still reads the full details. Medium text growth is capped at X Large to fit its fixed height, while large widgets retain the full text-size range. Large widgets omit repeated direction captions and the active-tariff footer to keep the energy and cost glanceable. Their footer shows the update time and a compact partial-data warning when needed. Full direction descriptions remain available to VoiceOver. Both sizes show
 the site and last energy update time. Tap the widget to open pwusage.
 
-The widget uses `MobileLiveResponse.today`, optional `todayCost`, and source timestamps.
+The widget derives totals, `todayCost`, active tariff, sparkline flow data, and
+source timestamps locally via `PWUsageCore`'s `TodayEnergySnapshot.make(...)`.
 The Large widget adds **Today's Cost**: prominent estimated net cost with smaller import
 charges and export credits in the site's currency. These are daily tariff/TOU netted
-charges and credits from the existing `getUsageByTOU` calculation, not gross energy
-flows or billing-cycle totals. Missing pricing shows “Cost unavailable”; older server
-responses and snapshots remain readable. Small and Medium layouts are unchanged.
+charges and credits from `TodayCostCalculator`, matching the server's `getUsageByTOU`
+calculation, not gross energy flows or billing-cycle totals. Missing pricing or an absent
+cached tariff timeline shows “Cost unavailable” while keeping totals and sparklines.
+Small and Medium layouts are unchanged.
 
-Deploy the additive `todayCost` field in `/api/site/[id]/live?view=mobile` to populate
-real costs. Mobile and widget refreshes use the existing authenticated mobile endpoint,
-including its server-side Tesla refresh throttling. Today energy is **net** for
-Grid/Battery, with the app's arrows and sign conventions.
+Today energy is **net** for Grid/Battery, with the app's arrows and sign conventions.
 
-The app publishes the selected site's presentation totals, daily cost and timestamped
-SOC to an atomic, versioned JSON file in its App Group, protected until first unlock.
-Both widget timeline providers independently fetch `/api/site/[id]/live?view=mobile`
-for that selected site. The app and extension use Foundation's persistent App Group
-cookie store for `site_auth`; existing app-private sessions migrate once on launch.
-No Tesla tokens or battery commands are shared. Debug and Release use
-separate groups and matching API origins.
+The app persists per-site primitives (`metadata`, `today`, `power`, `bill`, `tariffs`)
+in the App Group `SiteStore`, and publishes the selected site's presentation snapshot
+to an atomic, versioned JSON file in its App Group, protected until first unlock.
+Both widget timeline providers read `SiteStore` for cached site metadata, `today`
+`SiteDayRecord`/ETag, and `tariffs`, refresh `POST /api/site/[id]/days/today/refresh`
+(with `knownEtag`) alongside `GET /api/site/[id]/power?cached=1` in parallel, and fall
+back to `today`'s `latestBatterySoc` if `/power` fails. The app and extension use
+Foundation's persistent App Group cookie store for `site_auth`; existing app-private
+sessions migrate once on launch. No Tesla tokens or battery commands are shared. Debug
+and Release use separate groups and matching API origins.
 
 The extension keeps its last successful response in a separate protected cache tied
 to the exact app-published selection and API origin. Nearby timeline requests reuse

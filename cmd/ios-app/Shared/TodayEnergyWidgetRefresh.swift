@@ -6,6 +6,7 @@ struct TodayEnergyWidgetRefresh: Sendable {
     let origin: URL
     let session: URLSession
     let store: TodayEnergySnapshotStore
+    var siteStoreFile: SiteStoreFile?
     var appVersion: String? = SharedWebSession.appVersionHeaderValue()
 
     private struct CachedRefresh: Codable {
@@ -13,17 +14,29 @@ struct TodayEnergyWidgetRefresh: Sendable {
         let selection: TodayEnergySnapshot
         // nil records rejected authorization, preventing offline fallback to revoked data.
         let snapshot: TodayEnergySnapshot?
-        /// The last `/days` top-up request, so a lagging day is not asked for on every refresh. Optional for old files.
-        var daysAttempt: DaysAttempt?
+        /// Latest `SiteDayRecord` + ETag fetched by the widget so `unchanged: true` can reuse it.
+        var today: CachedToday?
     }
 
-    private struct DaysAttempt: Codable {
-        let attemptedAt: Date
+    private struct CachedToday: Codable, Equatable {
         let localDate: String
+        let day: SiteDayRecord?
+        let etag: String?
+        let savedAt: Date
     }
 
-    /// A lagging open day is re-requested at most this often.
-    private static let daysBackoff: TimeInterval = 15 * 60
+    private enum EndpointResult<Value: Sendable>: Sendable {
+        case value(Value)
+        case unauthorized
+        case failed
+    }
+
+    private struct ResolvedRefresh: Sendable {
+        let response: SiteTodayRefreshResponse
+        let day: SiteDayRecord?
+        let etag: String?
+        let power: MobileLivePowerResponse?
+    }
 
     private var cacheURL: URL {
         store.refreshFileURL
@@ -68,35 +81,225 @@ struct TodayEnergyWidgetRefresh: Sendable {
         return snapshot
     }
 
-    private enum LiveOutcome {
-        /// A snapshot built from `/live`, not yet topped up or saved.
-        case fresh(TodayEnergySnapshot)
-        /// Nothing new to save: a fallback, a revoked session or a changed selection.
-        case settled(TodayEnergySnapshot?)
+    private func fetch(
+        selection: TodayEnergySnapshot,
+        fallback: TodayEnergySnapshot?,
+        at date: Date?
+    ) async -> TodayEnergySnapshot? {
+        let requestNow = date ?? Date()
+        let initialEntry = siteStoreFile?.load()?.entries[selection.siteID]
+        let initialTimezone = initialEntry?.today?.timeZoneIdentifier
+            ?? initialEntry?.metadata?.timezone
+            ?? selection.timezone
+        let cachedToday = resolveCachedToday(
+            siteToday: initialEntry?.today,
+            selection: selection,
+            timezone: initialTimezone,
+            at: requestNow
+        )
+        let knownEtag = cachedToday?.day != nil ? cachedToday?.etag : nil
+
+        async let todayTask = fetchToday(selection: selection, knownEtag: knownEtag, at: date)
+        async let powerTask = fetchPower(selection: selection, at: date)
+        let (todayResult, powerResult) = await (todayTask, powerTask)
+
+        return await handleParallelResults(
+            todayResult: todayResult,
+            powerResult: powerResult,
+            context: RefreshContext(
+                selection: selection, initialEntry: initialEntry,
+                cachedToday: cachedToday, fallback: fallback, date: date
+            )
+        )
     }
 
-    private func fetch(
-        selection: TodayEnergySnapshot, fallback: TodayEnergySnapshot?, at date: Date?
+    private struct RefreshContext: Sendable {
+        let selection: TodayEnergySnapshot
+        let initialEntry: SiteStoreSnapshot.Entry?
+        let cachedToday: CachedToday?
+        let fallback: TodayEnergySnapshot?
+        let date: Date?
+    }
+
+    private func handleParallelResults(
+        todayResult: EndpointResult<SiteTodayRefreshResponse>,
+        powerResult: EndpointResult<MobileLivePowerResponse>,
+        context: RefreshContext
     ) async -> TodayEnergySnapshot? {
-        do {
-            guard let url = requestURL(for: selection, suffix: "live",
-                                       query: [URLQueryItem(name: "view", value: "mobile")]) else { return fallback }
-            let (data, response) = try await session.data(for: makeRequest(url))
-            let outcome = try interpret(data: data, response: response, selection: selection,
-                                        fallback: fallback, at: date)
-            switch outcome {
-            case let .settled(value):
-                return value
-            case let .fresh(live):
-                let (value, attempt) = await topUpFlowDay(live, selection: selection, at: date ?? Date())
-                let current = store.load()
-                guard current == selection else { return current }
-                save(value, selection: selection, daysAttempt: attempt)
-                return value
+        let currentSelection = store.load()
+        guard currentSelection == context.selection else { return currentSelection }
+        if case .unauthorized = todayResult { save(nil, selection: context.selection); return nil }
+        if case .unauthorized = powerResult { save(nil, selection: context.selection); return nil }
+        guard case .value(let todayResponse) = todayResult else { return context.fallback }
+        let powerResponse: MobileLivePowerResponse? = if case .value(let power) = powerResult { power } else { nil }
+
+        switch await resolveRefresh(
+            todayResponse: todayResponse, power: powerResponse,
+            cachedToday: context.cachedToday, selection: context.selection, at: context.date
+        ) {
+        case .unauthorized:
+            let latest = store.load()
+            guard latest == context.selection else { return latest }
+            save(nil, selection: context.selection)
+            return nil
+        case .failed:
+            return context.fallback
+        case .value(let resolved):
+            return finalizeSnapshot(
+                selection: context.selection, initialEntry: context.initialEntry,
+                resolved: resolved, fallback: context.fallback, at: context.date
+            )
+        }
+    }
+
+    private func resolveRefresh(
+        todayResponse: SiteTodayRefreshResponse,
+        power: MobileLivePowerResponse?,
+        cachedToday: CachedToday?,
+        selection: TodayEnergySnapshot,
+        at date: Date?
+    ) async -> EndpointResult<ResolvedRefresh> {
+        let receivedAt = date ?? Date()
+        let responseLocalDate = TodayEnergySnapshot.localDate(receivedAt, timezone: todayResponse.timeZone.identifier)
+        var effective = todayResponse
+        var day: SiteDayRecord? = effective.unchanged
+            ? (cachedToday?.day?.day == responseLocalDate ? cachedToday?.day : nil)
+            : effective.day
+        if effective.unchanged, day == nil, cachedToday?.day != nil, cachedToday?.etag != nil {
+            switch await fetchToday(selection: selection, knownEtag: nil, at: date) {
+            case .unauthorized: return .unauthorized
+            case .value(let retried):
+                effective = retried
+                day = retried.day
+            case .failed: break
             }
+        }
+        let etag = effective.unchanged ? (effective.etag ?? cachedToday?.etag) : effective.etag
+        return .value(ResolvedRefresh(response: effective, day: day, etag: etag, power: power))
+    }
+
+    private func finalizeSnapshot(
+        selection: TodayEnergySnapshot,
+        initialEntry: SiteStoreSnapshot.Entry?,
+        resolved: ResolvedRefresh,
+        fallback: TodayEnergySnapshot?,
+        at date: Date?
+    ) -> TodayEnergySnapshot? {
+        guard store.load() == selection else { return store.load() }
+        let receivedAt = date ?? Date()
+        let siteEntry = siteStoreFile?.load()?.entries[selection.siteID] ?? initialEntry
+        let siteMetadata = TodayEnergySnapshot.SiteMetadata(
+            id: selection.siteID,
+            name: siteEntry?.metadata?.name ?? selection.siteName,
+            timezone: resolved.response.timeZone.identifier,
+            currency: siteEntry?.metadata?.currency
+                ?? siteEntry?.tariffs?.timeline.currency
+                ?? selection.todayCost?.currency
+                ?? "USD"
+        )
+        let snapshot = TodayEnergySnapshot.make(TodayEnergySnapshot.Inputs(
+            site: siteMetadata, day: resolved.day, power: resolved.power,
+            timeline: siteEntry?.tariffs?.timeline,
+            solarForecast: selection.solarForecast ?? fallback?.solarForecast,
+            now: receivedAt, fetchedAt: receivedAt
+        ))
+        guard snapshot.availability(at: receivedAt) != .missing else { return fallback }
+        guard store.load() == selection else { return store.load() }
+        let localDate = TodayEnergySnapshot.localDate(receivedAt, timezone: resolved.response.timeZone.identifier)
+        let cached = CachedToday(
+            localDate: localDate,
+            day: resolved.day,
+            etag: resolved.etag,
+            savedAt: receivedAt
+        )
+        save(snapshot, selection: selection, today: cached)
+        return snapshot
+    }
+
+    private func fetchToday(
+        selection: TodayEnergySnapshot,
+        knownEtag: String?,
+        at date: Date?
+    ) async -> EndpointResult<SiteTodayRefreshResponse> {
+        guard let url = requestURL(for: selection, suffix: "days/today/refresh", query: []) else {
+            return .failed
+        }
+        do {
+            var request = makeRequest(url)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(SiteTodayRefreshRequest.automatic(knownEtag: knownEtag))
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else { return .failed }
+            if http.statusCode == 401 || http.statusCode == 403 { return .unauthorized }
+            guard (200 ..< 300).contains(http.statusCode) else { return .failed }
+            let receivedAt = date ?? Date()
+            let decoded = try MobileContractDecoder.make(now: { receivedAt })
+                .decode(SiteTodayRefreshResponse.self, from: data)
+            return .value(decoded)
         } catch {
-            let current = store.load()
-            return current == selection ? fallback : current
+            return .failed
+        }
+    }
+
+    private func fetchPower(
+        selection: TodayEnergySnapshot,
+        at date: Date?
+    ) async -> EndpointResult<MobileLivePowerResponse> {
+        guard let url = requestURL(
+            for: selection,
+            suffix: "power",
+            query: [URLQueryItem(name: "cached", value: "1")]
+        ) else {
+            return .failed
+        }
+        do {
+            let (data, response) = try await session.data(for: makeRequest(url))
+            guard let http = response as? HTTPURLResponse else { return .failed }
+            if http.statusCode == 401 || http.statusCode == 403 { return .unauthorized }
+            guard (200 ..< 300).contains(http.statusCode) else { return .failed }
+            let receivedAt = date ?? Date()
+            let decoded = try MobileContractDecoder.make(now: { receivedAt })
+                .decode(MobileLivePowerResponse.self, from: data)
+                .validating(siteID: selection.siteID)
+            return .value(decoded)
+        } catch {
+            return .failed
+        }
+    }
+
+    private func resolveCachedToday(
+        siteToday: SiteStoreSnapshot.TodayRecord?,
+        selection: TodayEnergySnapshot,
+        timezone: String,
+        at now: Date
+    ) -> CachedToday? {
+        let expectedLocalDate = TodayEnergySnapshot.localDate(now, timezone: timezone)
+        let siteCandidate: CachedToday? = siteToday.flatMap { record in
+            guard record.localDate == expectedLocalDate,
+                  record.day == nil || record.day?.day == expectedLocalDate else { return nil }
+            return CachedToday(
+                localDate: record.localDate,
+                day: record.day,
+                etag: record.etag,
+                savedAt: record.savedAt
+            )
+        }
+        let widgetCandidate: CachedToday? = siteCache(for: selection).flatMap { cache in
+            guard cache.snapshot != nil,
+                  let today = cache.today,
+                  today.localDate == expectedLocalDate,
+                  today.day == nil || today.day?.day == expectedLocalDate else { return nil }
+            return today
+        }
+        switch (siteCandidate, widgetCandidate) {
+        case (nil, let candidate), (let candidate, nil):
+            return candidate
+        case (let left?, let right?):
+            if (left.day != nil) != (right.day != nil) {
+                return left.day != nil ? left : right
+            }
+            return right.savedAt > left.savedAt ? right : left
         }
     }
 
@@ -116,46 +319,8 @@ struct TodayEnergyWidgetRefresh: Sendable {
             return nil
         }
         components.percentEncodedPath = "/api/site/\(encodedID)/\(suffix)"
-        components.queryItems = query
+        components.queryItems = query.isEmpty ? nil : query
         return components.url
-    }
-
-    /// Fetches today's day record when the carried flow day stops short of the live reading. Every failure keeps
-    /// the carried day: only `/live` decides whether the snapshot is revoked.
-    private func topUpFlowDay(
-        _ snapshot: TodayEnergySnapshot, selection: TodayEnergySnapshot, at now: Date
-    ) async -> (TodayEnergySnapshot, DaysAttempt?) {
-        let localDate = snapshot.energy.localDate
-        let previous = lastDaysAttempt(for: selection, localDate: localDate)
-        guard snapshot.flowDayIsBehind else { return (snapshot, previous) }
-        if let previous, now.timeIntervalSince(previous.attemptedAt) < Self.daysBackoff, previous.attemptedAt <= now {
-            return (snapshot, previous)
-        }
-        let attempt = DaysAttempt(attemptedAt: now, localDate: localDate)
-        guard let url = requestURL(for: selection, suffix: "days",
-                                   query: [URLQueryItem(name: "from", value: snapshot.energy.localDate)]),
-            let (data, response) = try? await session.data(for: makeRequest(url)),
-            let http = response as? HTTPURLResponse, (200 ..< 300).contains(http.statusCode),
-            let days = try? MobileContractDecoder.make().decode(SiteDaysResponse.self, from: data),
-            let record = days.days.first(where: { $0.day == snapshot.energy.localDate }),
-            let day = EnergyFlowDay(record: record), let end = day.lastReadingEnd,
-            end > (snapshot.flowDay?.lastReadingEnd ?? .distantPast) else { return (snapshot, attempt) }
-        var topped = snapshot
-        topped.flowDay = day
-        return (topped, attempt)
-    }
-
-    /// The last `/days` attempt for this site and day, even when the app has since replaced the selection.
-    private func lastDaysAttempt(for selection: TodayEnergySnapshot, localDate: String) -> DaysAttempt? {
-        guard let attempt = siteCache(for: selection)?.daysAttempt, attempt.localDate == localDate else { return nil }
-        return attempt
-    }
-
-    /// The widget's last saved flow day for this site and day, even when the app has since replaced the selection,
-    /// so a topped-up curve survives an app rewrite from older local history.
-    private func cachedFlowDay(for selection: TodayEnergySnapshot, localDate: String) -> EnergyFlowDay? {
-        guard let day = siteCache(for: selection)?.snapshot?.flowDay, day.day == localDate else { return nil }
-        return day
     }
 
     /// The widget cache for the selection's origin and site, whatever selection it was saved against.
@@ -166,53 +331,13 @@ struct TodayEnergyWidgetRefresh: Sendable {
         return cached
     }
 
-    private func interpret(
-        data: Data,
-        response: URLResponse,
-        selection: TodayEnergySnapshot,
-        fallback: TodayEnergySnapshot?,
-        at date: Date?
-    ) throws -> LiveOutcome {
-        // Sign-out or a different app selection invalidates any in-flight widget result.
-        guard store.load() == selection else { return .settled(store.load()) }
-        guard let http = response as? HTTPURLResponse else { return .settled(fallback) }
-        if http.statusCode == 401 || http.statusCode == 403 {
-            save(nil, selection: selection)
-            return .settled(nil)
-        }
-        guard (200 ..< 300).contains(http.statusCode) else { return .settled(fallback) }
-        // Validate against receipt time: the server may have refreshed SOC during the request.
-        let receivedAt = date ?? Date()
-        let live = try MobileContractDecoder.make(now: { receivedAt }).decode(MobileLiveResponse.self, from: data)
-        guard live.site.id == selection.siteID else { return .settled(fallback) }
-        let value = TodayEnergySnapshot(
-            siteID: live.site.id, siteName: live.site.name, timezone: live.site.timezone, fetchedAt: receivedAt,
-            energy: TodayEnergy(localDate: live.site.localDate, homeKwh: live.today.homeKwh,
-                                solarKwh: live.today.solarKwh, gridNetKwh: live.today.gridNetKwh,
-                                batteryNetKwh: live.today.batteryNetKwh, activeTariff: live.activeTariff,
-                                todayComplete: live.todayComplete,
-                                energyDataThrough: live.sources.energyDataThrough),
-            todayCost: live.todayCost, batteryStateOfCharge: live.stateOfCharge,
-            batteryStateOfChargeAt: live.sources.stateOfChargeAt,
-            flowDay: laterFlowDay(laterFlowDay(fallback?.flowDay, selection.flowDay),
-                                  cachedFlowDay(for: selection, localDate: live.site.localDate)),
-            solarForecast: selection.solarForecast)
-        guard value.availability(at: receivedAt) != .missing else { return .settled(fallback) }
-        return .fresh(value)
-    }
-
-    /// The day with the later last reading, so the widget never regresses behind the app's copy.
-    private func laterFlowDay(_ first: EnergyFlowDay?, _ second: EnergyFlowDay?) -> EnergyFlowDay? {
-        guard let first else { return second }
-        guard let second else { return first }
-        return (second.lastReadingEnd ?? .distantPast) > (first.lastReadingEnd ?? .distantPast) ? second : first
-    }
-
     private func save(
-        _ snapshot: TodayEnergySnapshot?, selection: TodayEnergySnapshot, daysAttempt: DaysAttempt? = nil
+        _ snapshot: TodayEnergySnapshot?,
+        selection: TodayEnergySnapshot,
+        today: CachedToday? = nil
     ) {
         // Never write the app's selection file: a late widget write must not undo logout.
-        let value = CachedRefresh(origin: origin, selection: selection, snapshot: snapshot, daysAttempt: daysAttempt)
+        let value = CachedRefresh(origin: origin, selection: selection, snapshot: snapshot, today: today)
         try? JSONEncoder().encode(value).write(
             to: cacheURL,
             options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
@@ -241,7 +366,10 @@ private actor TodayEnergyWidgetRefreshCoordinator {
         let session = TodayEnergyWidgetRefresh.makeSession()
         defer { session.finishTasksAndInvalidate() }
         return await TodayEnergyWidgetRefresh(
-            origin: configuration.apiOrigin, session: session, store: store
+            origin: configuration.apiOrigin,
+            session: session,
+            store: store,
+            siteStoreFile: .persistent(apiOrigin: configuration.apiOrigin)
         ).load()
     }
 }

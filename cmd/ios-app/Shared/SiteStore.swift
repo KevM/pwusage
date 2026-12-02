@@ -7,6 +7,21 @@ import WidgetKit
 struct SiteStoreFile: Sendable {
     let fileURL: URL
 
+    static func persistent(apiOrigin: URL, fileManager: FileManager = .default) -> SiteStoreFile {
+        let key = SHA256.hash(data: Data(apiOrigin.absoluteString.utf8))
+            .map { String(format: "%02x", $0) }
+            .joined()
+        let directory: URL = if let group = Bundle.main.object(forInfoDictionaryKey: "PWUSAGE_APP_GROUP") as? String,
+                                let container = fileManager.containerURL(
+                                    forSecurityApplicationGroupIdentifier: group
+                                ) {
+            container
+        } else {
+            URL.cachesDirectory.appendingPathComponent("pwusage", isDirectory: true)
+        }
+        return SiteStoreFile(fileURL: directory.appendingPathComponent("site-store-\(key).json"))
+    }
+
     func load() -> SiteStoreSnapshot? {
         guard let data = try? Data(contentsOf: fileURL) else { return nil }
         return try? JSONDecoder().decode(SiteStoreSnapshot.self, from: data)
@@ -64,19 +79,8 @@ final class SiteStore {
     }
 
     static func persistent(apiOrigin: URL, fileManager: FileManager = .default) -> SiteStore {
-        let key = SHA256.hash(data: Data(apiOrigin.absoluteString.utf8))
-            .map { String(format: "%02x", $0) }
-            .joined()
-        let directory: URL = if let group = Bundle.main.object(forInfoDictionaryKey: "PWUSAGE_APP_GROUP") as? String,
-                                let container = fileManager.containerURL(
-                                    forSecurityApplicationGroupIdentifier: group
-                                ) {
-            container
-        } else {
-            URL.cachesDirectory.appendingPathComponent("pwusage", isDirectory: true)
-        }
-        return SiteStore(
-            fileURL: directory.appendingPathComponent("site-store-\(key).json"),
+        SiteStore(
+            fileURL: SiteStoreFile.persistent(apiOrigin: apiOrigin, fileManager: fileManager).fileURL,
             widgetStore: .shared()
         )
     }
