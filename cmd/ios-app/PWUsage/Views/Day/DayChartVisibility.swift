@@ -1,13 +1,17 @@
 import Foundation
 import PWUsageCore
 
-/// Which lines the day chart draws. A tap on a totals tile toggles its line; holding tiles shows only
-/// the held lines until they are let go, so several can be held at once with more than one finger.
+/// Which lines the day chart draws. A tap on a totals tile toggles its line. Holding tiles shows only
+/// the held lines, and they stay that way once the last finger lifts; several can be held at once with
+/// more than one finger. Holding the one line already shown alone brings every line back.
 struct DayChartVisibility: Equatable {
     private(set) var shown = Set(DayChartSeries.allCases)
-    private(set) var held: Set<DayChartSeries> = []
+    /// Tiles held down right now.
+    private var held: Set<DayChartSeries> = []
+    /// Every tile held since the first finger went down; it becomes `shown` when the last one lifts.
+    private var selection: Set<DayChartSeries> = []
 
-    var visible: Set<DayChartSeries> { held.isEmpty ? shown : held }
+    var visible: Set<DayChartSeries> { selection.isEmpty ? shown : selection }
 
     func isVisible(_ series: DayChartSeries) -> Bool { visible.contains(series) }
 
@@ -15,11 +19,19 @@ struct DayChartVisibility: Equatable {
         if shown.remove(series) == nil { shown.insert(series) }
     }
 
-    mutating func hold(_ series: DayChartSeries) { held.insert(series) }
+    mutating func hold(_ series: DayChartSeries) {
+        held.insert(series)
+        selection.insert(series)
+    }
 
-    mutating func release(_ series: DayChartSeries) { held.remove(series) }
+    mutating func release(_ series: DayChartSeries) {
+        held.remove(series)
+        guard held.isEmpty, !selection.isEmpty else { return }
+        shown = selection == shown ? Set(DayChartSeries.allCases) : selection
+        selection = []
+    }
 
-    /// Keeps only `series` on: the lasting version of a hold, for VoiceOver.
+    /// Keeps only `series` on: a hold without the gesture, for VoiceOver.
     mutating func showOnly(_ series: DayChartSeries) { shown = [series] }
 
     /// The Y range that fits `series` (and the forecast, which rides with solar), from 0 or the lowest

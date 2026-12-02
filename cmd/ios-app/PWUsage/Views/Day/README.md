@@ -11,7 +11,8 @@ The day energy screen and the chart behind the Home preview.
 - `DayEnergyPresentation` formats the scrub readout and the VoiceOver summary.
 - `DayChartVisibility` is which lines the chart draws, and the Y range that fits them.
   `DayMetricToggleTile` wraps each totals tile: a tap hides or shows its line (hidden tiles are
-  muted), and a held tile shows only its line until released; several can be held at once. The
+  muted), and holding a tile keeps only its line (several can be held at once; holding the lone
+  shown line brings all back). The
   forecast and the solar-covered shading ride with solar.
 
 Data source: `coordinator.todayFlowDay`, read from the on-device history store,

@@ -1,9 +1,9 @@
 import SwiftUI
 
 /// A totals tile that controls its line on the day chart. A tap turns the line off or back on; a
-/// press held past a moment shows only that line until it is let go. Each tile tracks its own
-/// press, so holding several tiles with several fingers shows those lines together. A tile whose
-/// line is hidden takes the muted tile style.
+/// press held past a moment shows only that line, and it stays that way after letting go. Each tile
+/// tracks its own press, so holding several tiles with several fingers keeps those lines together.
+/// A tile whose line is hidden takes the muted tile style.
 struct DayMetricToggleTile: View {
     let tile: MetricTile
     let series: DayChartSeries

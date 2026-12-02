@@ -26,30 +26,48 @@ struct DayChartVisibilityTests {
         #expect(visibility.visible.isEmpty)
     }
 
-    @Test func holdingShowsOnlyTheHeldSeriesUntilReleased() {
+    @Test func holdingShowsOnlyTheHeldSeriesAndKeepsItAfterRelease() {
         var visibility = DayChartVisibility()
         visibility.toggle(.grid)
         visibility.hold(.battery)
         #expect(visibility.visible == [.battery])
         visibility.release(.battery)
-        #expect(visibility.visible == [.solar, .usage, .battery])
+        #expect(visibility.visible == [.battery])
     }
 
-    @Test func holdingSeveralShowsThemTogether() {
+    @Test func holdingSeveralAtOnceKeepsThemAllAfterTheLastRelease() {
         var visibility = DayChartVisibility()
         visibility.hold(.solar)
         visibility.hold(.grid)
         #expect(visibility.visible == [.solar, .grid])
         visibility.release(.solar)
-        #expect(visibility.visible == [.grid])
+        #expect(visibility.visible == [.solar, .grid])
         visibility.release(.grid)
+        #expect(visibility.visible == [.solar, .grid])
+    }
+
+    @Test func aLaterHoldStartsAFreshSelection() {
+        var visibility = DayChartVisibility()
+        visibility.hold(.solar)
+        visibility.release(.solar)
+        visibility.hold(.grid)
+        visibility.release(.grid)
+        #expect(visibility.visible == [.grid])
+    }
+
+    @Test func holdingTheOnlyShownSeriesShowsEverything() {
+        var visibility = DayChartVisibility()
+        visibility.showOnly(.battery)
+        visibility.hold(.battery)
+        visibility.release(.battery)
         #expect(visibility.visible == Set(DayChartSeries.allCases))
     }
 
-    @Test func holdingShowsASeriesThatWasToggledOff() {
+    @Test func holdingASeriesThatWasToggledOffShowsIt() {
         var visibility = DayChartVisibility()
         visibility.toggle(.usage)
         visibility.hold(.usage)
+        visibility.release(.usage)
         #expect(visibility.visible == [.usage])
     }
 
