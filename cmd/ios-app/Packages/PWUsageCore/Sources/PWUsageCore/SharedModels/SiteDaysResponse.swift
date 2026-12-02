@@ -35,8 +35,8 @@ public struct SiteDaysResponse: Decodable, Equatable, Sendable {
     }
 }
 
-public struct SiteDayRecord: Decodable, Equatable, Sendable {
-    public enum Status: String, Decodable, Equatable, Sendable {
+public struct SiteDayRecord: Codable, Equatable, Sendable {
+    public enum Status: String, Codable, Equatable, Sendable {
         case open, complete, gapped, empty
         /// No stored record for the date: it carries no series and no totals.
         case missing
@@ -130,6 +130,22 @@ public struct SiteDayRecord: Decodable, Equatable, Sendable {
             throw DecodingError.dataCorruptedError(
                 forKey: .solarWh, in: values, debugDescription: "Flow series must match solar slot count")
         }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(day, forKey: .day)
+        try container.encode(dayStart, forKey: .dayStart)
+        try container.encode(status, forKey: .status)
+        try container.encode(final, forKey: .final)
+        try container.encodeIfPresent(fetchedAt, forKey: .fetchedAt)
+        try container.encodeIfPresent(totals, forKey: .totals)
+        guard status != .missing else { return }
+        try container.encode(solarWh, forKey: .solarWh)
+        try container.encode(loadWh, forKey: .loadWh)
+        try container.encode(gridWh, forKey: .gridWh)
+        try container.encode(batteryWh, forKey: .batteryWh)
+        try container.encode(batterySoc, forKey: .batterySoc)
     }
 
     private static func decodeSeries(

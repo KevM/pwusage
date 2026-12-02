@@ -39,6 +39,8 @@ public enum TariffPeriodName: String, Codable, Equatable, Sendable, CaseIterable
 
 public struct TimePeriodWindowInput: Codable, Equatable, Sendable, Hashable {
     public let touName: TariffPeriodName
+    /// Original server schedule period label when it differs from `touName` (e.g. `"Peak"`, `"On-Peak"`).
+    public let periodKey: String?
     public let fromHour: Int
     public let fromMinute: Int
     public let toHour: Int
@@ -46,8 +48,15 @@ public struct TimePeriodWindowInput: Codable, Equatable, Sendable, Hashable {
     public let buyRate: Double
     public let sellRate: Double
 
+    /// Canonical schedule period identity matching `/bill-summary` period names.
+    public var effectivePeriodKey: String {
+        if let periodKey, !periodKey.isEmpty { return periodKey }
+        return touName.rawValue
+    }
+
     public init(
         touName: TariffPeriodName,
+        periodKey: String? = nil,
         fromHour: Int,
         fromMinute: Int,
         toHour: Int,
@@ -56,6 +65,7 @@ public struct TimePeriodWindowInput: Codable, Equatable, Sendable, Hashable {
         sellRate: Double
     ) {
         self.touName = touName
+        self.periodKey = periodKey
         self.fromHour = fromHour
         self.fromMinute = fromMinute
         self.toHour = toHour
@@ -75,6 +85,8 @@ public struct TariffSeasonInput: Codable, Equatable, Sendable, Hashable {
     /// Nil means a whole-month season (and older servers), as the plan editor writes them.
     public var fromDay: Int?
     public var toDay: Int?
+    /// Exact per-weekday windows (0 = Sunday ... 6 = Saturday) when a season has day-specific exceptions.
+    public var dailyPeriods: [[TimePeriodWindowInput]]?
 
     public init(
         name: String,
@@ -83,7 +95,8 @@ public struct TariffSeasonInput: Codable, Equatable, Sendable, Hashable {
         weekdayPeriods: [TimePeriodWindowInput],
         weekendPeriods: [TimePeriodWindowInput],
         fromDay: Int? = nil,
-        toDay: Int? = nil
+        toDay: Int? = nil,
+        dailyPeriods: [[TimePeriodWindowInput]]? = nil
     ) {
         self.name = name
         self.fromMonth = fromMonth
@@ -92,6 +105,7 @@ public struct TariffSeasonInput: Codable, Equatable, Sendable, Hashable {
         self.weekendPeriods = weekendPeriods
         self.fromDay = fromDay
         self.toDay = toDay
+        self.dailyPeriods = dailyPeriods
     }
 }
 

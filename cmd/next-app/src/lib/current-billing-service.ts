@@ -124,6 +124,18 @@ async function readCurrentBillingInternal(siteId: string, {
         }
     }
     const usage = billing.value.usage;
+    // Keep the advertised watermark aligned with the usage snapshot so a concurrent import
+    // finishing after usage but before `getLatestTimestamp` cannot hide samples from delta merges.
+    const observedThrough = billing.value.outlook?.observedThrough
+        ? new Date(billing.value.outlook.observedThrough)
+        : null;
+    // `buildBillOutlook` reports exclusive `lastSample + 5m`; convert to inclusive last-sample watermark.
+    const inclusiveObservedThrough = observedThrough && Number.isFinite(+observedThrough)
+        ? new Date(+observedThrough - 300_000)
+        : null;
+    const effectiveThrough = inclusiveObservedThrough
+        ? (latest && +latest < +inclusiveObservedThrough ? latest : inclusiveObservedThrough)
+        : latest;
     const { estimatedCost, periods } = summarizeBillUsage(usage);
     const timingParams = { schedule, usage, now, timezone: site.timezone, hasTariffs: site.tariffs.length > 0 };
     let loadTiming: MobileBillSummary['loadTiming'] = null;
@@ -132,7 +144,7 @@ async function readCurrentBillingInternal(siteId: string, {
             ? buildMobileLoadTiming({
                 ...timingParams,
                 cycleEnd,
-                energyDataThrough: latest,
+                energyDataThrough: effectiveThrough,
                 hasRevision: includeOutlook && Boolean(revision),
             })
             : buildBillLoadTiming(timingParams);
@@ -157,10 +169,10 @@ async function readCurrentBillingInternal(siteId: string, {
             : null } : {}),
         sources: {
             calculatedAt: now.toISOString(),
-            energyDataThrough: latest?.toISOString() ?? null,
+            energyDataThrough: effectiveThrough?.toISOString() ?? null,
         },
     };
-    return { status: 'current', summary, usage, revision, energyDataThrough: latest };
+    return { status: 'current', summary, usage, revision, energyDataThrough: effectiveThrough };
 }
 
 export async function readCurrentBilling(siteId: string, options: {

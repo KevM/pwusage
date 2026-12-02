@@ -63,6 +63,14 @@ public struct RatePeriodResolver: Sendable {
         )
     }
 
+    public init?(periods: [TariffPeriodDTO], timeZone: TimeZone, holidayDates: [String]? = nil) {
+        self.periods = periods
+        self.holidayDates = Set(holidayDates ?? [])
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        self.calendar = calendar
+    }
+
     public init?(referenceOf timeline: SiteTariffsTimelineResponse) {
         guard !timeline.referencePeriods.isEmpty else { return nil }
         self.init(
@@ -120,8 +128,16 @@ public struct RatePeriodResolver: Sendable {
             return nil
         }
         let season = period.seasons[seasonIndex]
-        let isWeekend = weekday == 1 || weekday == 7 || holidayDates.contains(today)
-        let windows = isWeekend ? season.weekendPeriods : season.weekdayPeriods
+        let isHoliday = holidayDates.contains(today)
+        let windows: [TimePeriodWindowInput]
+        if let daily = season.dailyPeriods, daily.count == 7 {
+            // Calendar `.weekday` is 1 = Sunday ... 7 = Saturday; `dailyPeriods` is 0 = Sunday ... 6 = Saturday.
+            // Server `Schedule.getTariffPeriodByComponents` treats observed holidays as Saturday (index 6).
+            windows = isHoliday ? daily[6] : daily[weekday - 1]
+        } else {
+            let isWeekend = weekday == 1 || weekday == 7 || isHoliday
+            windows = isWeekend ? season.weekendPeriods : season.weekdayPeriods
+        }
         let minuteOfDay = hour * 60 + minute
         guard let windowIndex = windows.firstIndex(where: {
             Self.windowMatches(minuteOfDay: minuteOfDay, window: $0)

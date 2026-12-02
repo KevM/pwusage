@@ -91,6 +91,13 @@ public struct MobileLiveResponse: Codable, Equatable, Sendable {
         public let gridNetKwh: Double
         /// Net battery energy, + discharge / − charge.
         public let batteryNetKwh: Double
+
+        public init(homeKwh: Double, solarKwh: Double, gridNetKwh: Double, batteryNetKwh: Double) {
+            self.homeKwh = homeKwh
+            self.solarKwh = solarKwh
+            self.gridNetKwh = gridNetKwh
+            self.batteryNetKwh = batteryNetKwh
+        }
     }
 
     public struct Bill: Codable, Equatable, Sendable {
@@ -251,9 +258,28 @@ public struct MobileLivePowerResponse: Codable, Equatable, Sendable {
     public struct Sources: Codable, Equatable, Sendable {
         public let liveStatusAt: Date?
         public let stateOfChargeAt: Date?
+
+        public init(liveStatusAt: Date?, stateOfChargeAt: Date?) {
+            self.liveStatusAt = liveStatusAt
+            self.stateOfChargeAt = stateOfChargeAt
+        }
     }
 
     private enum CodingKeys: String, CodingKey { case version, siteID, live, stateOfCharge, sources }
+
+    public init(
+        version: Int = 1,
+        siteID: String,
+        live: MobileLiveResponse.Live,
+        stateOfCharge: Double?,
+        sources: Sources
+    ) {
+        self.version = version
+        self.siteID = siteID
+        self.live = live
+        self.stateOfCharge = stateOfCharge
+        self.sources = sources
+    }
 
     public init(snapshot: MobileLiveResponse) {
         version = snapshot.version

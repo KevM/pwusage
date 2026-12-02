@@ -153,8 +153,8 @@ describe('compileSeasonsToParsedTariff & decompileTariffToSeasons', () => {
       }],
     });
     expect(seasons[0].weekdayPeriods).toEqual([
-      { touName: 'ON_PEAK', fromHour: 0, fromMinute: 0, toHour: 6, toMinute: 7, buyRate: 0.4, sellRate: 0.03 },
-      { touName: 'OFF_PEAK', fromHour: 6, fromMinute: 7, toHour: 24, toMinute: 0, buyRate: 0.1, sellRate: 0.03 },
+      { touName: 'ON_PEAK', periodKey: 'Peak', fromHour: 0, fromMinute: 0, toHour: 6, toMinute: 7, buyRate: 0.4, sellRate: 0.03 },
+      { touName: 'OFF_PEAK', periodKey: 'Off-Peak', fromHour: 6, fromMinute: 7, toHour: 24, toMinute: 0, buyRate: 0.1, sellRate: 0.03 },
     ]);
   });
 
@@ -175,6 +175,16 @@ describe('compileSeasonsToParsedTariff & decompileTariffToSeasons', () => {
     expect(tariffHasDaySpecificSchedules(tariff([sch(1, 'Peak', 0.3, 0, 3), sch(2, 'Off-Peak', 0.1, 4, 6)]))).toBe(true);
     expect(tariffHasDaySpecificSchedules(tariff([sch(1, 'Peak', 0.3, 0, 4), sch(2, 'Off-Peak', 0.1, 5, 6)]))).toBe(false);
     expect(tariffHasDaySpecificSchedules(tariff([sch(1, 'Off-Peak', 0.1, 0, 6)]))).toBe(false);
+
+    const daySpecificSeasons = decompileTariffToSeasons(tariff([sch(1, 'Off-Peak', 0.1, 0, 5), sch(2, 'Peak', 0.5, 6, 6)]));
+    expect(daySpecificSeasons[0].dailyPeriods).toHaveLength(7);
+    // Index 0 = Sunday (Tesla 6 -> 50c Peak), Index 6 = Saturday (Tesla 5 -> 10c Off-Peak).
+    expect(daySpecificSeasons[0].dailyPeriods?.[0][0]).toMatchObject({ touName: 'ON_PEAK', periodKey: 'Peak', buyRate: 0.5 });
+    expect(daySpecificSeasons[0].dailyPeriods?.[6][0]).toMatchObject({ touName: 'OFF_PEAK', periodKey: 'Off-Peak', buyRate: 0.1 });
+
+    const uniformSeasons = decompileTariffToSeasons(tariff([sch(1, 'ON_PEAK', 0.3, 0, 4), sch(2, 'OFF_PEAK', 0.1, 5, 6)]));
+    expect(uniformSeasons[0].dailyPeriods).toBeUndefined();
+    expect(uniformSeasons[0].weekdayPeriods[0].periodKey).toBeUndefined();
   });
 
   it('exposes day-of-month season bounds so a mid-month Tesla season is not reduced to whole months', () => {

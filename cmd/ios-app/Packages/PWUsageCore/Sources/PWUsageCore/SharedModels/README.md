@@ -6,13 +6,14 @@ Wire contracts and value types more than one domain or target uses:
   `cmd/next-app/src/lib/mobile-dashboard-contract.ts`: change both in the same PR.
 - Site, bill and planning context contracts, and `MobileContractDecoder` (build one per response).
 - `PWUsageAPIError` and `AppUpdateRequirement` (HTTP 426 minimum-version gate payload).
-- Tariff timeline and metadata DTOs, site day-record and backfill contracts (`SiteDaysResponse`, `SiteDaysFill`),
+- Tariff timeline and metadata DTOs, site day-record and backfill contracts (`SiteDaysResponse`, `SiteDaysFill`,
+  `SiteTodayRefreshResponse`),
   settled-year day files (`SiteDayYearFiles.swift`, the client half of
   `cmd/next-app/src/lib/day-year-files-contract.ts`) and the `Gzip` inflater they need (Apple platforms only),
-  energy flow days and day totals, Bill Outlook, load timing timeline models, and
+  energy flow days, `TodayEnergySummary`, day totals, Bill Outlook, load timing timeline models, and
   `SiteTimeZone` (DST-aware time zone math shared across Apple and Wasm builds).
-- Today's Energy snapshot (the widget's data, with today's flow day and solar forecast for the sparklines)
-  and cost, the TRMNL device and screen contract, and the
+- Today's Energy snapshot (the widget's data, with its local `SiteDayRecord` projection, flow day, and solar forecast
+  for the sparklines) and cost, the TRMNL device and screen contract, and the
   Connections contract (AI apps and integration tokens from `/api/oauth/grants`).
 
 **App side**
