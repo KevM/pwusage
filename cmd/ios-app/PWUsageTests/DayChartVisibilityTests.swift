@@ -5,83 +5,37 @@ import Testing
 
 @Suite("Day chart visibility")
 struct DayChartVisibilityTests {
-    @Test func startsWithEverySeriesShown() {
+    @Test func startsWithEverythingShown() {
         let visibility = DayChartVisibility()
         #expect(visibility.visible == Set(DayChartSeries.allCases))
-        #expect(DayChartSeries.allCases.allSatisfy(visibility.isVisible))
+        #expect(visibility.showsForecast)
+        #expect(!visibility.isFiltered)
     }
 
-    @Test func tapTogglesOneSeriesOffAndBackOn() {
+    @Test func toggleHidesASeriesAndShowsItAgain() {
         var visibility = DayChartVisibility()
         visibility.toggle(.grid)
         #expect(visibility.visible == [.solar, .usage, .battery])
         #expect(!visibility.isVisible(.grid))
+        #expect(visibility.isFiltered)
         visibility.toggle(.grid)
         #expect(visibility.visible == Set(DayChartSeries.allCases))
+        #expect(!visibility.isFiltered)
     }
 
-    @Test func everySeriesCanBeToggledOff() {
+    @Test func hidingTheForecastCountsAsFiltered() {
+        var visibility = DayChartVisibility()
+        visibility.showsForecast = false
+        #expect(visibility.isFiltered)
+    }
+
+    @Test func showAllUndoesEveryFilter() {
         var visibility = DayChartVisibility()
         DayChartSeries.allCases.forEach { visibility.toggle($0) }
+        visibility.showsForecast = false
         #expect(visibility.visible.isEmpty)
-    }
-
-    @Test func holdingShowsOnlyTheHeldSeriesAndKeepsItAfterRelease() {
-        var visibility = DayChartVisibility()
-        visibility.toggle(.grid)
-        visibility.hold(.battery)
-        #expect(visibility.visible == [.battery])
-        visibility.release(.battery)
-        #expect(visibility.visible == [.battery])
-    }
-
-    @Test func holdingSeveralAtOnceKeepsThemAllAfterTheLastRelease() {
-        var visibility = DayChartVisibility()
-        visibility.hold(.solar)
-        visibility.hold(.grid)
-        #expect(visibility.visible == [.solar, .grid])
-        visibility.release(.solar)
-        #expect(visibility.visible == [.solar, .grid])
-        visibility.release(.grid)
-        #expect(visibility.visible == [.solar, .grid])
-    }
-
-    @Test func aLaterHoldStartsAFreshSelection() {
-        var visibility = DayChartVisibility()
-        visibility.hold(.solar)
-        visibility.release(.solar)
-        visibility.hold(.grid)
-        visibility.release(.grid)
-        #expect(visibility.visible == [.grid])
-    }
-
-    @Test func holdingTheOnlyShownSeriesShowsEverything() {
-        var visibility = DayChartVisibility()
-        visibility.showOnly(.battery)
-        visibility.hold(.battery)
-        visibility.release(.battery)
-        #expect(visibility.visible == Set(DayChartSeries.allCases))
-    }
-
-    @Test func holdingASeriesThatWasToggledOffShowsIt() {
-        var visibility = DayChartVisibility()
-        visibility.toggle(.usage)
-        visibility.hold(.usage)
-        visibility.release(.usage)
-        #expect(visibility.visible == [.usage])
-    }
-
-    @Test func showOnlyKeepsJustThatSeries() {
-        var visibility = DayChartVisibility()
-        visibility.showOnly(.battery)
-        #expect(visibility.visible == [.battery])
-    }
-
-    @Test func eachTileMapsToItsSeries() {
-        #expect(DayChartSeries(TodayEnergyMetric.home) == .usage)
-        #expect(DayChartSeries(TodayEnergyMetric.solar) == .solar)
-        #expect(DayChartSeries(TodayEnergyMetric.grid) == .grid)
-        #expect(DayChartSeries(TodayEnergyMetric.battery) == .battery)
+        visibility.showAll()
+        #expect(visibility == DayChartVisibility())
     }
 
     /// One 5-minute slot of solar 5, load 1, grid −4 (export) and battery 2 kW, with a 6 kW forecast.
@@ -101,20 +55,22 @@ struct DayChartVisibilityTests {
         return DayChartModel(day: day, forecast: forecast, now: dayStart.addingTimeInterval(3600), timeZone: timeZone)
     }
 
-    @Test func yDomainFitsOnlyTheDrawnSeries() {
+    @Test func yDomainFitsOnlyWhatIsDrawn() {
         let model = model
 
-        let all = DayChartVisibility.yDomain(of: model, series: DayChartSeries.allCases)
+        let all = DayChartVisibility.yDomain(of: model, series: DayChartSeries.allCases, showsForecast: true)
         #expect(abs(all.lowerBound - -4) < 0.001)
         #expect(abs(all.upperBound - 6.6) < 0.001)
 
-        // The forecast scales with solar only.
-        let battery = DayChartVisibility.yDomain(of: model, series: [.battery])
-        #expect(battery.lowerBound == 0)
+        let noForecast = DayChartVisibility.yDomain(of: model, series: [.solar], showsForecast: false)
+        #expect(noForecast.lowerBound == 0)
+        #expect(abs(noForecast.upperBound - 5.5) < 0.001)
+
+        let battery = DayChartVisibility.yDomain(of: model, series: [.battery], showsForecast: false)
         #expect(abs(battery.upperBound - 2.2) < 0.001)
 
         // Never shorter than 1 kW, so a quiet line doesn't fill the plot.
-        let none = DayChartVisibility.yDomain(of: model, series: [])
+        let none = DayChartVisibility.yDomain(of: model, series: [], showsForecast: false)
         #expect(none.lowerBound == 0)
         #expect(abs(none.upperBound - 1.1) < 0.001)
     }

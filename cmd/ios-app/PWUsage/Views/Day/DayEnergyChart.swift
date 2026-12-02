@@ -18,6 +18,16 @@ enum DayChartSeries: String, CaseIterable {
         }
     }
 
+    /// The totals tile's symbol, for the filter menu.
+    var symbol: String {
+        switch self {
+        case .solar: "sun.max.fill"
+        case .usage: "house.fill"
+        case .grid: "powerplug"
+        case .battery: "battery.100percent"
+        }
+    }
+
     var lineStyle: StrokeStyle {
         self == .battery ? StrokeStyle(lineWidth: 2, dash: [5, 3]) : StrokeStyle(lineWidth: 2)
     }
@@ -41,15 +51,22 @@ struct DayEnergyChart: View {
     var compact = false
     /// Rate periods shaded behind the lines, with their names. The Home preview leaves them out.
     var rateBands: [DayChartRateBand] = []
-    /// The lines the totals tiles leave on. The Home preview ignores it.
-    var visibleSeries = Set(DayChartSeries.allCases)
+    /// What the filter menu leaves on. The Home preview ignores it.
+    var visibility = DayChartVisibility()
+    /// Takes all the height it is offered (a phone in landscape) instead of a fixed 240 points.
+    var fillsHeight = false
     @State private var selectedTime: Date?
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var series: [DayChartSeries] {
-        compact ? [.solar, .usage] : DayChartSeries.allCases.filter(visibleSeries.contains)
+        compact ? [.solar, .usage] : DayChartSeries.allCases.filter(visibility.isVisible)
     }
 
-    private var showsSolar: Bool { series.contains(.solar) }
+    private var showsForecast: Bool { compact || visibility.showsForecast }
+
+    /// A phone in landscape has width to spare and little height, so the callout takes one row.
+    private var isSingleRowCallout: Bool { verticalSizeClass == .compact }
 
     private var selection: DayChartSelection? {
         guard !compact, let selectedTime else { return nil }
@@ -57,7 +74,9 @@ struct DayEnergyChart: View {
     }
 
     /// Fits the drawn lines only, so a hidden grid or battery swing doesn't flatten the rest.
-    private var yDomain: ClosedRange<Double> { DayChartVisibility.yDomain(of: model, series: series) }
+    private var yDomain: ClosedRange<Double> {
+        DayChartVisibility.yDomain(of: model, series: series, showsForecast: showsForecast)
+    }
 
     private func runs(of value: (DayChartPoint) -> Double?) -> [EnumeratedSequence<[[DayChartSample]]>.Element] {
         Array(DayChartRuns.split(model.points, value: value).enumerated())
@@ -70,77 +89,36 @@ struct DayEnergyChart: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if !compact { header }
+        VStack(alignment: .leading, spacing: Self.calloutSpacing) {
+            if !compact { calloutRoom }
             chart
-                .frame(height: compact ? 96 : 240)
+                .frame(minHeight: compact ? 96 : 160, idealHeight: compact ? 96 : 240,
+                       maxHeight: compact ? 96 : (fillsHeight ? .infinity : 240))
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: visibility)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(DayEnergyPresentation.accessibilitySummary(totals: model.totals))
     }
 
-    @ViewBuilder private var header: some View {
-        Group {
-            if let selection {
-                readout(visibleReadout(selection))
-            }
+    /// The gap between the plot and the callout above it.
+    private static let calloutSpacing: CGFloat = 8
+
+    /// Room above the plot as tall as the callout at its largest, so a scrub never moves the chart. The
+    /// legend fills it until a scrub starts; the callout (a selection annotation) then draws over it.
+    private var calloutRoom: some View {
+        ZStack(alignment: .bottomLeading) {
+            DayChartCallout(readout: DayChartCallout.placeholder, isSingleRow: isSingleRowCallout).hidden()
+            DayChartLegend(series: series, showsForecast: showsForecast, showsHint: !isSingleRowCallout)
+                .opacity(selection == nil ? 1 : 0)
         }
-        // Room for the readout even before a drag, so the chart doesn't jump when one starts.
-        .frame(maxWidth: .infinity, minHeight: 40, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// The readout trimmed to the drawn lines; the forecast rides with solar.
+    /// The readout trimmed to what is drawn.
     private func visibleReadout(_ selection: DayChartSelection) -> DayEnergyPresentation.Readout {
         let full = DayEnergyPresentation.readout(selection: selection, timeZone: timeZone)
         return .init(time: full.time, values: full.values.filter { series.contains($0.series) },
-                     forecast: showsSolar ? full.forecast : nil)
-    }
-
-    /// One line when it fits (iPad, landscape); otherwise the time and forecast above the values, which
-    /// fall back to a 2x2 grid.
-    private func readout(_ readout: DayEnergyPresentation.Readout) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                readoutHeading(readout)
-                readoutValues(readout.values)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 12) { readoutHeading(readout) }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) { readoutValues(readout.values) }
-                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 2) {
-                        GridRow { readoutValues(Array(readout.values.prefix(2))) }
-                        GridRow { readoutValues(Array(readout.values.dropFirst(2))) }
-                    }
-                }
-            }
-        }
-        .font(.caption.monospacedDigit())
-    }
-
-    @ViewBuilder private func readoutHeading(_ readout: DayEnergyPresentation.Readout) -> some View {
-        Text(readout.time).font(.caption.weight(.semibold))
-        if let forecast = readout.forecast {
-            HStack(spacing: 4) {
-                Circle().fill(DayChartSeries.solar.color.opacity(0.5)).frame(width: 6, height: 6)
-                Text("Forecast").foregroundStyle(.secondary)
-                Text(forecast)
-            }
-            .lineLimit(1)
-            .fixedSize()
-        }
-    }
-
-    private func readoutValues(_ values: [DayEnergyReadoutValue]) -> some View {
-        ForEach(values, id: \.series) { value in
-            HStack(spacing: 4) {
-                Circle().fill(value.series.color).frame(width: 6, height: 6)
-                Text(value.series.rawValue).foregroundStyle(.secondary)
-                Text(value.text)
-            }
-            .lineLimit(1)
-            .fixedSize()
-        }
+                     forecast: showsForecast ? full.forecast : nil)
     }
 
     @ViewBuilder private var chart: some View {
@@ -244,7 +222,7 @@ struct DayEnergyChart: View {
 
     /// Only with both solar and usage drawn: alone, the shading has no line to sit under.
     private var coveredRuns: [EnumeratedSequence<[[DayChartSample]]>.Element] {
-        showsSolar && series.contains(.usage) ? runs(of: { $0.solarCoveredKw }) : []
+        series.contains(.solar) && series.contains(.usage) ? runs(of: { $0.solarCoveredKw }) : []
     }
 
     @ChartContentBuilder private var coveredArea: some ChartContent {
@@ -258,7 +236,7 @@ struct DayEnergyChart: View {
     }
 
     @ChartContentBuilder private var forecastLine: some ChartContent {
-        ForEach(showsSolar ? model.forecast : [], id: \.time) { point in
+        ForEach(showsForecast ? model.forecast : [], id: \.time) { point in
             LineMark(x: .value("Time", point.time), y: .value("kW", point.powerKw),
                      series: .value("Series", "Forecast"))
                 .foregroundStyle(DayChartSeries.solar.color.opacity(0.6))
@@ -279,6 +257,11 @@ struct DayEnergyChart: View {
             RuleMark(x: .value("Selected", selection.time))
                 .foregroundStyle(.primary.opacity(0.5))
                 .lineStyle(StrokeStyle(lineWidth: 1))
+                // Above the plot, in the room `calloutRoom` keeps, and slid sideways to stay on the card.
+                .annotation(position: .top, alignment: .center, spacing: Self.calloutSpacing,
+                            overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                    DayChartCallout(readout: visibleReadout(selection), isSingleRow: isSingleRowCallout)
+                }
         }
     }
 }
