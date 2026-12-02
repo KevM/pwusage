@@ -6,9 +6,9 @@ import SwiftUI
 /// Uses quadratic midpoint smoothing so curves stay within `0 ... 1` without overshoot,
 /// and softens on the leading edge where the tile's left-aligned labels sit.
 struct MetricTileSparkline: View {
-    /// `card` is the dashboard's look. `compact` is the same recipe quieter for small widget tiles with
-    /// text over most of the surface. `onFill` is white on a saturated full-bleed fill.
-    enum Style { case card, compact, onFill }
+    /// `card` is the dashboard's look, also used on the medium widget's compact tiles. `onFill` is white
+    /// on a saturated full-bleed fill.
+    enum Style { case card, onFill }
 
     let sparkline: PowerSparkline
     let tint: Color
@@ -67,10 +67,6 @@ struct MetricTileSparkline: View {
         switch style {
         case .card:
             return card
-        case .compact:
-            let scale = 0.7
-            return Opacities(stroke: card.stroke * scale, fillTop: card.fillTop * scale,
-                             fillBottom: card.fillBottom * scale, reference: card.reference * scale)
         case .onFill:
             return Opacities(stroke: 0.35, fillTop: 0.18, fillBottom: 0.02, reference: 0.45)
         }

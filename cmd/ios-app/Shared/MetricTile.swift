@@ -68,7 +68,7 @@ struct MetricTile: View {
     private var sparklineStyle: MetricTileSparkline.Style {
         switch surface {
         case .onFill: .onFill
-        case .card: compact ? .compact : .card
+        case .card: .card
         }
     }
 

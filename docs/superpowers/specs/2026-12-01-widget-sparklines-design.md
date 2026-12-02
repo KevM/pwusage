@@ -12,7 +12,7 @@ dashboard at a glance.
 
 - Sparklines behind the metric tiles on all three widget sizes:
   - **Large** — same look as the dashboard (`MetricTile` card surface, already supported).
-  - **Medium** — a fainter line on its compact tiles (currently suppressed for `compact`).
+  - **Medium** — the dashboard's card look on its compact tiles (a quieter variant read as missing).
   - **Small** (single metric) — a white curve over the full-bleed metric fill (currently suppressed
     for `.onFill`).
 - Same data and shape as the dashboard: `PowerSparklines.daySoFar(day:solarForecast:)`, including the
