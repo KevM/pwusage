@@ -28,15 +28,9 @@ extension DashboardCoordinator {
             let response = try? await api.fetchSiteDays(siteID: siteID, from: today, changedSince: nil)
             guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled else { return }
             if todayFlowDay == nil, SolarHistoryStore.dayString(now(), timeZone: timeZone) == today,
-               let record = response?.days.first(where: { $0.day == today && $0.status != .missing }) {
-                todayFlowDay = EnergyFlowDay(
-                    day: record.day, dayStart: record.dayStart,
-                    solarWh: record.solarWh.map { $0.map(Float.init) },
-                    loadWh: record.loadWh.map { $0.map(Float.init) },
-                    gridWh: record.gridWh.map { $0.map(Float.init) },
-                    batteryWh: record.batteryWh.map { $0.map(Float.init) },
-                    batterySoc: record.batterySoc.map { $0.map(Float.init) }
-                )
+               let record = response?.days.first(where: { $0.day == today && $0.status != .missing }),
+               let flowDay = EnergyFlowDay(record: record) {
+                todayFlowDay = flowDay
             }
         }
         // The chart's rate bands need the plan; the saved copy is on disk even before the Bill tab opens.

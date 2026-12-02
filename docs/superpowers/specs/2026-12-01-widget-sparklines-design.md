@@ -56,8 +56,9 @@ dashboard at a glance.
 ## Design (as agreed)
 
 - **Shared today file.** `TodayEnergySnapshot` gains today's `EnergyFlowDay` and today's corrected
-  solar forecast intervals (from `SolarForecastPublication`). Bump the file to v3
-  (`today-energy-v3.json` / `version == 3`); v2 files are ignored, the app rewrites on next refresh.
+  solar forecast intervals (from `SolarForecastPublication`) as new optional fields (`flowDay`,
+  `solarForecast`). No version bump: the file stays v2 (`version == 2`), so v2 files without the new
+  fields still decode and read as "no flow day" until the app rewrites the file on next refresh.
   The app saves whenever the totals, `todayFlowDay` or the forecast publication change.
 - **Codable.** `EnergyFlowDay` (currently `Decodable` only) and the forecast interval type become
   `Codable`.
@@ -77,5 +78,5 @@ dashboard at a glance.
 - Whether the forecast stored is trimmed to today's intervals only (expected: yes, keeps the file
   small).
 - File-size check: target well under ~30 KB for the shared file.
-- Tests: snapshot round-trip (v3 encode/decode), widget refresh tops up the day only when `/live` is
+- Tests: snapshot round-trip (v2 encode/decode with the optional flow fields), widget refresh tops up the day only when `/live` is
   newer and never writes the selection file, sparklines applied to medium/large/small layouts.
