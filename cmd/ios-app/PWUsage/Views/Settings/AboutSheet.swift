@@ -8,6 +8,8 @@ struct AboutSheet: View {
     /// its data appears.
     static let forecastSource = OpenMeteoProvider.sourceDescriptor
 
+    var version = AppVersion()
+
     var body: some View {
         List {
             Section {
@@ -18,6 +20,10 @@ struct AboutSheet: View {
                         .foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 8)
+                if let displayVersion = version.displayString {
+                    LabeledContent("Version", value: displayVersion)
+                        .textSelection(.enabled)
+                }
             }
             Section {
                 Link(destination: AppConfiguration.defaultAPIOrigin.appendingPathComponent("support")) {
