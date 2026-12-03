@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => {
         after: vi.fn(),
         refreshLive: vi.fn(),
         refreshToday: vi.fn(),
+        getSolarForecast: vi.fn(),
     };
 });
 
@@ -28,6 +29,7 @@ vi.mock('next/server', async (importOriginal) => {
 });
 
 vi.mock('@/lib/today-refresh', () => ({ refreshLiveStatus: mocks.refreshLive, refreshTodayData: mocks.refreshToday }));
+vi.mock('@/lib/solar-forecast-service', () => ({ getSolarForecastForSite: mocks.getSolarForecast }));
 
 vi.mock('@/lib/auth-checks', () => ({
     verifySiteAccess: mocks.verifySiteAccess
@@ -61,7 +63,6 @@ vi.mock('@/lib/energy-repo', () => ({
         getCycleAggregates = mocks.getCycleAggregates;
         getRawEnergyData = mocks.getRawEnergyData;
         getUsageByTOU = mocks.getUsageByTOU;
-        static getSiteMidnight = (d: Date) => d;
         static buildTariffLookupMaps = () => ({ tariffMap: new Map(), scheduleMap: new Map() });
         static aggregateUsageByTOU = () => [];
     },
@@ -92,6 +93,7 @@ describe('/api/trmnl/markup', () => {
         mocks.getRawEnergyData.mockResolvedValue([]);
         mocks.getTariffsForSite.mockResolvedValue([]);
         mocks.getSchedulesForSite.mockResolvedValue([]);
+        mocks.getSolarForecast.mockResolvedValue({ status: 'none' });
     });
 
     it.each(['old', 'missing', 'future'])('does not treat a recently cached %s source as fresh SOC', async kind => {
@@ -121,6 +123,77 @@ describe('/api/trmnl/markup', () => {
         const body = await response.json();
         expect(body.document).toMatch(/^<!doctype html>/);
         expect(body.document).toContain(body.markup);
+    });
+
+    it.each(['site preview', 'device poll'])('draws the cached forecast through the evening on a %s', async (mode) => {
+        const now = new Date('2026-12-02T18:00:00Z'); // Noon in Chicago.
+        vi.useFakeTimers();
+        vi.setSystemTime(now);
+        try {
+            const interval = (start: string, end: string, powerKw: number) => ({
+                periodStart: Date.parse(start) / 1000,
+                periodEnd: Date.parse(end) / 1000,
+                powerKw,
+            });
+            mocks.getSolarForecast.mockResolvedValueOnce({
+                status: 'ready',
+                intervals: [
+                    interval('2026-12-02T17:00:00Z', '2026-12-02T17:15:00Z', 4),
+                    interval('2026-12-03T00:00:00Z', '2026-12-03T00:15:00Z', 2),
+                    interval('2026-12-03T00:15:00Z', '2026-12-03T00:30:00Z', 0),
+                    interval('2026-12-03T17:00:00Z', '2026-12-03T17:15:00Z', 40),
+                ],
+                attribution: { label: 'Forecast by Open-Meteo.', url: 'https://open-meteo.com/' },
+            });
+
+            let request = new Request('http://localhost/api/trmnl/markup?site_id=site-1');
+            if (mode === 'device poll') {
+                mocks.findByUuidWithSite.mockResolvedValueOnce({
+                    installation: { uuid: 'device-uuid', access_token: 'device-token', json: null },
+                    site: { id: 'site-1', timezone: 'America/Chicago', tariffs: [] },
+                });
+                request = new Request('http://localhost/api/trmnl/markup?uuid=device-uuid', {
+                    headers: { Authorization: 'Bearer device-token' },
+                });
+            }
+            const response = await GET(request);
+            expect(response.status).toBe(200);
+            expect(response.headers.get('X-Solar-Forecast')).toBe('ready');
+            const body = await response.json();
+            expect(mocks.getSolarForecast).toHaveBeenCalledWith(expect.objectContaining({ id: 'site-1' }), {
+                now, allowBlockingRefresh: false, scheduleBackground: mocks.after,
+            });
+            expect(body.markup).toContain('data-series="solar-forecast"');
+            expect(body.markup).toContain('>6pm</text>');
+            expect(body.markup).toContain('>5</text>'); // Today's peak sets the scale, not tomorrow's.
+            expect(body.markup).toContain('Forecast by Open-Meteo.');
+            if (mode === 'site preview') expect(body.document).toContain(body.markup);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('skips the forecast lookup when the chart is disabled', async () => {
+        const url = new URL('http://localhost/api/trmnl/markup?site_id=site-1');
+        url.searchParams.set('component_config', JSON.stringify({ showEnergyChart: false }));
+        const response = await GET(new Request(url));
+        expect(response.status).toBe(200);
+        expect(mocks.getSolarForecast).not.toHaveBeenCalled();
+    });
+
+    it('still returns the measured chart when the forecast lookup fails', async () => {
+        mocks.getSolarForecast.mockRejectedValueOnce(new Error('Cache read failed'));
+        mocks.getRawEnergyData.mockResolvedValueOnce([60, 55].map((minutesAgo) => ({
+            timestamp: new Date(Date.now() - minutesAgo * 60_000),
+            load_power: 100,
+            solar_power: 100,
+            battery_power: 0,
+        })));
+        const response = await GET(new Request('http://localhost/api/trmnl/markup?site_id=site-1'));
+        expect(response.status).toBe(200);
+        const { markup } = await response.json();
+        expect(markup).toContain('>Solar</span>');
+        expect(markup).not.toContain('data-series="solar-forecast"');
     });
 
     it.each(['uncertain', 'reconnect_required'])('renders stored data and a reconnect message for %s', async state => {

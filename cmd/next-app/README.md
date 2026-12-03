@@ -85,6 +85,9 @@ System, Display, People, Connections, and Battery Saver. Each link opens a
 focused view of the same home. Connections contains the TRMNL device preview
 and setup alongside AI apps and integration tokens.
 
+The TRMNL energy chart shows today's solar forecast as a dotted line when a
+usable forecast is cached. Forecast refreshes run after the markup response.
+
 ## Integration Tokens
 
 Create an integration token under **Site Settings → Connections** to read the

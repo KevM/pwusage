@@ -1,6 +1,13 @@
 import { EnergyData } from '../db';
 import { TrmnlComponentConfig } from '../trmnl-component-config';
 import type { LoadTimingView } from '../load-timing';
+import type { TodayForecast } from '../today-chart-forecast';
+
+export interface TrmnlSolarForecast extends TodayForecast {
+    todayStart: Date;
+    now: Date;
+    attribution: { label: string; url: string };
+}
 
 export interface TariffGroup {
     tariffId: number;
@@ -33,6 +40,7 @@ export interface RenderContext {
     todayGrid?: number;
     todaySolar?: number;
     seriesData?: EnergyData[];
+    solarForecast?: TrmnlSolarForecast;
     componentConfig?: TrmnlComponentConfig;
     loadTiming?: LoadTimingView;
     /** IANA timezone of the site (e.g. 'America/Los_Angeles'). Chart hour

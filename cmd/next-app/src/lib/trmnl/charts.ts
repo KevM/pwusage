@@ -10,6 +10,8 @@ import { Temporal } from '@js-temporal/polyfill';
 import { EnergyData } from '../db';
 import { energyToAveragePower, wattsToKilowatts, kilowattsToWatts } from '../energy-utils';
 import { buildSocCheckpoints, SocSample } from '../soc-checkpoints';
+import { escapeHtml } from '../trmnl-renderer';
+import type { TrmnlSolarForecast } from './types';
 
 const CHART_FONT_FAMILY = '"TRMNL12", "TRMNL16", "TRMNL21", "NicoPups", "Inter Variable", Inter, sans-serif';
 
@@ -226,6 +228,7 @@ export interface EnergyChartOptions {
     denseLegend?: boolean;
     veryDenseLegend?: boolean;
     timeZone?: string;
+    solarForecast?: TrmnlSolarForecast;
 }
 
 export function renderEnergyChart(
@@ -239,15 +242,15 @@ export function renderEnergyChart(
     const veryDenseLegend = Boolean(options.veryDenseLegend);
     const bottomPadding = height <= 175 ? 28 : 36;
 
-    if (data.length < 2) return '';
+    const forecast = options.solarForecast;
+    if (data.length < 2 && !forecast) return '';
 
-    // Determine min/max time from data
-    const startTime = data[0].timestamp.getTime();
-    const endTime = data[data.length - 1].timestamp.getTime();
+    const startTime = forecast?.todayStart.getTime() ?? data[0].timestamp.getTime();
+    const endTime = forecast?.axisEnd.getTime() ?? data[data.length - 1].timestamp.getTime();
     const duration = Math.max(1, endTime - startTime);
 
     // Calculate scaling bounds (Convert 5-min Wh to average W)
-    let maxValue = 1.0;
+    let maxValue = Math.max(1, kilowattsToWatts(forecast?.peakKw ?? 0));
     let minValue = 0;
     data.forEach(d => {
         const home = energyToAveragePower(d.load_power);
@@ -274,7 +277,7 @@ export function renderEnergyChart(
         : (yMaxKw >= 2 ? [0, Math.round(yMaxKw / 2), yMaxKw] : [0, yMaxKw]);
 
     const padding = {
-        top: 8,
+        top: forecast ? 24 : 8,
         right: 10,
         bottom: bottomPadding,
         // Integer kW labels are intentionally short, so a fixed gutter is sufficient.
@@ -292,6 +295,11 @@ export function renderEnergyChart(
     const homePath = data.map((d, i) => `${i === 0 ? 'M' : 'L'} ${getX(d.timestamp.getTime())} ${getY(energyToAveragePower(d.load_power))}`).join(' ');
     const solarPath = data.map((d, i) => `${i === 0 ? 'M' : 'L'} ${getX(d.timestamp.getTime())} ${getY(energyToAveragePower(d.solar_power))}`).join(' ');
     const batteryPath = data.map((d, i) => `${i === 0 ? 'M' : 'L'} ${getX(d.timestamp.getTime())} ${getY(energyToAveragePower(d.battery_power))}`).join(' ');
+    const forecastPath = forecast?.points.map((point, i) =>
+        `${i === 0 ? 'M' : 'L'} ${getX(point.t).toFixed(2)} ${getY(kilowattsToWatts(point.kw)).toFixed(2)}`
+    ).join(' ');
+    const nowX = forecast && forecast.now.getTime() < endTime ? getX(forecast.now.getTime()) : null;
+    const plotBottom = height - padding.bottom;
 
     // Grid lines (kW)
     const gridLines = yTicks.map(v => {
@@ -314,7 +322,7 @@ export function renderEnergyChart(
     const hourLabelY = height - 6;
     const hourLabelLayer = renderHourLabels
         .map((entry) => {
-            const anchor = entry.anchor === 'middle' ? 'middle' : 'start';
+            const anchor = forecast && entry.x >= width - padding.right ? 'end' : entry.anchor;
             return `<text x="${entry.x}" y="${hourLabelY}" font-family="${CHART_FONT_FAMILY}" font-size="12" font-weight="700" text-anchor="${anchor}">${entry.label}</text>`;
         })
         .join('');
@@ -338,18 +346,25 @@ export function renderEnergyChart(
                 <div class="flex flex--row flex--center-y" style="gap: ${legendItemGapPx}px;">
                     <span style="display:inline-block; width: ${legendSampleWidthPx}px; border-top: 1px dashed black;"></span>
                     <span class="value value--xsmall" style="line-height: 1; font-size: ${legendTextSizePx}px;">Battery</span>
-                </div>
+                </div>${forecast ? `
+                <div class="flex flex--row flex--center-y" style="gap: ${legendItemGapPx}px;">
+                    <span aria-hidden="true" style="display:inline-block; width: ${legendSampleWidthPx}px; border-top: 2px dotted black;"></span>
+                    <a href="${escapeHtml(forecast.attribution.url)}" class="value value--xsmall" style="line-height: 1; font-size: ${legendTextSizePx}px;">${escapeHtml(forecast.attribution.label)}</a>
+                </div>` : ''}
             </div>
         `;
 
     const svg = `
             <div style="position: relative; width: 100%; height: 100%;">
-            <svg viewBox="0 0 ${width} ${height}" width="100%" height="100%" style="display: block;" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+            <svg viewBox="0 0 ${width} ${height}" width="100%" height="100%" style="display: block;" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg"${forecast ? ` role="img" aria-label="Today's energy chart with solar forecast"` : ''}>
                 <!-- Background and Grid -->
                 <rect width="${width}" height="${height}" fill="none" />
                 ${gridLines}
 
-                <!-- Series -->
+                <!-- Series -->${forecastPath ? `
+                <path data-series="solar-forecast" d="${forecastPath}" fill="none" stroke="black" stroke-width="2" stroke-dasharray="0 5" stroke-linecap="round" vector-effect="non-scaling-stroke" />` : ''}${nowX === null ? '' : `
+                <line x1="${nowX}" y1="${padding.top}" x2="${nowX}" y2="${plotBottom}" stroke="#777" stroke-width="1" />
+                <text x="${nowX}" y="${plotBottom + 11}" font-size="10" text-anchor="middle">Now</text>`}
                 <path d="${solarPath}" fill="none" stroke="black" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
                 <path d="${homePath}" fill="none" stroke="black" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
                 <path d="${batteryPath}" fill="none" stroke="black" stroke-width="1" stroke-dasharray="4,4" stroke-linecap="round" stroke-linejoin="round" />
