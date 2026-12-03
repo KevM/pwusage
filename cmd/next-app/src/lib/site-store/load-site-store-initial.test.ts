@@ -26,7 +26,7 @@ vi.mock('../mobile-history-revision', () => ({ readMobileHistoryRevision: h.hist
 vi.mock('../energy-repo-factory', () => ({ createEnergyRepo: () => ({ getUsageByTOU: h.usageByTOU }) }));
 
 import { clearCycleRollupCache } from '../cycle-rollup-cache';
-import { dayRecordsEtag } from '../day-records-http-cache';
+import { todayRefreshEtag } from '../day-records-http-cache';
 import { loadAuthorizedSiteStoreData, loadSiteStoreInitialData } from './load-site-store-initial';
 
 const NOW = new Date('2026-12-02T12:00:00.000Z');
@@ -86,8 +86,8 @@ describe('loadSiteStoreInitialData', () => {
         }));
         expect(data?.today?.day).toBe('2026-12-02');
         expect(data?.yesterday?.day).toBe('2026-12-01');
-        expect(data?.todayEtag).toBe(dayRecordsEtag({
-            siteId: 's1', timeZone: 'UTC', from: '2026-12-02', through: '2026-12-02', nextFrom: null,
+        expect(data?.todayEtag).toBe(todayRefreshEtag({
+            siteId: 's1', timeZone: 'UTC', day: '2026-12-02',
             versions: await h.getDayVersions.mock.results[0].value,
         }));
         expect(data?.priorCycle).toEqual({

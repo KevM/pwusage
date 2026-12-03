@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { verifySiteAccess } from '@/lib/auth-checks';
 import { formatSiteDate, getSiteMidnight, parseSiteLocalDateToMidnight } from '@/lib/date-utils';
 import { dayRecordJson } from '@/lib/day-records';
-import { dayRecordsEtag, ifNoneMatchMatches, versionsMatchRows } from '@/lib/day-records-http-cache';
+import { ifNoneMatchMatches, todayRefreshEtag, versionsMatchRows } from '@/lib/day-records-http-cache';
 import { pool } from '@/lib/db';
 import { readEnergyHistoryDays } from '@/lib/history-day-reads';
 import { historyReadStatsFields, newHistoryReadStats } from '@/lib/history-read-stats';
@@ -224,12 +224,10 @@ async function handlePOST(request: Request, context: { params: Promise<{ id: str
                 metadataConsistent = false;
             }
             const etag = metadataConsistent
-                ? dayRecordsEtag({
+                ? todayRefreshEtag({
                     siteId,
                     timeZone,
-                    from: todayStr,
-                    through: todayStr,
-                    nextFrom: null,
+                    day: todayStr,
                     versions,
                 })
                 : null;

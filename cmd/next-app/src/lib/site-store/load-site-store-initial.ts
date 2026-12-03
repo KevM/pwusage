@@ -3,7 +3,7 @@ import { getCurrentCycleStart } from '../billing-cycle';
 import { getCachedCycleRollup } from '../cycle-rollup-cache';
 import { formatSiteDate, parseSiteLocalDateToMidnight } from '../date-utils';
 import { dayRecordJson } from '../day-records';
-import { dayRecordsEtag, versionsMatchRows } from '../day-records-http-cache';
+import { todayRefreshEtag, versionsMatchRows } from '../day-records-http-cache';
 import { pool } from '../db';
 import { createEnergyRepo } from '../energy-repo-factory';
 import { readEnergyHistoryDays } from '../history-day-reads';
@@ -81,7 +81,7 @@ export async function loadSiteStoreInitialData(siteId: string, now = new Date())
     const settledEmptyStarts = new Set((versions ?? []).filter(v => v.settledEmpty).map(v => +v.dayStart));
     // Same etag `POST /days/today/refresh` issues, so the first client poll can be `unchanged`.
     const todayEtag = todayRow && versions && versions.length === 1 && versionsMatchRows(versions, [todayRow])
-        ? dayRecordsEtag({ siteId, timeZone, from: todayStr, through: todayStr, nextFrom: null, versions })
+        ? todayRefreshEtag({ siteId, timeZone, day: todayStr, versions })
         : null;
 
     const reading = liveState ? storedLiveReading(liveState, null, now) : null;

@@ -293,6 +293,32 @@ describe('POST /api/site/[id]/days/today/refresh', () => {
         });
     });
 
+    it('returns unchanged: true on a forced refresh when only fetchedAt advanced', async () => {
+        const todayStart = midnight('2026-10-27');
+        const recent = new Date(Date.now() - 2 * 60_000);
+        const firstRow = dayRow(todayStart, [sample(recent, 55)], { fetchedAt: new Date(Date.now() - 60_000) });
+        const secondRow = dayRow(todayStart, [sample(recent, 55)], { fetchedAt: new Date() });
+
+        versionsMock.mockResolvedValueOnce([versionOf(firstRow, 'rev-1', 'sum-1')]);
+        historyRevisionMock.mockResolvedValueOnce({ revision: 'r1', priorRevision: '', latest: recent, hasFutureSamples: false });
+        readDaysMock.mockResolvedValueOnce([firstRow]);
+
+        const first = await callRefresh({});
+        const { etag } = await first.json();
+        expect(etag).toBeTruthy();
+
+        readDaysMock.mockClear();
+        refreshTodayMock.mockResolvedValueOnce({ status: 'persisted', rowsPersisted: 0 });
+        versionsMock.mockResolvedValueOnce([versionOf(secondRow, 'rev-1', 'sum-1')]);
+        historyRevisionMock.mockResolvedValueOnce({ revision: 'r1', priorRevision: '', latest: recent, hasFutureSamples: false });
+
+        const forced = await callRefresh({ body: { force: true, knownEtag: etag } });
+        const forcedBody = await forced.json();
+        expect(forced.status).toBe(200);
+        expect(forcedBody).toMatchObject({ unchanged: true, day: null, etag });
+        expect(readDaysMock).not.toHaveBeenCalled();
+    });
+
     it('supports checkOnly=true without calling Tesla across pending, failed, overdue, and current states', async () => {
         const todayStart = midnight('2026-10-27');
 

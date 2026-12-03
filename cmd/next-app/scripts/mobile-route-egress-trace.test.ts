@@ -231,15 +231,17 @@ describe.skipIf(!canTrace)('opt-in mobile route egress trace', () => {
                 vi.setSystemTime(new Date(+asOf + 1000));
                 clearCaches();
                 const beforePull = traceMocks.fixtureRequests;
-                // A pull always asks Tesla. Even with no new samples the record's fetchedAt moves, so the
-                // day is returned again rather than reported unchanged.
+                // A pull always asks Tesla. When no new samples arrive, fetchedAt moves in Postgres
+                // but the content-based todayRefreshEtag stays identical, so the route skips reading
+                // the day payload and returns unchanged: true.
                 const pulled = await run('manual today refresh, no new samples', () => refreshToday({
                     force: true, knownEtag: imported.etag ?? '',
                 }));
                 expect(traceMocks.fixtureRequests).toBe(beforePull + 1);
                 expect(passes.at(-1)).toMatchObject({ status: 200, historyOutcome: 'current' });
-                expect(pulled.unchanged).toBe(false);
-                expect(pulled.etag).toBeTruthy();
+                expect(pulled.unchanged).toBe(true);
+                expect(pulled.etag).toBe(imported.etag);
+                expect(readsDetail(passes.at(-1))).toBe(false);
                 const knownEtag = pulled.etag ?? '';
 
                 vi.setSystemTime(new Date(+asOf + 2000));
