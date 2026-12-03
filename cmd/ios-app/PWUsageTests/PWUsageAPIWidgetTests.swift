@@ -100,12 +100,14 @@ extension PWUsageAPITests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = TodayEnergySnapshotStore(fileURL: directory.appendingPathComponent("widget.json"))
         try store.save(.sample(at: Date().addingTimeInterval(-3600)))
-        let calendar = Calendar(identifier: .gregorian)
+        // The 12 slots cover the site's first local hour, so pin the site to a zone where it is
+        // around noon; in UTC this failed between 00:00 and 01:00 (data dated after "now").
         let now = Date()
-        let dayStr = TodayEnergySnapshot.localDate(now, timezone: "UTC")
-        var utcCalendar = calendar
-        utcCalendar.timeZone = .gmt
-        let dayStart = utcCalendar.startOfDay(for: now)
+        let zone = Self.zoneNearLocalNoon(at: now)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: zone))
+        let dayStr = TodayEnergySnapshot.localDate(now, timezone: zone)
+        let dayStart = calendar.startOfDay(for: now)
         let dayRecord = Self.widgetDayRecord(day: dayStr, dayStart: dayStart, slots: 12, homeWhPerSlot: 200)
 
         StubURLProtocol.requestHandler = { request in
@@ -117,7 +119,7 @@ extension PWUsageAPITests {
             let stamp = formatter.string(from: current)
             if request.url?.path.hasSuffix("/days/today/refresh") == true {
                 let body = SiteTodayRefreshResponseFixture.json(
-                    timeZone: "UTC",
+                    timeZone: zone,
                     status: "current",
                     unchanged: false,
                     day: dayRecord,
@@ -141,6 +143,17 @@ extension PWUsageAPITests {
         let result = await refresher.load()
         #expect(result?.energy.homeKwh == 2.4)
         #expect(result?.stateOfCharge(at: .now) == 78)
+    }
+
+    @Test("Noon fixture zone puts every UTC hour at local noon")
+    func zoneNearLocalNoonCoversEveryHour() throws {
+        let midnight = Date(timeIntervalSince1970: 1_796_169_600) // 2026-12-02T00:00:00Z
+        for hour in 0 ..< 24 {
+            let date = midnight.addingTimeInterval(Double(hour) * 3600 + 180)
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = try #require(TimeZone(identifier: Self.zoneNearLocalNoon(at: date)))
+            #expect(calendar.component(.hour, from: date) == 12, "UTC hour \(hour)")
+        }
     }
 
     @Test("Existing app session migrates once and cannot return after sign-out")
@@ -187,6 +200,16 @@ extension PWUsageAPITests {
          "live":{"solarPower":0,"loadPower":0,"batteryPower":0,"gridPower":0},
          "stateOfCharge":\(soc),"sources":{"liveStatusAt":"\(stamp)","stateOfChargeAt":"\(stamp)"}}
         """.utf8)
+    }
+
+    /// An `Etc/GMT±N` zone whose local time at `date` is between 12:00 and 13:00
+    /// (`Etc` signs are inverted: `Etc/GMT-3` is UTC+3).
+    static func zoneNearLocalNoon(at date: Date) -> String {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = .gmt
+        let offsetHours = 12 - utc.component(.hour, from: date)
+        if offsetHours == 0 { return "Etc/GMT" }
+        return offsetHours > 0 ? "Etc/GMT-\(offsetHours)" : "Etc/GMT+\(-offsetHours)"
     }
 
     static func widgetDayRecord(
