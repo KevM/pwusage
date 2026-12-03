@@ -32,34 +32,34 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@tailwindcss/typography": "^0.5.19",
     "@types/jsonwebtoken": "^9.0.10",
-    "@types/pg": "^8.15.6",
-    "@vercel/blob": "^2.3.3",
+    "@types/pg": "^8.23.1",
+    "@vercel/blob": "^2.9.0",
     "jsonwebtoken": "^9.0.2",
     "jwks-rsa": "^4.1.0",
-    "marked": "^18.0.5",
-    "next": "^16.4.5",
-    "pg": "^8.16.3",
+    "marked": "^18.3.0",
+    "next": "^16.4.6",
+    "pg": "^8.23.1",
     "qrcode": "^1.5.4",
-    "react": "^19.2.1",
-    "react-dom": "^19.2.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
-    "recharts": "^3.4.1",
+    "recharts": "^3.11.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "^4.2.2",
+    "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
-    "@types/node": "^26.1.0",
+    "@types/node": "^26.6.7",
     "@types/qrcode": "^1.5.6",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
+    "@types/react": "^19.3.1",
+    "@types/react-dom": "^19.3.0",
     "dotenv": "^17.2.3",
-    "eslint": "^9",
-    "eslint-config-next": "^16.4.3",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.4.6",
     "happy-dom": "^21.0.4",
-    "tailwindcss": "^4.2.2",
-    "tsx": "^4.20.6",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.15",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12"
   },
@@ -70,12 +70,14 @@
     "@tailwindcss/typography": {
       "postcss-selector-parser": "^7.1.6"
     },
-    "minimatch": "^11.0.10"
+    "minimatch": "^11.0.10",
+    "@vercel/cli-config": {
+      "zod": "^4.6.6"
+    }
   },
   "allowScripts": {
     "esbuild@0.28.1": true,
     "fsevents@2.3.3": true,
-    "unrs-resolver@1.12.2": true,
-    "sharp@0.35.5": true
+    "unrs-resolver@1.12.2": true
   }
 }

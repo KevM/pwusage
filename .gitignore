@@ -35,3 +35,6 @@ cmd/ios-app/fastlane/screenshots/
 cmd/ios-app/fastlane/test_output/
 .env*
 xcuserdata/
+
+# Stray tool caches (e.g. Vite) created at the repo root
+/node_modules/
