@@ -324,9 +324,10 @@ jobs:
   verify-db:
     name: Verify Migrations (Prod -> Dev)
     needs: [test, build, check-db-changes]
-    # Fork PRs get no secrets; skip rather than fail against an empty DB URL.
+    # Fork and Dependabot PRs do not have the repository secrets these jobs need.
     if: |
       github.event_name == 'pull_request' &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       (needs.check-db-changes.outputs.migrations == 'true' || needs.check-db-changes.outputs.dev_copy == 'true')
     runs-on: ubuntu-latest
@@ -478,6 +479,7 @@ jobs:
     needs: [test, build, verify-db, check-db-changes, build-pwusage-core-wasm]
     if: |
       github.event_name == 'pull_request' && 
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       always() && 
       needs.test.result == 'success' && 
