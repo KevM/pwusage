@@ -1,5 +1,5 @@
 import { isRefreshLeaseActive, requiresTeslaReconnect } from '@/lib/tesla-refresh-outcome';
-import { logEvent, observeRoute, setLogContext } from '@/lib/observability';
+import { errorFields, logEvent, observeRoute, setLogContext } from '@/lib/observability';
 import {readBillingAvailability} from '@/lib/billing-availability';
 import { after, NextResponse } from 'next/server';
 import { createEnergyRepo } from '@/lib/energy-repo-factory';
@@ -27,6 +27,9 @@ import { continueUrl } from '@/app/continue/continue-logic';
 import { getCurrentCycleStart, getNextCycleStart } from '@/lib/billing-cycle';
 import { aggregateUsage } from '@/lib/tou-aggregation';
 import { TariffRepo } from '@/lib/tariff-repo';
+import { addDaysInSiteTimezone, getSiteMidnight } from '@/lib/date-utils';
+import { getSolarForecastForSite } from '@/lib/solar-forecast-service';
+import { buildTodayForecast } from '@/lib/today-chart-forecast';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -141,7 +144,7 @@ async function handleGET(request: Request) {
 
         const tz = site.timezone || 'UTC';
         const repo = createEnergyRepo(tz);
-        const todayStart = EnergyRepo.getSiteMidnight(now, tz);
+        const todayStart = getSiteMidnight(now, tz);
 
         const dbLatestPromise = (async () => {
             const startMs = Date.now();
@@ -168,7 +171,7 @@ async function handleGET(request: Request) {
         })();
 
         const tariffRepo = new TariffRepo();
-        const [latestData, billing, todayRaw, allTariffVersions, allScheduleVersions, currencyCode, liveState] = await Promise.all([
+        const [latestData, billing, todayRaw, allTariffVersions, allScheduleVersions, currencyCode, liveState, forecastResult] = await Promise.all([
             dbLatestPromise,
             dbCyclePromise,
             dbTodayPromise,
@@ -176,7 +179,20 @@ async function handleGET(request: Request) {
             tariffRepo.getSchedulesForSite(site!.id),
             siteRepo.getSiteCurrencyCode(site!.id),
             typeof siteRepo.getLiveRefreshState === 'function' ? siteRepo.getLiveRefreshState(site!.id) : Promise.resolve(undefined),
+            componentConfig.showEnergyChart
+                ? getSolarForecastForSite(site, { now, allowBlockingRefresh: false, scheduleBackground: after })
+                    .catch((error: unknown) => {
+                        logEvent('warn', 'trmnl.solar-forecast-failed', { error: errorFields(error) });
+                        return { status: 'none' as const };
+                    })
+                : undefined,
         ]);
+        const todayForecast = forecastResult?.status === 'ready'
+            ? buildTodayForecast(forecastResult.intervals, todayStart, addDaysInSiteTimezone(todayStart, 1, tz), now)
+            : null;
+        const solarForecast = todayForecast && forecastResult?.status === 'ready'
+            ? { ...todayForecast, todayStart, now, attribution: forecastResult.attribution }
+            : undefined;
         const priorAggregates=billing.value;
         const billingAvailable=billing.status==='complete';
         const latestTimestamp = latestData?.timestamp ?? null;
@@ -352,6 +368,7 @@ async function handleGET(request: Request) {
             todayGrid: todayGrid,
             todaySolar: todaySolar,
             seriesData: seriesData,
+            solarForecast,
             timezone: tz,
             componentConfig,
             loadTiming: loadTimingView
@@ -419,6 +436,7 @@ async function handleGET(request: Request) {
                 'X-Billing-Status': billing.status,
                 'X-Data-Age-Minutes': dataAgeMinutes,
                 'X-SOC-Age-Minutes': socAgeHeader,
+                'X-Solar-Forecast': solarForecast ? 'ready' : (componentConfig.showEnergyChart ? 'unavailable' : 'disabled'),
                 'X-Component-Config': componentDebug
             }
         });
