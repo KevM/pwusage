@@ -261,7 +261,6 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             expect(await reader.getRawEnergyData('site',start,morning)).toHaveLength(72);
             expect(await store.getLatestTimestamp('site',morning)).toEqual(new Date(+start+71*300000));
             expect((await store.getLatestEnergyData('site',morning))?.timestamp).toEqual(new Date(+start+71*300000));
-            expect(await store.getLatestBatterySoc('site',start,morning)).toEqual({timestamp:new Date(+start+60*300000),value:45});
             // Coverage and billing for the day so far, from the open record.
             const window=await reader.getCycleAggregatesAndCoverage('site',start,morning,'America/Chicago');
             expect(window.coverage).toEqual([expect.objectContaining({count:72})]);
@@ -394,15 +393,12 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             expect((await pool.query('SELECT revision,latest_metadata FROM "EnergyDayArchive"')).rows[0]).toEqual(before);
             expect(before.latest_metadata.soc).toEqual({timestamp:+start+276*300000,value:63});
         });
-        it('reads historical freshness and SOC from before a record\'s latest projection',async()=>{
+        it('reads historical freshness from before a record\'s latest projection',async()=>{
             await store.writeDay('site',start,samplesAt(start,288),fetched,jobOptions.now);
             // The next day's first stored sample is at 00:05, after an as-of of midnight.
             await store.writeDay('site',end,samplesAt(end,100).slice(1),fetched,jobOptions.now);
             expect(await store.getLatestTimestamp('site',end)).toEqual(new Date(+end-300000));
             expect(await store.getLatestTimestamp('site',new Date(+start-1))).toBeNull();
-            // SOC at 02:00 and later; a 02:30 cutoff must not skip the day for its later projection.
-            expect(await store.getLatestBatterySoc('site',start,new Date(+start+30*300000))).toEqual({timestamp:new Date(+start+24*300000),value:42});
-            expect(await store.getLatestBatterySoc('site',new Date(+start+25*300000),new Date(+start+30*300000))).toBeNull();
         });
     });
     describe('empty day records (Tesla answered a day with no samples)',()=>{
@@ -425,7 +421,6 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             expect((await pool.query<{at:Date|null}>(`SELECT ${latestStoredSampleSql('$1')} AS at`,['site'])).rows[0].at).toEqual(last);
             expect(await store.getLatestTimestamp('site',asOf)).toEqual(last);
             expect((await store.getLatestEnergyData('site',asOf))?.timestamp).toEqual(last);
-            expect(await store.getLatestBatterySoc('site',day(0),asOf)).toEqual({timestamp:new Date(+day(0)+276*300000),value:50});
             // Only empty records: no data, nothing latest.
             expect(await store.writeDay('other',day(1),[],after(day(1),11),asOf)).toEqual({status:'checked-empty'});
             expect(await store.hasData('other')).toBe(false);
@@ -433,7 +428,6 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             expect((await pool.query<{at:Date|null}>(`SELECT ${latestStoredSampleSql('$1')} AS at`,['other'])).rows[0].at).toBeNull();
             expect(await store.getLatestTimestamp('other',asOf)).toBeNull();
             expect(await store.getLatestEnergyData('other',asOf)).toBeNull();
-            expect(await store.getLatestBatterySoc('other',day(0),asOf)).toBeNull();
         });
         it('reads charts, billing and coverage over a span containing an empty day as checked, no data',async()=>{
             for(const n of [0,2]) await store.writeDay('site',day(n),full(day(n)),after(day(n+1),1),jobOptions.now);
@@ -449,7 +443,6 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             const partial=await reader().getCycleAggregatesAndCoverage('site',after(day(1),6),after(day(2),6),tz);
             expect(partial.coverage.map(c=>[c.localDayKey,c.count])).toEqual([['2026-01-03',72]]);
             expect(await reader().getRawEnergyData('site',after(day(1),6),after(day(2),6))).toEqual(priced(full(day(2)).slice(0,72)));
-            expect((await reader().getBucketedEnergyData('site',day(0),day(3))).length).toBeGreaterThan(0);
             expect((await EnergyRepo.countAlignedSamples([{siteId:'site',start:day(0),end:day(3)}],pool)).get('site')).toBe(576);
         });
         it('keeps the empty shape exact and every other record holding samples',async()=>{
@@ -751,13 +744,12 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
             const mid=new Date(+day(1)+3600000*5);
             const before={agg:await store.readAggregateSnapshot('site',mid,day(3)),
                 scalar:await store.readScalarSnapshot('site',mid,day(3),{billing:true,coverage:true}),
-                energy:await store.getLatestEnergyData('site',mid),soc:await store.getLatestBatterySoc('site',day(1),mid),ts:await store.getLatestTimestamp('site',mid)};
+                energy:await store.getLatestEnergyData('site',mid),ts:await store.getLatestTimestamp('site',mid)};
             await archive(objects,[day(0),day(1),day(2)]);
             const archived=storeWith(objects);
             expect(await archived.readAggregateSnapshot('site',mid,day(3))).toEqual(before.agg);
             expect(await archived.readScalarSnapshot('site',mid,day(3),{billing:true,coverage:true})).toEqual(before.scalar);
             expect(await archived.getLatestEnergyData('site',mid)).toEqual(before.energy);
-            expect(await archived.getLatestBatterySoc('site',day(1),mid)).toEqual(before.soc);
             expect(await archived.getLatestTimestamp('site',mid)).toEqual(before.ts);
         });
         it('reports where an archived read spent its time in the stats it is given',async()=>{
@@ -930,7 +922,6 @@ describe.skipIf(!socket)('compact persistence on private local PostgreSQL', { ti
                 energy:await s.readEnergyDays('site',day(0),day(3),null,10),solar:await s.readSolarDays('site',day(0),day(3),null,10),
                 versions:await s.getDayVersions('site',day(0),day(3),jobOptions.now),
                 latestMid:await s.getLatestEnergyData('site',mid),latestNow:await s.getLatestEnergyData('site',jobOptions.now),
-                socMid:await s.getLatestBatterySoc('site',day(1),mid),socNow:await s.getLatestBatterySoc('site',day(0),jobOptions.now),
                 tsMid:await s.getLatestTimestamp('site',mid),tsNow:await s.getLatestTimestamp('site',jobOptions.now)};
         };
         describe('binary checksums on the compatibility schema',()=>{

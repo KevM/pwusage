@@ -164,8 +164,8 @@ today check goes through the same store and request. The Products cards poll
 the same cached `/power` reading and derive the rate period from each home's
 tariffs.
 
-`GET /api/site/[id]/live` now serves only `view=mobile` and `view=power` for
-shipped iOS builds and widgets; other views answer `400`.
+The legacy `GET /api/site/[id]/live` route is gone: iOS, the widgets and the web all read
+`/power`, `/days/today/refresh`, `/tariffs` and `/bill-summary` instead.
 
 ## Day records (`/api/site/[id]/days`)
 

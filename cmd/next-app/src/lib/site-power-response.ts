@@ -9,10 +9,7 @@ export interface SitePowerResponseOptions {
     cached?: boolean;
 }
 
-/**
- * Shared live-power response builder used by both `GET /api/site/[id]/power`
- * and `GET /api/site/[id]/live?view=power` so the contract stays identical.
- */
+/** Live-power response for `GET /api/site/[id]/power` (`MobileLivePowerContract`). */
 export async function buildSitePowerResponse(
     siteId: string,
     options: SitePowerResponseOptions = {},

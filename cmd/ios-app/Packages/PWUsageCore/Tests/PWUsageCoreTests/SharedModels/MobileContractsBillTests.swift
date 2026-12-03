@@ -31,14 +31,4 @@ extension MobileContractsTests {
         #expect(response.tariffReattribution?.status == .running)
         #expect(response.tariffReattribution?.processedDays == 20)
     }
-
-    @Test("A live response with a non-finite bill amount or rate is rejected", arguments: nonFiniteLiveFixtures)
-    func rejectsNonFiniteLiveAmounts(field: String) throws {
-        let fixture = #"{"version":1,"site":{"id":"site-1","name":"Home","timezone":"UTC","#
-            + #""localDate":"2026-09-23"},"live":{"solarPower":0,"loadPower":0,"batteryPower":0,"#
-            + #""gridPower":0},"today":{"homeKwh":1,"solarKwh":1,"gridNetKwh":0,"batteryNetKwh":0},"#
-            + #""todayComplete":false,"sources":{"energyDataThrough":null},"# + field + "}"
-        let response = try Self.nonConformingDecoder().decode(MobileLiveResponse.self, from: Data(fixture.utf8))
-        #expect(throws: MobileLiveResponse.ContractError.invalidAmount) { try response.validating(siteID: "site-1") }
-    }
 }

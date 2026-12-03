@@ -18,7 +18,6 @@ struct DemoFixturesTests {
     @Test("Every fixture decodes")
     func decodesAll() throws {
         let asOf = Date.now
-        _ = try DemoFixtures.live(asOf: asOf)
         _ = try DemoFixtures.bill(asOf: asOf)
         _ = try DemoFixtures.planningContext(asOf: asOf).validating(siteID: DemoFixtures.site.id, now: asOf)
         _ = try DemoFixtures.tariffs(asOf: asOf).validating(siteID: DemoFixtures.site.id)
@@ -44,7 +43,6 @@ struct DemoFixturesTests {
         #expect(current.name == "On-peak")
         #expect(current.buyRate == 0.31)
         #expect(loadTiming.nextCheaper?.marginalCost == 0.10)
-        #expect(try DemoFixtures.live(asOf: asOf).activeLoadTiming?.periodName == "On-peak")
     }
 
     @Test("Waiting for Off-peak is cheaper than now")
@@ -122,7 +120,6 @@ struct DemoFixturesTests {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         let texts = try [
-            String(bytes: encoder.encode(DemoFixtures.live(asOf: asOf)), encoding: .utf8) ?? "",
             String(bytes: encoder.encode(DemoFixtures.bill(asOf: asOf)), encoding: .utf8) ?? "",
             String(bytes: encoder.encode(DemoFixtures.tariffs(asOf: asOf)), encoding: .utf8) ?? "",
             // The planning context is decode-only.
@@ -151,7 +148,7 @@ struct DemoTodayFlowTests {
     func totalsMatchTiles(_ when: String) throws {
         let asOf = try #require(ISO8601DateFormatter().date(from: when))
         let totals = try todayTotals(asOf: asOf)
-        let live = try DemoFixtures.live(asOf: asOf).today
+        let live = TodayEnergySummary(day: DemoFixtures.todayDayRecord(asOf: asOf))
         let home: Double = totals.loadWh / 1000
         let solar: Double = totals.solarWh / 1000
         let gridNet: Double = (totals.importWh - totals.exportWh) / 1000

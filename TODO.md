@@ -312,7 +312,7 @@ Candidates that remain, in rough value order:
   `scripts/measure-mobile-egress.ts` requires `DEV_DATABASE_URL` *and*
   `EGRESS_SITE_ID` (neither is set) and refuses production, and
   `scripts/mobile-route-egress-trace.test.ts` shares that guard and only traces
-  `site-live-data` and `mobile/bill-summary` — **not** the TRMNL markup route,
+  `/power`, `/days/today/refresh` and `/bill-summary` — **not** the TRMNL markup route,
   which is the hot path. This is how a 10× regression ran for a month before
   Supabase's free-tier notice surfaced it. A weekly `pg_stat_statements` check
   ordered by rows, and/or a Supabase egress alert at ~50% of tier, would catch

@@ -1,4 +1,3 @@
-import { bucketEnergyRows } from './energy-buckets';
 import { buildBillOutlookHistory, type BillOutlookHistory, type BillOutlookDay } from './bill-outlook-history';
 import { pool, Tariff, EnergyData, TariffSchedule } from './db';
 import { wattsToKilowatts } from './energy-utils';
@@ -13,7 +12,6 @@ import {SETTLED_ARCHIVE_DAY_SQL} from './prototypes/compact-history-store';
 import type {Pool} from 'pg';
 
 export interface LatestEnergySnapshot {timestamp:Date;batterySoc:number|null;batteryPower:number;solarPower:number;gridPower:number;loadPower:number}
-export interface LatestBatterySoc {timestamp:Date;value:number}
 
 export interface UsageData {
     start: Date;
@@ -152,7 +150,6 @@ export interface CurrentBillingDay {
 }
 export interface EnergyHistoryReader {
     getLatestEnergyData(siteId:string,asOf?:Date):Promise<LatestEnergySnapshot|null>;
-    getLatestBatterySoc(siteId:string,since:Date):Promise<LatestBatterySoc|null>;
     getLatestTimestamp(siteId:string):Promise<Date|null>;
     getCycleAggregatesAndCoverage(siteId:string,start:Date,end:Date,timezone:string):Promise<CycleAggregatesAndCoverage>;
     getBillingSnapshot?(siteId: string, start: Date, dayEnd: Date, currentDay: CurrentBillingDay,
@@ -161,7 +158,6 @@ export interface EnergyHistoryReader {
     hasData(siteId: string): Promise<boolean>;
     getRawEnergyData(siteId: string, start: Date, end: Date): Promise<EnergyData[]>;
     getCycleAggregates(siteId: string, start: Date, end: Date, timezone?: string): Promise<CycleAggregateRow[]>;
-    getBucketedEnergyData(siteId: string, start: Date, end: Date): Promise<EnergyData[]>;
 }
 
 export class EnergyRepo {
@@ -547,21 +543,12 @@ FROM w`,
         return this.historyReader.getLatestEnergyData(siteId,asOf);
     }
 
-    /** Only used when live status has no usable charge value. */
-    async getLatestBatterySoc(siteId: string, since: Date): Promise<LatestBatterySoc | null> {
-        return this.historyReader.getLatestBatterySoc(siteId,since);
-    }
-
     async getCycleAggregates(siteId: string, start: Date, end: Date, timezone?: string): Promise<CycleAggregateRow[]> {
         return this.historyReader.getCycleAggregates(siteId, start, end, timezone);
     }
 
     async getRawEnergyData(siteId: string, start: Date, end: Date): Promise<EnergyData[]> {
         return this.historyReader.getRawEnergyData(siteId, start, end);
-    }
-
-    async getBucketedEnergyData(siteId: string, start: Date, end: Date, rows?: EnergyData[]): Promise<EnergyData[]> {
-        return rows ? bucketEnergyRows(rows) : this.historyReader.getBucketedEnergyData(siteId, start, end);
     }
 }
 

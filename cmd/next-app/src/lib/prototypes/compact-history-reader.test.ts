@@ -58,12 +58,6 @@ describe('compact historical reader', () => {
         expect(await reader({ days: [] }).getRawEnergyData('site', start, end)).toEqual([]);
         expect(await reader({ days: [] }).getCycleAggregates('site', start, end)).toEqual([]);
     });
-    it('preserves chart bucket averages, counts and last timestamp', async () => {
-        expect(await new EnergyRepo(reader(snapshot())).getBucketedEnergyData('site', start, end)).toEqual([{ id: 1,
-            timestamp: start, sample_timestamp: rows[2].timestamp, sample_count: 3, site_id: 'site',
-            tariff_id: 1, tariff_schedule_id: 2, load_power: 20, solar_power: 3,
-            grid_power: 13 / 3, battery_power: -2, battery_soc: null }]);
-    });
     it('allows unresolved detail but refuses to invent billing attribution', async () => {
         const unknown = [{ ...rows[0], tariff_schedule_id: null }];
         const data: HistorySnapshot = { days: [record(unknown)] };
@@ -80,14 +74,6 @@ it.each(['2026-03-08', '2026-11-01'])('preserves DST day detail and billing boun
     const repo = new EnergyRepo(reader({ days: [record(samples,from,to)] }));
     expect(await repo.getRawEnergyData('site', from, to)).toEqual(samples);
     expect((await repo.getCycleAggregates('site', from, to))[0].grid_power).toBe(samples.length * 10);
-});
-
-it('preserves separate tariff groups within one chart bucket', async () => {
-    const data = snapshot();
-    const samples = [rows[0], { ...rows[1], tariff_id: 3, tariff_schedule_id: 4 }];
-    data.days[0] = record(samples);
-    const buckets = await reader(data).getBucketedEnergyData('site', start, end);
-    expect(buckets.map(b => [b.tariff_id, b.tariff_schedule_id, b.sample_count, b.grid_power])).toEqual([[1, 2, 1, 10], [3, 4, 1, -5]]);
 });
 
 it('preserves web/mobile billing, TRMNL series and analysis when billing dates change', async () => {
@@ -213,12 +199,11 @@ it('does not return partial multi-year results when a later window fails integri
     expect(calls).toBe(2);
 });
 
-it('delegates latest power and charge without range/detail reads',async()=>{
+it('delegates latest power without range/detail reads',async()=>{
     const sample={timestamp:start,batterySoc:null,batteryPower:-2,solarPower:3,gridPower:10,loadPower:20};
-    const history=new CompactHistoryReader({readSnapshot:async()=>{throw new Error('Unexpected detail');},getLatestEnergyData:async()=>sample,getLatestBatterySoc:async()=>({timestamp:start,value:50})},'UTC');
+    const history=new CompactHistoryReader({readSnapshot:async()=>{throw new Error('Unexpected detail');},getLatestEnergyData:async()=>sample},'UTC');
     const repo=new EnergyRepo(history);queryMock.mockClear();
     expect(await repo.getLatestEnergyData('site',end)).toEqual(sample);
-    expect(await repo.getLatestBatterySoc('site',start)).toEqual({timestamp:start,value:50});
     expect(queryMock).not.toHaveBeenCalled();
 });
 

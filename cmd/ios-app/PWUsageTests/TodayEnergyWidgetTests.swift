@@ -49,20 +49,6 @@ struct TodayEnergyWidgetTests {
         #expect(store.load() == nil)
     }
 
-    @MainActor
-    @Test func widgetTracksLiveTotalsSelectionAndRevokedAccess() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let store = TodayEnergySnapshotStore(fileURL: directory.appendingPathComponent("widget.json"))
-        let clock = WidgetTrackingClock(now: now)
-        let cache = DashboardCache(fileURL: directory.appendingPathComponent("app.json"), widgetStore: store,
-                                   now: { clock.now }, reloadTimelines: { clock.reloads.append($0) })
-        cache.storeSites([MobileSite(id: "home", name: "Home", utility: "Utility")])
-        let live = try liveFixture(at: now)
-        try assertWidgetSelectionAndThrottling(cache: cache, store: store, live: live, clock: clock)
-        assertWidgetClearsTimelines(cache: cache, store: store, clock: clock)
-    }
-
     @Test func todayCostDetailShowsExportCreditsAsPositive() {
         let cost = TodayEnergyCost(netCost: 2.47, importCharges: 3.12, exportCredits: 0.65, currency: "USD")
         #expect(TodayEnergyPresentation.todayCostDetail(cost, locale: Locale(identifier: "en_US"))
@@ -171,13 +157,13 @@ struct TodayEnergyWidgetTests {
         try store.save(previousReading)
         #expect(previousReading.availability(at: TodayEnergyPreviewFixtures.date) == .current)
 
-        // The App Group file survives, but the app-private cache is missing at cold launch.
-        let missingPrivateCache = directory.appendingPathComponent("evicted-dashboard.json")
-        #expect(!FileManager.default.fileExists(atPath: missingPrivateCache.path))
-        let cache = DashboardCache(fileURL: missingPrivateCache, widgetStore: store)
-        #expect(cache.snapshot.sites.isEmpty)
+        // The App Group file survives, but the site store is missing at cold launch.
+        let missingSiteStore = directory.appendingPathComponent("evicted-site-store.json")
+        #expect(!FileManager.default.fileExists(atPath: missingSiteStore.path))
+        let siteStore = SiteStore(fileURL: missingSiteStore, widgetStore: store, reloadTimelines: { _ in })
+        #expect(siteStore.metadata(siteID: previousReading.siteID) == nil)
         #expect(store.load() != nil)
-        cache.storeSites([])
+        siteStore.storeSites([])
         #expect(store.load() == nil)
         #expect(TodayEnergySnapshotStore(fileURL: store.fileURL).load() == nil)
     }
@@ -203,76 +189,5 @@ struct TodayEnergyWidgetTests {
         #expect(TodayEnergyMetric.allCases.allSatisfy {
             TodayEnergyPresentation.tile(for: $0, snapshot: withoutFlow, at: reading)?.sparkline == nil
         })
-    }
-
-    /// Writes readings and follows the widget selection through throttling, cost encoding and revocation.
-    @MainActor
-    private func assertWidgetSelectionAndThrottling(
-        cache: DashboardCache, store: TodayEnergySnapshotStore, live: MobileLiveResponse, clock: WidgetTrackingClock
-    ) throws {
-        cache.storeLive(live, at: clock.now)
-        #expect(store.load() == nil)
-        cache.selectWidgetSite("home")
-        #expect(clock.reloads == [TodayEnergySnapshot.widgetKind, TodayEnergySnapshot.metricWidgetKind])
-        cache.storeLive(live, at: clock.now)
-        #expect(clock.reloads.count == 2, "An equal snapshot must not reload either kind.")
-        clock.now = now.addingTimeInterval(899)
-        cache.storeLive(live, at: clock.now)
-        #expect(store.load()?.fetchedAt == clock.now, "Throttling reloads must not throttle writes.")
-        #expect(clock.reloads.count == 2)
-        clock.now = now.addingTimeInterval(900)
-        cache.storeLive(live, at: clock.now)
-        #expect(clock.reloads.count == 4, "Changed snapshots may reload at the fifteen-minute floor.")
-        #expect(store.load()?.siteID == "home")
-        #expect(store.load()?.energy.homeKwh == 12)
-        #expect(store.load()?.energy.solarKwh == 18)
-        #expect(store.load()?.energy.gridNetKwh == -6)
-        #expect(store.load()?.energy.batteryNetKwh == -2)
-        #expect(store.load()?.stateOfCharge(at: now) == 78)
-        let encoded = try JSONEncoder().encode(#require(store.load()))
-        let payload = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
-        let cost = try #require(payload["todayCost"] as? [String: Any])
-        #expect(cost["netCost"] as? Double == 2.47)
-        #expect(cost["currency"] as? String == "EUR")
-        clock.now = now.addingTimeInterval(901)
-        cache.selectWidgetSite("other")
-        #expect(store.load() == nil)
-        #expect(clock.reloads.count == 6, "Removing a selection bypasses the reload floor.")
-        cache.selectWidgetSite("home")
-        #expect(store.load() != nil)
-        #expect(clock.reloads.count == 8, "The first replacement reloads immediately.")
-        cache.storeSites([])
-        #expect(store.load() == nil)
-        #expect(clock.reloads.count == 10, "Revocation immediately invalidates both timelines.")
-        cache.storeLive(live, at: clock.now)
-        #expect(store.load() == nil)
-        cache.storeSites([MobileSite(id: "home", name: "Home", utility: "Utility")])
-        cache.storeLive(live, at: clock.now)
-        cache.selectWidgetSite("home")
-        #expect(store.load() != nil)
-        #expect(clock.reloads.count == 12, "Restored access reloads the replacement immediately.")
-        clock.now = clock.now.addingTimeInterval(1)
-        cache.storeLive(live, at: clock.now)
-        #expect(clock.reloads.count == 12, "Later routine updates remain throttled.")
-    }
-
-    @MainActor
-    private func assertWidgetClearsTimelines(cache: DashboardCache, store: TodayEnergySnapshotStore,
-                                             clock: WidgetTrackingClock) {
-        cache.clear()
-        #expect(store.load() == nil)
-        #expect(clock.reloads.count == 14, "Logout or session expiry immediately invalidates both timelines.")
-        cache.clear()
-        #expect(clock.reloads.count == 14, "An already empty store needs no further reload.")
-    }
-}
-
-/// A mutable clock and reload log shared by the widget-tracking test and its helpers.
-private final class WidgetTrackingClock {
-    var now: Date
-    var reloads: [String] = []
-
-    init(now: Date) {
-        self.now = now
     }
 }

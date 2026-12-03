@@ -31,7 +31,6 @@ vi.mock('@/lib/energy-repo-factory', () => ({
         getLatestEnergyData: m.getLatest,
         getCycleAndTodayTotals: async () => ({ cycle: [], today: [] }),
         getUsageByTOU: async () => [],
-        getBucketedEnergyData: async (_s: string, _a: Date, _b: Date, rows: unknown[]) => rows,
     }),
 }));
 vi.mock('@/lib/live-page-refresh', () => ({ refreshLivePage: m.refreshLivePage }));

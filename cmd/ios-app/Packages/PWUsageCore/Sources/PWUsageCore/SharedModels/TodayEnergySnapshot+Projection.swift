@@ -110,7 +110,7 @@ extension TodayEnergySnapshot {
         at now: Date
     ) -> (Double?, Date?) {
         if let power,
-           let liveSoc = MobileLiveResponse.validatedStateOfCharge(
+           let liveSoc = MobileLivePowerResponse.validatedStateOfCharge(
                power.stateOfCharge,
                takenAt: power.sources.stateOfChargeAt,
                now: now

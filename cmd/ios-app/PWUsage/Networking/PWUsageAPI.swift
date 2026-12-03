@@ -44,48 +44,13 @@ final class PWUsageAPI: MobileAuthAPI, Sendable {
         }
     }
 
-    func fetchLive(siteID: String) async throws -> MobileLiveResponse {
-        try await fetchLive(siteID: siteID, refresh: false)
-    }
-
-    func fetchLive(siteID: String, refresh: Bool) async throws -> MobileLiveResponse {
-        try await fetchLive(siteID: siteID, refresh: refresh, historyCheck: false, reusing: nil)
-    }
-
-    func fetchLive(
-        siteID: String, refresh: Bool, historyCheck: Bool, reusing cached: MobileLiveResponse?
-    ) async throws -> MobileLiveResponse {
-        var extra = [URLQueryItem(name: "view", value: "mobile")]
-        if refresh { extra.append(URLQueryItem(name: "refresh", value: "1")) }
-        if historyCheck { extra.append(URLQueryItem(name: "historyCheck", value: "1")) }
-        let revision = cached?.site.id == siteID ? cached?.historyRevision : nil
-        if let revision { extra.append(URLQueryItem(name: "knownHistoryRevision", value: revision)) }
-        let url = try makeSiteURL(siteID: siteID, suffix: "live", queryItems: extra)
-        let (body, http) = try await send(URLRequest(url: url))
-        if http.statusCode == 304, revision != nil, var cached {
-            let header = http.value(forHTTPHeaderField: "X-PWUsage-History-Refresh")
-            cached.historyRefresh = header.flatMap(MobileLiveResponse.HistoryRefreshStatus.init(rawValue:))
-                .map { .init(status: $0) }
-            return try cached.validating(siteID: siteID)
-        }
-        let data = try check(http, data: body)
-        do {
-            return try MobileContractDecoder.make().decode(MobileLiveResponse.self, from: data)
-                .validating(siteID: siteID)
-        } catch let error as MobileLiveResponse.ContractError {
-            throw error
-        } catch {
-            throw PWUsageAPIError.invalidResponse
-        }
-    }
-
     func fetchLivePower(siteID: String) async throws -> MobileLivePowerResponse {
         let url = try makeSiteURL(siteID: siteID, suffix: "power")
         let data = try await request(url: url)
         do {
             return try MobileContractDecoder.make().decode(MobileLivePowerResponse.self, from: data)
                 .validating(siteID: siteID)
-        } catch let error as MobileLiveResponse.ContractError { throw error } catch {
+        } catch let error as MobileLivePowerResponse.ContractError { throw error } catch {
             throw PWUsageAPIError.invalidResponse
         }
     }

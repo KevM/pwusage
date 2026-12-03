@@ -20,7 +20,7 @@ struct DashboardPresentationTests {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let recent = [Date?]([now.addingTimeInterval(-1800)])
         let old = [Date?]([now.addingTimeInterval(-3601)])
-        let outcomes: [MobileLiveResponse.HistoryRefreshStatus] = [.throttled, .pending, .failed]
+        let outcomes: [MobileHistoryRefreshStatus] = [.throttled, .pending, .failed]
         for outcome in outcomes {
             #expect(DashboardPresentation.historyRefreshMessage(
                 outcome, isUnavailable: false, energySources: recent, now: now
@@ -46,15 +46,13 @@ struct DashboardPresentationTests {
     @Test("An overdue day uses the general prompt instead of the empty-day exception")
     func overdueEnergyPromptsRefresh() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let decoded = try JSONDecoder().decode(
-            MobileLiveResponse.HistoryRefresh.self, from: Data(#"{"status":"overdue"}"#.utf8)
-        )
-        #expect(decoded.status == .overdue)
+        let status = try JSONDecoder().decode(MobileHistoryRefreshStatus.self, from: Data(#""overdue""#.utf8))
+        #expect(status == .overdue)
         #expect(DashboardPresentation.historyRefreshMessage(
-            decoded.status, isUnavailable: false, energySources: [nil], now: now
+            status, isUnavailable: false, energySources: [nil], now: now
         ) == nil)
         #expect(DashboardPresentation.homeNeedsRefresh(
-            [now], energySources: [nil], awaitingEnergy: decoded.status == .awaitingData, now: now
+            [now], energySources: [nil], awaitingEnergy: status == .awaitingData, now: now
         ))
     }
 

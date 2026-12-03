@@ -184,9 +184,9 @@ describe.skipIf(!canTrace)('opt-in mobile route egress trace', () => {
                 expect(pass.protocolBytes).toBeGreaterThan(0);
                 passes.push(pass);
                 const body = bytes.byteLength > 0 ? JSON.parse(Buffer.from(bytes).toString()) as {
-                    revision?: string; historyRevision?: string; historyRefresh?: { status: string };
+                    revision?: string; status?: string; etag?: string | null; unchanged?: boolean;
                 } : {};
-                pass.historyOutcome = response.headers.get('X-PWUsage-History-Refresh') ?? body.historyRefresh?.status;
+                pass.historyOutcome = response.headers.get('X-PWUsage-History-Refresh') ?? body.status;
                 return body;
             } finally {
                 collecting = undefined;
@@ -194,7 +194,8 @@ describe.skipIf(!canTrace)('opt-in mobile route egress trace', () => {
         };
 
         try {
-            const { GET: liveGet } = await import('../src/app/api/site/[id]/live/route');
+            const { GET: powerGet } = await import('../src/app/api/site/[id]/power/route');
+            const { POST: todayRefreshPost } = await import('../src/app/api/site/[id]/days/today/refresh/route');
             const { GET: billGet } = await import('../src/app/api/site/[id]/bill-summary/route');
             const { clearCycleRollupCache } = await import('../src/lib/cycle-rollup-cache');
             const { SiteRepo } = await import('../src/lib/site-repo');
@@ -203,12 +204,20 @@ describe.skipIf(!canTrace)('opt-in mobile route egress trace', () => {
                 new SiteRepo().invalidateCache(guardedSiteId);
             };
             const siteContext = () => ({ params: Promise.resolve({ id: guardedSiteId }) });
-            const request = (suffix: string, params: Record<string, string> = {}) => {
+            const siteUrl = (suffix: string, params: Record<string, string> = {}) => {
                 const query = new URLSearchParams(params).toString();
-                return new Request(`https://trace.invalid/api/site/${encodeURIComponent(guardedSiteId)}/${suffix}${query ? `?${query}` : ''}`);
+                return `https://trace.invalid/api/site/${encodeURIComponent(guardedSiteId)}/${suffix}${query ? `?${query}` : ''}`;
             };
+            const request = (suffix: string, params: Record<string, string> = {}) => new Request(siteUrl(suffix, params));
+            const refreshToday = (body: { force?: boolean; checkOnly?: boolean; knownEtag?: string }) => todayRefreshPost(
+                new Request(siteUrl('days/today/refresh'), {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+                }),
+                siteContext(),
+            );
+            const readsDetail = (pass: TracePass | undefined) => pass?.queries.some(query => query.label === 'archive detail');
 
-            await run(localSocket ? 'power' : 'power (refresh service stubbed)', () => liveGet(request('live', { view: 'power' }), siteContext()));
+            await run(localSocket ? 'power' : 'power (refresh service stubbed)', () => powerGet(request('power'), siteContext()));
             if (localSocket) {
                 const { CompactHistoryStore } = await import('../src/lib/prototypes/compact-history-store');
                 const store = new CompactHistoryStore(pool);
@@ -216,66 +225,72 @@ describe.skipIf(!canTrace)('opt-in mobile route egress trace', () => {
                     const start = new Date(Date.UTC(2026, 0, day));
                     await store.writeDay(guardedSiteId, start, fixtureSamples(guardedSiteId, start), new Date(+start + 86_400_000), asOf);
                 }
-                const imported = await run('summary launch, new history', () => liveGet(request('live', { view: 'mobile' }), siteContext()));
-                expect(imported.historyRefresh?.status).toBe('changed');
-                expect(imported.historyRevision).toBeTruthy();
+                const imported = await run('today refresh launch, new history', () => refreshToday({}));
+                expect(imported.status).toBe('changed');
+                expect(imported.etag).toBeTruthy();
                 vi.setSystemTime(new Date(+asOf + 1000));
                 clearCaches();
                 const beforePull = traceMocks.fixtureRequests;
-                await run('manual summary unchanged cold', () => liveGet(request('live', {
-                    view: 'mobile', refresh: '1', knownHistoryRevision: imported.historyRevision ?? '',
-                }), siteContext()));
+                // A pull always asks Tesla. Even with no new samples the record's fetchedAt moves, so the
+                // day is returned again rather than reported unchanged.
+                const pulled = await run('manual today refresh, no new samples', () => refreshToday({
+                    force: true, knownEtag: imported.etag ?? '',
+                }));
                 expect(traceMocks.fixtureRequests).toBe(beforePull + 1);
-                expect(passes.at(-1)).toMatchObject({ status: 304, responseBytes: 0, historyOutcome: 'current' });
-                expect(passes.at(-1)?.queries.some(query => query.label === 'archive detail')).toBe(false);
-                const conditionalManual = passes.at(-1)!;
+                expect(passes.at(-1)).toMatchObject({ status: 200, historyOutcome: 'current' });
+                expect(pulled.unchanged).toBe(false);
+                expect(pulled.etag).toBeTruthy();
+                const knownEtag = pulled.etag ?? '';
 
                 vi.setSystemTime(new Date(+asOf + 2000));
                 clearCaches();
-                await run('manual summary unchanged cold without validator', () => liveGet(request('live', {
-                    view: 'mobile', refresh: '1',
-                }), siteContext()));
-                const unconditionalManual = passes.at(-1)!;
-                expect(unconditionalManual).toMatchObject({ status: 200, historyOutcome: 'current' });
-                expect(unconditionalManual.queries.some(query => query.label === 'archive detail')).toBe(true);
-                expect(conditionalManual.protocolBytes).toBeLessThan(unconditionalManual.protocolBytes);
-                expect(traceMocks.fixtureRequests).toBe(beforePull + 2);
+                const unchanged = await run('today refresh unchanged cold', () => refreshToday({ knownEtag }));
+                expect(unchanged.unchanged).toBe(true);
+                expect(passes.at(-1)).toMatchObject({ status: 200, historyOutcome: 'current' });
+                expect(readsDetail(passes.at(-1))).toBe(false);
+                const conditional = passes.at(-1)!;
+
+                clearCaches();
+                await run('today refresh unchanged cold without validator', () => refreshToday({}));
+                const unconditional = passes.at(-1)!;
+                expect(unconditional).toMatchObject({ status: 200, historyOutcome: 'current' });
+                expect(readsDetail(unconditional)).toBe(true);
+                expect(conditional.protocolBytes).toBeLessThan(unconditional.protocolBytes);
+                expect(conditional.responseBytes).toBeLessThan(unconditional.responseBytes);
+                expect(traceMocks.fixtureRequests).toBe(beforePull + 1);
 
                 await pool.query(
                     'UPDATE "Site" SET import_lock_id = $1, import_lock_expires = $2 WHERE id = $3',
                     ['other-instance', +asOf + 30_000, guardedSiteId],
                 );
-                await run('manual summary while another instance owns the import', () => liveGet(request('live', {
-                    view: 'mobile', refresh: '1', knownHistoryRevision: imported.historyRevision ?? '',
-                }), siteContext()));
-                expect(passes.at(-1)).toMatchObject({ status: 304, historyOutcome: 'pending' });
-                expect(traceMocks.fixtureRequests).toBe(beforePull + 2);
+                const leased = await run('manual today refresh while another instance owns the import',
+                    () => refreshToday({ force: true, knownEtag }));
+                expect(leased.unchanged).toBe(true);
+                expect(passes.at(-1)).toMatchObject({ status: 200, historyOutcome: 'pending' });
+                expect(traceMocks.fixtureRequests).toBe(beforePull + 1);
                 await pool.query(
                     'UPDATE "Site" SET import_lock_id = NULL, import_lock_expires = 0 WHERE id = $1',
                     [guardedSiteId],
                 );
-                await run('summary follow-up after the lease releases', () => liveGet(request('live', {
-                    view: 'mobile', historyCheck: '1', knownHistoryRevision: imported.historyRevision ?? '',
-                }), siteContext()));
-                expect(passes.at(-1)).toMatchObject({ status: 304, historyOutcome: 'current' });
-                expect(traceMocks.fixtureRequests).toBe(beforePull + 2);
+                const followed = await run('today follow-up after the lease releases', () => refreshToday({ checkOnly: true, knownEtag }));
+                expect(followed.unchanged).toBe(true);
+                expect(passes.at(-1)).toMatchObject({ status: 200, historyOutcome: 'current' });
+                expect(traceMocks.fixtureRequests).toBe(beforePull + 1);
 
                 traceMocks.fixtureFailure = true;
                 vi.setSystemTime(new Date(+asOf + 3000));
-                const failed = await run('manual summary upstream failure', () => liveGet(request('live', {
-                    view: 'mobile', refresh: '1',
-                }), siteContext()));
-                expect(failed.historyRefresh?.status).toBe('failed');
+                const failed = await run('manual today refresh upstream failure', () => refreshToday({ force: true }));
+                expect(failed.status).toBe('failed');
                 traceMocks.fixtureFailure = false;
             }
-            for (const [name, params] of [
-                ['web live', {}],
-                ['mobile summary', { view: 'mobile' }],
-                [localSocket ? 'mobile manual summary' : 'mobile manual summary (import stubbed)', { view: 'mobile', refresh: '1' }],
+            for (const [name, action] of [
+                ['power cached', () => powerGet(request('power', { cached: '1' }), siteContext())],
+                ['today refresh', () => refreshToday({})],
+                [localSocket ? 'manual today refresh' : 'manual today refresh (import stubbed)', () => refreshToday({ force: true })],
             ] as const) {
                 clearCaches();
-                await run(`${name} cold`, () => liveGet(request('live', params), siteContext()));
-                await run(`${name} warm`, () => liveGet(request('live', params), siteContext()));
+                await run(`${name} cold`, action);
+                await run(`${name} warm`, action);
             }
             clearCaches();
             const bill = await run('bill outlook cold', () => billGet(request('bill-summary', { outlook: '1', knownRevision: '' }), siteContext()));

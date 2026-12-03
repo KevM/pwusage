@@ -21,7 +21,8 @@ region; a dataset in another edge region needs matching SDK edge configuration.
 
 - `/api/trmnl/markup` (GET and POST): request outcome/duration, reauthentication
   screens, inline live-refresh failures, background refresh exceptions.
-- `/api/site-live-data`: request outcome/duration and Tesla refresh events.
+- `/api/site/[id]/power` and `/api/site/[id]/days/today/refresh`: request outcome/duration, today's
+  refresh outcome (`mobile.history.checked`) and Tesla refresh events.
 - `/auth/tesla-callback`: sign-in outcome, request completion/redirect/failure.
 - All `/api/cron/*` routes: request outcomes, job summaries and failures.
 - Tesla refreshes inside those routes: start/success/failure, lock contention,

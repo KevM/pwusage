@@ -19,7 +19,7 @@ extension DashboardView {
             batteryPower: power.live.batteryPower, gridPower: power.live.gridPower,
             sourceTime: power.sources.liveStatusAt,
             isUnavailable: coordinator.livePowerIsUnavailable), now: now)
-        let charge = MobileLiveResponse.validatedStateOfCharge(
+        let charge = MobileLivePowerResponse.validatedStateOfCharge(
             power.stateOfCharge, takenAt: power.sources.stateOfChargeAt, now: now
         )
         return (flow, charge)

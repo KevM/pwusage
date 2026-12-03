@@ -2,7 +2,7 @@ import Foundation
 @testable import PWUsageCore
 import Testing
 
-@Suite("Mobile live contract")
+@Suite("Mobile live power contract")
 struct MobileLiveContractTests {
     @Test("Suppresses a battery charge reading older than the two-hour rule")
     func suppressesStaleStateOfCharge() throws {
@@ -82,7 +82,7 @@ struct MobileLiveContractTests {
     func livePowerUsesOneKeySet() throws {
         let payload = #"{"solarPower":1200,"loadPower":900,"batteryPower":-300,"gridPower":0}"#
         let live = try MobileContractDecoder.make().decode(
-            MobileLiveResponse.Live.self, from: Data(payload.utf8))
+            MobileLivePowerResponse.Live.self, from: Data(payload.utf8))
         let encoded = try JSONEncoder().encode(live)
         let object = try JSONDecoder().decode([String: Double].self, from: encoded)
         #expect(object == ["solarPower": 1200, "loadPower": 900, "batteryPower": -300, "gridPower": 0])
@@ -116,16 +116,14 @@ enum LiveFixture {
             source = "\"stateOfChargeAt\":null"
         }
         return """
-        {"version":1,"site":{"id":"site-1","name":"Home","timezone":"UTC","localDate":"1970-01-12"},\
+        {"version":1,"siteID":"site-1",\
         "live":{"solarPower":1200,"loadPower":900,"batteryPower":-300,"gridPower":0},\
         "stateOfCharge":\(stateOfCharge),\
-        "today":{"homeKwh":12,"solarKwh":8,"gridNetKwh":4,"batteryNetKwh":1},\
-        "todayComplete":true,"currentBill":null,\
-        "sources":{"liveStatusAt":null,"energyDataThrough":null\(source.isEmpty ? "" : "," + source)}}
+        "sources":{"liveStatusAt":null\(source.isEmpty ? "" : "," + source)}}
         """
     }
 
-    static func decode(_ json: String) throws -> MobileLiveResponse {
-        try MobileContractDecoder.make(now: { now }).decode(MobileLiveResponse.self, from: Data(json.utf8))
+    static func decode(_ json: String) throws -> MobileLivePowerResponse {
+        try MobileContractDecoder.make(now: { now }).decode(MobileLivePowerResponse.self, from: Data(json.utf8))
     }
 }

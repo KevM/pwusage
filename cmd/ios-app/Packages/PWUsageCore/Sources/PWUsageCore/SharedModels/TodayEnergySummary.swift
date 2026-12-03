@@ -18,15 +18,6 @@ public struct TodayEnergySummary: Equatable, Sendable {
     public let latestBatterySoc: Double?
     public let latestBatterySocAt: Date?
 
-    public var todayTotals: MobileLiveResponse.Today {
-        MobileLiveResponse.Today(
-            homeKwh: homeKwh,
-            solarKwh: solarKwh,
-            gridNetKwh: gridNetKwh,
-            batteryNetKwh: batteryNetKwh
-        )
-    }
-
     public init(
         localDate: String,
         homeKwh: Double,
@@ -99,7 +90,7 @@ public struct TodayEnergySummary: Equatable, Sendable {
     }
 
     public func batteryStateOfCharge(at now: Date) -> Double? {
-        MobileLiveResponse.validatedStateOfCharge(latestBatterySoc, takenAt: latestBatterySocAt, now: now)
+        MobileLivePowerResponse.validatedStateOfCharge(latestBatterySoc, takenAt: latestBatterySocAt, now: now)
     }
 
     private struct SeriesInput {
