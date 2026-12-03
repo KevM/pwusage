@@ -40,7 +40,7 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen baguette
 
       - name: Set up Ruby and Fastlane
-        uses: ruby/setup-ruby@95ef2b042f9d7a56d8268cba8559e2842e2ad01b # v1
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1
         with:
           ruby-version: '3.3'
           bundler-cache: true
@@ -53,7 +53,7 @@ jobs:
 
       - name: Retain screenshots
         if: always()
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: ios-screenshots
           path: cmd/ios-app/fastlane/screenshots/
