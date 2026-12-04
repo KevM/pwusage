@@ -13,7 +13,8 @@ encode as calendar-day runs). Pricing in runs gives exactly the `compute` report
 
 **App side**
 
-- `PWUsage/State/Savings/SavingsModel.swift`: loads history, caches and refreshes.
+- `PWUsage/State/Home/DashboardCoordinator+SolarAnalysis.swift`: refreshes the authenticated
+  server snapshot used by Bill and Solar System. `SavingsModel.swift` computes from local demo fixtures.
 - `PWUsage/Models/Savings/SavingsHistoryCoverage.swift`: ties older-history state to labels and copy.
 - `PWUsage/Views/Shared/SavingsPresentation.swift`, `PaybackPresentation.swift` and the Bill and
   Solar System views.

@@ -5,6 +5,8 @@ Wire contracts and value types more than one domain or target uses:
 - The live power contract (`MobileLiveContract.swift`: `MobileLivePowerResponse` for `/api/site/[id]/power`,
   `MobileHistoryRefreshStatus`, `ActiveLoadTiming` and `Period`). It is the client half of
   `cmd/next-app/src/lib/mobile-dashboard-contract.ts`: change both in the same PR.
+- Solar analysis snapshots (`SolarAnalysisSnapshot.swift`), the client half of
+  `cmd/next-app/src/lib/solar-analysis-contract.ts` and its Wasm results.
 - Site, bill and planning context contracts, and `MobileContractDecoder` (build one per response).
 - `PWUsageAPIError` and `AppUpdateRequirement` (HTTP 426 minimum-version gate payload).
 - Tariff timeline and metadata DTOs, site day-record and backfill contracts (`SiteDaysResponse`, `SiteDaysFill`,

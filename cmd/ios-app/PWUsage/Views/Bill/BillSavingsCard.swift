@@ -7,24 +7,38 @@ struct BillSavingsCard: View {
     let currency: String
     let hasRatePlans: Bool?
     let onOpenRatePlans: () -> Void
+    var computedAt: Date?
     var onCaveatAction: (SavingsCaveat.Action) -> Void = { _ in }
 
     var body: some View {
-        switch state {
-        case .ready(let report):
-            if SavingsPresentation.showsCard(report.cycle) {
-                ReadyBillSavingsCard(
-                    figures: report.cycle,
-                    currency: currency,
-                    hasRatePlans: hasRatePlans,
-                    onOpenRatePlans: onOpenRatePlans,
-                    onCaveatAction: onCaveatAction
-                )
+        if let figures = state.cycle, SavingsPresentation.showsCard(figures) {
+            ReadyBillSavingsCard(
+                figures: figures,
+                currency: currency,
+                hasRatePlans: hasRatePlans,
+                onOpenRatePlans: onOpenRatePlans,
+                onCaveatAction: onCaveatAction,
+                computedAt: computedAt
+            )
+        } else {
+            switch state {
+            case .notReady(.noReferencePlan):
+                setupCard
+            case .notReady(.serverPending):
+                Text("Calculating Savings for this billing cycle…")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            case .notReady(.repricing):
+                Text("Savings are updating after a rate plan change.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            case .notReady(.serverUnavailable):
+                Text("Savings are temporarily unavailable.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            default:
+                EmptyView()
             }
-        case .notReady(.noReferencePlan):
-            setupCard
-        case .notReady:
-            EmptyView()
         }
     }
 
@@ -55,6 +69,7 @@ private struct ReadyBillSavingsCard: View {
     let hasRatePlans: Bool?
     let onOpenRatePlans: () -> Void
     let onCaveatAction: (SavingsCaveat.Action) -> Void
+    var computedAt: Date?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -89,6 +104,7 @@ private struct ReadyBillSavingsCard: View {
                     .foregroundStyle(.tertiary)
             }
             SavingsCaveatRows(caveats: SavingsPresentation.caveats(figures), onAction: onCaveatAction)
+            if let computedAt { SolarAnalysisFreshnessLabel(computedAt: computedAt) }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -9,9 +9,8 @@ enum SiteDeepHistoryPhase: Equatable {
 }
 
 /// What the Solar System screen and the tab accessory show of the deep-history walk, and the
-/// run behind it. The walk runs here, in the foreground only, once it has started: by itself the
-/// first time the app opens a site (savings and payback need the history back to install), or from
-/// the user's Load. The user's Stop ends it until they continue. Leaving the foreground, sign-out
+/// run behind it. The walk runs in the foreground after the user chooses Load More History.
+/// The user's Stop ends it until they continue. Leaving the foreground, sign-out
 /// and a change of site stop this run only, and a walk the user did not stop picks itself up again
 /// on the next activation.
 @MainActor
@@ -38,7 +37,6 @@ final class SiteDeepHistoryModel {
     private let sleep: Sleep
     private let now: () -> Date
     @ObservationIgnored private var run: (id: UUID, task: Task<Void, Never>)?
-    @ObservationIgnored var onHistoryLoaded: (@MainActor (SolarForecastSiteScope) -> Void)?
     private(set) var scope: SolarForecastSiteScope?
     private(set) var status = Status()
 
@@ -69,14 +67,12 @@ final class SiteDeepHistoryModel {
         await refresh()
     }
 
-    /// The app is in the foreground for `scope`: a site that never had a walk starts one, and a
-    /// walk that was not stopped or finished (one that was running when the app left) carries on.
+    /// Resume a walk that the user started and has not stopped or finished.
     func activate(scope next: SolarForecastSiteScope) async {
         await select(scope: next)
         guard run == nil else { return }
-        let neverRan = (try? await store.progress(scope: next)) == nil
         let wanted = await deepHistory.isWanted(scope: next)
-        guard neverRan || wanted, scope == next, run == nil else { return }
+        guard wanted, scope == next, run == nil else { return }
         start()
     }
 
@@ -172,8 +168,6 @@ final class SiteDeepHistoryModel {
             default: next.phase = .idle
             }
         }
-        let loadedMore = next.daysLoaded > status.daysLoaded
         if next != status { status = next }
-        if loadedMore || (finishing && next.daysLoaded > 0) { onHistoryLoaded?(scope) }
     }
 }

@@ -27,7 +27,7 @@ import type { SiteSolarLayoutRow } from './solar-layout-repo';
 import { SolarLayoutRepo } from './solar-layout-repo';
 import { TariffTimelineRepo } from './tariff-timeline-repo';
 
-const MODEL_VERSION = 1;
+const MODEL_VERSION = 2;
 /** 2: keyed by the year's month digests instead of the read days. */
 const HEALTH_YEAR_CACHE_VERSION = 2;
 const RECHECK_SECONDS = 3600;
@@ -262,14 +262,15 @@ async function evaluateSolarHealthIncremental(params: {
 
 async function readInputs(siteId: string, now: Date) {
     const [{ rows }, layout, timeline] = await Promise.all([
-        pool.query<{ billing_start_day: number | null; first: Date | null; last: Date | null; revision: string; days: number }>(`
-            SELECT s.billing_start_day, min(a.day_start) FILTER (WHERE ${HAS_SAMPLES_SQL('a.')}) AS first,
+        pool.query<{ billing_start_day: number | null; first: Date | null; last: Date | null; revision: string; days: number; backfill_outcome: string | null }>(`
+            SELECT s.billing_start_day, b.last_outcome AS backfill_outcome, min(a.day_start) FILTER (WHERE ${HAS_SAMPLES_SQL('a.')}) AS first,
                 max(a.day_start) FILTER (WHERE ${HAS_SAMPLES_SQL('a.')}) AS last,
                 count(a.day_start)::int AS days,
                 md5(coalesce(string_agg(a.day_start::text || ':' || a.revision || ':' || a.status,
                     ',' ORDER BY a.day_start), '')) AS revision
             FROM "Site" s LEFT JOIN "EnergyDayArchive" a ON a.site_id = s.id AND a.status IS NOT NULL
-            WHERE s.id = $1 GROUP BY s.id
+            LEFT JOIN "SiteHistoryBackfill" b ON b.site_id = s.id
+            WHERE s.id = $1 GROUP BY s.id, b.last_outcome
         `, [siteId]),
         new SolarLayoutRepo().getBySiteId(siteId),
         new TariffTimelineRepo().getTimeline(siteId, null),
@@ -278,11 +279,21 @@ async function readInputs(siteId: string, now: Date) {
     if (!history) throw new Error('Missing solar analysis site');
     const day = formatSiteDate(now, timeline.timezone);
     const revision = hashValue([
-        MODEL_VERSION, day, history.revision, history.billing_start_day, timeline.timezone, timeline.currency,
+        MODEL_VERSION, day, history.revision, history.backfill_outcome, history.billing_start_day, timeline.timezone, timeline.currency,
         timeline.periods, timeline.referencePeriods, timeline.battery, timeline.systemCosts, timeline.holidayDates,
         timeline.reattribution?.status, layout?.latitude, layout?.longitude, layout?.result, layout?.manualLayout,
     ]);
     return { history, layout, timeline, revision };
+}
+
+function analysisHistoryCoverage(outcome: string | null): SolarAnalysisSnapshot['historyCoverage'] {
+    switch (outcome) {
+        case 'finished': return 'complete';
+        case 'finished-unverified': return 'partial';
+        case 'no-tokens': return 'reconnect';
+        case null: return 'partial';
+        default: return 'loading';
+    }
 }
 
 async function refresh(claim: SolarAnalysisClaim, now: Date) {
@@ -311,6 +322,7 @@ async function refresh(claim: SolarAnalysisClaim, now: Date) {
         computedAt: now.toISOString(),
         historyFrom: first ? formatSiteDate(first, timeZone) : null,
         historyThrough: last ? formatSiteDate(last, timeZone) : null,
+        historyCoverage: analysisHistoryCoverage(history.backfill_outcome),
         weatherFrom: null, weatherThrough: null, weatherComplete: null,
         currency: timeline.currency,
         solarHealth: null, solarHealthUnavailable: null,

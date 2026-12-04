@@ -47,7 +47,7 @@ struct SolarSystemHouseHealthTests {
 
         // Summer morning (8:00 AM solar time): sun is in the east and below 45° -> shaded.
         let morningOverlay = SolarHouseHealthOverlay(
-            report: nil, result: result,
+            report: nil, result: SolarHealthInspection(result),
             state: SolarHouseHealthState(season: .summer, hourOfDay: 8.0, selectedYear: 2026),
             latitude: Self.latitude, longitude: Self.longitude)
         #expect(morningOverlay.isSunShaded)
@@ -56,7 +56,7 @@ struct SolarSystemHouseHealthTests {
 
         // Summer noon: sun is high in the south -> not shaded.
         let noonOverlay = SolarHouseHealthOverlay(
-            report: nil, result: result,
+            report: nil, result: SolarHealthInspection(result),
             state: SolarHouseHealthState(season: .summer, hourOfDay: 12.0, selectedYear: 2026),
             latitude: Self.latitude, longitude: Self.longitude)
         #expect(!noonOverlay.isSunShaded)
@@ -64,7 +64,7 @@ struct SolarSystemHouseHealthTests {
 
         // Winter morning (8:00 AM): no winter shade mask -> not shaded.
         let winterOverlay = SolarHouseHealthOverlay(
-            report: nil, result: result,
+            report: nil, result: SolarHealthInspection(result),
             state: SolarHouseHealthState(season: .winter, hourOfDay: 8.0, selectedYear: 2026),
             latitude: Self.latitude, longitude: Self.longitude)
         #expect(!winterOverlay.isSunShaded)
@@ -82,7 +82,7 @@ struct SolarSystemHouseHealthTests {
 
         let moment = try #require(
             SolarHouseHealthOverlay.firstShadedMoment(
-                in: result, latitude: Self.latitude, longitude: Self.longitude))
+                in: SolarHealthInspection(result), latitude: Self.latitude, longitude: Self.longitude))
         #expect(moment.season == .summer)
         #expect(moment.hourOfDay < 12.0)
     }
@@ -163,14 +163,14 @@ struct SolarSystemHouseHealthTests {
         let report = Self.makeReport(isDirty: false)
 
         let overlay2025 = SolarHouseHealthOverlay(
-            report: report, result: result,
+            report: report, result: SolarHealthInspection(result),
             state: SolarHouseHealthState(season: .summer, hourOfDay: 12.0, selectedYear: 2025),
             latitude: Self.latitude, longitude: Self.longitude)
         #expect(abs(overlay2025.panelOpacity(forAzimuth: 90) - 0.80) < 0.001)
         #expect(abs(overlay2025.panelOpacity(forAzimuth: 270) - 0.90) < 0.001)
 
         let overlay2022 = SolarHouseHealthOverlay(
-            report: report, result: result,
+            report: report, result: SolarHealthInspection(result),
             state: SolarHouseHealthState(season: .summer, hourOfDay: 12.0, selectedYear: 2022),
             latitude: Self.latitude, longitude: Self.longitude)
         #expect(abs(overlay2022.panelOpacity(forAzimuth: 90) - 1.0) < 0.001)
@@ -184,7 +184,7 @@ struct SolarSystemHouseHealthTests {
         let dirtyReport = Self.makeReport(isDirty: true)
 
         let activeOverlay = SolarHouseHealthOverlay(
-            report: dirtyReport, result: result,
+            report: dirtyReport, result: SolarHealthInspection(result),
             state: SolarHouseHealthState(season: .summer, hourOfDay: 12.0, selectedYear: 2025),
             latitude: Self.latitude, longitude: Self.longitude)
         #expect(activeOverlay.dirtAmount > 0)
@@ -193,13 +193,13 @@ struct SolarSystemHouseHealthTests {
         #expect(tinted.z < SolarSystemColors.panel.z)
 
         let historicalOverlay = SolarHouseHealthOverlay(
-            report: dirtyReport, result: result,
+            report: dirtyReport, result: SolarHealthInspection(result),
             state: SolarHouseHealthState(season: .summer, hourOfDay: 12.0, selectedYear: 2022),
             latitude: Self.latitude, longitude: Self.longitude)
         #expect(historicalOverlay.dirtAmount == 0)
 
         let cleanOverlay = SolarHouseHealthOverlay(
-            report: Self.makeReport(isDirty: false), result: result,
+            report: Self.makeReport(isDirty: false), result: SolarHealthInspection(result),
             state: SolarHouseHealthState(season: .summer, hourOfDay: 12.0, selectedYear: 2025),
             latitude: Self.latitude, longitude: Self.longitude)
         #expect(cleanOverlay.dirtAmount == 0)
@@ -237,7 +237,7 @@ struct SolarSystemHouseHealthTests {
         let report = Self.makeReport(isDirty: true)
 
         let overlay = SolarHouseHealthOverlay(
-            report: report, result: result,
+            report: report, result: SolarHealthInspection(result),
             state: SolarHouseHealthState(season: .summer, hourOfDay: 12.0, selectedYear: nil),
             latitude: Self.latitude, longitude: Self.longitude)
         #expect(overlay.yearFactor == 0.85)
@@ -294,7 +294,7 @@ struct SolarSystemHouseHealthTests {
     func enteredPanelFacesFadeAgainstEachFaceBaseline() throws {
         let (report, result) = try Self.makeBaselineFixture()
         let overlay2025 = SolarHouseHealthOverlay(
-            report: report, result: result,
+            report: report, result: SolarHealthInspection(result),
             state: SolarHouseHealthState(season: .summer, hourOfDay: 12.0, selectedYear: 2025),
             latitude: Self.latitude, longitude: Self.longitude)
 
@@ -317,7 +317,7 @@ struct SolarSystemHouseHealthTests {
             installDate: install2023,
             extraYears: [year2021])
         let overlay2021 = SolarHouseHealthOverlay(
-            report: report, result: result,
+            report: report, result: SolarHealthInspection(result),
             state: SolarHouseHealthState(season: .summer, hourOfDay: 12.0, selectedYear: 2021),
             latitude: Self.latitude, longitude: Self.longitude)
 
@@ -363,7 +363,7 @@ struct SolarSystemHouseHealthTests {
             .date(from: DateComponents(year: 2026, month: 1, day: 15)) ?? .now
         let report = SolarHealthClassifier.classify(result, manual: manual, now: now)
         let overlay = SolarHouseHealthOverlay(
-            report: report, result: result,
+            report: report, result: SolarHealthInspection(result),
             state: SolarHouseHealthState(season: .summer, hourOfDay: 12.0, selectedYear: 2025),
             latitude: Self.latitude, longitude: Self.longitude)
 

@@ -20,11 +20,12 @@ struct SolarSystemView: View {
     var onWatchingChanged: (Bool) -> Void = { _ in }
     /// Loads history older than the layout search reads, on request; nil hides the row.
     var deepHistory: SiteDeepHistoryModel?
-    /// On-device health classification and stats; nil hides the health sections.
+    /// On-device health classification for demo fixtures.
     var solarHealth: SolarHealthModel?
 
     private static let visualID = "solar-system-visual"
 
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.reconnectTesla) private var reconnectTesla
     @State private var isConfirmingLocation = false
     @State private var outcome: SolarLocationShareResult?
@@ -59,11 +60,12 @@ struct SolarSystemView: View {
                 guard await coordinator.saveManualLayout(layout) else { return false }
                 record = await coordinator.manualLayoutRecord()
                 solarHealth?.reload()
+                await coordinator.refreshSolarAnalysis()
                 return true
             }
         }
         .sheet(isPresented: $isShowingFindings) {
-            if let report = solarHealth?.report {
+            if let report = healthReport {
                 SolarHealthFindingsSheet(
                     report: report,
                     context: inspectionContext(layout: activeLayout))
@@ -71,11 +73,16 @@ struct SolarSystemView: View {
         }
         .onAppear {
             solarHealth?.markFindingsSeen()
+            coordinator.markSolarAnalysisFindingsSeen()
             guard startsAtLocation, !didStartAtLocation else { return }
             didStartAtLocation = true
             isConfirmingLocation = true
         }
         .task { await solarHealth?.reloadIfNeeded() }
+        .task(id: "\(site.id)-\(scenePhase)") {
+            if scenePhase == .active { await coordinator.keepSolarAnalysisCurrent() }
+        }
+        .onChange(of: healthReport) { coordinator.markSolarAnalysisFindingsSeen() }
         .onChange(of: solarHealth?.hasUnreadFinding) { solarHealth?.markFindingsSeen() }
         .onDisappear { coordinator.solarSurfaceDisappeared(.settings) }
         .task(id: site.id) {
@@ -85,8 +92,7 @@ struct SolarSystemView: View {
             record = await coordinator.manualLayoutRecord()
             await coordinator.loadTimingDetailAppeared(surface: nil)
         }
-        // Older days arrive in slices; each one changes what lifetime and payback count.
-        .task(id: deepHistory?.status.daysLoaded) { await coordinator.refreshSavings() }
+        .task(id: site.id) { await coordinator.refreshSavings() }
         .sheet(item: $savingsSheet) { sheet in
             switch sheet {
             case .systemCosts:
@@ -119,11 +125,13 @@ struct SolarSystemView: View {
     }
 
     private var currency: String {
-        coordinator.savingsTimeline?.currency ?? coordinator.bill.response?.currentBill.currency ?? "USD"
+        analysisSnapshot?.currency ?? coordinator.savingsTimeline?.currency
+            ?? coordinator.bill.response?.currentBill.currency ?? "USD"
     }
 
     /// The Powerwall's first day of battery flow, from the savings report.
     private var batteryStartDay: String? {
+        if coordinator.usesServerSolarAnalysis { return analysisSnapshot?.savings?.batteryStartDay }
         guard case .ready(let report) = coordinator.savings else { return nil }
         return report.batteryStartDay
     }
@@ -184,7 +192,10 @@ struct SolarSystemView: View {
             }
             savingsSection
             paybackSection
-            panelHealthSection
+            panelHealthSection(
+                onShowFindings: { isShowingFindings = true },
+                onEditLayout: { isEditingLayout = true }
+            )
             if stored != nil || status != nil { locationSection }
             #if DEBUG
                 if let debugActions { SiteHistoryDebugSection(actions: debugActions) }
@@ -197,7 +208,7 @@ struct SolarSystemView: View {
 
     private var savingsSection: some View {
         SolarSystemSavingsSection(
-            state: coordinator.savings,
+            state: coordinator.presentedSavings(),
             currency: currency,
             hasRatePlans: hasRatePlans,
             onOpenRatePlans: {
@@ -215,11 +226,13 @@ struct SolarSystemView: View {
             ),
             historyCoverage: historyCoverage,
             timeZone: siteTimeZone,
+            computedAt: analysisSnapshot?.computedAt,
             onHistoryAction: runHistoryAction
         )
     }
 
     private var historyCoverage: SavingsHistoryCoverage {
+        if let snapshot = analysisSnapshot { return SavingsHistoryCoverage(snapshot: snapshot) }
         guard case .ready(let report) = coordinator.savings else { return .complete }
         return SavingsHistoryCoverage(firstStoredDay: report.firstStoredDay, olderHistory: deepHistory?.status)
     }
@@ -242,7 +255,7 @@ struct SolarSystemView: View {
 
     private var paybackSection: some View {
         SolarSystemPaybackSection(
-            state: coordinator.savings,
+            state: coordinator.presentedSavings(),
             costs: coordinator.savingsTimeline?.systemCosts,
             change: solarHealth?.report?.changeOverTime,
             currency: currency,
@@ -250,29 +263,19 @@ struct SolarSystemView: View {
             onEditCosts: { savingsSheet = .systemCosts },
             onCaveatAction: routeCaveat,
             historyCoverage: historyCoverage,
+            computedAt: analysisSnapshot?.computedAt,
             onHistoryAction: runHistoryAction
         )
     }
 
-    @ViewBuilder
-    private var panelHealthSection: some View {
-        if let report = solarHealth?.report {
-            SolarHealthSection(
-                report: report,
-                isLoading: solarHealth?.isRunning ?? false,
-                onShowFindings: { isShowingFindings = true },
-                onEditLayout: { isEditingLayout = true },
-                deepHistory: deepHistory,
-                healthResult: solarHealth?.result)
-        } else if solarHealth?.isRunning == true {
-            Section("Panel Health") {
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text("Checking panel health…")
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
+    var analysisSnapshot: SolarAnalysisSnapshot? { coordinator.solarAnalysis.snapshot }
+
+    var healthReport: SolarHealthReport? {
+        analysisSnapshot?.solarHealth?.report ?? solarHealth?.report
+    }
+
+    var healthInspection: SolarHealthInspection? {
+        analysisSnapshot?.solarHealth?.inspection ?? solarHealth?.result.map { SolarHealthInspection($0) }
     }
 
     /// The card's title, with Edit at the top right once a system is found, as Smart Shift's cards do.
@@ -321,17 +324,17 @@ struct SolarSystemView: View {
         SolarHouseInspectionContext(
             layout: layout,
             manualLayout: record?.manualLayout,
-            result: solarHealth?.result,
+            result: healthInspection,
             latitude: location?.latitude ?? status?.latitude ?? 40.0,
             longitude: location?.longitude ?? 0.0)
     }
 
     private var houseHealthOverlay: SolarHouseHealthOverlay? {
-        guard solarHealth?.report != nil || solarHealth?.result != nil else { return nil }
+        guard healthReport != nil || healthInspection != nil else { return nil }
         let latitude = location?.latitude ?? status?.latitude ?? 40.0
         return SolarHouseHealthOverlay(
-            report: solarHealth?.report,
-            result: solarHealth?.result,
+            report: healthReport,
+            result: healthInspection,
             state: SolarHouseHealthState(latitude: latitude),
             latitude: latitude,
             longitude: location?.longitude ?? 0.0)

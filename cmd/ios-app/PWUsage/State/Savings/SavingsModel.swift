@@ -6,11 +6,23 @@ enum SavingsNotReadyReason: Equatable, Sendable {
     case flowsMissing
     case noTimeline
     case noReferencePlan
+    case serverPending
+    case serverUnavailable
+    case repricing
 }
 
 enum SavingsState: Equatable, Sendable {
     case notReady(SavingsNotReadyReason)
     case ready(SavingsReport)
+    case server(SolarAnalysisSnapshot.Savings)
+
+    var cycle: SavingsFigures? {
+        switch self {
+        case .ready(let report): report.cycle
+        case .server(let report): report.cycle
+        case .notReady: nil
+        }
+    }
 }
 
 @Observable

@@ -11,6 +11,7 @@ export interface SolarAnalysisSnapshot {
     computedAt: string;
     historyFrom: string | null;
     historyThrough: string | null;
+    historyCoverage?: 'complete' | 'loading' | 'reconnect' | 'partial';
     weatherFrom: string | null;
     weatherComplete: boolean | null;
     weatherThrough: string | null;

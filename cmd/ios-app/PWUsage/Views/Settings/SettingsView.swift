@@ -23,7 +23,7 @@ struct SettingsView: View {
     var onWatchingSolarSystem: (Bool) -> Void = { _ in }
     /// The user-started load of older solar history; nil in the demo and without available history.
     var deepHistory: SiteDeepHistoryModel?
-    /// On-device solar health model; nil in the demo and without available history.
+    /// On-device solar health model for the demo.
     var solarHealth: SolarHealthModel?
     /// Where the Trmnl screen reads from; nil hides the row (for example in isolated previews).
     var trmnl: TrmnlSettingsAccess?
@@ -72,7 +72,7 @@ struct SettingsView: View {
                 NavigationLink(value: SettingsDestination.solarSystem(.root())) {
                     LabeledContent {
                         HStack(spacing: 6) {
-                            if solarHealth?.hasUnreadFinding == true {
+                            if solarHealth?.hasUnreadFinding == true || coordinator.hasUnreadSolarAnalysisFinding {
                                 Circle()
                                     .fill(Color.emphasis)
                                     .frame(width: 8, height: 8)
@@ -121,6 +121,7 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .inlineNavigationTitle()
         .task(id: site.id) { await loadTrmnlDevices() }
+        .task(id: site.id) { await coordinator.refreshSolarAnalysis() }
         .onAppear { Task { hasManualLayout = await coordinator.manualLayoutRecord()?.manualLayout != nil } }
         .navigationDestination(for: SettingsDestination.self) { destination in
             switch destination {

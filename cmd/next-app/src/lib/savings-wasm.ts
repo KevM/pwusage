@@ -41,6 +41,8 @@ interface ComponentPayback {
 
 export interface SavingsWasmResult {
     cycle: SavingsFigures;
+    cycleStart?: number;
+    cycleEnd?: number;
     year: SavingsFigures;
     lifetime: SavingsFigures;
     firstStoredDay?: number;

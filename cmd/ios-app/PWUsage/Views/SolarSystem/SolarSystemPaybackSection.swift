@@ -12,24 +12,41 @@ struct SolarSystemPaybackSection: View {
     var onCaveatAction: (SavingsCaveat.Action) -> Void = { _ in }
     /// While days from before the phone's history can still load, payback waits for them.
     var historyCoverage: SavingsHistoryCoverage = .complete
+    var computedAt: Date?
     var onHistoryAction: (SiteDeepHistoryPresentation.Action) -> Void = { _ in }
 
     var body: some View {
-        if case .ready(let report) = state {
+        if state.cycle != nil {
             Section("Payback") {
                 if let costs, historyCoverage.holdsPayback(costs: costs, timeZone: timeZone) {
                     SavingsHistoryCoverageRows(
                         coverage: historyCoverage, notePath: \.paybackNote, onAction: onHistoryAction
                     )
                     Button("Edit System Costs", action: onEditCosts)
-                } else if let costs, let result = PaybackCalculator.compute(
-                    report: report, costs: costs, change: change, timeZone: timeZone, now: .now
-                ) {
+                } else if let result {
                     paybackRows(result)
+                    if let computedAt { SolarAnalysisFreshnessLabel(computedAt: computedAt) }
+                } else if case .server = state, costs?.solar != nil || costs?.powerwall != nil {
+                    Text("Payback is unavailable in the latest calculation.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    if let computedAt { SolarAnalysisFreshnessLabel(computedAt: computedAt) }
+                    Button("Edit System Costs", action: onEditCosts)
                 } else {
                     emptyRows
                 }
             }
+        }
+    }
+
+    private var result: PaybackResult? {
+        switch state {
+        case .server(let report): report.payback
+        case .ready(let report):
+            costs.flatMap { PaybackCalculator.compute(
+                report: report, costs: $0, change: change, timeZone: timeZone, now: .now
+            ) }
+        case .notReady: nil
         }
     }
 

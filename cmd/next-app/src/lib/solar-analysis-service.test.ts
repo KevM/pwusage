@@ -31,7 +31,10 @@ import { refreshNextSolarAnalysis } from './solar-analysis-service';
 
 const now = new Date('2026-11-29T22:10:00Z');
 const dayStart = new Date('2026-11-29T06:00:00Z');
-const history = { billing_start_day: 11, first: dayStart, last: dayStart, revision: 'history-1', days: 1 };
+const history = {
+    billing_start_day: 11, first: dayStart, last: dayStart, revision: 'history-1', days: 1,
+    backfill_outcome: null as string | null,
+};
 const timeline = {
     timezone: 'America/Chicago', currency: 'USD', periods: [{}], referencePeriods: [{}],
     battery: null, systemCosts: { siteInstalled: '2026-01-01' }, holidayDates: [], reattribution: null,
@@ -101,6 +104,17 @@ it('checks an unchanged snapshot without reading history again', async () => {
     await refreshNextSolarAnalysis(now);
     expect(mocks.readDays).not.toHaveBeenCalled();
     expect(mocks.finish).toHaveBeenCalledExactlyOnceWith(cachedClaim, 3600);
+});
+
+it.each([
+    ['finished', 'complete'], ['finished-unverified', 'partial'], ['no-tokens', 'reconnect'], ['partial', 'loading'],
+])('publishes the history coverage for a %s backfill', async (outcome, coverage) => {
+    const input = { ...history, backfill_outcome: outcome };
+    mocks.query.mockImplementation(answer(input));
+    await refreshNextSolarAnalysis(now);
+    expect(mocks.finish).toHaveBeenCalledWith(claim, 3600, expect.objectContaining({
+        result: expect.objectContaining({ historyCoverage: coverage }),
+    }));
 });
 
 it('marks Savings unavailable during repricing', async () => {

@@ -11,6 +11,9 @@ export interface SolarHealthWeather {
 
 interface SolarHealthWasmResult {
     source: 'manual' | 'detected';
+    // The app decodes these PWUsageCore models. The web uses the summary below.
+    report?: Record<string, unknown>;
+    inspection?: Record<string, unknown>;
     score?: {
         scoreVsNew: number;
         comparedMonths: number;

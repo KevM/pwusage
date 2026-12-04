@@ -737,6 +737,8 @@ private struct SavingsEvaluateRequest: Decodable {
 
 private struct SavingsEvaluateResponse: Encodable {
     let cycle: SavingsFigures
+    let cycleStart: Date
+    let cycleEnd: Date
     let year: SavingsFigures
     let lifetime: SavingsFigures
     let firstStoredDay: Date?
@@ -781,8 +783,10 @@ private func savingsResponse(
             timeZone: resolvers.actual.siteTimeZone, now: now
         )
     }
+    let cycle = BillingCycle.current(billingDay: billingDay, now: now, timeZone: resolvers.actual.siteTimeZone)
     return SavingsEvaluateResponse(
-        cycle: report.cycle, year: report.year, lifetime: report.lifetime,
+        cycle: report.cycle, cycleStart: cycle.start, cycleEnd: cycle.end,
+        year: report.year, lifetime: report.lifetime,
         firstStoredDay: report.firstStoredDay, batteryStartDay: report.batteryStartDay, payback: payback
     )
 }
@@ -818,8 +822,10 @@ func savingsEvaluate(
                 timeZone: resolvers.0.siteTimeZone, now: req.now
             )
         }
+        let cycle = BillingCycle.current(billingDay: req.billingDay, now: req.now, timeZone: resolvers.0.siteTimeZone)
         return SavingsEvaluateResponse(
-            cycle: report.cycle, year: report.year, lifetime: report.lifetime,
+            cycle: report.cycle, cycleStart: cycle.start, cycleEnd: cycle.end,
+            year: report.year, lifetime: report.lifetime,
             firstStoredDay: report.firstStoredDay, batteryStartDay: report.batteryStartDay, payback: payback
         )
     }
@@ -951,6 +957,18 @@ private struct SolarHealthEvaluateResponse: Encodable {
     let findings: [SolarHealthFinding]
     let trend: SolarHealthReport.ChangeOverTime
     let potentialVsActual: SolarHealthReport.PotentialVsActual?
+    let report: SolarHealthReport
+    let inspection: SolarHealthInspection
+
+    init(report: SolarHealthReport, inspection: SolarHealthInspection) {
+        source = report.source
+        score = report.healthScore.map(Score.init)
+        findings = report.allFindings
+        trend = report.changeOverTime
+        potentialVsActual = report.potentialVsActual
+        self.report = report
+        self.inspection = inspection
+    }
 }
 
 @_cdecl("solar_health_evaluate")
@@ -980,8 +998,7 @@ func solarHealthEvaluate(
         )
         let health = SolarHealthClassifier.classify(result, manual: req.manual, now: req.now, rainDays: weather.rainDays)
         return SolarHealthEvaluateResponse(
-            source: health.source, score: health.healthScore.map(SolarHealthEvaluateResponse.Score.init), findings: health.allFindings,
-            trend: health.changeOverTime, potentialVsActual: health.potentialVsActual
+            report: health, inspection: SolarHealthInspection(result, weather: weather)
         )
     }
 }
@@ -1061,8 +1078,7 @@ func solarHealthFinish(
         )
         let health = SolarHealthClassifier.classify(result, manual: req.manual, now: req.now, rainDays: weather.rainDays)
         return SolarHealthEvaluateResponse(
-            source: health.source, score: health.healthScore.map(SolarHealthEvaluateResponse.Score.init), findings: health.allFindings,
-            trend: health.changeOverTime, potentialVsActual: health.potentialVsActual
+            report: health, inspection: SolarHealthInspection(result, weather: weather)
         )
     }
 }

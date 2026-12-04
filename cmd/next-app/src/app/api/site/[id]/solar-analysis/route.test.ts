@@ -37,3 +37,14 @@ it('returns the stored timestamp and records demand for an authorized member', a
     expect(mocks.access).toHaveBeenCalledWith('site-1');
     expect(mocks.demand).toHaveBeenCalledWith('site-1');
 });
+
+
+it('returns a pending envelope and requests the first calculation for a member', async () => {
+    mocks.user.mockResolvedValue({ id: 'member' });
+    mocks.access.mockResolvedValue(true);
+    mocks.read.mockResolvedValue(null);
+    const response = await get();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ snapshot: null });
+    expect(mocks.demand).toHaveBeenCalledWith('site-1');
+});

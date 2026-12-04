@@ -62,7 +62,9 @@ struct BillView: View {
         }
         .refreshable {
             Task { await coordinator.refreshSavings() }
+            async let refreshAnalysis: Void = coordinator.refreshSolarAnalysis()
             await coordinator.billOutlookRefreshed()
+            await refreshAnalysis
         }
         .task(id: "\(site.id)-\(isSelected)") {
             if isSelected {
@@ -71,6 +73,9 @@ struct BillView: View {
             } else {
                 coordinator.solarSurfaceDisappeared(.bill)
             }
+        }
+        .task(id: "\(site.id)-\(isSelected)-\(scenePhase)") {
+            if isSelected, scenePhase == .active { await coordinator.keepSolarAnalysisCurrent() }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active && isSelected {
@@ -147,7 +152,7 @@ struct BillView: View {
                 onAddRatePlan: prompt != .pickPlan ? { sheet = .ratePlans(startsAdding: true, scrollTo: nil) } : nil
             )
         }
-        savingsCard(currency: bill.currency)
+        savingsCard(bill)
         if let history = response.outlook, !history.points.isEmpty {
             BillOutlookChart(history: history, projected: projected, cycleStart: bill.cycleStart,
                              cycleEnd: bill.cycleEnd, now: now, timeZone: timeZone,
@@ -163,15 +168,17 @@ struct BillView: View {
         billMetadata(response, usesSolar: result.usesSolar)
     }
 
-    private func savingsCard(currency: String) -> some View {
-        BillSavingsCard(
-            state: coordinator.savings,
-            currency: currency,
+    private func savingsCard(_ bill: MobileBillResponse.Bill) -> some View {
+        let snapshot = coordinator.solarAnalysis.snapshot
+        return BillSavingsCard(
+            state: coordinator.presentedSavings(forCycle: SavingsCycle(start: bill.cycleStart, end: bill.cycleEnd)),
+            currency: snapshot?.currency ?? bill.currency,
             hasRatePlans: hasRatePlans,
             onOpenRatePlans: {
                 let entry = SavingsPresentation.ratePlansEntry(hasRatePlans: hasRatePlans)
                 sheet = .ratePlans(startsAdding: entry.startsAdding, scrollTo: entry.startsAdding ? nil : .today)
             },
+            computedAt: snapshot?.computedAt,
             onCaveatAction: routeCaveat
         )
     }

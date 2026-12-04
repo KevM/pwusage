@@ -68,6 +68,31 @@ extension DashboardCoordinatorTests {
         #expect(api.summary.todayRequests.dropFirst(todayRequests).allSatisfy { $0.mode == .automatic })
     }
 
+    @Test("A reconnect confirmation still waiting on power reuses a Today reading that landed meanwhile")
+    func reconnectConfirmationReusesTodayThatFinishedDuringPowerWait() async throws {
+        let clock = DashboardTestClock()
+        let api = FastDashboardAPISpy(now: { clock.now })
+        api.summary.todayError = PWUsageAPIError.requestRejected(statusCode: 409, message: "TESLA_CONNECTION_REQUIRED")
+        let coordinator = DashboardCoordinator(siteID: "site-1", api: api, clock: clock, timerInterval: nil)
+        coordinator.scenePhaseChanged(isActive: true)
+        await coordinator.refreshAll(trigger: .userGesture)
+        #expect(coordinator.requiresTeslaReconnect)
+        api.summary.todayError = nil
+        api.holdPower = true
+        let todayRequests = api.summary.todaySiteIDs.count
+
+        // The confirmation parks on power while another refresh's Today request lands first.
+        let confirm = Task { await coordinator.refreshAll(trigger: .automaticRecovery) }
+        try await eventually { api.pendingPower != nil }
+        await coordinator.performToday(siteID: "site-1", generation: coordinator.siteGeneration, mode: .automatic)
+        #expect(api.summary.todaySiteIDs.count == todayRequests + 1)
+        api.resumePower()
+        await confirm.value
+
+        #expect(!coordinator.requiresTeslaReconnect)
+        try await staysTrue { api.summary.todaySiteIDs.count == todayRequests + 1 }
+    }
+
     @Test("Successful readings do not hide a missing Tesla command permission")
     func commandPermissionRequiresReconnect() async {
         let api = DashboardAPISpy()

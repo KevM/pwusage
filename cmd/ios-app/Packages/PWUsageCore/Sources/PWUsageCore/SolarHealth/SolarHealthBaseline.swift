@@ -1,7 +1,7 @@
 import Foundation
 
 /// A calendar month on the timeline, used to order solar health baselines and windows.
-public struct SolarHealthMonthStamp: Comparable, Hashable, Sendable {
+public struct SolarHealthMonthStamp: Codable, Comparable, Hashable, Sendable {
     public let year: Int
     public let month: Int
 
@@ -41,13 +41,13 @@ extension Calendar {
 }
 
 /// Site-wide and per-month clear-day baseline learned from a site's earliest post-install months.
-public struct SolarHealthBaseline: Equatable, Sendable {
-    public enum Label: Equatable, Sendable {
+public struct SolarHealthBaseline: Codable, Equatable, Sendable {
+    public enum Label: Codable, Equatable, Sendable {
         case asNew
         case firstYear(Int)
     }
 
-    public struct Month: Equatable, Sendable {
+    public struct Month: Codable, Equatable, Sendable {
         public let stamp: SolarHealthMonthStamp
         public let capacity: SolarHealthCapacity
     }

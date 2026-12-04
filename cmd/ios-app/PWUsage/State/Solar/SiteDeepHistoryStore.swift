@@ -21,6 +21,7 @@ struct SiteDeepHistoryProgress: Codable, Equatable, Sendable {
     var waitReason: SiteDeepHistory.WaitReason?
     /// The user pressed Stop: no run until they continue.
     var userStopped = false
+    var userRequested = false
 
     /// Progress saved before a field existed still loads, with that field at its default.
     init(from decoder: any Decoder) throws {
@@ -33,6 +34,7 @@ struct SiteDeepHistoryProgress: Codable, Equatable, Sendable {
         nextAttemptAt = try values.decodeIfPresent(Date.self, forKey: .nextAttemptAt)
         waitReason = try values.decodeIfPresent(SiteDeepHistory.WaitReason.self, forKey: .waitReason)
         userStopped = try values.decodeIfPresent(Bool.self, forKey: .userStopped) ?? false
+        userRequested = try values.decodeIfPresent(Bool.self, forKey: .userRequested) ?? false
     }
 
     init(oldestChecked: String, historyStart: String? = nil) {

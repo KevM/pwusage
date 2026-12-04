@@ -15,6 +15,7 @@ extension DashboardCoordinator {
         let generation = siteGeneration
         guard canStillRefresh(trigger: trigger, generation: generation) else { return }
         let historyAtStart = historyGeneration
+        let todayRequestsAtStart = todayRequestsSent
         let billAttemptsAtStart = billAttempts
         if trigger == .userGesture {
             manualRefreshCount += 1
@@ -35,7 +36,8 @@ extension DashboardCoordinator {
 
         startTodayTaskIfNeeded(
             trigger: trigger, generation: generation,
-            revalidatingHistory: revalidatingHistory, historyAtStart: historyAtStart
+            revalidatingHistory: revalidatingHistory, historyAtStart: historyAtStart,
+            todayRequestsAtStart: todayRequestsAtStart
         )
         guard await waitForRequest(todayTask) else { return }
         guard canStillRefresh(trigger: trigger, generation: generation) else { return }
@@ -77,9 +79,13 @@ extension DashboardCoordinator {
     }
 
     private func startTodayTaskIfNeeded(
-        trigger: RefreshTrigger, generation: Int, revalidatingHistory: Bool, historyAtStart: Int
+        trigger: RefreshTrigger, generation: Int, revalidatingHistory: Bool, historyAtStart: Int,
+        todayRequestsAtStart: Int
     ) {
         guard todayTask == nil else { return }
+        // Only a pull needs its own import; any other refresh is answered by a Today request that
+        // started while it waited on live power, even one that already finished.
+        if trigger != .userGesture, todayRequestsSent > todayRequestsAtStart { return }
         if trigger == .userGesture, historyGeneration > historyAtStart,
            today.response?.status == .changed { return }
         let through = todayEnergyDataThrough
@@ -368,6 +374,7 @@ extension DashboardCoordinator {
         billTask?.cancel()
         tariffsTask?.cancel()
         flowSyncTask?.cancel()
+        solarAnalysisTask?.cancel()
         todayTask = nil
         todayTaskImportsHistory = false
         manualRefreshCount = 0
@@ -375,5 +382,6 @@ extension DashboardCoordinator {
         billTask = nil
         tariffsTask = nil
         flowSyncTask = nil
+        solarAnalysisTask = nil
     }
 }

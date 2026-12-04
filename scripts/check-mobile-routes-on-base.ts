@@ -22,6 +22,7 @@ const REQUIRED_ROUTES = [
     '/api/site/[id]/days/today/refresh',
     '/api/site/[id]/load-planning-context',
     '/api/site/[id]/power',
+    '/api/site/[id]/solar-analysis',
     '/api/site/[id]/tariffs',
     '/api/sites',
 ];

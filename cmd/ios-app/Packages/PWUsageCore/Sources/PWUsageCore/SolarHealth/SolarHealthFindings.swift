@@ -60,7 +60,7 @@ public struct SolarHealthFinding: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
-public struct SolarHealthShadingEntry: Equatable, Sendable {
+public struct SolarHealthShadingEntry: Codable, Equatable, Sendable {
     public let season: SolarSeason
     public let azimuthFrom: Double
     public let azimuthTo: Double
@@ -114,7 +114,7 @@ public struct SolarHealthMonthEntry: Identifiable, Codable, Equatable, Sendable 
 }
 
 /// Classified health report for a site, derived from `SolarHealthResult`.
-public struct SolarHealthReport: Equatable, Sendable {
+public struct SolarHealthReport: Codable, Equatable, Sendable {
     public struct PotentialVsActual: Codable, Equatable, Sendable {
         public let day: String
         public let expectedKwh: Double
@@ -131,7 +131,7 @@ public struct SolarHealthReport: Equatable, Sendable {
         }
     }
 
-    public struct HealthScore: Equatable, Sendable {
+    public struct HealthScore: Codable, Equatable, Sendable {
         public let scoreVsNew: Double
         public let comparedMonths: Int
         public let ratedEfficiency: Double
@@ -146,7 +146,7 @@ public struct SolarHealthReport: Equatable, Sendable {
         public let isAboveHealthyRange: Bool
     }
 
-    public struct ShadingSummary: Equatable, Sendable {
+    public struct ShadingSummary: Codable, Equatable, Sendable {
         public let entries: [SolarHealthShadingEntry]
         public var isShaded: Bool { !entries.isEmpty }
         public var hasGrowth: Bool { entries.contains(where: \.grew) }
@@ -156,7 +156,7 @@ public struct SolarHealthReport: Equatable, Sendable {
         }
     }
 
-    public struct DirtLevel: Equatable, Sendable {
+    public struct DirtLevel: Codable, Equatable, Sendable {
         public let currentLossPercent: Double?
         public let lastRecoveredDay: String?
         public let isActive: Bool

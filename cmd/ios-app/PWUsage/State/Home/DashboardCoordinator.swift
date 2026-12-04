@@ -95,6 +95,9 @@ final class DashboardCoordinator: ObservableObject {
         }
     }
     @Published var solarForecastAttempt: SolarForecastPublicationAttempt?
+    @Published var solarAnalysis: SolarAnalysisState = .pending
+    var solarAnalysisStore = SolarAnalysisStore.shared
+    var solarAnalysisTask: Task<Void, Never>?
     @Published var savings: SavingsState = .notReady(.noTimeline)
     @Published var savingsTimeline: SiteTariffsTimelineResponse? {
         didSet { if savingsTimeline != oldValue { updateTodayRateBands() } }
@@ -153,6 +156,8 @@ final class DashboardCoordinator: ObservableObject {
     var todayTask: Task<Void, Never>?
     /// Whether `todayTask` asked the server to import today's history (`force: true`).
     var todayTaskImportsHistory = false
+    /// Counts Today requests sent, so a refresh can tell one landed while it waited.
+    var todayRequestsSent = 0
     var manualRefreshCount = 0
     /// Waits before each read-only check on another request's import.
     var pendingHistoryCheckDelays: [Duration] = [.seconds(2), .seconds(3), .seconds(5)]
@@ -287,6 +292,7 @@ final class DashboardCoordinator: ObservableObject {
         holdStaleReadings(at: now())
         startTimer()
         Task { await refreshAll(trigger: .scheduled, revalidatingHistory: true) }
+        if usesServerSolarAnalysis { Task { await refreshSolarAnalysis() } }
     }
 
     /// Invalidates all in-flight authenticated work before the app state is
@@ -318,6 +324,7 @@ final class DashboardCoordinator: ObservableObject {
         layoutInvalidated = false
         historySync?.cancel()
         savingsModel.reset()
+        solarAnalysis = .pending
         savings = .notReady(.noTimeline)
         savingsTimeline = nil
         todayFlowDay = nil
