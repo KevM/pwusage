@@ -7,7 +7,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
 import { formatSiteDate } from '@/lib/date-utils';
 import type { MobileBillSummary } from '@/lib/mobile-dashboard-contract';
 import { isValidSiteId } from '@/lib/site-live-data-client';
-import { deriveLiveDetailView, type LiveDetailSeed } from '@/lib/site-store/live-detail-view';
+import { deriveLiveDetailView, type LatestStoredReadingSeed, type LiveDetailSeed } from '@/lib/site-store/live-detail-view';
 import { getSiteStore, type SiteStoreInitialData } from '@/lib/site-store/site-store';
 import { useSiteStoreState } from '@/lib/site-store/use-site-store';
 import { useVisiblePolling } from '@/lib/use-visible-polling';
@@ -45,6 +45,7 @@ export interface LiveDetailClientProps {
     initialStore: SiteStoreInitialData | null;
     fallbackStore: SiteStoreInitialData;
     billSummarySeed: MobileBillSummary | null;
+    latestStoredReading?: LatestStoredReadingSeed | null;
     nowIso: string;
     batteryHold: LiveDetailViewProps['batteryHold'];
     batteryNotice: LiveDetailViewProps['batteryNotice'];
@@ -56,6 +57,7 @@ export function LiveDetailClient({
     initialStore,
     fallbackStore,
     billSummarySeed,
+    latestStoredReading = null,
     nowIso,
     batteryHold,
     batteryNotice,
@@ -131,8 +133,9 @@ export function LiveDetailClient({
     const seed = useMemo<LiveDetailSeed>(() => ({
         store: initialStore ?? fallbackStore,
         billSummary: billSummarySeed,
+        latestStoredReading,
         now: new Date(nowIso),
-    }), [initialStore, fallbackStore, billSummarySeed, nowIso]);
+    }), [initialStore, fallbackStore, billSummarySeed, latestStoredReading, nowIso]);
 
     const view = useMemo(() => deriveLiveDetailView(state, seed), [state, seed]);
 

@@ -236,3 +236,39 @@ describe('activePeriodKey', () => {
             .not.toBe(activePeriodKey(tariffs, 'UTC', new Date('2026-12-02T16:00:00Z')));
     });
 });
+
+describe('off-grid samples in DayRecordJson', () => {
+    it('preserves off-grid samples in dayRecordJson, dayToEnergyRows, todayTotalsFromDay, and latestSlotPower', () => {
+        const dayStart = new Date('2026-12-02T00:00:00.000Z');
+        const offGridTs = new Date('2026-12-02T00:00:00.123Z');
+        const record = dayRecordJson({
+            dayStart,
+            status: 'open',
+            fetchedAt: offGridTs,
+            expectedSlots: 288,
+            samples: [{
+                timestamp: offGridTs,
+                solarWh: 100,
+                loadWh: 50,
+                gridWh: -50,
+                batteryWh: 0,
+                batterySoc: 80,
+            }],
+        }, 'UTC', new Set());
+
+        expect(record.extraSamples).toHaveLength(1);
+        expect(record.totals?.solarWh).toBe(100);
+
+        const now = new Date('2026-12-02T01:00:00.000Z');
+        const rows = dayToEnergyRows(record, now);
+        expect(rows).toHaveLength(1);
+        expect(rows[0].timestamp).toEqual(offGridTs);
+        expect(todayTotalsFromDay(record, now).solarKwh).toBeCloseTo(0.1);
+        expect(latestSlotPower(record, now)).toMatchObject({
+            timestamp: offGridTs,
+            solarPower: 1200,
+            loadPower: 600,
+            batterySoc: 80,
+        });
+    });
+});

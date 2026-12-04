@@ -9,6 +9,9 @@ import { verifySiteAccess } from '@/lib/auth-checks';
 import { resolveReauthReason } from '@/lib/reauth';
 import { callbackPathWithQuery } from '@/lib/callback-path';
 import { readCurrentBilling } from '@/lib/current-billing-service';
+import { createEnergyRepo } from '@/lib/energy-repo-factory';
+import { energyToAveragePower } from '@/lib/energy-utils';
+import type { LatestStoredReadingSeed } from '@/lib/site-store/live-detail-view';
 import { loadAuthorizedSiteStoreData } from '@/lib/site-store/load-site-store-initial';
 import type { SiteStoreInitialData } from '@/lib/site-store/site-store';
 import { getSolarForecastForSite } from '@/lib/solar-forecast-service';
@@ -80,12 +83,35 @@ async function LiveDetailContent({ site }: { site: SiteWithTariffs }) {
 
     const billSummarySeed = billingResult?.status === 'current' ? billingResult.summary : null;
 
+    // For sites disconnected for >2 calendar days (today and yesterday both absent), fetch the
+    // bounded latest-energy snapshot so the page retains its last timestamped reading without
+    // adding any DB read on active sites.
+    let latestStoredReading: LatestStoredReadingSeed | null = null;
+    if (!initialStore?.today && !initialStore?.yesterday) {
+        try {
+            const latest = await createEnergyRepo(site.timezone || 'UTC').getLatestEnergyData(site.id, now);
+            if (latest) {
+                latestStoredReading = {
+                    timestamp: latest.timestamp.toISOString(),
+                    solarPower: energyToAveragePower(latest.solarPower),
+                    loadPower: energyToAveragePower(latest.loadPower),
+                    gridPower: energyToAveragePower(latest.gridPower),
+                    batteryPower: energyToAveragePower(latest.batteryPower),
+                    batterySoc: latest.batterySoc ?? null,
+                };
+            }
+        } catch (error: unknown) {
+            logEvent('warn', 'live.latest-reading-failed', { siteId: site.id, error: errorFields(error) });
+        }
+    }
+
     return (
         <LiveDetailClient
             siteId={site.id}
             initialStore={initialStore}
             fallbackStore={fallbackStore}
             billSummarySeed={billSummarySeed}
+            latestStoredReading={latestStoredReading}
             nowIso={now.toISOString()}
             batteryHold={activeHold ? {
                 mode: activeHold.mode,

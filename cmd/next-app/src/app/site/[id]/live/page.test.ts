@@ -86,8 +86,19 @@ describe('Live page', () => {
             site: { id: 's1', name: 'Home', timezone: 'UTC', billingStartDay: 1, sankeyRenderer: 'direct' },
             tariffs: [],
             priorCycle: null,
-            today: null,
-            todayEtag: null,
+            today: {
+                day: '2026-12-02',
+                dayStart: '2026-12-02T00:00:00.000Z',
+                status: 'open',
+                final: false,
+                fetchedAt: '2026-12-02T10:00:00.000Z',
+                solarWh: [100],
+                loadWh: [50],
+                gridWh: [-50],
+                batteryWh: [0],
+                batterySoc: [80],
+            },
+            todayEtag: '"t1"',
             yesterday: null,
             power: null,
         });
@@ -130,6 +141,41 @@ describe('Live page', () => {
         expect(m.teslaLive).not.toHaveBeenCalled();
         expect(m.getRaw).not.toHaveBeenCalled();
         expect(m.getLatest).not.toHaveBeenCalled();
+    });
+
+    it('seeds latestStoredReading from getLatestEnergyData only when today and yesterday are both absent', async () => {
+        m.loadAuthorizedStore.mockResolvedValueOnce({
+            site: { id: 's1', name: 'Home', timezone: 'UTC', billingStartDay: 1, sankeyRenderer: 'direct' },
+            tariffs: [],
+            priorCycle: null,
+            today: null,
+            todayEtag: null,
+            yesterday: null,
+            power: null,
+        });
+        m.getLatest.mockResolvedValueOnce({
+            timestamp: new Date('2026-11-20T18:30:00.000Z'),
+            solarPower: 150,
+            loadPower: 75,
+            gridPower: -75,
+            batteryPower: 25,
+            batterySoc: 62,
+        });
+
+        const tree = await SiteLivePage({ params: Promise.resolve({ id: 's1' }), searchParams: Promise.resolve({}) });
+        const boundary = find(tree as ReactNode, 'react.suspense')!;
+        const content = find(boundary.props.children as ReactNode, 'LiveDetailContent')!;
+        const clientTree = await (content.type as (p: unknown) => Promise<Element>)(content.props);
+
+        expect(m.getLatest).toHaveBeenCalledWith('s1', expect.any(Date));
+        expect(clientTree.props.latestStoredReading).toEqual({
+            timestamp: '2026-11-20T18:30:00.000Z',
+            solarPower: 1800,
+            loadPower: 900,
+            gridPower: -900,
+            batteryPower: 300,
+            batterySoc: 62,
+        });
     });
 
     it.each(['signed-out', 'session-expired', 'tesla-reconnect'] as const)('shows the %s sign-in screen before any site access check', async (reason) => {

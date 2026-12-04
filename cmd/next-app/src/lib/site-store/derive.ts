@@ -219,6 +219,24 @@ export function dayToEnergyRows(day: DayRecordJson | null | undefined, now: Date
             battery_soc: day.batterySoc?.[slot] ?? null,
         });
     }
+    if (day.extraSamples?.length) {
+        for (const extra of day.extraSamples) {
+            const t = Date.parse(extra.timestamp);
+            if (!Number.isFinite(t) || t > cutoff) continue;
+            rows.push({
+                timestamp: new Date(t),
+                site_id: '',
+                tariff_id: 0,
+                tariff_schedule_id: null,
+                load_power: extra.loadWh,
+                solar_power: extra.solarWh,
+                grid_power: extra.gridWh,
+                battery_power: extra.batteryWh,
+                battery_soc: extra.batterySoc,
+            });
+        }
+        rows.sort((a, b) => +a.timestamp - +b.timestamp);
+    }
     return rows;
 }
 
@@ -281,6 +299,7 @@ export function latestSlotPower(day: DayRecordJson | null | undefined, now?: Dat
         day.batteryWh?.length ?? 0,
     );
     const cutoff = now !== undefined ? +now : Infinity;
+    let best: LatestSlotPower | null = null;
     for (let slot = slotCount - 1; slot >= 0; slot--) {
         const t = dayStart + slot * SLOT_MS;
         if (t > cutoff) continue;
@@ -289,7 +308,7 @@ export function latestSlotPower(day: DayRecordJson | null | undefined, now?: Dat
         const gridWh = day.gridWh?.[slot];
         const batteryWh = day.batteryWh?.[slot];
         if (solarWh == null || loadWh == null || gridWh == null || batteryWh == null) continue;
-        return {
+        best = {
             timestamp: new Date(t),
             solarPower: energyToAveragePower(solarWh),
             loadPower: energyToAveragePower(loadWh),
@@ -298,6 +317,22 @@ export function latestSlotPower(day: DayRecordJson | null | undefined, now?: Dat
             batteryPower: 0 - energyToAveragePower(batteryWh),
             batterySoc: day.batterySoc?.[slot] ?? null,
         };
+        break;
     }
-    return null;
+    if (day.extraSamples?.length) {
+        for (const extra of day.extraSamples) {
+            const t = Date.parse(extra.timestamp);
+            if (!Number.isFinite(t) || t > cutoff) continue;
+            if (best && t <= +best.timestamp) continue;
+            best = {
+                timestamp: new Date(t),
+                solarPower: energyToAveragePower(extra.solarWh),
+                loadPower: energyToAveragePower(extra.loadWh),
+                gridPower: energyToAveragePower(extra.gridWh),
+                batteryPower: 0 - energyToAveragePower(extra.batteryWh),
+                batterySoc: extra.batterySoc,
+            };
+        }
+    }
+    return best;
 }

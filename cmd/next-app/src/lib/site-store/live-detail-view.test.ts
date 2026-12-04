@@ -192,4 +192,27 @@ describe('live-detail-view', () => {
         expect(view.cyclePricingUnavailable).toBe(true);
         expect(view.todayTotals.solarKwh).toBeCloseTo(1.2);
     });
+
+    it('falls back to latestStoredReading when today, yesterday, and live power are all absent (>2 days disconnected)', () => {
+        const seed: LiveDetailSeed = {
+            ...makeSeed({ today: null, yesterday: null, power: null }),
+            latestStoredReading: {
+                timestamp: '2026-11-20T18:30:00.000Z',
+                solarPower: 1800,
+                loadPower: 900,
+                gridPower: -900,
+                batteryPower: 0,
+                batterySoc: 62,
+            },
+        };
+        const state = makeState(seed, { today: null, yesterday: null, power: null });
+        const view = deriveLiveDetailView(state, seed);
+
+        expect(view.waitingForTodayReading).toBe(true);
+        expect(view.todayTotals.solarKwh).toBe(0);
+        expect(view.asOf).toEqual(new Date('2026-11-20T18:30:00.000Z'));
+        expect(view.solarPower).toBe(1800);
+        expect(view.loadPower).toBe(900);
+        expect(view.batterySoC).toBe(62);
+    });
 });

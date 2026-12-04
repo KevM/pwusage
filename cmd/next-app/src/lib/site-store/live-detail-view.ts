@@ -8,8 +8,17 @@ import { buildCumulativeModel, buildSnapshotModel } from '../sankey/build-flow-m
 import { getRenderer } from '../sankey/renderers/registry';
 import { Schedule } from '../schedule';
 import { sumTodayRows, type TodayTotals } from '../today-totals';
-import { dayToEnergyRows, latestSlotPower, todayPeriodsFromDay, type TodayPeriodUsage } from './derive';
+import { dayToEnergyRows, latestSlotPower, todayPeriodsFromDay, type LatestSlotPower, type TodayPeriodUsage } from './derive';
 import type { SiteStoreInitialData, SiteStoreSite, SiteStoreState } from './site-store';
+
+export interface LatestStoredReadingSeed {
+    timestamp: string;
+    solarPower: number;
+    loadPower: number;
+    gridPower: number;
+    batteryPower: number;
+    batterySoc: number | null;
+}
 
 export interface LiveDetailViewModel {
     siteId: string;
@@ -43,6 +52,8 @@ export interface LiveDetailSeed {
     store: SiteStoreInitialData;
     billSummary: MobileBillSummary | null;
     now: Date;
+    /** Fallback reading from before yesterday, for sites disconnected >2 days. */
+    latestStoredReading?: LatestStoredReadingSeed | null;
 }
 
 interface BuildInputs {
@@ -52,10 +63,25 @@ interface BuildInputs {
     yesterday: DayRecordJson | null;
     power: MobileLivePowerContract | null;
     billSummary: MobileBillSummary | null;
+    latestStoredReading: LatestStoredReadingSeed | null;
     now: Date;
     checking: boolean;
     connectionRequired: boolean;
     unauthorized: boolean;
+}
+
+function parseLatestStoredReading(seed: LatestStoredReadingSeed | null): LatestSlotPower | null {
+    if (!seed) return null;
+    const ms = Date.parse(seed.timestamp);
+    if (!Number.isFinite(ms)) return null;
+    return {
+        timestamp: new Date(ms),
+        solarPower: seed.solarPower,
+        loadPower: seed.loadPower,
+        gridPower: seed.gridPower,
+        batteryPower: seed.batteryPower,
+        batterySoc: seed.batterySoc,
+    };
 }
 
 function buildLiveDetailView({
@@ -65,6 +91,7 @@ function buildLiveDetailView({
     yesterday,
     power,
     billSummary,
+    latestStoredReading,
     now,
     checking,
     connectionRequired,
@@ -77,7 +104,8 @@ function buildLiveDetailView({
 
     const todayMatchesSiteDay = today !== null && today.day === siteLocalDay;
     const effectiveToday = todayMatchesSiteDay ? today : null;
-    const waitingForTodayReading = (today !== null && !todayMatchesSiteDay) || (today === null && yesterday !== null);
+    const waitingForTodayReading = (today !== null && !todayMatchesSiteDay)
+        || (today === null && (yesterday !== null || latestStoredReading !== null));
 
     const liveAtMs = power?.sources.liveStatusAt ? Date.parse(power.sources.liveStatusAt) : NaN;
     const powerFresh = Number.isFinite(liveAtMs)
@@ -85,7 +113,10 @@ function buildLiveDetailView({
         && liveAtMs <= +now + 60_000;
     // Keep the most recent stored day (`today`) eligible for stale-power fallback even after
     // site-local midnight, while `effectiveToday` excludes it from today's totals and chart.
-    const fallbackSlot = latestSlotPower(today, now) ?? latestSlotPower(yesterday, now);
+    // For sites disconnected >2 days, fall back to the server-seeded `latestStoredReading`.
+    const fallbackSlot = latestSlotPower(today, now)
+        ?? latestSlotPower(yesterday, now)
+        ?? parseLatestStoredReading(latestStoredReading);
 
     const solarPower = powerFresh && power ? power.live.solarPower : (fallbackSlot?.solarPower ?? 0);
     const loadPower = powerFresh && power ? power.live.loadPower : (fallbackSlot?.loadPower ?? 0);
@@ -167,6 +198,7 @@ export function seedFromInitial(seed: LiveDetailSeed): LiveDetailViewModel {
         yesterday: seed.store.yesterday,
         power: seed.store.power,
         billSummary: seed.billSummary,
+        latestStoredReading: seed.latestStoredReading ?? null,
         now: seed.now,
         checking: true,
         connectionRequired: false,
@@ -186,6 +218,7 @@ export function deriveLiveDetailView(state: SiteStoreState | null, seed: LiveDet
         yesterday: state.yesterday,
         power: state.power,
         billSummary: state.billSummary ?? seed.billSummary,
+        latestStoredReading: seed.latestStoredReading ?? null,
         now: new Date(state.updatedAt),
         checking: !state.powerSettled,
         connectionRequired: state.connectionRequired,
