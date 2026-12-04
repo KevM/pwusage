@@ -126,19 +126,7 @@ export async function evaluateSmartShiftForSite(
         };
     }
 
-    const rawLoadTiming = summary.loadTiming as
-        | (typeof summary.loadTiming & {
-              tariffTimeline?: Array<{
-                  start: string;
-                  end: string;
-                  periodKey: string;
-                  name: string;
-                  buyRate: number;
-                  sellRate: number;
-              }>;
-          })
-        | null
-        | undefined;
+    const rawLoadTiming = summary.loadTiming;
 
     if (!rawLoadTiming) {
         const hasTariffs = Array.isArray(site.tariffs) && site.tariffs.length > 0;
@@ -179,6 +167,7 @@ export async function evaluateSmartShiftForSite(
             start: Math.floor(Date.parse(segment.start) / 1000),
             end: Math.floor(Date.parse(segment.end) / 1000),
             periodKey: segment.periodKey,
+            tariffName: segment.tariffName,
             name: segment.name,
             buyRate: segment.buyRate,
             sellRate: segment.sellRate,

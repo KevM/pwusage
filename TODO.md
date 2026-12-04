@@ -447,13 +447,11 @@ first scope addition.
 **Change:** set `require_requested_scopes` alongside `prompt_missing_scopes`, or document
 why a partial grant is acceptable.
 
-## Project rates across a plan change inside the forecast horizon (2026-11-12, PR #358)
+## Extend Smart Shift across separate tariff balances
 
-`SiteRepo` loads one tariff (the plan in effect today), and `Schedule` prices every projected
-timestamp with it. A future-dated plan that starts inside the billing cycle (up to a year ahead
-is allowed) is ignored by the bill outlook and Smart Shift timeline until the day it starts,
-while archive attribution switches on that date. The same limitation existed with `is_current`.
-
-**Change:** give `Schedule` effective-dated tariffs (period ranges on `SiteWithTariffs`) and
-pick the tariff per timestamp, including `boundaryMinutes()` and the timing-window key in
-`mobile-bill-revision.ts`. Keep today's plan for live rates.
+Bill Outlook and the Smart Shift timeline resolve effective plans by site-local date.
+Smart Shift ends a comparison at a plan-name change or an incompatible price change within
+a period. It currently receives one set of period balances and prices each balance with one
+buy/sell pair. To compare jobs across those boundaries, carry tariff-name and time-of-use
+balances through the planner and model netting across rate versions consistently with Bill
+Outlook. Cover a change with identical period names and a same-plan revision with different rates.

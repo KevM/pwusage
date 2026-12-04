@@ -76,6 +76,7 @@ export async function readMobileBillRevision(
     now: Date,
     includeOutlook: boolean,
     reattribution?: ReattributionStatusDTO | null,
+    projectedTariffs?: ReadonlyMap<string, number | undefined>,
 ): Promise<string | null> {
     const history = await readMobileHistoryRevision(site.id, cycleStart, cycleEnd);
     if (!history.latest || history.latest >= now || history.hasFutureSamples) return null;
@@ -87,7 +88,7 @@ export async function readMobileBillRevision(
         ? [activeReattribution.status, activeReattribution.processedDays, activeReattribution.updatedDays]
         : null;
     return createHash('sha256').update(JSON.stringify([
-        1, site.id, config, cycleStart, cycleEnd, history.revision, includeOutlook,
-        timingWindow(now, schedule), active?.schedule.id, reattributionKey,
+        2, site.id, config, cycleStart, cycleEnd, history.revision, includeOutlook,
+        timingWindow(now, schedule), active?.schedule.id, reattributionKey, projectedTariffs && [...projectedTariffs],
     ])).digest('hex');
 }

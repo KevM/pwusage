@@ -6,6 +6,7 @@ export interface LoadTimingTimelineSegment {
     start: string;
     end: string;
     periodKey: string;
+    tariffName: string;
     name: string;
     buyRate: number;
     sellRate: number;
@@ -14,6 +15,7 @@ export interface LoadTimingTimelineSegment {
 interface ResolvedPeriod {
     scheduleId: number;
     periodKey: string;
+    tariffName: string;
     name: string;
     buyRate: number;
     sellRate: number;
@@ -92,6 +94,7 @@ function resolvePeriod(schedule: Schedule, at: Date): ResolvedPeriod | null {
     return {
         scheduleId: match.schedule.id,
         periodKey: periodKey(match.schedule.name || 'Standard'),
+        tariffName: match.tariff.name || 'Unknown',
         name: match.schedule.name || 'Standard',
         buyRate,
         sellRate,
@@ -107,6 +110,7 @@ function toSegment(start: number, end: number, period: ResolvedPeriod): LoadTimi
         start: new Date(start).toISOString(),
         end: new Date(end).toISOString(),
         periodKey: period.periodKey,
+        tariffName: period.tariffName,
         name: period.name,
         buyRate: period.buyRate,
         sellRate: period.sellRate,

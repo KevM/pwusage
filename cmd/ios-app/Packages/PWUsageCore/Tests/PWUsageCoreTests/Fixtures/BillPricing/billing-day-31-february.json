@@ -14222,6 +14222,7 @@
           "start": "2026-02-15T17:55:00.000Z",
           "end": "2026-02-16T07:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Winter TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -14230,6 +14231,7 @@
           "start": "2026-02-16T07:00:00.000Z",
           "end": "2026-02-16T23:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Winter TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -14238,6 +14240,7 @@
           "start": "2026-02-16T23:00:00.000Z",
           "end": "2026-02-17T04:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Winter TOU",
           "name": "ON_PEAK",
           "buyRate": 0.26,
           "sellRate": 0.05
@@ -14246,6 +14249,7 @@
           "start": "2026-02-17T04:00:00.000Z",
           "end": "2026-02-17T07:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Winter TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -14254,6 +14258,7 @@
           "start": "2026-02-17T07:00:00.000Z",
           "end": "2026-02-17T23:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Winter TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -14262,6 +14267,7 @@
           "start": "2026-02-17T23:00:00.000Z",
           "end": "2026-02-18T04:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Winter TOU",
           "name": "ON_PEAK",
           "buyRate": 0.26,
           "sellRate": 0.05
@@ -14270,6 +14276,7 @@
           "start": "2026-02-18T04:00:00.000Z",
           "end": "2026-02-18T07:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Winter TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -14278,6 +14285,7 @@
           "start": "2026-02-18T07:00:00.000Z",
           "end": "2026-02-18T23:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Winter TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -14286,6 +14294,7 @@
           "start": "2026-02-18T23:00:00.000Z",
           "end": "2026-02-19T04:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Winter TOU",
           "name": "ON_PEAK",
           "buyRate": 0.26,
           "sellRate": 0.05
@@ -14294,6 +14303,7 @@
           "start": "2026-02-19T04:00:00.000Z",
           "end": "2026-02-19T07:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Winter TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -14302,6 +14312,7 @@
           "start": "2026-02-19T07:00:00.000Z",
           "end": "2026-02-19T23:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Winter TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -14310,6 +14321,7 @@
           "start": "2026-02-19T23:00:00.000Z",
           "end": "2026-02-20T04:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Winter TOU",
           "name": "ON_PEAK",
           "buyRate": 0.26,
           "sellRate": 0.05
@@ -14318,6 +14330,7 @@
           "start": "2026-02-20T04:00:00.000Z",
           "end": "2026-02-20T07:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Winter TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -14326,6 +14339,7 @@
           "start": "2026-02-20T07:00:00.000Z",
           "end": "2026-02-20T23:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Winter TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -14334,6 +14348,7 @@
           "start": "2026-02-20T23:00:00.000Z",
           "end": "2026-02-21T04:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Winter TOU",
           "name": "ON_PEAK",
           "buyRate": 0.26,
           "sellRate": 0.05
@@ -14342,6 +14357,7 @@
           "start": "2026-02-21T04:00:00.000Z",
           "end": "2026-02-21T07:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Winter TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -14350,6 +14366,7 @@
           "start": "2026-02-21T07:00:00.000Z",
           "end": "2026-02-23T07:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Winter TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -14358,6 +14375,7 @@
           "start": "2026-02-23T07:00:00.000Z",
           "end": "2026-02-23T23:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Winter TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -14366,6 +14384,7 @@
           "start": "2026-02-23T23:00:00.000Z",
           "end": "2026-02-24T04:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Winter TOU",
           "name": "ON_PEAK",
           "buyRate": 0.26,
           "sellRate": 0.05
@@ -14374,6 +14393,7 @@
           "start": "2026-02-24T04:00:00.000Z",
           "end": "2026-02-24T07:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Winter TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -14382,6 +14402,7 @@
           "start": "2026-02-24T07:00:00.000Z",
           "end": "2026-02-24T23:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Winter TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -14390,6 +14411,7 @@
           "start": "2026-02-24T23:00:00.000Z",
           "end": "2026-02-25T04:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Winter TOU",
           "name": "ON_PEAK",
           "buyRate": 0.26,
           "sellRate": 0.05
@@ -14398,6 +14420,7 @@
           "start": "2026-02-25T04:00:00.000Z",
           "end": "2026-02-25T07:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Winter TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -14406,6 +14429,7 @@
           "start": "2026-02-25T07:00:00.000Z",
           "end": "2026-02-25T23:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Winter TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -14414,6 +14438,7 @@
           "start": "2026-02-25T23:00:00.000Z",
           "end": "2026-02-26T04:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Winter TOU",
           "name": "ON_PEAK",
           "buyRate": 0.26,
           "sellRate": 0.05
@@ -14422,6 +14447,7 @@
           "start": "2026-02-26T04:00:00.000Z",
           "end": "2026-02-26T07:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Winter TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -14430,6 +14456,7 @@
           "start": "2026-02-26T07:00:00.000Z",
           "end": "2026-02-26T23:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Winter TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -14438,6 +14465,7 @@
           "start": "2026-02-26T23:00:00.000Z",
           "end": "2026-02-27T04:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Winter TOU",
           "name": "ON_PEAK",
           "buyRate": 0.26,
           "sellRate": 0.05
@@ -14446,6 +14474,7 @@
           "start": "2026-02-27T04:00:00.000Z",
           "end": "2026-02-27T07:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Winter TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -14454,6 +14483,7 @@
           "start": "2026-02-27T07:00:00.000Z",
           "end": "2026-02-27T23:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Winter TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -14462,6 +14492,7 @@
           "start": "2026-02-27T23:00:00.000Z",
           "end": "2026-02-28T04:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Winter TOU",
           "name": "ON_PEAK",
           "buyRate": 0.26,
           "sellRate": 0.05
@@ -14470,6 +14501,7 @@
           "start": "2026-02-28T04:00:00.000Z",
           "end": "2026-02-28T07:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Winter TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04

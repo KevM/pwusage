@@ -3431,6 +3431,7 @@
           "start": "2026-06-05T17:55:00.000Z",
           "end": "2026-06-05T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3439,6 +3440,7 @@
           "start": "2026-06-05T22:00:00.000Z",
           "end": "2026-06-06T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "ON_PEAK",
           "buyRate": 0.32,
           "sellRate": 0.05
@@ -3447,6 +3449,7 @@
           "start": "2026-06-06T03:00:00.000Z",
           "end": "2026-06-06T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3455,6 +3458,7 @@
           "start": "2026-06-06T06:00:00.000Z",
           "end": "2026-06-08T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3463,6 +3467,7 @@
           "start": "2026-06-08T06:00:00.000Z",
           "end": "2026-06-08T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3471,6 +3476,7 @@
           "start": "2026-06-08T22:00:00.000Z",
           "end": "2026-06-09T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "ON_PEAK",
           "buyRate": 0.32,
           "sellRate": 0.05
@@ -3479,6 +3485,7 @@
           "start": "2026-06-09T03:00:00.000Z",
           "end": "2026-06-09T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3487,6 +3494,7 @@
           "start": "2026-06-09T06:00:00.000Z",
           "end": "2026-06-09T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3495,6 +3503,7 @@
           "start": "2026-06-09T22:00:00.000Z",
           "end": "2026-06-10T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "ON_PEAK",
           "buyRate": 0.32,
           "sellRate": 0.05
@@ -3503,6 +3512,7 @@
           "start": "2026-06-10T03:00:00.000Z",
           "end": "2026-06-10T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3511,6 +3521,7 @@
           "start": "2026-06-10T06:00:00.000Z",
           "end": "2026-06-10T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3519,6 +3530,7 @@
           "start": "2026-06-10T22:00:00.000Z",
           "end": "2026-06-11T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "ON_PEAK",
           "buyRate": 0.32,
           "sellRate": 0.05
@@ -3527,6 +3539,7 @@
           "start": "2026-06-11T03:00:00.000Z",
           "end": "2026-06-11T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3535,6 +3548,7 @@
           "start": "2026-06-11T06:00:00.000Z",
           "end": "2026-06-11T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3543,6 +3557,7 @@
           "start": "2026-06-11T22:00:00.000Z",
           "end": "2026-06-12T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "ON_PEAK",
           "buyRate": 0.32,
           "sellRate": 0.05
@@ -3551,6 +3566,7 @@
           "start": "2026-06-12T03:00:00.000Z",
           "end": "2026-06-12T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3559,6 +3575,7 @@
           "start": "2026-06-12T06:00:00.000Z",
           "end": "2026-06-12T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3567,6 +3584,7 @@
           "start": "2026-06-12T22:00:00.000Z",
           "end": "2026-06-13T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "ON_PEAK",
           "buyRate": 0.32,
           "sellRate": 0.05
@@ -3575,6 +3593,7 @@
           "start": "2026-06-13T03:00:00.000Z",
           "end": "2026-06-13T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3583,6 +3602,7 @@
           "start": "2026-06-13T06:00:00.000Z",
           "end": "2026-06-15T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3591,6 +3611,7 @@
           "start": "2026-06-15T06:00:00.000Z",
           "end": "2026-06-15T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3599,6 +3620,7 @@
           "start": "2026-06-15T22:00:00.000Z",
           "end": "2026-06-16T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "ON_PEAK",
           "buyRate": 0.32,
           "sellRate": 0.05
@@ -3607,6 +3629,7 @@
           "start": "2026-06-16T03:00:00.000Z",
           "end": "2026-06-16T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3615,6 +3638,7 @@
           "start": "2026-06-16T06:00:00.000Z",
           "end": "2026-06-16T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3623,6 +3647,7 @@
           "start": "2026-06-16T22:00:00.000Z",
           "end": "2026-06-17T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "ON_PEAK",
           "buyRate": 0.32,
           "sellRate": 0.05
@@ -3631,6 +3656,7 @@
           "start": "2026-06-17T03:00:00.000Z",
           "end": "2026-06-17T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3639,6 +3665,7 @@
           "start": "2026-06-17T06:00:00.000Z",
           "end": "2026-06-17T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3647,6 +3674,7 @@
           "start": "2026-06-17T22:00:00.000Z",
           "end": "2026-06-18T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "ON_PEAK",
           "buyRate": 0.32,
           "sellRate": 0.05
@@ -3655,6 +3683,7 @@
           "start": "2026-06-18T03:00:00.000Z",
           "end": "2026-06-18T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3663,6 +3692,7 @@
           "start": "2026-06-18T06:00:00.000Z",
           "end": "2026-06-18T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3671,6 +3701,7 @@
           "start": "2026-06-18T22:00:00.000Z",
           "end": "2026-06-19T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "ON_PEAK",
           "buyRate": 0.32,
           "sellRate": 0.05
@@ -3679,6 +3710,7 @@
           "start": "2026-06-19T03:00:00.000Z",
           "end": "2026-06-19T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3687,6 +3719,7 @@
           "start": "2026-06-19T06:00:00.000Z",
           "end": "2026-06-19T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3695,6 +3728,7 @@
           "start": "2026-06-19T22:00:00.000Z",
           "end": "2026-06-20T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "ON_PEAK",
           "buyRate": 0.32,
           "sellRate": 0.05
@@ -3703,6 +3737,7 @@
           "start": "2026-06-20T03:00:00.000Z",
           "end": "2026-06-20T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3711,6 +3746,7 @@
           "start": "2026-06-20T06:00:00.000Z",
           "end": "2026-06-22T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3719,6 +3755,7 @@
           "start": "2026-06-22T06:00:00.000Z",
           "end": "2026-06-22T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3727,6 +3764,7 @@
           "start": "2026-06-22T22:00:00.000Z",
           "end": "2026-06-23T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "ON_PEAK",
           "buyRate": 0.32,
           "sellRate": 0.05
@@ -3735,6 +3773,7 @@
           "start": "2026-06-23T03:00:00.000Z",
           "end": "2026-06-23T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3743,6 +3782,7 @@
           "start": "2026-06-23T06:00:00.000Z",
           "end": "2026-06-23T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3751,6 +3791,7 @@
           "start": "2026-06-23T22:00:00.000Z",
           "end": "2026-06-24T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "ON_PEAK",
           "buyRate": 0.32,
           "sellRate": 0.05
@@ -3759,6 +3800,7 @@
           "start": "2026-06-24T03:00:00.000Z",
           "end": "2026-06-24T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3767,6 +3809,7 @@
           "start": "2026-06-24T06:00:00.000Z",
           "end": "2026-06-24T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3775,6 +3818,7 @@
           "start": "2026-06-24T22:00:00.000Z",
           "end": "2026-06-25T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "ON_PEAK",
           "buyRate": 0.32,
           "sellRate": 0.05
@@ -3783,6 +3827,7 @@
           "start": "2026-06-25T03:00:00.000Z",
           "end": "2026-06-25T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3791,6 +3836,7 @@
           "start": "2026-06-25T06:00:00.000Z",
           "end": "2026-06-25T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3799,6 +3845,7 @@
           "start": "2026-06-25T22:00:00.000Z",
           "end": "2026-06-26T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "ON_PEAK",
           "buyRate": 0.32,
           "sellRate": 0.05
@@ -3807,6 +3854,7 @@
           "start": "2026-06-26T03:00:00.000Z",
           "end": "2026-06-26T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3815,6 +3863,7 @@
           "start": "2026-06-26T06:00:00.000Z",
           "end": "2026-06-26T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3823,6 +3872,7 @@
           "start": "2026-06-26T22:00:00.000Z",
           "end": "2026-06-27T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "ON_PEAK",
           "buyRate": 0.32,
           "sellRate": 0.05
@@ -3831,6 +3881,7 @@
           "start": "2026-06-27T03:00:00.000Z",
           "end": "2026-06-27T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3839,6 +3890,7 @@
           "start": "2026-06-27T06:00:00.000Z",
           "end": "2026-06-29T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3847,6 +3899,7 @@
           "start": "2026-06-29T06:00:00.000Z",
           "end": "2026-06-29T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3855,6 +3908,7 @@
           "start": "2026-06-29T22:00:00.000Z",
           "end": "2026-06-30T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "ON_PEAK",
           "buyRate": 0.32,
           "sellRate": 0.05
@@ -3863,6 +3917,7 @@
           "start": "2026-06-30T03:00:00.000Z",
           "end": "2026-06-30T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3871,6 +3926,7 @@
           "start": "2026-06-30T06:00:00.000Z",
           "end": "2026-06-30T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04
@@ -3879,6 +3935,7 @@
           "start": "2026-06-30T22:00:00.000Z",
           "end": "2026-07-01T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "ON_PEAK",
           "buyRate": 0.32,
           "sellRate": 0.05
@@ -3887,6 +3944,7 @@
           "start": "2026-07-01T03:00:00.000Z",
           "end": "2026-07-01T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Xcel TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.11,
           "sellRate": 0.04

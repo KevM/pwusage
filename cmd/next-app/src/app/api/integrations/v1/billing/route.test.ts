@@ -81,6 +81,7 @@ beforeEach(() => {
         }
         if (sql.includes('FROM "OAuthGrantSite"')) return { rows: auth.siteIds.map(site_id => ({ site_id })) };
         if (sql.includes('UPDATE "OAuthGrant"')) return { rows: [] };
+        if (sql.includes('FROM "TariffEffectivePeriod" WHERE')) return { rows: [] };
         return mocks.config(sql);
     });
 });

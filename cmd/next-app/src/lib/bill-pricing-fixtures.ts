@@ -318,7 +318,6 @@ export function buildBillPricingFixture(def: BillPricingFixtureCaseDef): BillPri
         timezone,
         cycleEnd,
         energyDataThrough,
-        hasTariffs: timeline.periods.length > 0,
     });
 
     return {

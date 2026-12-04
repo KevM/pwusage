@@ -8,6 +8,7 @@ public struct LoadTimingTariffSegment: Codable, Equatable, Sendable {
     public let start: Date
     public let end: Date
     public let periodKey: String
+    public let tariffName: String?
     public let name: String
     public let buyRate: Double
     public let sellRate: Double
@@ -18,11 +19,13 @@ public struct LoadTimingTariffSegment: Codable, Equatable, Sendable {
         periodKey: String,
         name: String,
         buyRate: Double,
-        sellRate: Double
+        sellRate: Double,
+        tariffName: String? = nil
     ) {
         self.start = start
         self.end = end
         self.periodKey = periodKey
+        self.tariffName = tariffName
         self.name = name
         self.buyRate = buyRate
         self.sellRate = sellRate

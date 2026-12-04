@@ -5208,6 +5208,7 @@
           "start": "2024-07-06T17:55:00.000Z",
           "end": "2024-07-08T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5216,6 +5217,7 @@
           "start": "2024-07-08T06:00:00.000Z",
           "end": "2024-07-08T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5224,6 +5226,7 @@
           "start": "2024-07-08T22:00:00.000Z",
           "end": "2024-07-09T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "ON_PEAK",
           "buyRate": 0.4,
           "sellRate": 0.06
@@ -5232,6 +5235,7 @@
           "start": "2024-07-09T03:00:00.000Z",
           "end": "2024-07-09T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5240,6 +5244,7 @@
           "start": "2024-07-09T06:00:00.000Z",
           "end": "2024-07-09T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5248,6 +5253,7 @@
           "start": "2024-07-09T22:00:00.000Z",
           "end": "2024-07-10T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "ON_PEAK",
           "buyRate": 0.4,
           "sellRate": 0.06
@@ -5256,6 +5262,7 @@
           "start": "2024-07-10T03:00:00.000Z",
           "end": "2024-07-10T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5264,6 +5271,7 @@
           "start": "2024-07-10T06:00:00.000Z",
           "end": "2024-07-10T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5272,6 +5280,7 @@
           "start": "2024-07-10T22:00:00.000Z",
           "end": "2024-07-11T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "ON_PEAK",
           "buyRate": 0.4,
           "sellRate": 0.06
@@ -5280,6 +5289,7 @@
           "start": "2024-07-11T03:00:00.000Z",
           "end": "2024-07-11T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5288,6 +5298,7 @@
           "start": "2024-07-11T06:00:00.000Z",
           "end": "2024-07-11T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5296,6 +5307,7 @@
           "start": "2024-07-11T22:00:00.000Z",
           "end": "2024-07-12T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "ON_PEAK",
           "buyRate": 0.4,
           "sellRate": 0.06
@@ -5304,6 +5316,7 @@
           "start": "2024-07-12T03:00:00.000Z",
           "end": "2024-07-12T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5312,6 +5325,7 @@
           "start": "2024-07-12T06:00:00.000Z",
           "end": "2024-07-12T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5320,6 +5334,7 @@
           "start": "2024-07-12T22:00:00.000Z",
           "end": "2024-07-13T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "ON_PEAK",
           "buyRate": 0.4,
           "sellRate": 0.06
@@ -5328,6 +5343,7 @@
           "start": "2024-07-13T03:00:00.000Z",
           "end": "2024-07-13T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5336,6 +5352,7 @@
           "start": "2024-07-13T06:00:00.000Z",
           "end": "2024-07-15T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5344,6 +5361,7 @@
           "start": "2024-07-15T06:00:00.000Z",
           "end": "2024-07-15T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5352,6 +5370,7 @@
           "start": "2024-07-15T22:00:00.000Z",
           "end": "2024-07-16T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "ON_PEAK",
           "buyRate": 0.4,
           "sellRate": 0.06
@@ -5360,6 +5379,7 @@
           "start": "2024-07-16T03:00:00.000Z",
           "end": "2024-07-16T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5368,6 +5388,7 @@
           "start": "2024-07-16T06:00:00.000Z",
           "end": "2024-07-16T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5376,6 +5397,7 @@
           "start": "2024-07-16T22:00:00.000Z",
           "end": "2024-07-17T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "ON_PEAK",
           "buyRate": 0.4,
           "sellRate": 0.06
@@ -5384,6 +5406,7 @@
           "start": "2024-07-17T03:00:00.000Z",
           "end": "2024-07-17T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5392,6 +5415,7 @@
           "start": "2024-07-17T06:00:00.000Z",
           "end": "2024-07-17T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5400,6 +5424,7 @@
           "start": "2024-07-17T22:00:00.000Z",
           "end": "2024-07-18T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "ON_PEAK",
           "buyRate": 0.4,
           "sellRate": 0.06
@@ -5408,6 +5433,7 @@
           "start": "2024-07-18T03:00:00.000Z",
           "end": "2024-07-18T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5416,6 +5442,7 @@
           "start": "2024-07-18T06:00:00.000Z",
           "end": "2024-07-18T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5424,6 +5451,7 @@
           "start": "2024-07-18T22:00:00.000Z",
           "end": "2024-07-19T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "ON_PEAK",
           "buyRate": 0.4,
           "sellRate": 0.06
@@ -5432,6 +5460,7 @@
           "start": "2024-07-19T03:00:00.000Z",
           "end": "2024-07-19T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5440,6 +5469,7 @@
           "start": "2024-07-19T06:00:00.000Z",
           "end": "2024-07-19T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5448,6 +5478,7 @@
           "start": "2024-07-19T22:00:00.000Z",
           "end": "2024-07-20T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "ON_PEAK",
           "buyRate": 0.4,
           "sellRate": 0.06
@@ -5456,6 +5487,7 @@
           "start": "2024-07-20T03:00:00.000Z",
           "end": "2024-07-20T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5464,6 +5496,7 @@
           "start": "2024-07-20T06:00:00.000Z",
           "end": "2024-07-22T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5472,6 +5505,7 @@
           "start": "2024-07-22T06:00:00.000Z",
           "end": "2024-07-22T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5480,6 +5514,7 @@
           "start": "2024-07-22T22:00:00.000Z",
           "end": "2024-07-23T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "ON_PEAK",
           "buyRate": 0.4,
           "sellRate": 0.06
@@ -5488,6 +5523,7 @@
           "start": "2024-07-23T03:00:00.000Z",
           "end": "2024-07-23T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5496,6 +5532,7 @@
           "start": "2024-07-23T06:00:00.000Z",
           "end": "2024-07-23T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5504,6 +5541,7 @@
           "start": "2024-07-23T22:00:00.000Z",
           "end": "2024-07-24T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "ON_PEAK",
           "buyRate": 0.4,
           "sellRate": 0.06
@@ -5512,6 +5550,7 @@
           "start": "2024-07-24T03:00:00.000Z",
           "end": "2024-07-24T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5520,6 +5559,7 @@
           "start": "2024-07-24T06:00:00.000Z",
           "end": "2024-07-24T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5528,6 +5568,7 @@
           "start": "2024-07-24T22:00:00.000Z",
           "end": "2024-07-25T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "ON_PEAK",
           "buyRate": 0.4,
           "sellRate": 0.06
@@ -5536,6 +5577,7 @@
           "start": "2024-07-25T03:00:00.000Z",
           "end": "2024-07-25T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5544,6 +5586,7 @@
           "start": "2024-07-25T06:00:00.000Z",
           "end": "2024-07-25T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5552,6 +5595,7 @@
           "start": "2024-07-25T22:00:00.000Z",
           "end": "2024-07-26T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "ON_PEAK",
           "buyRate": 0.4,
           "sellRate": 0.06
@@ -5560,6 +5604,7 @@
           "start": "2024-07-26T03:00:00.000Z",
           "end": "2024-07-26T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5568,6 +5613,7 @@
           "start": "2024-07-26T06:00:00.000Z",
           "end": "2024-07-26T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5576,6 +5622,7 @@
           "start": "2024-07-26T22:00:00.000Z",
           "end": "2024-07-27T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "ON_PEAK",
           "buyRate": 0.4,
           "sellRate": 0.06
@@ -5584,6 +5631,7 @@
           "start": "2024-07-27T03:00:00.000Z",
           "end": "2024-07-27T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5592,6 +5640,7 @@
           "start": "2024-07-27T06:00:00.000Z",
           "end": "2024-07-29T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5600,6 +5649,7 @@
           "start": "2024-07-29T06:00:00.000Z",
           "end": "2024-07-29T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5608,6 +5658,7 @@
           "start": "2024-07-29T22:00:00.000Z",
           "end": "2024-07-30T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "ON_PEAK",
           "buyRate": 0.4,
           "sellRate": 0.06
@@ -5616,6 +5667,7 @@
           "start": "2024-07-30T03:00:00.000Z",
           "end": "2024-07-30T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5624,6 +5676,7 @@
           "start": "2024-07-30T06:00:00.000Z",
           "end": "2024-07-30T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5632,6 +5685,7 @@
           "start": "2024-07-30T22:00:00.000Z",
           "end": "2024-07-31T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "ON_PEAK",
           "buyRate": 0.4,
           "sellRate": 0.06
@@ -5640,6 +5694,7 @@
           "start": "2024-07-31T03:00:00.000Z",
           "end": "2024-07-31T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5648,6 +5703,7 @@
           "start": "2024-07-31T06:00:00.000Z",
           "end": "2024-07-31T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04
@@ -5656,6 +5712,7 @@
           "start": "2024-07-31T22:00:00.000Z",
           "end": "2024-08-01T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "ON_PEAK",
           "buyRate": 0.4,
           "sellRate": 0.06
@@ -5664,6 +5721,7 @@
           "start": "2024-08-01T03:00:00.000Z",
           "end": "2024-08-01T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Holiday TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.1,
           "sellRate": 0.04

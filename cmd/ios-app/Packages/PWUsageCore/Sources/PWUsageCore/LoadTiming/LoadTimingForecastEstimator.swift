@@ -218,9 +218,17 @@ public enum LoadTimingForecastEstimator {
     static func supportedRates(in tariffs: [LoadTimingTariffSegment], from source: Date,
                                before horizonEnd: Date) -> SupportedRates {
         var values: [String: PeriodRate] = [:]
+        var planName: String?
         for tariff in tariffs where tariff.end > source && tariff.start < horizonEnd {
             guard !tariff.periodKey.isEmpty, tariff.buyRate.isFinite, tariff.sellRate.isFinite else {
                 return SupportedRates(rates: values, incompatibleBoundary: nil, invalid: true)
+            }
+            if let name = tariff.tariffName {
+                // The supplied balances are keyed by period name within one plan.
+                if let planName, planName != name {
+                    return SupportedRates(rates: values, incompatibleBoundary: tariff.start, invalid: false)
+                }
+                planName = name
             }
             let rate = PeriodRate(buy: tariff.buyRate, sell: tariff.sellRate)
             if let old = values[tariff.periodKey], old != rate {
