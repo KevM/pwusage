@@ -19,6 +19,7 @@
 import 'dotenv/config';
 import {Pool} from 'pg';
 import {pool} from '../src/lib/db';
+import {resolveDatabaseConnection} from '../src/lib/db-ssl';
 import {addDaysInSiteTimezone,parseSiteLocalDateToMidnight} from '../src/lib/date-utils';
 import {Importer} from '../src/lib/importer';
 import {fetchDayForWrite,type FetchedDay} from '../src/lib/prototypes/compact-day-fetch';
@@ -49,7 +50,7 @@ function parseArgs(args:string[]) {
 
 async function run():Promise<void> {
     const options=parseArgs(process.argv.slice(2));
-    const archivePool=process.env.ARCHIVE_DATABASE_URL?new Pool({connectionString:process.env.ARCHIVE_DATABASE_URL,ssl:{rejectUnauthorized:false},max:options.concurrency}):pool;
+    const archivePool=process.env.ARCHIVE_DATABASE_URL?new Pool({...resolveDatabaseConnection(process.env.ARCHIVE_DATABASE_URL),max:options.concurrency}):pool;
     try {
         const site=(await new SiteRepo().getSitesWithTariffs([options.siteId]))[0];
         if(!site?.timezone)throw new OperatorError('Site not found or has no timezone');
