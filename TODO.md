@@ -398,40 +398,6 @@ live issued token and both the `/nts` and `/v3` key sets. Capture the token
 `kid`, the discovery `jwks_uri`, and both key-set contents before proposing a
 change. Related historical work: #92, #104, #118.
 
-## Tesla OAuth: issuer-keyed JWKS client, and re-resolve after the discovery TTL (2026-09-30, PR #118)
-
-Raised by review on PR #118. Both are pre-existing and unchanged by that branch, verified
-against base commit `092b727`.
-
-**1. One module-level client, keyed only by the previous issuer.**
-`getOrCreateJwksClient` (`src/lib/tesla-auth-service.ts`) holds a single
-`teslaJwksClient` + `lastIssuer` pair, and sets `lastIssuer` *before* awaiting
-`getTeslaJwksUri(issuer)`. The racing caller does not lose immediately — each
-continuation assigns and returns in one microtask, so it gets the client built for
-its own issuer. The damage is **desynced module state**: a warm `/nts` client, a
-`/v3` request in flight, then an `/nts` login, then the `/v3` await landing, leaves
-`teslaJwksClient` holding the `/v3` key set while `lastIssuer` says `/nts`. The
-**next** `/nts` login takes the false branch and verifies an `/nts` token against
-the base `/v3` keys → genuine `SigningKeyNotFoundError` → `KidNotFoundError` →
-the degraded path that **skips ID-token signature verification**
-(`tesla-auth-service.ts:533-539`). This is the one path into that bypass which is
-*not* a key-set miss. The same code also thrashes the client on issuer alternation.
-
-**2. The 1-hour discovery TTL is never applied in the single-issuer flow.**
-Once a client exists for the issuer Tesla actually uses, `issuer !== lastIssuer` is
-false forever, so `getTeslaJwksUri` is never called again. Base behaved identically:
-its removed `fetchFreshJwks(jwksUri)` took the *already-resolved* URI and did not
-re-resolve. So if Tesla ever changes an issuer's `jwks_uri`, verification keeps
-querying the old endpoint for the life of the instance. The TTL itself works
-correctly when consulted (`tesla-auth-service.ts:96-98`) — the trigger is missing.
-Rarely observable on serverless, where instances are short-lived.
-
-**Change:** key clients by issuer in a `Map<string, client>` (the sibling
-`discoveryCache` and `FALLBACK_JWKS_URIS` are already Maps, and
-`__resetJwksClientForTests` is the single reset site to update), and rebuild the
-client when the discovery entry has passed `DISCOVERY_CACHE_TTL_MS` so
-`getTeslaJwksUri` is called again. Fixes both.
-
 ## Tesla OAuth: consider `require_requested_scopes` (2026-09-30, PR #118)
 
 `prompt_missing_scopes=true` (set in PR #118) prompts for scopes the user has not granted
