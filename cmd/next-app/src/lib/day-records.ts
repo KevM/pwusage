@@ -7,11 +7,43 @@ import type { EnergyHistoryDay } from './prototypes/compact-history-store';
 /** Per-day energy totals in Wh, with the sign rules of `rollupDay`: import/export from grid, charge/discharge from battery. */
 export interface DayEnergyTotals { solarWh: number; loadWh: number; importWh: number; exportWh: number; chargeWh: number; dischargeWh: number }
 
+/** Off-grid sample that does not fall on a 5-minute slot boundary. */
+export interface ExtraDaySampleJson {
+    timestamp: string;
+    solarWh: number;
+    loadWh: number;
+    gridWh: number;
+    batteryWh: number;
+    batterySoc: number | null;
+}
+
 export type DayRecordJson = {
     day: string; dayStart: string; status: DayRecordStatus | 'missing'; final: boolean; fetchedAt: string | null;
-} & Partial<ReturnType<typeof flowSlots>> & { totals?: DayEnergyTotals };
+} & Partial<ReturnType<typeof flowSlots>> & {
+    totals?: DayEnergyTotals;
+    extraSamples?: ExtraDaySampleJson[];
+};
 
+const SLOT_MS = 300_000;
 const round1 = (value: number): number => Math.round(value * 10) / 10;
+const round2 = (value: number): number => Math.round(value * 100) / 100;
+
+function offGridSamples(day: EnergyHistoryDay): ExtraDaySampleJson[] | undefined {
+    const extras: ExtraDaySampleJson[] = [];
+    for (const sample of day.samples) {
+        const offset = +sample.timestamp - +day.dayStart;
+        if (offset >= 0 && offset % SLOT_MS === 0 && offset / SLOT_MS < day.expectedSlots) continue;
+        extras.push({
+            timestamp: sample.timestamp.toISOString(),
+            solarWh: round1(sample.solarWh),
+            loadWh: round2(sample.loadWh),
+            gridWh: round2(sample.gridWh),
+            batteryWh: round2(sample.batteryWh),
+            batterySoc: sample.batterySoc === null ? null : round1(sample.batterySoc),
+        });
+    }
+    return extras.length > 0 ? extras : undefined;
+}
 
 /** A day's totals from its 5-minute samples; an empty day is all zero. */
 export function dayTotals(day: EnergyHistoryDay): DayEnergyTotals {
@@ -46,6 +78,7 @@ export function dayIsFinal(day: Pick<EnergyHistoryDay, 'status' | 'dayStart'>, s
 
 /** The JSON for one stored day: its flow slots, `final` and `totals`. */
 export function dayRecordJson(day: EnergyHistoryDay, timeZone: string, settledEmptyStarts: ReadonlySet<number>): DayRecordJson {
+    const extraSamples = offGridSamples(day);
     return {
         day: formatSiteDate(day.dayStart, timeZone),
         dayStart: day.dayStart.toISOString(),
@@ -54,6 +87,7 @@ export function dayRecordJson(day: EnergyHistoryDay, timeZone: string, settledEm
         fetchedAt: day.fetchedAt?.toISOString() ?? null,
         ...flowSlots(day),
         totals: dayTotals(day),
+        ...(extraSamples ? { extraSamples } : {}),
     };
 }
 

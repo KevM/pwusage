@@ -1,5 +1,5 @@
 import type { DayRecordJson } from '../day-records';
-import type { Tariff } from '../db-types';
+import type { EnergyData, Tariff } from '../db-types';
 import { energyToAveragePower } from '../energy-utils';
 import { activePeriodSurplusKwh } from '../headroom-from-bins';
 import { glyphForHeadroom, profileForHeadroom } from '../load-affordance';
@@ -13,6 +13,7 @@ import type {
     SiteLiveSparklineScales,
 } from '../site-live-data-client';
 import { formatYmdInTimeZone } from '../data-sync-client';
+import { sumTodayRows, type TodayTotals } from '../today-totals';
 
 /**
  * Pure projections the web SiteStore derives from its primitives (`today` and
@@ -171,4 +172,167 @@ export function deriveLoadHeadroom({ tariffs, timeZone, today, priorCycle, now }
         glyph: glyphForHeadroom(surplusKwh),
         profileLabel: profileForHeadroom(surplusKwh)?.label ?? null,
     };
+}
+
+/** Stable identifier for the active TOU period at `now` (tariff, season, schedule name), or null. */
+export function activePeriodKey(tariffs: readonly Tariff[], timeZone: string | null | undefined, now: Date): string | null {
+    if (tariffs.length === 0 || !timeZone) return null;
+    const tp = new Schedule([...tariffs], timeZone).getTariffPeriod(now);
+    if (!tp) return null;
+    return `${tp.tariff.id}:${tp.season.name ?? ''}:${tp.schedule.name || 'Standard'}`;
+}
+
+/**
+ * Convert non-null 5-minute slots in `day` at or before `now` into
+ * `EnergyData` rows, preserving `EnergyData` Wh units and sign conventions
+ * (`battery_power` + = charge, `grid_power` + = import).
+ */
+export function dayToEnergyRows(day: DayRecordJson | null | undefined, now: Date): EnergyData[] {
+    if (!day) return [];
+    const dayStart = Date.parse(day.dayStart);
+    if (!Number.isFinite(dayStart)) return [];
+    const slotCount = Math.max(
+        day.solarWh?.length ?? 0,
+        day.loadWh?.length ?? 0,
+        day.gridWh?.length ?? 0,
+        day.batteryWh?.length ?? 0,
+    );
+    const cutoff = +now;
+    const rows: EnergyData[] = [];
+    for (let slot = 0; slot < slotCount; slot++) {
+        const t = dayStart + slot * SLOT_MS;
+        if (t > cutoff) break;
+        const solarWh = day.solarWh?.[slot];
+        const loadWh = day.loadWh?.[slot];
+        const gridWh = day.gridWh?.[slot];
+        const batteryWh = day.batteryWh?.[slot];
+        if (solarWh == null || loadWh == null || gridWh == null || batteryWh == null) continue;
+        rows.push({
+            timestamp: new Date(t),
+            site_id: '',
+            tariff_id: 0,
+            tariff_schedule_id: null,
+            load_power: loadWh,
+            solar_power: solarWh,
+            grid_power: gridWh,
+            battery_power: batteryWh,
+            battery_soc: day.batterySoc?.[slot] ?? null,
+        });
+    }
+    if (day.extraSamples?.length) {
+        for (const extra of day.extraSamples) {
+            const t = Date.parse(extra.timestamp);
+            if (!Number.isFinite(t) || t > cutoff) continue;
+            rows.push({
+                timestamp: new Date(t),
+                site_id: '',
+                tariff_id: 0,
+                tariff_schedule_id: null,
+                load_power: extra.loadWh,
+                solar_power: extra.solarWh,
+                grid_power: extra.gridWh,
+                battery_power: extra.batteryWh,
+                battery_soc: extra.batterySoc,
+            });
+        }
+        rows.sort((a, b) => +a.timestamp - +b.timestamp);
+    }
+    return rows;
+}
+
+/** Canonical today-so-far totals derived from `day`'s 5-minute slots up to `now`. */
+export function todayTotalsFromDay(day: DayRecordJson | null | undefined, now: Date): TodayTotals {
+    return sumTodayRows(dayToEnergyRows(day, now));
+}
+
+export interface TodayPeriodUsage {
+    touName?: string;
+    tariff: { id: number };
+    solarProduction: number;
+    homeUsage: number;
+    gridUsage: number;
+}
+
+/** Today's solar, home, and grid Wh grouped by TOU period up to `now`. */
+export function todayPeriodsFromDay(
+    day: DayRecordJson | null | undefined,
+    schedule: Schedule | null,
+    now: Date,
+): TodayPeriodUsage[] {
+    const rows = dayToEnergyRows(day, now);
+    if (rows.length === 0) return [];
+    const byName = new Map<string, TodayPeriodUsage>();
+    for (const row of rows) {
+        const tp = schedule ? schedule.getTariffPeriod(row.timestamp) : null;
+        const touName = tp ? (tp.schedule.name || 'Standard') : 'Unknown';
+        const tariffId = tp ? tp.tariff.id : 0;
+        let entry = byName.get(touName);
+        if (!entry) {
+            entry = { touName, tariff: { id: tariffId }, solarProduction: 0, homeUsage: 0, gridUsage: 0 };
+            byName.set(touName, entry);
+        }
+        entry.solarProduction += row.solar_power;
+        entry.homeUsage += row.load_power;
+        entry.gridUsage += row.grid_power;
+    }
+    return Array.from(byName.values());
+}
+
+export interface LatestSlotPower {
+    timestamp: Date;
+    solarPower: number;
+    loadPower: number;
+    gridPower: number;
+    batteryPower: number;
+    batterySoc: number | null;
+}
+
+/** Latest non-null 5-minute slot in `day` at or before `now`, converted to average watts in LIVE sign convention (`batteryPower` + = discharge). */
+export function latestSlotPower(day: DayRecordJson | null | undefined, now?: Date): LatestSlotPower | null {
+    if (!day) return null;
+    const dayStart = Date.parse(day.dayStart);
+    if (!Number.isFinite(dayStart)) return null;
+    const slotCount = Math.max(
+        day.solarWh?.length ?? 0,
+        day.loadWh?.length ?? 0,
+        day.gridWh?.length ?? 0,
+        day.batteryWh?.length ?? 0,
+    );
+    const cutoff = now !== undefined ? +now : Infinity;
+    let best: LatestSlotPower | null = null;
+    for (let slot = slotCount - 1; slot >= 0; slot--) {
+        const t = dayStart + slot * SLOT_MS;
+        if (t > cutoff) continue;
+        const solarWh = day.solarWh?.[slot];
+        const loadWh = day.loadWh?.[slot];
+        const gridWh = day.gridWh?.[slot];
+        const batteryWh = day.batteryWh?.[slot];
+        if (solarWh == null || loadWh == null || gridWh == null || batteryWh == null) continue;
+        best = {
+            timestamp: new Date(t),
+            solarPower: energyToAveragePower(solarWh),
+            loadPower: energyToAveragePower(loadWh),
+            gridPower: energyToAveragePower(gridWh),
+            // Stored batteryWh is + = charge; negate to match LIVE (+ = discharge).
+            batteryPower: 0 - energyToAveragePower(batteryWh),
+            batterySoc: day.batterySoc?.[slot] ?? null,
+        };
+        break;
+    }
+    if (day.extraSamples?.length) {
+        for (const extra of day.extraSamples) {
+            const t = Date.parse(extra.timestamp);
+            if (!Number.isFinite(t) || t > cutoff) continue;
+            if (best && t <= +best.timestamp) continue;
+            best = {
+                timestamp: new Date(t),
+                solarPower: energyToAveragePower(extra.solarWh),
+                loadPower: energyToAveragePower(extra.loadWh),
+                gridPower: energyToAveragePower(extra.gridWh),
+                batteryPower: 0 - energyToAveragePower(extra.batteryWh),
+                batterySoc: extra.batterySoc,
+            };
+        }
+    }
+    return best;
 }

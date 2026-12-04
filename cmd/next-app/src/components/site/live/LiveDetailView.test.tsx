@@ -72,6 +72,34 @@ describe('LiveDetailView', () => {
         expect(renderView()).toContain('Today so far');
     });
 
+    it('shows waiting message on midnight rollover instead of yesterday totals', () => {
+        const html = renderToStaticMarkup(
+            <LiveDetailView
+                siteId="123"
+                siteName="Test Site"
+                siteTimezone="America/Los_Angeles"
+                batterySoC={null}
+                batteryPower={0}
+                solarPower={0}
+                gridPower={0}
+                loadPower={0}
+                today={[]}
+                waitingForTodayReading
+                todayTotals={{ homeKwh: 0, solarKwh: 0, gridNetKwh: 0, importKwh: 0, exportKwh: 0, batteryNetKwh: 0, latestBatterySoc: null }}
+                todayChartRows={[]}
+                todayStart={new Date('2026-08-25T07:00:00Z')}
+                now={new Date('2026-08-25T07:02:00Z')}
+                hasTariff={false}
+                loadTiming={null}
+                batteryHold={null}
+                batteryNotice={null}
+                sankeySnapshotSvg={null}
+                sankeyCumulativeSvg={null}
+            />
+        );
+        expect(html).toContain('Waiting for today’s first reading.');
+    });
+
     it('passes the solar forecast to the Today chart', () => {
         const todayStart = new Date('2026-08-24T07:00:00Z');
         const now = new Date('2026-08-24T19:00:00Z');

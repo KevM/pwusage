@@ -49,7 +49,10 @@ export function SiteStoreProvider({ siteId, initial, children }: {
  * hydration). `poll` keeps power and today fresh while the component is
  * mounted and the tab is visible.
  */
-export function useSiteStoreState(siteId: string, options: { poll?: boolean } = {}): SiteStoreState | null {
+export function useSiteStoreState(
+    siteId: string,
+    options: { poll?: boolean; billSummary?: boolean } = {},
+): SiteStoreState | null {
     const store = browserStore(siteId);
     const state = useSyncExternalStore(
         store ? store.subscribe : noopSubscribe,
@@ -57,10 +60,11 @@ export function useSiteStoreState(siteId: string, options: { poll?: boolean } = 
         nullSnapshot,
     );
     const poll = options.poll ?? false;
+    const billSummary = options.billSummary ?? false;
     useEffect(() => {
         if (!store || !poll) return undefined;
-        return store.retain();
-    }, [store, poll]);
+        return store.retain({ billSummary });
+    }, [store, poll, billSummary]);
     return state;
 }
 

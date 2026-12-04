@@ -1,15 +1,16 @@
 import type { DayRecordJson } from '../day-records';
 import type { Tariff } from '../db-types';
 import {
+    formatYmdInTimeZone,
     requestTodayRefresh,
     type TodayHistoryStatus,
     type TodayRefreshOutcome,
     type TodayRefreshRequest,
 } from '../data-sync-client';
-import type { MobileLivePowerContract } from '../mobile-dashboard-contract';
+import type { MobileBillSummary, MobileLivePowerContract } from '../mobile-dashboard-contract';
 import { fetchSitePower, SiteLiveDataFetchError } from '../site-live-data-client';
 import { startVisiblePolling, type VisibilitySource } from '../use-visible-polling';
-import type { PriorCycleBalances } from './derive';
+import { activePeriodKey, type PriorCycleBalances } from './derive';
 
 /**
  * The web SiteStore: one client-side owner per site of the primitives the
@@ -39,6 +40,7 @@ export interface SiteStoreSite {
     name: string;
     timezone: string;
     billingStartDay: number;
+    sankeyRenderer?: string | null;
 }
 
 /** What the server render hands the store. */
@@ -55,6 +57,7 @@ export interface SiteStoreInitialData {
 }
 
 export type SitePowerError = 'unauthorized' | 'connection-required' | 'failed';
+export type BillSummaryError = 'unauthorized' | 'failed';
 
 export interface SiteStoreState {
     siteId: string;
@@ -74,6 +77,9 @@ export interface SiteStoreState {
     connectionRequired: boolean;
     /** At least one power request has finished (successfully or not). */
     powerSettled: boolean;
+    /** Server-authoritative cycle bill summary and load timing, hydrated on `/live` and revalidated on change. */
+    billSummary: MobileBillSummary | null;
+    billSummaryError: BillSummaryError | null;
     /** Epoch ms of the last change: the clock projections are derived at. */
     updatedAt: number;
 }
@@ -111,6 +117,8 @@ function emptyState(siteId: string, now: number): SiteStoreState {
         powerError: null,
         connectionRequired: false,
         powerSettled: false,
+        billSummary: null,
+        billSummaryError: null,
         updatedAt: now,
     };
 }
@@ -131,11 +139,22 @@ export class SiteStore {
     private state: SiteStoreState;
     private readonly listeners = new Set<() => void>();
     private retainCount = 0;
+    private billSummaryRetainCount = 0;
     private stopPolling: (() => void) | null = null;
+    private stopVisibilityListener: (() => void) | null = null;
+    private wasHidden = false;
+    private visibilityRegainedPending = false;
     private powerFetchedAt: number | null = null;
     private todayCheckedAt: number | null = null;
+    private rolloverRefreshDay: string | null = null;
     private powerInFlight: Promise<void> | null = null;
     private todayInFlight: Promise<TodayRefreshOutcome> | null = null;
+    private billSummaryInFlight: Promise<void> | null = null;
+    private billSummaryAttemptedAt: number | null = null;
+    private billSummaryTodayEtag: string | null = null;
+    private billSummaryPeriodKey: string | null = null;
+    private billSummarySiteDay: string | null = null;
+    private billSummaryBaselineSet = false;
     private hydrationWaitOver = false;
     private hydrationGate: { promise: Promise<void>; release: () => void } | null = null;
     private readonly deps: SiteStoreDeps;
@@ -168,6 +187,7 @@ export class SiteStore {
      * that streamed before a newer one).
      */
     hydrate(initial: SiteStoreInitialData, options: { notify?: boolean } = {}): void {
+        const wasHydrated = this.state.hydrated;
         const patch: Partial<SiteStoreState> = {
             hydrated: true,
             site: initial.site,
@@ -189,7 +209,75 @@ export class SiteStore {
             patch.power = initial.power;
         }
         this.update(patch, options.notify ?? true);
+        if (!wasHydrated && this.state.billSummary !== null) {
+            this.syncBillSummaryBaseline();
+        }
         this.endHydrationWait();
+    }
+
+    /** Merge a server-rendered `/bill-summary` seed; keeps a fresher client fetch. */
+    hydrateBillSummary(seed: MobileBillSummary, options: { notify?: boolean } = {}): void {
+        const current = this.state.billSummary;
+        if (!current || timeOf(seed.sources.calculatedAt) >= timeOf(current.sources.calculatedAt)) {
+            this.update({ billSummary: seed, billSummaryError: null }, options.notify ?? true);
+            this.syncBillSummaryBaseline();
+        }
+    }
+
+    private syncBillSummaryBaseline(): void {
+        const nowDate = new Date(this.deps.now());
+        const tz = this.state.site?.timezone;
+        this.billSummaryTodayEtag = this.state.todayEtag;
+        this.billSummaryPeriodKey = activePeriodKey(this.state.tariffs, tz, nowDate);
+        this.billSummarySiteDay = tz ? formatYmdInTimeZone(nowDate, tz) : null;
+        this.billSummaryBaselineSet = true;
+    }
+
+    private isBillSummaryActive(): boolean {
+        return this.billSummaryRetainCount > 0 || (this.retainCount === 0 && this.state.billSummary !== null);
+    }
+
+    private shouldRevalidateBillSummary(nowMs: number, visibilityRegained: boolean): boolean {
+        if (this.state.billSummaryError === 'unauthorized') return false;
+        if (!this.billSummaryBaselineSet && !this.state.billSummary) {
+            if (this.billSummaryRetainCount === 0 || (!this.state.hydrated && !this.hydrationWaitOver)) {
+                return false;
+            }
+            return visibilityRegained
+                || this.billSummaryAttemptedAt === null
+                || nowMs - this.billSummaryAttemptedAt >= POWER_POLL_INTERVAL_MS - 1000;
+        }
+        if (visibilityRegained) return true;
+        if (this.state.todayEtag !== null && this.state.todayEtag !== this.billSummaryTodayEtag) {
+            return true;
+        }
+        const tz = this.state.site?.timezone;
+        const nowDate = new Date(nowMs);
+        if (tz) {
+            const currentDay = formatYmdInTimeZone(nowDate, tz);
+            if (this.billSummarySiteDay !== null && currentDay !== this.billSummarySiteDay) {
+                return true;
+            }
+            const currentPeriod = activePeriodKey(this.state.tariffs, tz, nowDate);
+            if (this.billSummaryPeriodKey !== null && currentPeriod !== this.billSummaryPeriodKey) {
+                return true;
+            }
+        }
+        const cycleEnd = this.state.billSummary?.currentBill.cycleEnd;
+        if (cycleEnd) {
+            const cycleEndMs = Date.parse(cycleEnd);
+            if (Number.isFinite(cycleEndMs) && nowMs >= cycleEndMs) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private maybeRevalidateBillSummary(nowMs = this.deps.now(), visibilityRegained = false): void {
+        if (!this.isBillSummaryActive()) return;
+        if (this.shouldRevalidateBillSummary(nowMs, visibilityRegained)) {
+            void this.refreshBillSummary();
+        }
     }
 
     /** Stop holding today refreshes for a render (it arrived, brought nothing, or failed). */
@@ -211,19 +299,43 @@ export class SiteStore {
     }
 
     /** Keep polling while at least one view holds the store; returns a release function. */
-    retain(): () => void {
+    retain(options: { billSummary?: boolean } = {}): () => void {
         this.retainCount += 1;
+        if (options.billSummary) this.billSummaryRetainCount += 1;
         if (this.retainCount === 1) {
-            this.stopPolling = this.deps.startPolling(this.deps.visibility(), () => this.tick(), POWER_POLL_INTERVAL_MS, true);
+            const visibility = this.deps.visibility();
+            this.wasHidden = Boolean(visibility && visibility.visibilityState !== 'visible');
+            if (visibility) {
+                const onVisibilityChange = () => {
+                    if (visibility.visibilityState === 'visible') {
+                        if (this.wasHidden) {
+                            this.wasHidden = false;
+                            this.visibilityRegainedPending = true;
+                            if (this.isBillSummaryActive()) {
+                                this.visibilityRegainedPending = false;
+                                void this.refreshBillSummary();
+                            }
+                        }
+                    } else {
+                        this.wasHidden = true;
+                    }
+                };
+                visibility.addEventListener('visibilitychange', onVisibilityChange);
+                this.stopVisibilityListener = () => visibility.removeEventListener('visibilitychange', onVisibilityChange);
+            }
+            this.stopPolling = this.deps.startPolling(visibility, () => this.tick(), POWER_POLL_INTERVAL_MS, true);
         }
         let released = false;
         return () => {
             if (released) return;
             released = true;
             this.retainCount -= 1;
+            if (options.billSummary) this.billSummaryRetainCount -= 1;
             if (this.retainCount === 0) {
                 this.stopPolling?.();
                 this.stopPolling = null;
+                this.stopVisibilityListener?.();
+                this.stopVisibilityListener = null;
             }
         };
     }
@@ -234,9 +346,24 @@ export class SiteStore {
         if (this.powerFetchedAt === null || now - this.powerFetchedAt >= POWER_POLL_INTERVAL_MS - 1000) {
             void this.refreshPower();
         }
-        if (this.todayCheckedAt === null || now - this.todayCheckedAt >= TODAY_REFRESH_INTERVAL_MS - 1000) {
+        const siteDay = this.state.site?.timezone
+            ? formatYmdInTimeZone(new Date(now), this.state.site.timezone)
+            : null;
+        const rolledOver = Boolean(
+            this.state.today
+            && siteDay
+            && this.state.today.day !== siteDay
+            && this.rolloverRefreshDay !== siteDay,
+        );
+        if (rolledOver) {
+            this.rolloverRefreshDay = siteDay;
+        }
+        if (rolledOver || this.todayCheckedAt === null || now - this.todayCheckedAt >= TODAY_REFRESH_INTERVAL_MS - 1000) {
             void this.refreshToday();
         }
+        const visibilityRegained = this.visibilityRegainedPending;
+        this.visibilityRegainedPending = false;
+        this.maybeRevalidateBillSummary(now, visibilityRegained);
     }
 
     /** `GET /power?cached=1`: the 60-second cached reading, behind the server's live-refresh claim. */
@@ -300,6 +427,7 @@ export class SiteStore {
                         patch.todayEtag = response.etag ?? this.state.todayEtag;
                     }
                     this.update(patch);
+                    this.maybeRevalidateBillSummary();
                 }
                 return outcome;
             } finally {
@@ -307,6 +435,53 @@ export class SiteStore {
             }
         })();
         return this.todayInFlight;
+    }
+
+    /** `GET /bill-summary`: server-authoritative cycle bill & load timing; keeps last good value on failure. */
+    refreshBillSummary(): Promise<void> {
+        if (this.billSummaryInFlight) return this.billSummaryInFlight;
+        this.billSummaryAttemptedAt = this.deps.now();
+        this.billSummaryInFlight = (async () => {
+            const snapshotEtag = this.state.todayEtag;
+            const nowAtStart = new Date(this.deps.now());
+            const tz = this.state.site?.timezone;
+            const snapshotPeriod = activePeriodKey(this.state.tariffs, tz, nowAtStart);
+            const snapshotDay = tz ? formatYmdInTimeZone(nowAtStart, tz) : null;
+            try {
+                const res = await this.deps.fetch(`/api/site/${encodeURIComponent(this.state.siteId)}/bill-summary`, {
+                    cache: 'no-store',
+                });
+                if (res.status === 401) {
+                    this.update({ billSummaryError: 'unauthorized' });
+                    return;
+                }
+                if (!res.ok) {
+                    if (res.status !== 404) {
+                        console.warn(`Failed to refresh bill summary (${res.status})`);
+                    }
+                    this.update({ billSummaryError: 'failed' });
+                    return;
+                }
+                const summary = await res.json() as MobileBillSummary;
+                const current = this.state.billSummary;
+                const patch: Partial<SiteStoreState> = { billSummaryError: null };
+                if (!current || timeOf(summary.sources.calculatedAt) >= timeOf(current.sources.calculatedAt)) {
+                    patch.billSummary = summary;
+                }
+                this.update(patch);
+                this.billSummaryTodayEtag = snapshotEtag;
+                this.billSummaryPeriodKey = snapshotPeriod;
+                this.billSummarySiteDay = snapshotDay;
+                this.billSummaryBaselineSet = true;
+            } catch (error) {
+                if (error instanceof DOMException && error.name === 'AbortError') return;
+                console.warn('Failed to refresh bill summary:', error);
+                this.update({ billSummaryError: 'failed' });
+            } finally {
+                this.billSummaryInFlight = null;
+            }
+        })();
+        return this.billSummaryInFlight;
     }
 }
 
