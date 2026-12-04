@@ -68,6 +68,25 @@ describe('resolveDatabaseConnection', () => {
   });
 
   it.each([
+    'postgresql://u:p@/postgres?host=aws-1-us-west-2.pooler.supabase.com&sslmode=require',
+    'postgresql://u:p@localhost/postgres?host=remote.example.com',
+    'postgresql://u:p@localhost/postgres?host=REMOTE.example.com&sslmode=no-verify',
+  ])('verifies remote hosts named by a host query parameter (%s)', (url) => {
+    const { connectionString, ssl } = resolveDatabaseConnection(url, {});
+
+    expect(connectionString).not.toContain('sslmode');
+    expect(ssl).toEqual({ rejectUnauthorized: true, ca: SUPABASE_ROOT_CA_2021 });
+  });
+
+  it.each([
+    'postgresql://user@localhost:5432/test?host=%2Fvar%2Frun%2Fpostgresql',
+    'postgresql://user@remote.example.com/test?host=localhost',
+    'postgresql://user@remote.example.com/test?host=::1',
+  ])('treats a local host query parameter as authoritative (%s)', (url) => {
+    expect(resolveDatabaseConnection(url, {}).ssl).toBeUndefined();
+  });
+
+  it.each([
     'postgresql://user@localhost:5432/test',
     'postgresql://user@127.0.0.1:5432/test?sslmode=disable',
     'postgresql://user@[::1]:5432/test',

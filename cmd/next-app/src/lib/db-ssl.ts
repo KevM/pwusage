@@ -52,8 +52,14 @@ function isSslParam(name: string): boolean {
 function isLocal(connectionString: string): boolean {
   try {
     const url = new URL(connectionString);
-    // A `host` query parameter points pg at a Unix socket.
-    return LOCAL_HOSTS.has(url.hostname) || url.searchParams.has('host');
+    // pg lets a `host` query parameter override the URL's hostname. It may be a Unix
+    // socket path (local) or any remote host, so it decides when present.
+    const hostParam = url.searchParams.get('host');
+    if (hostParam !== null) {
+      const host = hostParam.toLowerCase();
+      return host.startsWith('/') || LOCAL_HOSTS.has(host) || host === '::1';
+    }
+    return LOCAL_HOSTS.has(url.hostname);
   } catch {
     return false;
   }
