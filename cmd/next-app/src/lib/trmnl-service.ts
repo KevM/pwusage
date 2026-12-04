@@ -1,5 +1,5 @@
 import { TrmnlInstallation } from './db';
-import { TrmnlInstallationRepo } from './trmnl-installation-repo';
+import { TrmnlInstallationRepo, type LoosePendingClaim } from './trmnl-installation-repo';
 
 export class TrmnlService {
     private dbRepo = new TrmnlInstallationRepo();
@@ -108,8 +108,10 @@ export class TrmnlService {
         return this.dbRepo.findRecentLoosePending(maxAgeMs);
     }
 
-    async claimPendingInstallationById(id: number, uuid: string, pluginSettingId: number, json: unknown): Promise<boolean> {
-        return this.dbRepo.claimPendingById(id, uuid, pluginSettingId, json);
+    async claimPendingInstallationById(
+        id: number, uuid: string, pluginSettingId: number, json: unknown, loose?: LoosePendingClaim
+    ): Promise<boolean> {
+        return this.dbRepo.claimPendingById(id, uuid, pluginSettingId, json, loose);
     }
 
     async claimPendingInstallation(pluginSettingId: number, uuid: string, json: unknown) {
