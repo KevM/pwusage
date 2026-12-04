@@ -1,7 +1,6 @@
 import { ioSignal, checkIoDeadline, abortable } from './io-deadline';
 import { Pool, PoolConfig, type PoolClient } from 'pg';
-import fs from 'fs';
-import path from 'path';
+import { resolveDatabaseConnection } from './db-ssl';
 
 // Force int8 to be parsed as number (if fits) or string? 
 // By default pg parses bigint as string. We can leave it or force it.
@@ -15,71 +14,8 @@ function createPool(bounded = false) {
     throw new Error('[DB] DATABASE_URL is required to initialize the database pool.');
   }
 
-  // Hack to strip sslmode=require from connection string if present, 
-  // relying on the object config below instead.
-  let connStr = databaseUrl;
-  if (connStr.includes('sslmode=require')) {
-    connStr = connStr.replace('sslmode=require', '');
-  }
-
-  // Securely resolve SSL configuration
-  const sslConfig = (() => {
-    // 1. Raw PEM content from env var
-    if (process.env.DATABASE_SSL_CA) {
-      return {
-        rejectUnauthorized: true,
-        ca: process.env.DATABASE_SSL_CA,
-      };
-    }
-
-    // 2. Path to CA cert from env var
-    if (process.env.DATABASE_SSL_CA_FILE) {
-      try {
-        const fileContent = fs.readFileSync(path.resolve(/*turbopackIgnore: true*/ process.env.DATABASE_SSL_CA_FILE), 'utf8');
-        return {
-          rejectUnauthorized: true,
-          ca: fileContent,
-        };
-      } catch (err) {
-        throw new Error(`[DB] Failed to read database SSL CA file at ${process.env.DATABASE_SSL_CA_FILE}: ${err}`, { cause: err });
-      }
-    }
-
-    // 3. Check default locations relative to the workspace / process root
-    const defaultPaths = [
-      path.join(/*turbopackIgnore: true*/ process.cwd(), 'certs/supabase-ca.crt'),
-      path.join(/*turbopackIgnore: true*/ process.cwd(), 'certs/prod-ca-2021.crt'),
-      path.join(/*turbopackIgnore: true*/ process.cwd(), 'cmd/next-app/certs/supabase-ca.crt'),
-      path.join(/*turbopackIgnore: true*/ process.cwd(), 'cmd/next-app/certs/prod-ca-2021.crt'),
-    ];
-
-    for (const certPath of defaultPaths) {
-      if (fs.existsSync(/*turbopackIgnore: true*/ certPath)) {
-        try {
-          const fileContent = fs.readFileSync(/*turbopackIgnore: true*/ certPath, 'utf8');
-          return {
-            rejectUnauthorized: true,
-            ca: fileContent,
-          };
-        } catch (err) {
-          throw new Error(`[DB] Failed to read database SSL CA file at ${certPath}: ${err}`, { cause: err });
-        }
-      }
-    }
-
-    // 4. Default insecure fallback
-    const isLocal = !connStr || connStr.includes('localhost') || connStr.includes('127.0.0.1') || connStr.startsWith('file:');
-    if (!isLocal) {
-      if (process.env.NODE_ENV === 'production') {
-        console.error('[DB] ERROR: SSL CA certificate is not pinned in production! Database connection is vulnerable to MITM attacks. Please set DATABASE_SSL_CA or DATABASE_SSL_CA_FILE.');
-      } else {
-        console.warn('[DB] Warning: SSL CA certificate is not pinned. Database connection is vulnerable to MITM attacks.');
-      }
-    }
-    return {
-      rejectUnauthorized: false,
-    };
-  })();
+  // Remote databases are always verified against a pinned CA (see db-ssl.ts).
+  const { connectionString: connStr, ssl: sslConfig } = resolveDatabaseConnection(databaseUrl);
 
   const poolConfig: PoolConfig = {
     connectionString: connStr,

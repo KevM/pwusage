@@ -75,6 +75,43 @@ describe('database configuration', () => {
     }
   });
 
+  it('connects to remote databases with certificate verification, ignoring sslmode=require', async () => {
+    vi.resetModules();
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('DATABASE_SSL_CA', '');
+    vi.stubEnv('DATABASE_SSL_CA_FILE', '');
+    process.env.DATABASE_URL = 'postgresql://u:p@aws-1-us-west-2.pooler.supabase.com:6543/postgres?sslmode=require';
+
+    const configs: Array<{ connectionString?: string; ssl?: { rejectUnauthorized?: boolean; ca?: string } }> = [];
+    vi.doMock('pg', () => ({
+      Pool: class {
+        constructor(config: (typeof configs)[number]) {
+          configs.push(config);
+        }
+        on() {
+          return this;
+        }
+        setMaxListeners() {
+          return this;
+        }
+        query = vi.fn().mockResolvedValue({ rows: [] });
+        end = vi.fn().mockResolvedValue(undefined);
+      },
+    }));
+
+    try {
+      const { pool } = await import('./db');
+      const { SUPABASE_ROOT_CA_2021 } = await import('./db-ssl');
+      await pool.query('SELECT 1');
+
+      expect(configs[0].connectionString).toBe('postgresql://u:p@aws-1-us-west-2.pooler.supabase.com:6543/postgres');
+      expect(configs[0].ssl).toEqual({ rejectUnauthorized: true, ca: SUPABASE_ROOT_CA_2021 });
+    } finally {
+      vi.unstubAllEnvs();
+      vi.doUnmock('pg');
+    }
+  });
+
   it('caps the client pool small enough that many warm instances stay under the Supavisor 200-client limit', async () => {
     vi.resetModules();
     process.env.DATABASE_URL = 'postgresql://localhost:5432/test';
