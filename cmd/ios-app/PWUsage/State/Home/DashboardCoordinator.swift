@@ -156,6 +156,8 @@ final class DashboardCoordinator: ObservableObject {
     var todayTask: Task<Void, Never>?
     /// Whether `todayTask` asked the server to import today's history (`force: true`).
     var todayTaskImportsHistory = false
+    /// Counts Today requests sent, so a refresh can tell one landed while it waited.
+    var todayRequestsSent = 0
     var manualRefreshCount = 0
     /// Waits before each read-only check on another request's import.
     var pendingHistoryCheckDelays: [Duration] = [.seconds(2), .seconds(3), .seconds(5)]
@@ -290,6 +292,7 @@ final class DashboardCoordinator: ObservableObject {
         holdStaleReadings(at: now())
         startTimer()
         Task { await refreshAll(trigger: .scheduled, revalidatingHistory: true) }
+        if usesServerSolarAnalysis { Task { await refreshSolarAnalysis() } }
     }
 
     /// Invalidates all in-flight authenticated work before the app state is

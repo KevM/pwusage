@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 @testable import PWUsage
 import PWUsageCore
@@ -112,6 +113,32 @@ struct SolarAnalysisStateTests {
         #expect(coordinator(api, store: store).solarAnalysis.snapshot == nil)
     }
 
+    @Test func verifyingTheSessionLoadsAnalysisWithoutWaitingForTheNextPoll() async throws {
+        let api = AnalysisDashboardAPI()
+        let subject = coordinator(api, store: makeStore())
+        subject.restoreLaunchCache(nil, sessionVerified: false)
+        subject.scenePhaseChanged(isActive: true)
+        await subject.refreshSolarAnalysis()
+        #expect(api.analysisRequests.isEmpty)
+
+        subject.authenticationRestored()
+        try await eventually { subject.solarAnalysis.snapshot != nil }
+        #expect(api.analysisRequests == ["first"])
+    }
+
+    @Test func markingFindingsSeenNotifiesObservers() async {
+        let api = AnalysisDashboardAPI()
+        api.includesHealth = true
+        let subject = coordinator(api, store: makeStore())
+        await subject.refreshSolarAnalysis()
+        #expect(subject.solarAnalysis.snapshot?.solarHealth?.report != nil)
+        var changes = 0
+        let observation = subject.objectWillChange.sink { changes += 1 }
+        defer { observation.cancel() }
+        subject.markSolarAnalysisFindingsSeen()
+        #expect(changes == 1)
+    }
+
     private func makeStore() -> SolarAnalysisStore {
         SolarAnalysisStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
     }
@@ -131,6 +158,7 @@ private final class AnalysisDashboardAPI: MobileDashboardDataAPI, SolarAnalysisA
     var offline = false
     var denied = false
     var returnsPending = false
+    var includesHealth = false
     var holdRequests = false
     var pending: CheckedContinuation<Void, Never>?
     var analysisRequests: [String] = []
@@ -154,8 +182,13 @@ private final class AnalysisDashboardAPI: MobileDashboardDataAPI, SolarAnalysisA
                   "solarAloneActual":20,"noSolarActual":25},
          "daysWithData":4,"daysInPeriod":4,"coverageGaps":[],"estimatedDays":0}
         """#
+        let health = includesHealth ? #"""
+        "solarHealth":{"report":{"source":"detected","allFindings":[],"dailyRatios":[],
+          "shading":{"entries":[]},"dirtLevel":{"isActive":false},
+          "changeOverTime":{"years":[],"months":[],"hasEnoughHistoryForTrend":false}}},
+        """# : ""
         let body = """
-        {"snapshot":{"currency":"USD","computedAt":"2026-12-04T11:23:01.464Z",
+        {"snapshot":{\(health)"currency":"USD","computedAt":"2026-12-04T11:23:01.464Z",
           "savings":{"cycle":\(figures),"cycleStart":1796083200,"cycleEnd":1798761600,
             "year":\(figures),"lifetime":\(figures)}}}
         """

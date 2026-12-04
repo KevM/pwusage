@@ -9,6 +9,7 @@ extension DashboardCoordinator {
                 todayTaskImportsHistory = false
             }
         }
+        todayRequestsSent += 1
         do {
             let request = SiteTodayRefreshRequest(mode: mode, knownEtag: reusableTodayEtag(at: now()))
             let response = try await api.refreshToday(siteID: siteID, request: request)

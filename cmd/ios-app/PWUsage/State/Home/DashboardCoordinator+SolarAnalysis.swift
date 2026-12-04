@@ -87,6 +87,8 @@ extension DashboardCoordinator {
 
     func markSolarAnalysisFindingsSeen() {
         guard let key = seenSolarAnalysisKey, let report = solarAnalysis.snapshot?.solarHealth?.report else { return }
+        // The unread dot reads UserDefaults, so tell views showing it that it changed.
+        objectWillChange.send()
         UserDefaults.standard.set(report.visibleFindings.map(\.id), forKey: key)
     }
 
