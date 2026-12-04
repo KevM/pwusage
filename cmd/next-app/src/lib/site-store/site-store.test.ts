@@ -429,4 +429,64 @@ describe('SiteStore', () => {
 
         release();
     });
+
+    it('fetches billSummary when an active subscriber has no SSR seed and retries after transient failure', async () => {
+        const h = harness({});
+        let clock = Date.parse('2026-12-02T10:00:00.000Z');
+        let billCalls = 0;
+        let failNext = true;
+        let firePoll: () => void = () => {};
+        const store = new SiteStore('s1', {
+            fetch: (async (input: RequestInfo | URL) => {
+                const url = String(input);
+                if (url === powerUrl) return json(power('2026-12-02T10:00:00.000Z'));
+                if (url === refreshUrl) {
+                    return json({ version: 1, timeZone: 'UTC', status: 'current', unchanged: true, day: null, etag: '"t1"' });
+                }
+                if (url === billSummaryUrl) {
+                    billCalls += 1;
+                    if (failNext) return new Response('error', { status: 500 });
+                    return json(billSummary('2026-12-02T10:01:00.000Z', '2026-12-15T00:00:00.000Z', 42));
+                }
+                throw new Error(`unexpected ${url}`);
+            }) as typeof fetch,
+            now: () => clock,
+            visibility: () => undefined,
+            startPolling: (_src, fire, _ms, immediate) => {
+                firePoll = fire;
+                if (immediate) fire();
+                return () => {};
+            },
+            hydrationWaitMs: 20,
+        });
+
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        store.hydrate(initial());
+        // No hydrateBillSummary call — simulates failed SSR readCurrentBilling.
+        const release = store.retain({ billSummary: true });
+        await h.settle();
+
+        expect(billCalls).toBe(1);
+        expect(store.getState().billSummary).toBeNull();
+        expect(store.getState().billSummaryError).toBe('failed');
+
+        // Next tick retries while billSummary is still missing and succeeds.
+        failNext = false;
+        clock += 60_000;
+        firePoll();
+        await h.settle();
+
+        expect(billCalls).toBe(2);
+        expect(store.getState().billSummary?.currentBill.estimatedCost).toBe(42);
+        expect(store.getState().billSummaryError).toBeNull();
+
+        // Subsequent tick with no change does not refetch again.
+        clock += 60_000;
+        firePoll();
+        await h.settle();
+        expect(billCalls).toBe(2);
+
+        release();
+        warn.mockRestore();
+    });
 });

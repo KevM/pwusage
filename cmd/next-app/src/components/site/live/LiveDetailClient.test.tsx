@@ -144,4 +144,90 @@ describe('LiveDetailClient', () => {
         });
         expect(nav.refresh).toHaveBeenCalledTimes(1);
     });
+
+    it('fetches bill-summary when SSR billSummarySeed is null', async () => {
+        const fetchMock = vi.fn((input: RequestInfo | URL) => {
+            const url = String(input);
+            if (url.includes('/power?cached=1')) {
+                return Promise.resolve(new Response(JSON.stringify(powerSeed), { status: 200 }));
+            }
+            if (url.includes('/bill-summary')) {
+                return Promise.resolve(new Response(JSON.stringify(billSummarySeed), { status: 200 }));
+            }
+            return Promise.resolve(new Response(JSON.stringify({
+                version: 1, timeZone: 'UTC', status: 'current', unchanged: true, day: null, etag: '"t1"',
+            }), { status: 200 }));
+        });
+        vi.stubGlobal('fetch', fetchMock);
+
+        render(
+            <LiveDetailClient
+                siteId="s1"
+                initialStore={initialStore}
+                fallbackStore={initialStore}
+                billSummarySeed={null}
+                nowIso={nowIso}
+                batteryHold={null}
+                batteryNotice={null}
+            />,
+        );
+
+        await waitFor(() => {
+            expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/bill-summary'))).toBe(true);
+        });
+        await waitFor(() => {
+            expect(getSiteStore('s1').getState().billSummary).toEqual(billSummarySeed);
+        });
+    });
+
+    it('revalidates Battery Saver state via GET /battery-hold on visibility regain', async () => {
+        const fetchMock = vi.fn((input: RequestInfo | URL) => {
+            const url = String(input);
+            if (url.includes('/power?cached=1')) {
+                return Promise.resolve(new Response(JSON.stringify(powerSeed), { status: 200 }));
+            }
+            if (url.includes('/battery-hold')) {
+                return Promise.resolve(new Response(JSON.stringify({
+                    hold: null,
+                    notice: { target_reserve: 80, cancelled_observed_reserve: 65 },
+                }), { status: 200 }));
+            }
+            return Promise.resolve(new Response(JSON.stringify({
+                version: 1, timeZone: 'UTC', status: 'current', unchanged: true, day: null, etag: '"t1"',
+            }), { status: 200 }));
+        });
+        vi.stubGlobal('fetch', fetchMock);
+
+        render(
+            <LiveDetailClient
+                siteId="s1"
+                initialStore={initialStore}
+                fallbackStore={initialStore}
+                billSummarySeed={billSummarySeed}
+                nowIso={nowIso}
+                batteryHold={{
+                    mode: 'timer',
+                    target_reserve: 80,
+                    original_reserve: 20,
+                    created_at: '2026-12-02T09:00:00.000Z',
+                    safety_expires_at: '2026-12-02T11:00:00.000Z',
+                }}
+                batteryNotice={null}
+            />,
+        );
+
+        // Initially shows active Battery Saver restore control.
+        expect(screen.getByRole('button', { name: /Turn off Battery Saver/i })).toBeTruthy();
+
+        // Tab regains visibility -> revalidates /battery-hold and reflects background restore + notice.
+        Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+        await act(async () => {
+            document.dispatchEvent(new Event('visibilitychange'));
+        });
+
+        await waitFor(() => {
+            expect(screen.queryByRole('button', { name: /Turn off Battery Saver/i })).toBeNull();
+        });
+        expect(screen.getByText(/Battery Saver stopped\. Your reserve was changed outside pwusage to 65%/)).toBeTruthy();
+    });
 });

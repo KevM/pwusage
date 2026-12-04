@@ -2,14 +2,31 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
 import type { MobileBillSummary } from '@/lib/mobile-dashboard-contract';
 import { isValidSiteId } from '@/lib/site-live-data-client';
 import { deriveLiveDetailView, type LiveDetailSeed } from '@/lib/site-store/live-detail-view';
 import { getSiteStore, type SiteStoreInitialData } from '@/lib/site-store/site-store';
 import { useSiteStoreState } from '@/lib/site-store/use-site-store';
+import { useVisiblePolling } from '@/lib/use-visible-polling';
 import { LiveDetailView, type LiveDetailViewProps } from './LiveDetailView';
+
+const BATTERY_HOLD_POLL_INTERVAL_MS = 60_000;
+
+interface BatteryHoldApiResponse {
+    hold?: {
+        mode: 'auto' | 'timer';
+        target_reserve: number;
+        original_reserve: number;
+        created_at: string;
+        safety_expires_at: string;
+    } | null;
+    notice?: {
+        target_reserve: number;
+        cancelled_observed_reserve?: number | null;
+    } | null;
+}
 
 export function ReadingsAsOf({ asOf, timezone, checking }: { asOf: Date | null; timezone: string; checking: boolean }) {
     const time = asOf
@@ -43,6 +60,55 @@ export function LiveDetailClient({
     const router = useRouter();
     const state = useSiteStoreState(siteId, { poll: true, billSummary: true });
 
+    const [liveBatteryHold, setLiveBatteryHold] = useState(batteryHold);
+    const [liveBatteryNotice, setLiveBatteryNotice] = useState(batteryNotice);
+    const [prevBatteryProps, setPrevBatteryProps] = useState({ batteryHold, batteryNotice });
+    if (prevBatteryProps.batteryHold !== batteryHold || prevBatteryProps.batteryNotice !== batteryNotice) {
+        setPrevBatteryProps({ batteryHold, batteryNotice });
+        setLiveBatteryHold(batteryHold);
+        setLiveBatteryNotice(batteryNotice);
+    }
+
+    const holdInFlightRef = useRef(false);
+    const holdAbortRef = useRef<AbortController | null>(null);
+    useEffect(() => () => {
+        holdAbortRef.current?.abort();
+        holdAbortRef.current = null;
+    }, []);
+
+    const refreshBatteryHold = useCallback(async () => {
+        if (typeof window === 'undefined' || !isValidSiteId(siteId) || holdInFlightRef.current) return;
+        holdInFlightRef.current = true;
+        const controller = new AbortController();
+        holdAbortRef.current = controller;
+        try {
+            const res = await fetch(`/api/site/${encodeURIComponent(siteId)}/battery-hold`, {
+                cache: 'no-store',
+                signal: controller.signal,
+            });
+            if (!res.ok || controller.signal.aborted) return;
+            const data = (await res.json()) as BatteryHoldApiResponse;
+            if (controller.signal.aborted) return;
+            setLiveBatteryHold(data.hold ? {
+                mode: data.hold.mode,
+                target_reserve: data.hold.target_reserve,
+                original_reserve: data.hold.original_reserve,
+                created_at: data.hold.created_at,
+                safety_expires_at: data.hold.safety_expires_at,
+            } : null);
+            setLiveBatteryNotice(data.notice ? {
+                current: data.notice.cancelled_observed_reserve ?? data.notice.target_reserve,
+            } : null);
+        } catch {
+            // Keep the last known Battery Saver state on transient errors or abort.
+        } finally {
+            if (holdAbortRef.current === controller) holdAbortRef.current = null;
+            holdInFlightRef.current = false;
+        }
+    }, [siteId]);
+
+    useVisiblePolling(refreshBatteryHold, BATTERY_HOLD_POLL_INTERVAL_MS, { immediate: false });
+
     useEffect(() => {
         if (typeof window === 'undefined' || !isValidSiteId(siteId)) return;
         const store = getSiteStore(siteId);
@@ -53,6 +119,8 @@ export function LiveDetailClient({
         }
         if (billSummarySeed) {
             store.hydrateBillSummary(billSummarySeed);
+        } else if (!store.getState().billSummary) {
+            void store.refreshBillSummary();
         }
     }, [siteId, initialStore, billSummarySeed]);
 
@@ -113,8 +181,8 @@ export function LiveDetailClient({
                 now={view.now}
                 hasTariff={view.hasTariff}
                 loadTiming={view.loadTiming}
-                batteryHold={batteryHold}
-                batteryNotice={batteryNotice}
+                batteryHold={liveBatteryHold}
+                batteryNotice={liveBatteryNotice}
                 sankeySnapshotSvg={view.sankeySnapshotSvg}
                 sankeyCumulativeSvg={view.sankeyCumulativeSvg}
                 solarForecast={solarForecast}

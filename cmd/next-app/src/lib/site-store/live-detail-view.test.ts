@@ -172,6 +172,10 @@ describe('live-detail-view', () => {
         });
         expect(view.todayChartRows).toEqual([]);
         expect(view.today).toEqual([]);
+        // Power fallback still uses state.today (2026-12-02) rather than rolling back to 2026-12-01.
+        expect(view.asOf).toEqual(new Date('2026-12-02T00:55:00.000Z'));
+        expect(view.solarPower).toBe(1200);
+        expect(view.batterySoC).toBe(75);
     });
 
     it('preserves stored data while flagging connectionRequired and unauthorized', () => {

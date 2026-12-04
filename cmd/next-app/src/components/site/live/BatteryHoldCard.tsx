@@ -46,6 +46,11 @@ export function BatteryHoldCard({ siteId, soc, hasTariff, initialHold, initialNo
   const [showRestoreConfirm, setShowRestoreConfirm] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(initialNotice);
+  const [prevInitialNotice, setPrevInitialNotice] = useState<Notice | null>(initialNotice);
+  if (prevInitialNotice !== initialNotice) {
+    setPrevInitialNotice(initialNotice);
+    setNotice(initialNotice);
+  }
 
   // Auto-trigger hold modal if ?action=park is passed in the URL (via QR code)
   useEffect(() => {

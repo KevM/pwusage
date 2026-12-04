@@ -150,6 +150,7 @@ export class SiteStore {
     private powerInFlight: Promise<void> | null = null;
     private todayInFlight: Promise<TodayRefreshOutcome> | null = null;
     private billSummaryInFlight: Promise<void> | null = null;
+    private billSummaryAttemptedAt: number | null = null;
     private billSummaryTodayEtag: string | null = null;
     private billSummaryPeriodKey: string | null = null;
     private billSummarySiteDay: string | null = null;
@@ -237,7 +238,15 @@ export class SiteStore {
     }
 
     private shouldRevalidateBillSummary(nowMs: number, visibilityRegained: boolean): boolean {
-        if (!this.billSummaryBaselineSet && !this.state.billSummary) return false;
+        if (this.state.billSummaryError === 'unauthorized') return false;
+        if (!this.billSummaryBaselineSet && !this.state.billSummary) {
+            if (this.billSummaryRetainCount === 0 || (!this.state.hydrated && !this.hydrationWaitOver)) {
+                return false;
+            }
+            return visibilityRegained
+                || this.billSummaryAttemptedAt === null
+                || nowMs - this.billSummaryAttemptedAt >= POWER_POLL_INTERVAL_MS - 1000;
+        }
         if (visibilityRegained) return true;
         if (this.state.todayEtag !== null && this.state.todayEtag !== this.billSummaryTodayEtag) {
             return true;
@@ -431,6 +440,7 @@ export class SiteStore {
     /** `GET /bill-summary`: server-authoritative cycle bill & load timing; keeps last good value on failure. */
     refreshBillSummary(): Promise<void> {
         if (this.billSummaryInFlight) return this.billSummaryInFlight;
+        this.billSummaryAttemptedAt = this.deps.now();
         this.billSummaryInFlight = (async () => {
             const snapshotEtag = this.state.todayEtag;
             const nowAtStart = new Date(this.deps.now());

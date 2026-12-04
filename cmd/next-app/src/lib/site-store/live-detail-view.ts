@@ -83,7 +83,9 @@ function buildLiveDetailView({
     const powerFresh = Number.isFinite(liveAtMs)
         && +now - liveAtMs <= STORED_LIVE_MAX_AGE_MS
         && liveAtMs <= +now + 60_000;
-    const fallbackSlot = latestSlotPower(effectiveToday, now) ?? latestSlotPower(yesterday, now);
+    // Keep the most recent stored day (`today`) eligible for stale-power fallback even after
+    // site-local midnight, while `effectiveToday` excludes it from today's totals and chart.
+    const fallbackSlot = latestSlotPower(today, now) ?? latestSlotPower(yesterday, now);
 
     const solarPower = powerFresh && power ? power.live.solarPower : (fallbackSlot?.solarPower ?? 0);
     const loadPower = powerFresh && power ? power.live.loadPower : (fallbackSlot?.loadPower ?? 0);
