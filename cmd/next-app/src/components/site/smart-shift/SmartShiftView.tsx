@@ -19,6 +19,7 @@ import { ManageJobsDialog } from './ManageJobsDialog';
 import { SmartShiftBankChart } from './SmartShiftBankChart';
 import { SmartShiftDetailsPanel } from './SmartShiftDetailsPanel';
 import { SmartShiftVerdictCard } from './SmartShiftVerdictCard';
+import { useSmartShiftRevalidation } from './use-smart-shift-revalidation';
 
 interface SmartShiftViewProps {
     siteId: string;
@@ -134,6 +135,7 @@ export function SmartShiftView({
     const [tappedPeriodKey, setTappedPeriodKey] = useState<string | null>(null);
     const [manageOpen, setManageOpen] = useState(false);
     const [isUpdating, setIsUpdating] = useState(false);
+    const [hasPendingCarEdit, setHasPendingCarEdit] = useState(false);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
     const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -166,6 +168,14 @@ export function SmartShiftView({
             setSelectedChoice('now');
         }
     };
+
+    useSmartShiftRevalidation({
+        siteId,
+        model,
+        selectedJobId,
+        isBusy: isUpdating || hasPendingCarEdit,
+        onModel: applyServerUpdate,
+    });
 
     const refreshSmartShift = async (jobIdOverride?: string | null) => {
         const query = jobIdOverride ? `?jobId=${encodeURIComponent(jobIdOverride)}` : '';
@@ -219,6 +229,7 @@ export function SmartShiftView({
     const handleQuickEditCar = (jobId: string, patch: { current: number; target: number }) => {
         setErrorMessage(null);
         setIsUpdating(true);
+        setHasPendingCarEdit(true);
 
         if (debounceTimerRef.current) {
             clearTimeout(debounceTimerRef.current);
@@ -226,6 +237,8 @@ export function SmartShiftView({
 
         const seq = ++requestSeqRef.current;
         debounceTimerRef.current = setTimeout(() => {
+            debounceTimerRef.current = null;
+            setHasPendingCarEdit(false);
             activeAbortRef.current?.abort();
             const controller = new AbortController();
             activeAbortRef.current = controller;

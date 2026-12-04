@@ -73,6 +73,18 @@ function readyResult(view: string) {
 
 type Element = ReactElement<{ children?: ReactNode; activeTab?: string }>;
 
+function findByName(node: ReactNode, name: string): Element | null {
+    if (!node || typeof node !== 'object' || !('props' in node)) return null;
+    const element = node as Element;
+    if (typeof element.type === 'function' && element.type.name === name) return element;
+    const children = element.props.children;
+    for (const child of Array.isArray(children) ? children : [children]) {
+        const found = findByName(child as ReactNode, name);
+        if (found) return found;
+    }
+    return null;
+}
+
 /** The SiteTabs element in the page tree, and the single panel it holds. */
 function findTabs(node: ReactNode): Element | null {
     if (!node || typeof node !== 'object' || !('props' in node)) return null;
@@ -99,8 +111,9 @@ async function render(view?: string, section?: string, date?: string) {
         }),
     });
     const tabs = findTabs(tree as ReactNode);
+    const dataSyncer = findByName(tree as ReactNode, 'DataSyncer');
     const panel = tabs?.props.children as ReactElement | undefined;
-    return { tabs, panel, panelProps: panel?.props, panelName: (panel?.type as { name?: string } | undefined)?.name };
+    return { tabs, dataSyncer, panel, panelProps: panel?.props, panelName: (panel?.type as { name?: string } | undefined)?.name };
 }
 
 describe('site page tabs', () => {
@@ -141,6 +154,8 @@ describe('site page tabs', () => {
         expect(loadMock).toHaveBeenCalledWith('s1', undefined, { view: 'bill' });
         expect(tabs?.props.activeTab).toBe('bill');
         expect(panelName).toBe('EstimatedBillView');
+        const { dataSyncer } = await render();
+        expect(dataSyncer?.props).toMatchObject({ refreshPage: true });
         expect(memberEmailsMock).not.toHaveBeenCalled();
         expect(timelineMock).not.toHaveBeenCalled();
         expect(currentUserMock).not.toHaveBeenCalled();
@@ -253,10 +268,11 @@ describe('site page tabs', () => {
         expect(timelineMock).not.toHaveBeenCalled();
     });
 
-    it('smart-shift warms Wasm, renders LazySmartShiftView, and skips Bill and Settings queries', async () => {
-        const { tabs, panelName } = await render('smart-shift');
+    it('smart-shift warms Wasm, renders LazySmartShiftView, disables DataSyncer page refresh, and skips Bill and Settings queries', async () => {
+        const { tabs, dataSyncer, panelName } = await render('smart-shift');
         expect(tabs?.props.activeTab).toBe('smart-shift');
         expect(panelName).toBe('LazySmartShiftView');
+        expect(dataSyncer?.props).toMatchObject({ refreshPage: false });
         expect(warmWasmMock).toHaveBeenCalledTimes(1);
         expect(loadMock).toHaveBeenCalledWith('s1', undefined, { view: 'smart-shift' });
         expect(evaluateSmartShiftMock).toHaveBeenCalledTimes(1);

@@ -1,8 +1,34 @@
-import { describe, expect, it } from 'vitest';
+// @vitest-environment happy-dom
+
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HISTORY_CHANGED_EVENT, type HistoryChangedDetail } from '@/lib/data-sync-client';
+import type { DayRecordJson } from '@/lib/day-records';
 import type { SiteLoadProfile } from '@/lib/smart-shift-jobs';
 import { buildSmartShiftPresentation } from '@/lib/smart-shift-presentation';
 import type { SmartShiftViewModel } from '@/lib/smart-shift-service';
-import { reconcileRefreshedSmartShift, resolveServerUpdate } from './SmartShiftView';
+import {
+  getSiteStore,
+  resetSiteStoresForTests,
+  type SiteStoreInitialData,
+} from '@/lib/site-store/site-store';
+import {
+  reconcileRefreshedSmartShift,
+  resolveServerUpdate,
+  SmartShiftView,
+} from './SmartShiftView';
+
+const { routerRefreshMock } = vi.hoisted(() => ({
+  routerRefreshMock: vi.fn(),
+}));
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({
+    refresh: routerRefreshMock,
+    push: vi.fn(),
+    replace: vi.fn(),
+  }),
+}));
 
 function makeJob(id: string, name: string, isSelected: boolean, sortOrder: number): SiteLoadProfile {
   return {
@@ -21,7 +47,33 @@ function makeJob(id: string, name: string, isSelected: boolean, sortOrder: numbe
   };
 }
 
-function makeReadyModel(jobs: SiteLoadProfile[], selectedJobId: string): SmartShiftViewModel {
+function makeCarJob(id: string, name: string, isSelected: boolean, sortOrder: number): SiteLoadProfile {
+  return {
+    id,
+    name,
+    kind: 'car',
+    energyKwh: 16,
+    durationHours: 2,
+    carSettings: {
+      capacityKwh: 80,
+      initialStateOfCharge: 40,
+      targetStateOfCharge: 60,
+      chargingLevel: 'level2',
+    },
+    size: null,
+    actionVerb: 'charge',
+    symbol: null,
+    isSelected,
+    isLastEv: true,
+    sortOrder,
+  };
+}
+
+function makeReadyModel(
+  jobs: SiteLoadProfile[],
+  selectedJobId: string,
+  overrides: Partial<SmartShiftViewModel> = {},
+): SmartShiftViewModel {
   const nowSec = Math.floor(Date.parse('2026-11-28T16:00:00Z') / 1000);
   const recEnd = nowSec + 2 * 3600;
   return {
@@ -109,7 +161,41 @@ function makeReadyModel(jobs: SiteLoadProfile[], selectedJobId: string): SmartSh
     forecastFetchedAtSec: null,
     energyDataThrough: '2026-11-28T16:00:00Z',
     calculatedAt: '2026-11-28T16:00:00Z',
+    ...overrides,
   };
+}
+
+function dayRecord(day: string, fetchedAt: string): DayRecordJson {
+  return {
+    day,
+    dayStart: `${day}T00:00:00.000Z`,
+    status: 'open',
+    final: false,
+    fetchedAt,
+    solarWh: [10],
+    gridWh: [10],
+    loadWh: [10],
+  };
+}
+
+function storeInitial(overrides: Partial<SiteStoreInitialData> = {}): SiteStoreInitialData {
+  return {
+    site: { id: 's1', name: 'Home', timezone: 'UTC', billingStartDay: 1 },
+    tariffs: [],
+    priorCycle: null,
+    today: dayRecord('2026-11-28', '2026-11-28T16:00:00Z'),
+    todayEtag: '"t1"',
+    yesterday: dayRecord('2026-11-27', '2026-11-28T00:10:00Z'),
+    power: null,
+    ...overrides,
+  };
+}
+
+function setVisibilityState(state: DocumentVisibilityState) {
+  Object.defineProperty(document, 'visibilityState', {
+    configurable: true,
+    get: () => state,
+  });
 }
 
 describe('reconcileRefreshedSmartShift', () => {
@@ -179,5 +265,427 @@ describe('resolveServerUpdate', () => {
 
   it("follows the server's selection when no job was requested", () => {
     expect(resolveServerUpdate(model, carPresentation, null, 'j2').selectedJobId).toBe('car');
+  });
+});
+
+describe('SmartShiftView revalidation via SiteStore', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetSiteStoresForTests();
+    setVisibilityState('visible');
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    resetSiteStoresForTests();
+  });
+
+  it('does not refetch on baseline store hydration, then revalidates on todayEtag advance while preserving selected job', async () => {
+    const jobs = [makeJob('j1', 'Dishwasher', true, 0), makeJob('j2', 'Dryer', false, 1)];
+    const initialModel = makeReadyModel(jobs, 'j1');
+    const initialPresentation = buildSmartShiftPresentation(initialModel, { jobId: 'j1' });
+
+    const refreshedModel = makeReadyModel(jobs, 'j1', {
+      energyDataThrough: '2026-11-28T16:10:00Z',
+      calculatedAt: '2026-11-28T16:10:00Z',
+    });
+    const refreshedPresentation = buildSmartShiftPresentation(refreshedModel, { jobId: 'j2' });
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/site/s1/jobs')) {
+        return Response.json({ ok: true });
+      }
+      return Response.json({
+        model: refreshedModel,
+        presentation: refreshedPresentation,
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const store = getSiteStore('s1');
+    store.hydrate(storeInitial());
+
+    render(
+      <SmartShiftView
+        siteId="s1"
+        initialModel={initialModel}
+        initialPresentation={initialPresentation}
+      />,
+    );
+
+    // Baseline hydration matching initialModel must not trigger a refetch.
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // User switches to Dryer locally.
+    fireEvent.click(screen.getByRole('button', { name: /Dryer/i }));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/site/s1/jobs',
+        expect.objectContaining({ method: 'PATCH' }),
+      );
+    });
+    fetchMock.mockClear();
+
+    // SiteStore receives a newer todayEtag / fetchedAt.
+    act(() => {
+      store.hydrate(
+        storeInitial({
+          today: dayRecord('2026-11-28', '2026-11-28T16:10:00Z'),
+          todayEtag: '"t2"',
+        }),
+      );
+    });
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/site/s1/smart-shift?jobId=j2',
+      expect.objectContaining({ cache: 'no-store' }),
+    );
+    // Dryer remains selected and the refreshed timestamp is rendered in details.
+    expect(screen.getByRole('button', { name: /Dryer/i }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: /How this is worked out/i }));
+    expect(screen.getByText(/Energy usage through/i).textContent).toContain('4:10 PM');
+  });
+
+  it('revalidates when HISTORY_CHANGED_EVENT fires for this site and deduplicates concurrent triggers', async () => {
+    const jobs = [makeJob('j1', 'Dishwasher', true, 0)];
+    const initialModel = makeReadyModel(jobs, 'j1');
+    const initialPresentation = buildSmartShiftPresentation(initialModel, { jobId: 'j1' });
+
+    const refreshedModel = makeReadyModel(jobs, 'j1', {
+      energyDataThrough: '2026-11-28T16:15:00Z',
+      calculatedAt: '2026-11-28T16:15:00Z',
+    });
+    const refreshedPresentation = buildSmartShiftPresentation(refreshedModel, { jobId: 'j1' });
+
+    let resolveFetch!: (res: Response) => void;
+    const fetchMock = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const store = getSiteStore('s1');
+    store.hydrate(storeInitial());
+
+    render(
+      <SmartShiftView
+        siteId="s1"
+        initialModel={initialModel}
+        initialPresentation={initialPresentation}
+      />,
+    );
+
+    // Event for a different site is ignored.
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent<HistoryChangedDetail>(HISTORY_CHANGED_EVENT, {
+          detail: { siteId: 'other-site', changedDays: ['2026-11-25'] },
+        }),
+      );
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Trigger via todayEtag advance and concurrent HISTORY_CHANGED_EVENTs (same state).
+    act(() => {
+      store.hydrate(
+        storeInitial({
+          today: dayRecord('2026-11-28', '2026-11-28T16:15:00Z'),
+          todayEtag: '"t2"',
+        }),
+      );
+      window.dispatchEvent(
+        new CustomEvent<HistoryChangedDetail>(HISTORY_CHANGED_EVENT, {
+          detail: { siteId: 's1', changedDays: ['2026-11-28'] },
+        }),
+      );
+      window.dispatchEvent(
+        new CustomEvent<HistoryChangedDetail>(HISTORY_CHANGED_EVENT, {
+          detail: { siteId: 's1', changedDays: ['2026-11-25'] },
+        }),
+      );
+    });
+
+    // Only one in-flight request is sent while the first is pending.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveFetch(
+        Response.json({
+          model: refreshedModel,
+          presentation: refreshedPresentation,
+        }),
+      );
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('revalidates when stale (> 15 min) on visibility regain', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-28T16:00:00Z'));
+
+    const jobs = [makeJob('j1', 'Dishwasher', true, 0)];
+    const initialModel = makeReadyModel(jobs, 'j1');
+    const initialPresentation = buildSmartShiftPresentation(initialModel, { jobId: 'j1' });
+
+    const refreshedModel = makeReadyModel(jobs, 'j1', {
+      calculatedAt: '2026-11-28T16:16:00Z',
+    });
+    const refreshedPresentation = buildSmartShiftPresentation(refreshedModel, { jobId: 'j1' });
+
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        model: refreshedModel,
+        presentation: refreshedPresentation,
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const store = getSiteStore('s1');
+    store.hydrate(storeInitial());
+
+    render(
+      <SmartShiftView
+        siteId="s1"
+        initialModel={initialModel}
+        initialPresentation={initialPresentation}
+      />,
+    );
+
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Tab hides, 16 minutes pass, tab becomes visible again.
+    act(() => {
+      setVisibilityState('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+      vi.advanceTimersByTime(16 * 60 * 1000);
+      setVisibilityState('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/site/s1/smart-shift?jobId=j1',
+      expect.objectContaining({ cache: 'no-store' }),
+    );
+  });
+
+  it('skips revalidation while car-edit debounce or mutation is active and retries once idle', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-28T16:00:00Z'));
+
+    const jobs = [makeCarJob('car', 'Model 3', true, 0)];
+    const initialModel = makeReadyModel(jobs, 'car');
+    const initialPresentation = buildSmartShiftPresentation(initialModel, { jobId: 'car' });
+
+    const updatedCarModel = makeReadyModel(jobs, 'car', {
+      calculatedAt: '2026-11-28T16:00:01Z',
+    });
+    const updatedCarPresentation = buildSmartShiftPresentation(updatedCarModel, { jobId: 'car' });
+
+    const revalidatedModel = makeReadyModel(jobs, 'car', {
+      energyDataThrough: '2026-11-28T16:05:00Z',
+      calculatedAt: '2026-11-28T16:05:00Z',
+    });
+    const revalidatedPresentation = buildSmartShiftPresentation(revalidatedModel, { jobId: 'car' });
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === 'PATCH' && url.includes('includeSmartShift=1')) {
+        return Response.json({
+          model: updatedCarModel,
+          presentation: updatedCarPresentation,
+        });
+      }
+      return Response.json({
+        model: revalidatedModel,
+        presentation: revalidatedPresentation,
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const store = getSiteStore('s1');
+    store.hydrate(storeInitial());
+
+    render(
+      <SmartShiftView
+        siteId="s1"
+        initialModel={initialModel}
+        initialPresentation={initialPresentation}
+      />,
+    );
+
+    // Start a car quick-edit (enters 220ms debounce and sets isUpdating=true).
+    fireEvent.click(screen.getByRole('button', { name: 'Increase target charge by 5%' }));
+
+    // Trigger revalidation while car-edit debounce is pending: must be skipped.
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent<HistoryChangedDetail>(HISTORY_CHANGED_EVENT, {
+          detail: { siteId: 's1', changedDays: ['2026-11-27'] },
+        }),
+      );
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Advance past 220ms debounce and flush async PATCH + idle retry GET.
+    await act(async () => {
+      vi.advanceTimersByTime(250);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const urls = fetchMock.mock.calls.map(([input]) => String(input));
+    expect(urls).toContain('/api/site/s1/jobs/car?includeSmartShift=1');
+    expect(urls).toContain('/api/site/s1/smart-shift?jobId=car');
+  });
+
+  it('cancels and ignores an in-flight revalidation response when a car edit begins', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-28T16:00:00Z'));
+
+    const jobs = [makeCarJob('car', 'Model 3', true, 0)];
+    const initialModel = makeReadyModel(jobs, 'car');
+    const initialPresentation = buildSmartShiftPresentation(initialModel, { jobId: 'car' });
+
+    const staleRevalModel = makeReadyModel(jobs, 'car', {
+      energyDataThrough: '2026-11-28T15:00:00Z',
+    });
+    const staleRevalPresentation = buildSmartShiftPresentation(staleRevalModel, { jobId: 'car' });
+
+    const editedJobs = [
+      {
+        ...jobs[0],
+        carSettings: { ...jobs[0].carSettings!, targetStateOfCharge: 65 },
+        energyKwh: 20,
+      },
+    ];
+    const editedModel = makeReadyModel(editedJobs, 'car', {
+      energyDataThrough: '2026-11-28T16:05:00Z',
+      calculatedAt: '2026-11-28T16:05:00Z',
+    });
+    const editedPresentation = buildSmartShiftPresentation(editedModel, { jobId: 'car' });
+
+    let resolveReval!: (res: Response) => void;
+    let revalSignal: AbortSignal | null | undefined;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/site/s1/smart-shift')) {
+        revalSignal = init?.signal;
+        return new Promise<Response>((resolve) => {
+          resolveReval = resolve;
+        });
+      }
+      return Response.json({ model: editedModel, presentation: editedPresentation });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const store = getSiteStore('s1');
+    store.hydrate(storeInitial());
+
+    render(
+      <SmartShiftView
+        siteId="s1"
+        initialModel={initialModel}
+        initialPresentation={initialPresentation}
+      />,
+    );
+
+    // Start background revalidation.
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent<HistoryChangedDetail>(HISTORY_CHANGED_EVENT, {
+          detail: { siteId: 's1', changedDays: ['2026-11-27'] },
+        }),
+      );
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(revalSignal?.aborted).toBe(false);
+
+    // User starts a car edit while revalidation is still in flight -> aborts revalidation.
+    fireEvent.click(screen.getByRole('button', { name: 'Increase target charge by 5%' }));
+    expect(revalSignal?.aborted).toBe(true);
+
+    // Finish the car edit.
+    await act(async () => {
+      vi.advanceTimersByTime(250);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Even if the stale revalidation promise resolves late, it must not overwrite the edited model.
+    await act(async () => {
+      resolveReval(
+        Response.json({
+          model: staleRevalModel,
+          presentation: staleRevalPresentation,
+        }),
+      );
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole('button', { name: /Model 3/i }).textContent).toContain('20 kWh');
+  });
+
+  it('calls router.refresh() at most once on 401', async () => {
+    const jobs = [makeJob('j1', 'Dishwasher', true, 0)];
+    const initialModel = makeReadyModel(jobs, 'j1');
+    const initialPresentation = buildSmartShiftPresentation(initialModel, { jobId: 'j1' });
+
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const store = getSiteStore('s1');
+    store.hydrate(storeInitial());
+
+    render(
+      <SmartShiftView
+        siteId="s1"
+        initialModel={initialModel}
+        initialPresentation={initialPresentation}
+      />,
+    );
+
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent<HistoryChangedDetail>(HISTORY_CHANGED_EVENT, {
+          detail: { siteId: 's1', changedDays: ['2026-11-27'] },
+        }),
+      );
+    });
+
+    await waitFor(() => {
+      expect(routerRefreshMock).toHaveBeenCalledTimes(1);
+    });
+
+    // Further triggers must not call router.refresh() or refetch after 401.
+    act(() => {
+      store.hydrate(
+        storeInitial({
+          today: dayRecord('2026-11-28', '2026-11-28T16:10:00Z'),
+          todayEtag: '"t2"',
+        }),
+      );
+      window.dispatchEvent(
+        new CustomEvent<HistoryChangedDetail>(HISTORY_CHANGED_EVENT, {
+          detail: { siteId: 's1', changedDays: ['2026-11-26'] },
+        }),
+      );
+    });
+
+    expect(routerRefreshMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

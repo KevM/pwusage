@@ -20,9 +20,11 @@ interface DataSyncerProps {
     viewDate?: Date; // The date the user is currently looking at
     /** Stored-history revision the rendered bill came from (Bill tab only). */
     historyRevision?: string | null;
+    /** Whether to refresh the server-rendered page when stored history changes (default `true`). */
+    refreshPage?: boolean;
 }
 
-export function DataSyncer({ siteId, siteTimezone, start, end, viewDate, historyRevision = null }: DataSyncerProps) {
+export function DataSyncer({ siteId, siteTimezone, start, end, viewDate, historyRevision = null, refreshPage = true }: DataSyncerProps) {
     const router = useRouter();
     const [status, setStatus] = useState<'idle' | 'checking' | 'active'>('idle');
     const [message, setMessage] = useState<string>('');
@@ -39,6 +41,13 @@ export function DataSyncer({ siteId, siteTimezone, start, end, viewDate, history
         knownRevision.current.current = historyRevision;
     }, [historyRevision]);
     const tracksRevision = historyRevision !== null;
+
+    // Track whether history changes should trigger router.refresh() without
+    // restarting in-flight sync work when switching tabs on `/site/[id]`.
+    const refreshPageRef = useRef(refreshPage);
+    useEffect(() => {
+        refreshPageRef.current = refreshPage;
+    }, [refreshPage]);
 
     // Stabilize dependencies
     const startIso = start.toISOString();
@@ -70,7 +79,9 @@ export function DataSyncer({ siteId, siteTimezone, start, end, viewDate, history
             // server-rendered (router.refresh); History fetches its chart on
             // the client, so it listens for the event instead.
             onHistoryChanged: (changedDays) => {
-                startTransition(() => router.refresh());
+                if (refreshPageRef.current) {
+                    startTransition(() => router.refresh());
+                }
                 window.dispatchEvent(new CustomEvent<HistoryChangedDetail>(HISTORY_CHANGED_EVENT, {
                     detail: { siteId, changedDays },
                 }));
