@@ -1,6 +1,11 @@
 import { pool, TrmnlInstallation } from './db';
 import { SiteRepo } from './site-repo';
 
+export interface LoosePendingClaim {
+    accessToken: string;
+    maxAgeMs: number;
+}
+
 export class TrmnlInstallationRepo {
     // === Queries (Read Operations) ===
     async findById(id: number): Promise<TrmnlInstallation | undefined> {
@@ -202,15 +207,37 @@ export class TrmnlInstallationRepo {
         );
     }
 
-    async claimPendingById(id: number, uuid: string, pluginSettingId: number, json: unknown): Promise<boolean> {
+    async claimPendingById(
+        id: number,
+        uuid: string,
+        pluginSettingId: number,
+        json: unknown,
+        loose?: LoosePendingClaim,
+    ): Promise<boolean> {
+        // Match again at write time in case setup inserted another candidate
+        // or the originally authenticated row expired after the lookup.
+        const looseMatch = loose ? `
+              AND plugin_setting_id IS NULL
+              AND access_token = $5
+              AND created_at > NOW() - ($6 * interval '1 millisecond')
+              AND NOT EXISTS (
+                  SELECT 1 FROM "TrmnlInstallation" other
+                  WHERE other.id <> $4
+                    AND other.uuid IS NULL
+                    AND other.plugin_setting_id IS NULL
+                    AND other.access_token = $5
+                    AND other.created_at > NOW() - ($6 * interval '1 millisecond')
+              )` : '';
+        const params = [uuid, pluginSettingId, json, id];
+        if (loose) params.push(loose.accessToken, loose.maxAgeMs);
         const { rows } = await pool.query(`
             UPDATE "TrmnlInstallation"
             SET uuid = $1, plugin_setting_id = $2, json = $3
             WHERE id = $4
               AND uuid IS NULL
-              AND (plugin_setting_id IS NULL OR plugin_setting_id = $2)
+              AND (plugin_setting_id IS NULL OR plugin_setting_id = $2)${looseMatch}
             RETURNING id
-        `, [uuid, pluginSettingId, json, id]);
+        `, params);
         return rows.length === 1;
     }
 

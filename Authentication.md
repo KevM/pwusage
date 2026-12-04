@@ -554,7 +554,8 @@ Route: `POST /api/trmnl/webhook`
 - For opaque-token webhooks, verifies the token against stored `access_token`
   values (existing UUID row, pending `plugin_setting_id` row, or recent loose
   pending rows within 15 minutes) and carries that exact authenticated row
-  through to the write.
+  through to the write. Multiple loose rows matching the same token return
+  `409` and remain pending.
 - For signed JWT webhooks, matches by verified `uuid` or `plugin_setting_id`;
   if neither correlates to an installation, loose pending rows are left
   untouched for authenticated completion.

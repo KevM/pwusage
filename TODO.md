@@ -329,12 +329,6 @@ Delete items as they land.
 - [ ] **Rows that lose access stay pending until expiry.** The claim skips them (no push), and expiry clears their token within 12 hours. Disabling at claim time would also strand a user whose `is_active` flips back after a Tesla re-login, so this was left as is.
 - [ ] **Design note before the plan finishes:** add a `DesignDecisions.md` section for the activity bookkeeping invariants: SQL-side monotonic guards in `syncDesired`, bookkeeping only after lease release and outside restore deadlines, the periodic no-id reconcile as the recovery path, production APNs only when `VERCEL_ENV === 'production'` (gated at registration and claim), the dev copy deleting all activity rows, owner-conditioned advance-only acknowledgement, data-time APNs timestamps, and "accepted is not delivered".
 
-## TRMNL: Loose Pending Installation Flow Note
-
-- [ ] **Replace most-recent loose-pending matching before multi-user rollout:** two household members installing devices together can claim the wrong pending row. The opaque token check still authenticates the webhook, but matching by the most recent row is ambiguous.
-
-- **Note (2026-07-01):** The loose-pending fallback flow (installation row with NULL `uuid` and NULL `plugin_setting_id`, claimed by the next webhook within 15 minutes) has been retained. Database inspection confirmed that loose installations still occur (most recent on June 23, 2026). This fallback remains necessary to handle cases where `plugin_setting_id` is missing from the callback URL during manual setups or when the TRMNL API `fetchMe` fails. Revisit and remove this flow if loose installs stop appearing after the manual-install path is fixed.
-
 ## Remove Temporal polyfill after Vercel supports Node 26 (2026-10-01: blocked on Vercel, not on Node)
 
 `src/lib/billing-cycle.ts` and five other modules use `@js-temporal/polyfill` for

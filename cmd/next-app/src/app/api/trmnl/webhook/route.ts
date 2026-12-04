@@ -9,6 +9,7 @@ import {
 import { verifyTrmnlToken, VerifiedTrmnlTokenPayload, safeTimingSafeEqual } from '@/lib/trmnl-auth';
 import { UserRepo } from '@/lib/user-repo';
 import type { TrmnlInstallation } from '@/lib/db';
+import type { LoosePendingClaim } from '@/lib/trmnl-installation-repo';
 
 async function syncUserEmail(installation: TrmnlInstallation, email: string) {
     const installerId = installation.installed_by_user_id;
@@ -20,6 +21,8 @@ async function syncUserEmail(installation: TrmnlInstallation, email: string) {
         console.log(`[TrmnlWebhook] Updated installer ${installerId} with email from Trmnl`);
     }
 }
+
+const LOOSE_PENDING_MAX_AGE_MS = 15 * 60 * 1000;
 
 export async function POST(request: Request) {
     try {
@@ -45,6 +48,7 @@ export async function POST(request: Request) {
 
         let payload: VerifiedTrmnlTokenPayload;
         let matchedInstallation: TrmnlInstallation | undefined;
+        let looseClaim: LoosePendingClaim | undefined;
         const service = new TrmnlService();
 
         if (isJwtFormat) {
@@ -78,17 +82,20 @@ export async function POST(request: Request) {
                 }
             }
 
-            // 3. Check recent loose pending installations (within 15 min window) by exact token match
+            // 3. A loose row has only its credential to correlate it with this webhook.
             if (!matchedInstallation) {
-                const recentLoose = await service.getRecentLoosePendingInstallations(15 * 60 * 1000);
-                const nowMs = Date.now();
-                for (const candidate of recentLoose) {
-                    const ageMs = nowMs - new Date(candidate.created_at).getTime();
-                    if (ageMs < 15 * 60 * 1000 && candidate.access_token && safeTimingSafeEqual(token, candidate.access_token)) {
-                        matchedInstallation = candidate;
-                        break;
-                    }
+                const recentLoose = await service.getRecentLoosePendingInstallations(LOOSE_PENDING_MAX_AGE_MS);
+                const cutoff = Date.now() - LOOSE_PENDING_MAX_AGE_MS;
+                const matches = recentLoose.filter(candidate =>
+                    new Date(candidate.created_at).getTime() > cutoff &&
+                    candidate.access_token && safeTimingSafeEqual(token, candidate.access_token)
+                );
+                if (matches.length > 1) {
+                    console.warn('[TrmnlWebhook] Opaque token matches multiple loose pending installations');
+                    return NextResponse.json({ error: 'Conflict: Ambiguous pending installation' }, { status: 409 });
                 }
+                matchedInstallation = matches[0];
+                if (matchedInstallation) looseClaim = { accessToken: token, maxAgeMs: LOOSE_PENDING_MAX_AGE_MS };
             }
 
             if (!matchedInstallation) {
@@ -135,12 +142,15 @@ export async function POST(request: Request) {
                 pendingRow.id,
                 user.uuid,
                 tokenPluginId,
-                mergedInstallationJson
+                mergedInstallationJson,
+                looseClaim
             );
 
             if (!claimed) {
                 const current = await service.getInstallationById(pendingRow.id);
-                if (current && current.uuid === user.uuid && (current.plugin_setting_id === null || current.plugin_setting_id === tokenPluginId)) {
+                if (current && current.uuid === user.uuid &&
+                    (current.plugin_setting_id === null || current.plugin_setting_id === tokenPluginId) &&
+                    (isJwtFormat || safeTimingSafeEqual(token, current.access_token))) {
                     return NextResponse.json({ success: true });
                 }
                 return NextResponse.json({ error: 'Conflict: Pending installation already claimed' }, { status: 409 });
