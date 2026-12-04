@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
+import { formatSiteDate } from '@/lib/date-utils';
 import type { MobileBillSummary } from '@/lib/mobile-dashboard-contract';
 import { isValidSiteId } from '@/lib/site-live-data-client';
 import { deriveLiveDetailView, type LiveDetailSeed } from '@/lib/site-store/live-detail-view';
@@ -13,6 +14,9 @@ import { useVisiblePolling } from '@/lib/use-visible-polling';
 import { LiveDetailView, type LiveDetailViewProps } from './LiveDetailView';
 
 const BATTERY_HOLD_POLL_INTERVAL_MS = 60_000;
+const MISSING_FORECAST_RETRY_MS = 15_000;
+const FORECAST_CHECK_INTERVAL_MS = 5 * 60_000;
+const FORECAST_REFRESH_INTERVAL_MS = 60 * 60_000;
 
 interface BatteryHoldApiResponse {
     hold?: {
@@ -141,6 +145,50 @@ export function LiveDetailClient({
             refreshedUnauthorizedRef.current = false;
         }
     }, [view.unauthorized, router]);
+
+    // Refresh server props once per site-local day rollover so effective tariffs (scheduled plan
+    // changes at midnight), prior-cycle balances, and the new day's solar forecast stay current.
+    const currentSiteDay = formatSiteDate(view.now, view.siteTimezone);
+    const seedSiteDay = formatSiteDate(new Date(nowIso), view.siteTimezone);
+    const refreshedRolloverDayRef = useRef<string | null>(null);
+    useEffect(() => {
+        if (currentSiteDay === seedSiteDay || refreshedRolloverDayRef.current === currentSiteDay) return;
+        refreshedRolloverDayRef.current = currentSiteDay;
+        router.refresh();
+    }, [currentSiteDay, seedSiteDay, router]);
+
+    // Revalidate the SSR solar forecast once shortly after mount when the cache was missing
+    // (picking up the server's `after(...)` background fetch), and hourly while visible for updates.
+    const lastServerRenderAtRef = useRef(Date.parse(nowIso));
+    useEffect(() => {
+        const parsed = Date.parse(nowIso);
+        if (Number.isFinite(parsed)) lastServerRenderAtRef.current = parsed;
+    }, [nowIso]);
+
+    const retriedMissingForecastRef = useRef(false);
+    useEffect(() => {
+        if (solarForecast) {
+            retriedMissingForecastRef.current = false;
+            return;
+        }
+        if (retriedMissingForecastRef.current) return;
+        const timer = window.setTimeout(() => {
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+            retriedMissingForecastRef.current = true;
+            router.refresh();
+        }, MISSING_FORECAST_RETRY_MS);
+        return () => window.clearTimeout(timer);
+    }, [solarForecast, router]);
+
+    const refreshStaleForecast = useCallback(() => {
+        if (!solarForecast) return;
+        const nowMs = Date.now();
+        if (nowMs - lastServerRenderAtRef.current < FORECAST_REFRESH_INTERVAL_MS) return;
+        lastServerRenderAtRef.current = nowMs;
+        router.refresh();
+    }, [solarForecast, router]);
+
+    useVisiblePolling(refreshStaleForecast, FORECAST_CHECK_INTERVAL_MS, { immediate: false });
 
     return (
         <div className="space-y-6">

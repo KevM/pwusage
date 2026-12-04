@@ -230,4 +230,105 @@ describe('LiveDetailClient', () => {
         });
         expect(screen.getByText(/Battery Saver stopped\. Your reserve was changed outside pwusage to 65%/)).toBeTruthy();
     });
+
+    it('calls router.refresh() once on site-local midnight rollover to refresh effective tariffs and forecast', async () => {
+        vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+            const url = String(input);
+            if (url.includes('/power?cached=1')) {
+                return Promise.resolve(new Response(JSON.stringify(powerSeed), { status: 200 }));
+            }
+            return Promise.resolve(new Response(JSON.stringify({
+                version: 1, timeZone: 'UTC', status: 'current', unchanged: true, day: null, etag: '"t1"',
+            }), { status: 200 }));
+        }));
+
+        render(
+            <LiveDetailClient
+                siteId="s1"
+                initialStore={initialStore}
+                fallbackStore={initialStore}
+                billSummarySeed={billSummarySeed}
+                nowIso={nowIso}
+                batteryHold={null}
+                batteryNotice={null}
+                solarForecast={{ intervals: [], attribution: { label: 'Open-Meteo', url: 'https://open-meteo.com' } }}
+            />,
+        );
+
+        await waitFor(() => {
+            expect(getSiteStore('s1').getState().powerSettled).toBe(true);
+        });
+        expect(nav.refresh).not.toHaveBeenCalled();
+
+        // Advance past site-local midnight and trigger a store update so view.now moves to 2026-12-03.
+        vi.setSystemTime(new Date('2026-12-03T00:01:00.000Z'));
+        await act(async () => {
+            await getSiteStore('s1').refreshPower();
+        });
+
+        await waitFor(() => {
+            expect(nav.refresh).toHaveBeenCalledTimes(1);
+        });
+
+        // A second update on the same rolled-over day does not repeat router.refresh().
+        await act(async () => {
+            await getSiteStore('s1').refreshPower();
+        });
+        expect(nav.refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it('retries once when SSR solarForecast is null and refreshes an existing forecast after 60 minutes', async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date(nowIso));
+        vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+            const url = String(input);
+            if (url.includes('/power?cached=1')) {
+                return Promise.resolve(new Response(JSON.stringify(powerSeed), { status: 200 }));
+            }
+            return Promise.resolve(new Response(JSON.stringify({
+                version: 1, timeZone: 'UTC', status: 'current', unchanged: true, day: null, etag: '"t1"',
+            }), { status: 200 }));
+        }));
+
+        const { rerender } = render(
+            <LiveDetailClient
+                siteId="s1"
+                initialStore={initialStore}
+                fallbackStore={initialStore}
+                billSummarySeed={billSummarySeed}
+                nowIso={nowIso}
+                batteryHold={null}
+                batteryNotice={null}
+                solarForecast={null}
+            />,
+        );
+
+        expect(nav.refresh).not.toHaveBeenCalled();
+        await act(async () => {
+            vi.advanceTimersByTime(15_000);
+        });
+        expect(nav.refresh).toHaveBeenCalledTimes(1);
+
+        // Once the server supplies a forecast, hourly visibility regain refreshes stale corrections.
+        const nextIso = '2026-12-02T10:00:15.000Z';
+        rerender(
+            <LiveDetailClient
+                siteId="s1"
+                initialStore={initialStore}
+                fallbackStore={initialStore}
+                billSummarySeed={billSummarySeed}
+                nowIso={nextIso}
+                batteryHold={null}
+                batteryNotice={null}
+                solarForecast={{ intervals: [], attribution: { label: 'Open-Meteo', url: 'https://open-meteo.com' } }}
+            />,
+        );
+
+        Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+        vi.setSystemTime(new Date('2026-12-02T11:05:00.000Z'));
+        await act(async () => {
+            document.dispatchEvent(new Event('visibilitychange'));
+        });
+        expect(nav.refresh).toHaveBeenCalledTimes(2);
+    });
 });
