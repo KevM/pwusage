@@ -16,9 +16,9 @@ Spec: [docs/superpowers/specs/2026-11-29-day-records-route-design.md](docs/super
 
 Spec: [docs/superpowers/specs/2026-11-30-day-year-files-design.md](docs/superpowers/specs/2026-11-30-day-year-files-design.md).
 
-- [ ] **Watch the first fill-in on Prod:** after deploy, check `yearFilesBuilt` on the `archive-history` cron
-  summary each day until no candidates remain (about two weeks at 10 per pass), and that no run stops on
-  budget because of them.
+- [ ] **Watch the first fill-in on Prod:** check `yearFilesBuilt` on the `archive-history` cron summary until
+  candidates drain. On 2026-12-04 two recent runs built 2 and 4 files with no failures; both stopped on the
+  overall budget while also archiving months. Check that the archive queue keeps up with backfill.
 - [ ] **On-device check:** on Harrison, start Load Older History from a fresh install. The walk should skip
   the settled years without fills (no `POST /days` in the logs for them) and the payback and Solar Health
   views should match a fill-based install.
@@ -29,15 +29,15 @@ Spec: [docs/superpowers/specs/2026-11-30-day-year-files-design.md](docs/superpow
 
 Spec: [docs/superpowers/specs/2026-12-01-history-to-install-backfill-design.md](docs/superpowers/specs/2026-12-01-history-to-install-backfill-design.md).
 
-- [ ] **Turn it on in Prod:** set `HISTORY_BACKFILL_ENABLED=true` with `HISTORY_BACKFILL_SITE_IDS` = one site; after a
-  day of `cron.backfill-history.completed` events (check `daysFilled`, outcomes, that the hourly archive drains the
-  months), clear the allowlist. Never set it on Dev/beta.
+- [ ] **Monitor the Prod backfill:** on 2026-12-04 it was running for multiple sites, typically filling 22–26 days
+  per active run; one site finished. One recent run reported two site failures, followed by successful fills;
+  investigate if failures recur and check that the hourly archive drains the months. Never enable it on Dev/beta.
 - [ ] **Watch the quota:** expect ≈ 74 MB more per database (Prod and the full-history Dev copy both; ≈ 1.5 KB
   per archived day since `perf/day-row-footprint`). If
   `stopped: 'db-size'` shows up or the shared 500 MB gets tight, lower `HISTORY_BACKFILL_MAX_DB_MB` or trim
   the Dev copy to recent years.
-- [ ] **Measure per-day fetch time:** the spec's 25–30 day estimate assumes 2–3 s per Tesla day. Compare
-  `daysFilled` and `durationMs` per run and retune `SITE_MAX_TESLA_DAYS` / the 10-minute schedule.
+- [ ] **Measure per-day fetch time:** recent active runs filled 22–26 days in about 34 s overall. Continue comparing
+  `daysFilled` and `durationMs`, including failures and idle runs, before retuning `SITE_MAX_TESLA_DAYS` or the schedule.
 - [ ] **Solar analysis budget with full history:** Savings is now cached per billing cycle and the refresh is
   time-budgeted (`perf/solar-analysis-years`). As sites finish the backfill, check `solar-analysis.refresh`
   and `.checkpoint`: `durationMs` should stay under ~30 s, `savingsCyclesComputed` should be 1–2 on a normal
@@ -48,23 +48,12 @@ Spec: [docs/superpowers/specs/2026-12-01-history-to-install-backfill-design.md](
 
 Spec: [docs/superpowers/specs/2026-12-01-day-row-footprint-design.md](docs/superpowers/specs/2026-12-01-day-row-footprint-design.md).
 
-- [ ] **Watch the compaction on Prod:** after deploy, `rowsCompacted` on the `archive-history` summary should
-  drain ≈ 7.4k rows in about eight hourly passes, then stay at 0. Then check, read-only, that no archived row
-  has `latest_metadata` and only `v1-conversion:` timelines remain inline.
-- [ ] **Checksums as `bytea`, expand shipped (2026-12-01, branch `perf/day-checksums-bytea`):** the `*_bin` twins
-  are written beside the hex columns and read first, and the archive cron's `convertDayChecksums` fills existing
-  rows (≈ 7.4k, about eight hourly passes of 1,000). Still to do:
-  - **Watch the conversion on Prod:** after deploy, `checksumsConverted` on the `archive-history` summary should
-    drain in about eight hourly passes, then stay at 0. Then check, read-only, that none is left (expect 0):
-    ```sql
-    SELECT count(*) FROM "EnergyDayArchive"
-    WHERE (checksum IS NOT NULL AND checksum_bin IS NULL) OR (payload_checksum IS NOT NULL AND payload_checksum_bin IS NULL)
-       OR (metadata_checksum IS NOT NULL AND metadata_checksum_bin IS NULL) OR (latest_checksum IS NOT NULL AND latest_checksum_bin IS NULL);
-    ```
-    Run the same on Dev after its next full copy lands.
-  - **Deploy the binary-write compatibility release before merging the column-drop migration.** The
-    app then works on both schemas. After both deployments, confirm the table was rewritten and the
-    four legacy columns are absent before enabling `HISTORY_BACKFILL_ENABLED` in Prod.
+- [ ] **Verify compaction on Prod:** two recent `archive-history` runs on 2026-12-04 reported `rowsCompacted: 0`.
+  Check read-only that no archived row has `latest_metadata` and only `v1-conversion:` timelines remain inline.
+- [ ] **Verify the checksum contract on Prod and Dev:** the binary-write compatibility release (#531) and
+  legacy column-drop migration (#532) merged on 2026-12-02. Confirm the migration deployed, the table was
+  rewritten, and the four legacy hex columns are absent; check Dev after its full copy as well. The old
+  conversion query referenced the dropped columns and is no longer appropriate after the migration.
 - [ ] **Summaries are now the bulk** (≈ 0.8 KB a day of ≈ 1.5 KB). Look at their unique key (≈ 265 B a day)
   before anything else if the quota gets tight.
 
@@ -220,7 +209,6 @@ The server is again the one place for a site's home location, layout and onboard
   - [x] Delete the now-dead unsynced markers in `SolarLayoutRecordStore` and the serializer's upload helpers.
   - [x] Debug "Ignore Existing Layout" removed (with the background-pass rows).
 - [x] **Server solar setup (d), remove CloudKit:** iCloud layout sync, the phone's layout records, the one-time upload and its ledger, the iCloud entitlement, and the retired background task identifiers. Launch maintenance deletes the files and defaults they left.
-- [ ] **Server backfill past one year:** server onboarding stops at one year (`reached_one_year`), and today only the phone's Load older history (through the fill route, which asks Tesla for missing days) extends a site's server history toward install. Once older history is served from snapshot files (no DB egress), the server needs its own backfill toward install, and the walk should read the files instead of the fill route.
 
 - [ ] **Provider decision rule:** the forward capture (`.forecast-compare/capture.py`, `score.py`, local only) keeps running until it has 20+ scored days; Open-Meteo is now the preferred automatic beta provider. Before wider release, its matched day-ahead forecasts must beat the 14-day history median on both daily and hourly error; the retrospective fixed-lead Harrison backtest supports the trial but does not replace this gate.
 - [ ] **Location check threshold:** the solar-noon check flags a location more than 3° of longitude off (not the spec's 1.5°): terrain shifts one research site's sunrise/sunset edges by ~2.4°. Revisit with more sites.
