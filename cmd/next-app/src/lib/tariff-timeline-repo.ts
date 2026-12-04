@@ -4027,8 +4027,12 @@ export class TariffTimelineRepo {
       effectiveFrom: r.effective_from,
       effectiveTo: r.effective_to,
     }));
-    let fallbackTariffId = fallback?.tariffId;
-    if (periods.length === 0 && !fallback) {
+    // With any effective period, `pickTariffIdForDate` always picks one (gap → most recent prior,
+    // before every plan → earliest), so the fallback only applies to a site with no periods.
+    let fallbackTariffId: number | undefined;
+    if (periods.length === 0 && fallback) {
+      fallbackTariffId = fallback.tariffId;
+    } else if (periods.length === 0) {
       const current = await client.query<{ id: number }>(
         'SELECT id FROM "Tariff" WHERE site_id = $1 AND is_current = TRUE LIMIT 1',
         [siteId]
