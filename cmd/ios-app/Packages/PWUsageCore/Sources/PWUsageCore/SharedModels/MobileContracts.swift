@@ -133,7 +133,7 @@ public struct MobileBillResponse: Codable, Equatable, Sendable {
         outlook = try? container.decodeIfPresent(BillOutlookHistory.self, forKey: .outlook)
     }
 
-    /// Finiteness only, as for `MobileLiveResponse.validating`: negative rates are real.
+    /// Finiteness only: negative rates are real, and the server prices them.
     public func validating(siteID: String) throws -> Self {
         guard site.id == siteID else {
             throw ContractError.siteMismatch(expected: siteID, actual: site.id)

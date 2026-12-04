@@ -1,8 +1,8 @@
 import {IncompleteTariffAttributionError} from '../billing-availability';
 /** Reads measurements and billing projections from versioned energy day records. */
 import type { EnergyData } from '../db-types';
-import { bucketEnergyRows, energyMeasurements } from '../energy-buckets';
-import type { LatestEnergySnapshot,LatestBatterySoc,CycleAggregateRow, CycleAggregatesAndCoverage, CurrentBillingDay, DailyCoverageStat, EnergyHistoryReader } from '../energy-repo';
+import { energyMeasurements } from '../energy-buckets';
+import type { LatestEnergySnapshot,CycleAggregateRow, CycleAggregatesAndCoverage, CurrentBillingDay, DailyCoverageStat, EnergyHistoryReader } from '../energy-repo';
 import { addDaysInSiteTimezone, formatSiteDate, getSiteMidnight } from '../date-utils';
 import { verifyDayMetadata,type SummarizedHistoryDay } from './compact-day-metadata';
 import { decodeDaySamples, rollupDay, type DayArchive, type DayRollup } from './compact-energy';
@@ -25,7 +25,6 @@ export interface ScalarHistorySnapshot {currentDayCompatible?:boolean;attributio
 export interface ScalarHistoryMode { billing: boolean; coverage: boolean; currentDay?: CurrentBillingDay }
 export interface HistorySnapshotStore {
     getLatestEnergyData?(siteId:string,asOf?:Date):Promise<LatestEnergySnapshot|null>;
-    getLatestBatterySoc?(siteId:string,since:Date):Promise<LatestBatterySoc|null>;
     getLatestTimestamp?(siteId:string):Promise<Date|null>;
     /** Full-day digests verified inside PostgreSQL before projecting scalar results. */
     readScalarSnapshot?(siteId:string,start:Date,end:Date,mode:ScalarHistoryMode):Promise<ScalarHistorySnapshot>;
@@ -144,10 +143,6 @@ export class CompactHistoryReader implements EnergyHistoryReader {
         if(!this.store.getLatestEnergyData)throw new Error('Store requires bounded latest energy query');
         return this.store.getLatestEnergyData(siteId,asOf);
     }
-    async getLatestBatterySoc(siteId:string,since:Date):Promise<LatestBatterySoc|null> {
-        if(!this.store.getLatestBatterySoc)throw new Error('Store requires scalar SOC query');
-        return this.store.getLatestBatterySoc(siteId,since);
-    }
     async getLatestTimestamp(siteId:string):Promise<Date|null> {
         if(!this.store.getLatestTimestamp) throw new Error('Store requires bounded freshness query');
         return this.store.getLatestTimestamp(siteId);
@@ -259,10 +254,5 @@ export class CompactHistoryReader implements EnergyHistoryReader {
         if(projected) return projected;
         const snapshot=await this.aggregateSnapshot(siteId,start,end);
         return {aggregates:this.cycleFromSnapshot(snapshot,start,end),coverage:this.coverageFromSnapshot(snapshot,timezone)};
-    }
-
-    async getBucketedEnergyData(siteId: string, start: Date, end: Date): Promise<EnergyData[]> {
-        const rows = await this.getRawEnergyData(siteId, start, end);
-        return bucketEnergyRows(rows);
     }
 }

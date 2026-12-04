@@ -18,8 +18,11 @@ const REQUIRED_ROUTES = [
     '/api/mobile/session',
     '/api/site/[id]/bill-summary',
     '/api/site/[id]/billing-day',
+    '/api/site/[id]/days',
+    '/api/site/[id]/days/today/refresh',
     '/api/site/[id]/load-planning-context',
-    '/api/site/[id]/live',
+    '/api/site/[id]/power',
+    '/api/site/[id]/tariffs',
     '/api/sites',
 ];
 

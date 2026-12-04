@@ -73,10 +73,6 @@ final class DemoAPI: PWUsageApplicationAPI, SmartShiftJobsTransport, MobileBatte
         )
     }
 
-    func fetchLive(siteID: String, refresh: Bool) async throws -> MobileLiveResponse {
-        try DemoFixtures.live(asOf: currentSource(), billingDay: billingDayOverride)
-    }
-
     func fetchBill(siteID: String) async throws -> MobileBillResponse {
         try DemoFixtures.bill(asOf: currentSource(), billingDay: billingDayOverride)
     }

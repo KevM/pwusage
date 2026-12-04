@@ -55,14 +55,14 @@ public struct SiteTodayRefreshResponse: Decodable, Equatable, Sendable {
     public static let historyRefreshHeader = "X-PWUsage-History-Refresh"
 
     public let timeZone: TimeZone
-    public let status: MobileLiveResponse.HistoryRefreshStatus
+    public let status: MobileHistoryRefreshStatus
     public let unchanged: Bool
     public let day: SiteDayRecord?
     public let etag: String?
 
     public init(
         timeZone: TimeZone,
-        status: MobileLiveResponse.HistoryRefreshStatus,
+        status: MobileHistoryRefreshStatus,
         unchanged: Bool = false,
         day: SiteDayRecord?,
         etag: String?
@@ -100,7 +100,7 @@ public struct SiteTodayRefreshResponse: Decodable, Equatable, Sendable {
                 debugDescription: "Invalid time zone"
             )
         }
-        let status = try values.decode(MobileLiveResponse.HistoryRefreshStatus.self, forKey: .status)
+        let status = try values.decode(MobileHistoryRefreshStatus.self, forKey: .status)
         let unchanged = try values.decodeIfPresent(Bool.self, forKey: .unchanged) ?? false
         let day = try values.decodeIfPresent(SiteDayRecord.self, forKey: .day)
         if let day, !SiteDayRecord.slotsMatchDays([day], timeZone: timeZone) {

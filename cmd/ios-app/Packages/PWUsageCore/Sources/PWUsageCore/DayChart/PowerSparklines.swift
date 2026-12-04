@@ -80,7 +80,7 @@ public struct PowerSparklines: Equatable, Sendable {
     /// and overlaid with the solar forecast across the same window.
     public static func recent(
         day: EnergyFlowDay,
-        live: MobileLiveResponse.Live? = nil,
+        live: MobileLivePowerResponse.Live? = nil,
         liveAt: Date? = nil,
         solarForecast: [SolarForecastInterval] = [],
         windowSlots: Int = defaultRecentWindowSlots
@@ -147,7 +147,7 @@ public struct PowerSparklines: Equatable, Sendable {
 
     public static func recent(
         day: SiteDayRecord,
-        live: MobileLiveResponse.Live? = nil,
+        live: MobileLivePowerResponse.Live? = nil,
         liveAt: Date? = nil,
         solarForecast: [SolarForecastInterval] = [],
         windowSlots: Int = defaultRecentWindowSlots

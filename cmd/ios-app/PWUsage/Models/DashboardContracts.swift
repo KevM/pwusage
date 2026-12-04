@@ -28,7 +28,7 @@ protocol MobileBatteryHoldDataAPI: Sendable {
 struct SiteTodayState: Equatable, Sendable {
     var timeZone: TimeZone
     var localDate: String
-    var status: MobileLiveResponse.HistoryRefreshStatus
+    var status: MobileHistoryRefreshStatus
     var day: SiteDayRecord?
     var etag: String?
     var checkedAt: Date

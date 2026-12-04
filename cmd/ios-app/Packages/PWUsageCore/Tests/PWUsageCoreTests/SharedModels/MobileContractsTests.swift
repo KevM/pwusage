@@ -39,73 +39,20 @@ struct MobileContractsTests {
         #expect(saved.id == "a")
     }
 
-    @Test("Decodes mobile live fixture and nullable fields")
-    func decodesMobileLiveFixtureAndNullableFields() throws {
+    @Test("Decodes the live power fixture and nullable fields")
+    func decodesLivePowerFixtureAndNullableFields() throws {
         let fixture = Data(#"""
-        {"version":1,
-         "site":{"id":"site-1","name":"Home","timezone":"America/Chicago","localDate":"2026-09-23"},
+        {"version":1,"siteID":"site-1",
          "live":{"solarPower":1200,"loadPower":900,"batteryPower":-300,"gridPower":0},
-         "stateOfCharge":null,"activeTariff":null,
-         "today":{"homeKwh":12,"solarKwh":8,"gridNetKwh":4,"batteryNetKwh":1},
-         "todayComplete":true,"currentBill":null,
-         "sources":{"liveStatusAt":"2026-09-23T12:34:56.123Z","energyDataThrough":null}}
+         "stateOfCharge":null,
+         "sources":{"liveStatusAt":"2026-09-23T12:34:56.123Z","stateOfChargeAt":null}}
         """#.utf8)
-        let response = try MobileContractDecoder.make().decode(MobileLiveResponse.self, from: fixture)
+        let response = try MobileContractDecoder.make().decode(MobileLivePowerResponse.self, from: fixture)
+        #expect(response.siteID == "site-1")
         #expect(response.stateOfCharge == nil)
-        #expect(response.activeTariff == nil)
-        #expect(response.currentBill == nil)
-        #expect(response.sources.energyDataThrough == nil)
+        #expect(response.sources.stateOfChargeAt == nil)
         #expect(response.sources.liveStatusAt == parseFixtureDate("2026-09-23T12:34:56.123Z"))
         #expect(response.live.batteryPower == -300)
-    }
-
-    @Test("Decodes optional active load timing and keeps missing or null fields compatible")
-    func decodesOptionalActiveLoadTiming() throws {
-        let base = #"""
-        {"version":1,
-         "site":{"id":"site-1","name":"Home","timezone":"America/Chicago","localDate":"2026-09-23"},
-         "live":{"solarPower":1,"loadPower":2,"batteryPower":3,"gridPower":4},
-         "stateOfCharge":null,"activeTariff":"Peak",
-         "today":{"homeKwh":1,"solarKwh":1,"gridNetKwh":0,"batteryNetKwh":0},
-         "todayComplete":false,"currentBill":null,
-         "sources":{"liveStatusAt":null,"energyDataThrough":null,"stateOfChargeAt":null}
-        """#
-        let oldResponse = try MobileContractDecoder.make().decode(
-            MobileLiveResponse.self, from: Data((base + "}").utf8)
-        )
-        #expect(oldResponse.activeLoadTiming == nil)
-
-        let nullJSON = base.replacingOccurrences(
-            of: "\"currentBill\":null",
-            with: "\"activeLoadTiming\":null,\"currentBill\":null"
-        ) + "}"
-        let nullResponse = try MobileContractDecoder.make().decode(
-            MobileLiveResponse.self, from: Data(nullJSON.utf8))
-        #expect(nullResponse.activeLoadTiming == nil)
-
-        let populated = base.replacingOccurrences(
-            of: "\"currentBill\":null",
-            with: #""activeLoadTiming":{"periodName":"Peak","buyRate":0.48,"sellRate":0.12,"#
-                + #""marginalCost":0.48,"basis":"neutral","balanceKwh":null,"#
-                + #""energyDataThrough":"2026-09-23T12:00:00Z"},"currentBill":null"#
-        )
-        let populatedJSON = populated + "}"
-        let response = try MobileContractDecoder.make().decode(
-            MobileLiveResponse.self, from: Data(populatedJSON.utf8)
-        )
-        #expect(response.activeLoadTiming?.periodName == "Peak")
-        #expect(response.activeLoadTiming?.basis == "neutral")
-        #expect(response.activeLoadTiming?.balanceKwh == nil)
-        #expect(response.activeLoadTiming?.marginalCost == 0.48)
-        #expect(response.activeLoadTiming?.energyDataThrough == parseFixtureDate("2026-09-23T12:00:00Z"))
-
-        let unobserved = populated
-            .replacingOccurrences(of: #""basis":"neutral""#, with: #""basis":"unobserved""#)
-        let unobservedResponse = try MobileContractDecoder.make().decode(
-            MobileLiveResponse.self, from: Data((unobserved + "}").utf8)
-        )
-        #expect(unobservedResponse.activeLoadTiming?.basis == "unobserved")
-        #expect(unobservedResponse.activeLoadTiming?.balanceKwh == nil)
     }
 
     @Test("Decodes optional bill load timing periods and source timestamps")
@@ -185,11 +132,11 @@ struct MobileContractsTests {
         #expect(legacyResponse.loadTiming?.tariffTimeline == [])
     }
 
-    @Test("Rejects unsupported live version")
-    func rejectsUnsupportedLiveVersion() throws {
+    @Test("Rejects unsupported live power version")
+    func rejectsUnsupportedLivePowerVersion() throws {
         let fixture = Data(#"{"version":2}"#.utf8)
-        #expect(throws: MobileLiveResponse.ContractError.unsupportedVersion(2)) {
-            try MobileContractDecoder.make().decode(MobileLiveResponse.self, from: fixture)
+        #expect(throws: MobileLivePowerResponse.ContractError.unsupportedVersion(2)) {
+            try MobileContractDecoder.make().decode(MobileLivePowerResponse.self, from: fixture)
         }
     }
 
@@ -274,18 +221,6 @@ struct MobileContractsTests {
             + #""estimatedCost":1,"periods":[]},"loadTiming":{"hasTariff":true,"hasCycleData":true,"#
             + #""activeIsCheapest":false,"periods":[],"pricingPeriods":[],"nextCheaper":{"name":"Off","#
             + #""marginalCost":"nan","phrase":"soon"}}}"#
-    ]
-
-    static let nonFiniteLiveFixtures: [String] = [
-        #""currentBill":{"estimatedCost":"inf","currency":"USD","# +
-            #""cycleStart":"2026-09-01T00:00:00Z","cycleEnd":"2026-10-01T00:00:00Z","periods":[]}"#,
-        #""currentBill":{"estimatedCost":1,"currency":"USD","# +
-            #""cycleStart":"2026-09-01T00:00:00Z","cycleEnd":"2026-10-01T00:00:00Z","#
-            + #""periods":[{"tariffName":"R","periodName":"Peak","netGridKwh":1,"cost":"nan"}]}"#,
-        #""activeLoadTiming":{"periodName":"Peak","buyRate":"nan","sellRate":0.1,"# +
-            #""marginalCost":null,"basis":"buy","balanceKwh":null,"energyDataThrough":null}"#,
-        #""activeLoadTiming":{"periodName":"Peak","buyRate":0.3,"sellRate":0.1,"# +
-            #""marginalCost":"-inf","basis":"buy","balanceKwh":null,"energyDataThrough":null}"#
     ]
 
     static func planningContextJSON(slot: (Int) -> String) -> Data {

@@ -82,7 +82,7 @@ struct PowerSparklinesTests {
             batteryWh: [wattHours(-1.0), wattHours(-1.5)],
             batterySoc: []
         )
-        let live = MobileLiveResponse.Live(
+        let live = MobileLivePowerResponse.Live(
             solarPower: 4_000, loadPower: 1_000, batteryPower: 2_000, gridPower: 0
         )
 

@@ -32,12 +32,6 @@ struct TodayEnergySummaryTests {
         #expect(summary.energyDataThrough == Self.dayStart.addingTimeInterval(300))
         #expect(summary.latestBatterySoc == 74)
         #expect(summary.latestBatterySocAt == Self.dayStart.addingTimeInterval(300))
-        #expect(summary.todayTotals == MobileLiveResponse.Today(
-            homeKwh: summary.homeKwh,
-            solarKwh: summary.solarKwh,
-            gridNetKwh: summary.gridNetKwh,
-            batteryNetKwh: summary.batteryNetKwh
-        ))
     }
 
     @Test("Even battery day yields +0.0 rather than -0.0")

@@ -2,7 +2,7 @@
 import { deepStrictEqual } from 'node:assert';
 import { createHash,randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
-import type { LatestEnergySnapshot,LatestBatterySoc,CycleAggregateRow,DailyCoverageStat } from '../energy-repo';
+import type { LatestEnergySnapshot,CycleAggregateRow,DailyCoverageStat } from '../energy-repo';
 import type { Tariff } from '../db-types';
 import { addDaysInSiteTimezone, getSiteMidnight } from '../date-utils';
 import type {EnergyDayRecord} from './compact-day-record';
@@ -204,54 +204,6 @@ export class CompactHistoryStore implements HistorySnapshotStore {
             await client.query('COMMIT');
             return candidate;
         } catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
-    }
-
-    async getLatestBatterySoc(siteId:string,since:Date,now=new Date()):Promise<LatestBatterySoc|null> {
-        const read=await this.latestBatterySocRows(siteId,since,now);
-        if(!read.details.length)return read.result;
-        let result=read.result;
-        for(const detail of await this.withPayloads(read.details)) {
-            const sample=this.decodeSamples(detail).findLast(s=>s.battery_soc!==null&&s.timestamp>=since&&s.timestamp<=now);
-            if(sample&&(!result||+sample.timestamp>+result.timestamp))result={timestamp:new Date(+sample.timestamp),value:sample.battery_soc!};
-        }
-        return result;
-    }
-    /**
-     * The newest projected SOC in the window, plus the days whose payload must be decoded after the
-     * commit: the day containing a historical cutoff (its projection may be later than `now`), and
-     * archived days, which keep no projection.
-     */
-    private async latestBatterySocRows(siteId:string,since:Date,now:Date):Promise<{result:LatestBatterySoc|null;details:DetailArchiveRecord[]}> {
-        if(!siteId||!Number.isSafeInteger(+since)||!Number.isSafeInteger(+now)||+now-+since>366*86400000)throw new Error('Invalid SOC window or exceeds 366 days');
-        if(since>now)return {result:null,details:[]};
-        const client=await this.pool.connect();
-        try {
-            await beginTransaction(client,'ISOLATION LEVEL REPEATABLE READ READ ONLY');await client.query("SET LOCAL statement_timeout='15s'");
-            const guard=(await client.query<{verified:boolean;missing:boolean;cut:boolean}>(`SELECT COALESCE(bool_and(CASE WHEN latest_metadata IS NULL THEN true
-                    WHEN format_version=2 AND metadata_version=3 THEN public.verify_compact_latest_metadata(site_id,day_start) ELSE false END),true) AS verified,
-                COALESCE(bool_or(latest_metadata IS NULL AND archive_object IS NULL),false) AS missing,
-                COALESCE(bool_or(day_end>$3 AND (latest_metadata->'soc'->>'timestamp')::bigint>$4),false) AS cut
-                FROM "EnergyDayArchive" WHERE site_id=$1 AND day_end>$2 AND day_start<=$3 AND ${HAS_SAMPLES_SQL()}`,[siteId,since,now,+now])).rows[0];
-            if(!guard.verified)throw new Error('Latest metadata mismatch');
-            if(guard.missing)throw new Error('Latest SOC metadata missing');
-            // A projected SOC lies inside its own day, so the window's days bound the scan (primary key).
-            const archive=(await client.query<LatestArchiveRecord>(`SELECT ${latestColumns} FROM "EnergyDayArchive" WHERE site_id=$1 AND day_end>$4 AND day_start<=$5
-                AND latest_metadata IS NOT NULL
-                AND (latest_metadata->'soc'->>'timestamp')::bigint >= $2 AND (latest_metadata->'soc'->>'timestamp')::bigint <= $3
-                ORDER BY (latest_metadata->'soc'->>'timestamp')::bigint DESC LIMIT 1`,[siteId,+since,+now,since,now])).rows[0];
-            let result:LatestBatterySoc|null=null;
-            if(archive) {
-                const charge=verifyLatest(archive).soc;
-                if(charge)result={timestamp:new Date(charge.timestamp),value:charge.value};
-            }
-            // Only the day containing the cutoff can project a SOC after it while holding earlier SOC
-            // samples (a historical cutoff); archived days have no projection. Their payloads are read just then.
-            const details=(await client.query<DetailArchiveRecord>(`SELECT ${detailColumns} FROM "EnergyDayArchive" WHERE site_id=$1 AND day_end>$2 AND day_start<=$3
-                AND ${HAS_SAMPLES_SQL()} AND ((latest_metadata IS NULL AND archive_object IS NOT NULL)${guard.cut?' OR (day_start<=$3 AND day_end>$3)':''})
-                ORDER BY day_start`,[siteId,since,now])).rows;
-            await client.query('COMMIT');
-            return {result,details};
-        }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
     }
 
     /**

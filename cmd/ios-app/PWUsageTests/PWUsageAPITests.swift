@@ -54,7 +54,7 @@ final class PWUsageAPITests {
         let reading = try await api.fetchLivePower(siteID: "site-1")
         #expect(reading.stateOfCharge == 70)
         #expect(reading.live.solarPower == 1000)
-        #expect(throws: MobileLiveResponse.ContractError.self) { try reading.validating(siteID: "site-2") }
+        #expect(throws: MobileLivePowerResponse.ContractError.self) { try reading.validating(siteID: "site-2") }
     }
 
     @Test("Today refresh sends POST with encoded request modes and knownEtag")
@@ -116,38 +116,6 @@ final class PWUsageAPITests {
         await #expect(throws: PWUsageAPIError.requestRejected(statusCode: 409, message: "TESLA_CONNECTION_REQUIRED")) {
             _ = try await api.refreshToday(siteID: "site-1", request: .force)
         }
-    }
-
-    @Test("fetchLive appends refresh=1 query item only when refresh is true")
-    func liveRefreshQueryItem() async throws {
-        var observedComponents: [URLComponents] = []
-        StubURLProtocol.requestHandler = { request in
-            let url = try #require(request.url)
-            let components = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
-            observedComponents.append(components)
-            let stamp = ISO8601DateFormatter().string(from: Date())
-            let json = """
-            {"version":1,"site":{"id":"site-1","name":"Home","timezone":"UTC","localDate":"2026-11-04"},
-             "live":{"solarPower":1000,"loadPower":500,"batteryPower":-500,"gridPower":0},
-             "today":{"homeKwh":10,"solarKwh":5,"gridNetKwh":2,"batteryNetKwh":-1},"todayComplete":true,
-             "stateOfCharge":70,"sources":{"liveStatusAt":"\(stamp)","stateOfChargeAt":"\(stamp)"}}
-            """
-            return (try Self.response(request, status: 200), Data(json.utf8))
-        }
-
-        _ = try await api.fetchLive(siteID: "site-1")
-        #expect(observedComponents.count == 1)
-        #expect(observedComponents[0].path == "/api/site/site-1/live")
-        #expect(observedComponents[0].queryItems?.contains(where: { $0.name == "siteId" }) == false)
-        #expect(observedComponents[0].queryItems?.contains(URLQueryItem(name: "refresh", value: "1")) == false)
-        #expect(observedComponents[0].queryItems?.contains(URLQueryItem(name: "view", value: "mobile")) == true)
-
-        _ = try await api.fetchLive(siteID: "site-1", refresh: true)
-        #expect(observedComponents.count == 2)
-        #expect(observedComponents[1].path == "/api/site/site-1/live")
-        #expect(observedComponents[1].queryItems?.contains(where: { $0.name == "siteId" }) == false)
-        #expect(observedComponents[1].queryItems?.contains(URLQueryItem(name: "refresh", value: "1")) == true)
-        #expect(observedComponents[1].queryItems?.contains(URLQueryItem(name: "view", value: "mobile")) == true)
     }
 
     @Test("Battery hold reads and commands use an encoded site path and typed JSON")
@@ -257,12 +225,11 @@ final class PWUsageAPITests {
         """
     }
 
-    static func liveFixture(siteID: String) -> String {
+    static func livePowerFixture(siteID: String) -> String {
         """
-        {"version":1,"site":{"id":"\(siteID)","name":"Home","timezone":"UTC","localDate":"2026-10-20"},
+        {"version":1,"siteID":"\(siteID)",
         "live":{"solarPower":0,"loadPower":0,"batteryPower":0,"gridPower":0},
-        "today":{"homeKwh":1,"solarKwh":1,"gridNetKwh":0,"batteryNetKwh":0},"todayComplete":false,
-        "stateOfCharge":null,"sources":{"energyDataThrough":null,"stateOfChargeAt":null}}
+        "stateOfCharge":null,"sources":{"liveStatusAt":null,"stateOfChargeAt":null}}
         """
     }
 

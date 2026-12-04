@@ -1,8 +1,19 @@
 import Foundation
 
-public struct MobileLiveResponse: Codable, Equatable, Sendable {
+/// Outcome of a today refresh, reported in the `X-PWUsage-History-Refresh` header and the
+/// `POST /api/site/[id]/days/today/refresh` body. Mirrors `MobileHistoryRefreshStatus` in
+/// `cmd/next-app/src/lib/mobile-dashboard-contract.ts`.
+public enum MobileHistoryRefreshStatus: String, Codable, Sendable {
+    case changed, current, overdue, pending, failed, throttled
+    case awaitingData = "awaiting-data"
+}
+
+/// Small foreground response from `GET /api/site/[id]/power`, independent of history and rate-plan
+/// summaries. The client half of `MobileLivePowerContract` in
+/// `cmd/next-app/src/lib/mobile-dashboard-contract.ts`: change both in the same PR.
+public struct MobileLivePowerResponse: Codable, Equatable, Sendable {
     /// A battery charge reading older than this is unknown, never "fresh". Mirrors the server
-    /// rule in `buildMobileDashboardContract` — change one and you must change both: the server
+    /// rule in `buildMobileLivePowerContract` — change one and you must change both: the server
     /// constant is `MOBILE_SOC_MAX_AGE_MS` in
     /// `cmd/next-app/src/lib/mobile-dashboard-contract.ts`, which uses the same inclusive `<=`
     /// edge. Without the client copy, a drifted, proxied, or cached response would present a
@@ -10,38 +21,10 @@ public struct MobileLiveResponse: Codable, Equatable, Sendable {
     public static let stateOfChargeMaximumAge: TimeInterval = 2 * 3600
 
     public let version: Int
-    public let site: Site
+    public let siteID: String
     public let live: Live
     public let stateOfCharge: Double?
-    public let activeTariff: String?
-    public let activeLoadTiming: ActiveLoadTiming?
-    public let today: Today
-    public let todayCost: TodayEnergyCost?
-    public let todayComplete: Bool
-    public let currentBill: Bill?
     public let sources: Sources
-    public let historyRevision: String?
-    public var historyRefresh: HistoryRefresh?
-
-    public struct HistoryRefresh: Codable, Equatable, Sendable {
-        public let status: HistoryRefreshStatus
-
-        public init(status: HistoryRefreshStatus) {
-            self.status = status
-        }
-    }
-
-    public enum HistoryRefreshStatus: String, Codable, Sendable {
-        case changed, current, overdue, pending, failed, throttled
-        case awaitingData = "awaiting-data"
-    }
-
-    public struct Site: Codable, Equatable, Sendable {
-        public let id: String
-        public let name: String
-        public let timezone: String
-        public let localDate: String
-    }
 
     public struct Live: Codable, Equatable, Sendable {
         public let solarPower: Double
@@ -84,106 +67,54 @@ public struct MobileLiveResponse: Codable, Equatable, Sendable {
         }
     }
 
-    public struct Today: Codable, Equatable, Sendable {
-        public let homeKwh: Double
-        public let solarKwh: Double
-        /// Net grid energy, + import / − export.
-        public let gridNetKwh: Double
-        /// Net battery energy, + discharge / − charge.
-        public let batteryNetKwh: Double
-
-        public init(homeKwh: Double, solarKwh: Double, gridNetKwh: Double, batteryNetKwh: Double) {
-            self.homeKwh = homeKwh
-            self.solarKwh = solarKwh
-            self.gridNetKwh = gridNetKwh
-            self.batteryNetKwh = batteryNetKwh
-        }
-    }
-
-    public struct Bill: Codable, Equatable, Sendable {
-        public let estimatedCost: Double?
-        public let currency: String
-        public let cycleStart: Date
-        public let cycleEnd: Date
-        public let periods: [Period]
-
-        public var hasFiniteAmounts: Bool {
-            (estimatedCost?.isFinite ?? true) && periods.allSatisfy(\.hasFiniteAmounts)
-        }
-    }
-
     public struct Sources: Codable, Equatable, Sendable {
         public let liveStatusAt: Date?
-        public let energyDataThrough: Date?
         public let stateOfChargeAt: Date?
+
+        public init(liveStatusAt: Date?, stateOfChargeAt: Date?) {
+            self.liveStatusAt = liveStatusAt
+            self.stateOfChargeAt = stateOfChargeAt
+        }
     }
 
     public enum ContractError: Error, Equatable, Sendable {
         case unsupportedVersion(Int)
         case siteMismatch(expected: String, actual: String)
-        case invalidAmount
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case version, site, live, stateOfCharge, activeTariff, activeLoadTiming,
-             today, todayCost, todayComplete, currentBill, sources, historyRevision, historyRefresh
+    private enum CodingKeys: String, CodingKey { case version, siteID, live, stateOfCharge, sources }
+
+    public init(
+        version: Int = 1,
+        siteID: String,
+        live: Live,
+        stateOfCharge: Double?,
+        sources: Sources
+    ) {
+        self.version = version
+        self.siteID = siteID
+        self.live = live
+        self.stateOfCharge = stateOfCharge
+        self.sources = sources
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let version = try container.decode(Int.self, forKey: .version)
+        version = try container.decode(Int.self, forKey: .version)
         guard version == 1 else { throw ContractError.unsupportedVersion(version) }
-        let sources = try container.decode(Sources.self, forKey: .sources)
-        self.version = version
-        site = try container.decode(Site.self, forKey: .site)
+        siteID = try container.decode(String.self, forKey: .siteID)
         live = try container.decode(Live.self, forKey: .live)
-        let reportedCharge = try container.decodeIfPresent(Double.self, forKey: .stateOfCharge)
+        sources = try container.decode(Sources.self, forKey: .sources)
         stateOfCharge = Self.validatedStateOfCharge(
-            reportedCharge,
-            takenAt: sources.stateOfChargeAt,
-            now: decoder.injectedCurrentDate ?? Date()
+            try container.decodeIfPresent(Double.self, forKey: .stateOfCharge),
+            takenAt: sources.stateOfChargeAt, now: decoder.injectedCurrentDate ?? Date()
         )
-        activeTariff = try container.decodeIfPresent(String.self, forKey: .activeTariff)
-        activeLoadTiming = try container.decodeIfPresent(ActiveLoadTiming.self, forKey: .activeLoadTiming)
-        today = try container.decode(Today.self, forKey: .today)
-        todayCost = try container.decodeIfPresent(TodayEnergyCost.self, forKey: .todayCost)
-        todayComplete = try container.decode(Bool.self, forKey: .todayComplete)
-        currentBill = try container.decodeIfPresent(Bill.self, forKey: .currentBill)
-        self.sources = sources
-        historyRevision = try container.decodeIfPresent(String.self, forKey: .historyRevision)
-        // A newer server may add outcomes. An unknown outcome still carries usable readings.
-        historyRefresh = try? container.decodeIfPresent(HistoryRefresh.self, forKey: .historyRefresh)
     }
 
-    /// Replace just the fast readings; history and bill source times stay unchanged.
-    public init(snapshot: MobileLiveResponse, power: MobileLivePowerResponse) {
-        version = snapshot.version
-        site = snapshot.site
-        live = power.live
-        stateOfCharge = power.stateOfCharge
-        activeTariff = snapshot.activeTariff
-        activeLoadTiming = snapshot.activeLoadTiming
-        today = snapshot.today
-        todayCost = snapshot.todayCost
-        todayComplete = snapshot.todayComplete
-        currentBill = snapshot.currentBill
-        historyRevision = snapshot.historyRevision
-        historyRefresh = snapshot.historyRefresh
-        sources = Sources(liveStatusAt: power.sources.liveStatusAt,
-                          energyDataThrough: snapshot.sources.energyDataThrough,
-                          stateOfChargeAt: power.sources.stateOfChargeAt)
-    }
-
-    /// Money and rates are checked for finiteness only. JSON cannot carry NaN or infinity, so
-    /// this guards against a non-conforming source rather than a wire value. Rates are not
-    /// bounded below on purpose: the server prices negative buy and sell rates, and rejecting
-    /// them would blank a real bill.
-    public func validating(siteID: String) throws -> Self {
-        guard site.id == siteID else {
-            throw ContractError.siteMismatch(expected: siteID, actual: site.id)
+    public func validating(siteID expected: String) throws -> Self {
+        guard siteID == expected else {
+            throw ContractError.siteMismatch(expected: expected, actual: siteID)
         }
-        guard currentBill?.hasFiniteAmounts ?? true,
-              activeLoadTiming?.hasFiniteAmounts ?? true else { throw ContractError.invalidAmount }
         return self
     }
 
@@ -199,11 +130,12 @@ public struct MobileLiveResponse: Codable, Equatable, Sendable {
     }
 }
 
-/// Lifted out of `MobileLiveResponse.Live` so the coding keys stay one type level deep.
+/// Lifted out of `MobileLivePowerResponse.Live` so the coding keys stay one type level deep.
 private enum LiveCodingKeys: String, CodingKey {
     case solarPower, loadPower, batteryPower, gridPower
 }
 
+/// The active TOU period's load-timing slice, projected locally by `ActiveLoadTimingProjection`.
 public struct ActiveLoadTiming: Codable, Equatable, Sendable {
     public let periodName: String
     public let buyRate: Double
@@ -225,12 +157,9 @@ public struct ActiveLoadTiming: Codable, Equatable, Sendable {
         self.balanceKwh = balanceKwh
         self.energyDataThrough = energyDataThrough
     }
-
-    public var hasFiniteAmounts: Bool {
-        buyRate.isFinite && sellRate.isFinite && (marginalCost?.isFinite ?? true)
-    }
 }
 
+/// One bill period's totals (`MobileBillPeriod` in `mobile-dashboard-contract.ts`).
 public struct Period: Codable, Equatable, Sendable {
     public let tariffName: String
     public let periodName: String
@@ -245,69 +174,4 @@ public struct Period: Codable, Equatable, Sendable {
     }
 
     public var hasFiniteAmounts: Bool { cost.isFinite }
-}
-
-/// Small foreground response independent of history and rate-plan summaries.
-public struct MobileLivePowerResponse: Codable, Equatable, Sendable {
-    public let version: Int
-    public let siteID: String
-    public let live: MobileLiveResponse.Live
-    public let stateOfCharge: Double?
-    public let sources: Sources
-
-    public struct Sources: Codable, Equatable, Sendable {
-        public let liveStatusAt: Date?
-        public let stateOfChargeAt: Date?
-
-        public init(liveStatusAt: Date?, stateOfChargeAt: Date?) {
-            self.liveStatusAt = liveStatusAt
-            self.stateOfChargeAt = stateOfChargeAt
-        }
-    }
-
-    private enum CodingKeys: String, CodingKey { case version, siteID, live, stateOfCharge, sources }
-
-    public init(
-        version: Int = 1,
-        siteID: String,
-        live: MobileLiveResponse.Live,
-        stateOfCharge: Double?,
-        sources: Sources
-    ) {
-        self.version = version
-        self.siteID = siteID
-        self.live = live
-        self.stateOfCharge = stateOfCharge
-        self.sources = sources
-    }
-
-    public init(snapshot: MobileLiveResponse) {
-        version = snapshot.version
-        siteID = snapshot.site.id
-        live = snapshot.live
-        stateOfCharge = snapshot.stateOfCharge
-        sources = Sources(
-            liveStatusAt: snapshot.sources.liveStatusAt, stateOfChargeAt: snapshot.sources.stateOfChargeAt
-        )
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        version = try container.decode(Int.self, forKey: .version)
-        guard version == 1 else { throw MobileLiveResponse.ContractError.unsupportedVersion(version) }
-        siteID = try container.decode(String.self, forKey: .siteID)
-        live = try container.decode(MobileLiveResponse.Live.self, forKey: .live)
-        sources = try container.decode(Sources.self, forKey: .sources)
-        stateOfCharge = MobileLiveResponse.validatedStateOfCharge(
-            try container.decodeIfPresent(Double.self, forKey: .stateOfCharge),
-            takenAt: sources.stateOfChargeAt, now: decoder.injectedCurrentDate ?? Date()
-        )
-    }
-
-    public func validating(siteID expected: String) throws -> Self {
-        guard siteID == expected else {
-            throw MobileLiveResponse.ContractError.siteMismatch(expected: expected, actual: siteID)
-        }
-        return self
-    }
 }

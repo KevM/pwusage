@@ -135,7 +135,6 @@ async function measure(siteId: string, now: Date, historical: boolean, pool: Poo
     const energyRepo = createEnergyRepo(context.timezone);
     const todayStart = EnergyRepo.getSiteMidnight(now, context.timezone);
     const cycleStart = getCurrentCycleStart(context.billingStartDay, now, context.timezone);
-    const liveWindowStart = new Date(now.getTime() - 24 * 60 * 60 * 1000);
     const localDate = localDateString(now, context.timezone);
 
     console.log(`Guarded development site (${context.timezone})`);
@@ -173,24 +172,6 @@ async function measure(siteId: string, now: Date, historical: boolean, pool: Poo
         };
 
         console.log(`\n${label.toUpperCase()}`);
-        await add(
-            'existing live 24h buckets',
-            () => energyRepo.getBucketedEnergyData(siteId, liveWindowStart, now),
-            rows => rows.map(row => ({
-                timestamp: row.timestamp,
-                sample_timestamp: row.sample_timestamp,
-                site_id: row.site_id,
-                tariff_id: row.tariff_id,
-                tariff_schedule_id: row.tariff_schedule_id,
-                sample_count: row.sample_count,
-                load_power: row.load_power,
-                solar_power: row.solar_power,
-                grid_power: row.grid_power,
-                battery_power: row.battery_power,
-                battery_soc: null,
-                id: row.id,
-            }))
-        );
         await add(
             'completed-cycle aggregates',
             () => energyRepo.getCycleAggregates(siteId, cycleStart, todayStart),

@@ -66,7 +66,7 @@ public struct SiteStoreSnapshot: Codable, Equatable, Sendable {
     public struct TodayRecord: Codable, Equatable, Sendable {
         public var timeZoneIdentifier: String
         public var localDate: String
-        public var status: MobileLiveResponse.HistoryRefreshStatus
+        public var status: MobileHistoryRefreshStatus
         public var day: SiteDayRecord?
         public var etag: String?
         public var savedAt: Date
@@ -75,7 +75,7 @@ public struct SiteStoreSnapshot: Codable, Equatable, Sendable {
         public init(
             timeZoneIdentifier: String,
             localDate: String,
-            status: MobileLiveResponse.HistoryRefreshStatus,
+            status: MobileHistoryRefreshStatus,
             day: SiteDayRecord?,
             etag: String?,
             savedAt: Date,
