@@ -2498,6 +2498,91 @@ describe('verifyTeslaIdToken', () => {
     });
 });
 
+describe('JWKS client lifecycle', () => {
+    const base = 'https://auth.tesla.com/oauth2/v3';
+    const nts = base + '/nts';
+    const keys = generateKeyPairSync('rsa', { modulusLength: 2048 });
+
+    beforeEach(async () => {
+        (await import('./tesla-auth-service')).__resetJwksClientForTests();
+        vi.stubEnv('PUBLIC_TESLA_OAUTH_CLIENT_ID', 'client-id-123');
+    });
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.unstubAllEnvs();
+        vi.restoreAllMocks();
+    });
+
+    function token(issuer: string) {
+        return jwt.sign({ sub: 's' }, keys.privateKey, {
+            issuer, audience: 'client-id-123', algorithm: 'RS256', keyid: issuer, expiresIn: '1m',
+        });
+    }
+
+    async function mockClients() {
+        const factory = vi.mocked((await import('jwks-rsa')).default);
+        factory.mockClear();
+        const lookup = vi.fn();
+        factory.mockImplementation(({ jwksUri }) => ({
+            getSigningKey: (kid: string, callback: (error: null, key: { getPublicKey(): string }) => void) => {
+                lookup(jwksUri, kid);
+                callback(null, { getPublicKey: () => keys.publicKey.export({ type: 'spki', format: 'pem' }).toString() });
+            },
+        }) as unknown as ReturnType<typeof factory>);
+        return { factory, lookup };
+    }
+
+    function discovery(uri: string) {
+        return Response.json({ jwks_uri: uri });
+    }
+
+    it('keeps concurrent issuer lookups independent and reuses each issuer client', async () => {
+        const { factory, lookup } = await mockClients();
+        const { verifyTeslaIdToken } = await import('./tesla-auth-service');
+        const baseDiscovery = Promise.withResolvers<Response>();
+        vi.stubGlobal('fetch', vi.fn((url: string) => url.startsWith(nts)
+            ? Promise.resolve(discovery(nts + '/keys'))
+            : baseDiscovery.promise));
+
+        await verifyTeslaIdToken(token(nts));
+        const baseVerification = verifyTeslaIdToken(token(base));
+        await verifyTeslaIdToken(token(nts));
+        baseDiscovery.resolve(discovery(base + '/keys'));
+        await baseVerification;
+        await verifyTeslaIdToken(token(nts));
+        expect(lookup.mock.calls).toEqual([
+            [nts + '/keys', nts], [nts + '/keys', nts], [base + '/keys', base], [nts + '/keys', nts],
+        ]);
+        expect(factory).toHaveBeenCalledTimes(2);
+    });
+
+    it('coalesces refreshes and retains the same key cache through unchanged or failed discovery', async () => {
+        const { factory, lookup } = await mockClients();
+        const { verifyTeslaIdToken } = await import('./tesla-auth-service');
+        let now = Date.now();
+        vi.spyOn(Date, 'now').mockImplementation(() => now);
+        const fetchDiscovery = vi.fn()
+            .mockResolvedValueOnce(discovery(nts + '/keys'))
+            .mockResolvedValueOnce(new Response(null, { status: 503 }))
+            .mockResolvedValueOnce(discovery(nts + '/keys'))
+            .mockResolvedValueOnce(discovery(nts + '/rotated-keys'));
+        vi.stubGlobal('fetch', fetchDiscovery);
+
+        await verifyTeslaIdToken(token(nts));
+        now += 60 * 60 * 1000;
+        await Promise.all([verifyTeslaIdToken(token(nts)), verifyTeslaIdToken(token(nts))]);
+        expect(fetchDiscovery).toHaveBeenCalledTimes(2);
+        expect(factory).toHaveBeenCalledTimes(1);
+        await verifyTeslaIdToken(token(nts));
+        expect(factory).toHaveBeenCalledTimes(1);
+        now += 60 * 60 * 1000;
+        await verifyTeslaIdToken(token(nts));
+        expect(fetchDiscovery).toHaveBeenCalledTimes(4);
+        expect(factory).toHaveBeenCalledTimes(2);
+        expect(lookup).toHaveBeenLastCalledWith(nts + '/rotated-keys', nts);
+    });
+});
+
 describe('JWKS key lookup error mapping', () => {
     afterEach(async () => {
         vi.unstubAllGlobals();

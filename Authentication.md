@@ -167,7 +167,10 @@ set:
 | `https://auth.tesla.com/oauth2/v3` | `/oauth2/v3/discovery/keys` |
 
 Tesla issues `/nts` tokens. We resolve the JWKS URI from the token issuer's own
-discovery document and cache it for **one hour**. On a discovery failure the
+discovery document and cache it for **one hour**. Each issuer has its own
+JWKS client. Concurrent logins share discovery for that issuer, and expiry
+triggers rediscovery without discarding the key cache unless the URI changes.
+On a discovery failure the
 resolution order is: a previously cached URI first, then a fallback keyed by the
 token's issuer. The fallback defaults to the `/nts` URI for an issuer outside the
 map — unreachable today, because both allowed issuers are in it and
