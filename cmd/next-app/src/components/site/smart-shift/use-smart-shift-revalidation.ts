@@ -101,12 +101,13 @@ export function useSmartShiftRevalidation({
     const activeAbortRef = useRef<AbortController | null>(null);
     const inFlightRef = useRef<Promise<void> | null>(null);
     const pendingTriggerRef = useRef(false);
+    const pendingHistoryInvalidationRef = useRef(false);
     const unauthorizedRefreshedRef = useRef(false);
     const initializedBaselineRef = useRef(false);
     const handledEtagRef = useRef<string | null>(null);
     const handledFetchedAtRef = useRef<number>(-Infinity);
     const lastSuccessAtRef = useRef<number>(-Infinity);
-    const triggerSelfRef = useRef<() => Promise<void>>(async () => {});
+    const triggerSelfRef = useRef<(options?: { fromHistoryEvent?: boolean }) => Promise<void>>(async () => {});
 
     const abortAndInvalidate = useCallback(() => {
         seqRef.current += 1;
@@ -128,12 +129,13 @@ export function useSmartShiftRevalidation({
         handledEtagRef.current = null;
         handledFetchedAtRef.current = -Infinity;
         pendingTriggerRef.current = false;
+        pendingHistoryInvalidationRef.current = false;
         unauthorizedRefreshedRef.current = false;
         lastSuccessAtRef.current = -Infinity;
         abortAndInvalidate();
     }, [siteId, abortAndInvalidate]);
 
-    const triggerRevalidation = useCallback((): Promise<void> => {
+    const triggerRevalidation = useCallback((options?: { fromHistoryEvent?: boolean }): Promise<void> => {
         if (!mountedRef.current || unauthorizedRefreshedRef.current) {
             return Promise.resolve();
         }
@@ -142,8 +144,12 @@ export function useSmartShiftRevalidation({
             return Promise.resolve();
         }
         if (inFlightRef.current) {
+            if (options?.fromHistoryEvent) {
+                pendingHistoryInvalidationRef.current = true;
+            }
             return inFlightRef.current;
         }
+        pendingHistoryInvalidationRef.current = false;
 
         const jobId = selectedJobIdRef.current;
         const snapshot = browserStore(siteId)?.getState() ?? storeStateRef.current;
@@ -208,8 +214,13 @@ export function useSmartShiftRevalidation({
                     inFlightRef.current = null;
                 }
                 if (succeeded && mountedRef.current && !isBusyRef.current && !unauthorizedRefreshedRef.current) {
+                    const needsHistoryRefresh = pendingHistoryInvalidationRef.current;
+                    pendingHistoryInvalidationRef.current = false;
                     const latest = browserStore(siteId)?.getState() ?? storeStateRef.current;
-                    if (latest?.hydrated && latest.todayEtag !== null && latest.todayEtag !== targetEtag) {
+                    if (
+                        needsHistoryRefresh ||
+                        (latest?.hydrated && latest.todayEtag !== null && latest.todayEtag !== targetEtag)
+                    ) {
                         void triggerSelfRef.current();
                     }
                 }
@@ -229,6 +240,10 @@ export function useSmartShiftRevalidation({
     // and catch up once idle if a trigger fired while busy.
     useEffect(() => {
         if (isBusy) {
+            if (pendingHistoryInvalidationRef.current) {
+                pendingHistoryInvalidationRef.current = false;
+                pendingTriggerRef.current = true;
+            }
             if (inFlightRef.current) {
                 abortAndInvalidate();
             }
@@ -280,7 +295,7 @@ export function useSmartShiftRevalidation({
         const onHistoryChanged = (event: Event) => {
             const detail = (event as CustomEvent<HistoryChangedDetail>).detail;
             if (detail?.siteId !== siteId) return;
-            void triggerRevalidation();
+            void triggerRevalidation({ fromHistoryEvent: true });
         };
         window.addEventListener(HISTORY_CHANGED_EVENT, onHistoryChanged);
         return () => window.removeEventListener(HISTORY_CHANGED_EVENT, onHistoryChanged);

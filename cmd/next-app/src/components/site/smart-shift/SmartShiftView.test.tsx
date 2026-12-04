@@ -424,7 +424,9 @@ describe('SmartShiftView revalidation via SiteStore', () => {
         }),
       );
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // The second HISTORY_CHANGED_EVENT arrived while the first request was in flight,
+    // so exactly one trailing revalidation runs after the first completes.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('revalidates when stale (> 15 min) on visibility regain', async () => {
@@ -687,5 +689,92 @@ describe('SmartShiftView revalidation via SiteStore', () => {
 
     expect(routerRefreshMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('queues one trailing revalidation when HISTORY_CHANGED_EVENT arrives during an in-flight refresh', async () => {
+    const jobs = [makeJob('j1', 'Dishwasher', true, 0)];
+    const initialModel = makeReadyModel(jobs, 'j1');
+    const initialPresentation = buildSmartShiftPresentation(initialModel, { jobId: 'j1' });
+
+    const firstModel = makeReadyModel(jobs, 'j1', {
+      energyDataThrough: '2026-11-28T16:15:00Z',
+      calculatedAt: '2026-11-28T16:15:00Z',
+    });
+    const firstPresentation = buildSmartShiftPresentation(firstModel, { jobId: 'j1' });
+
+    const trailingModel = makeReadyModel(jobs, 'j1', {
+      energyDataThrough: '2026-11-28T16:20:00Z',
+      calculatedAt: '2026-11-28T16:20:00Z',
+    });
+    const trailingPresentation = buildSmartShiftPresentation(trailingModel, { jobId: 'j1' });
+
+    const resolvers: Array<(res: Response) => void> = [];
+    const fetchMock = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolvers.push(resolve);
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const store = getSiteStore('s1');
+    store.hydrate(storeInitial());
+
+    render(
+      <SmartShiftView
+        siteId="s1"
+        initialModel={initialModel}
+        initialPresentation={initialPresentation}
+      />,
+    );
+
+    // Kick off first revalidation from a history fill slice.
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent<HistoryChangedDetail>(HISTORY_CHANGED_EVENT, {
+          detail: { siteId: 's1', changedDays: ['2026-11-24'] },
+        }),
+      );
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Two more past-day fill slices land while the first GET is still in flight.
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent<HistoryChangedDetail>(HISTORY_CHANGED_EVENT, {
+          detail: { siteId: 's1', changedDays: ['2026-11-25'] },
+        }),
+      );
+      window.dispatchEvent(
+        new CustomEvent<HistoryChangedDetail>(HISTORY_CHANGED_EVENT, {
+          detail: { siteId: 's1', changedDays: ['2026-11-26'] },
+        }),
+      );
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Resolving the first request schedules exactly one trailing revalidation.
+    await act(async () => {
+      resolvers[0](
+        Response.json({
+          model: firstModel,
+          presentation: firstPresentation,
+        }),
+      );
+    });
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    // Resolving the trailing request settles with no further fetches.
+    await act(async () => {
+      resolvers[1](
+        Response.json({
+          model: trailingModel,
+          presentation: trailingPresentation,
+        }),
+      );
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
