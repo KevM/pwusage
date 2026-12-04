@@ -752,7 +752,7 @@ export function buildSmartShiftPresentation(
 
     const projectionEndDate = formatShortDate(comparison.projectionEnd, timeZone);
     const projectionEndPhrase = comparison.projectionEndsAtRateChange
-        ? `by ${projectionEndDate}, when rates change,`
+        ? `by ${projectionEndDate}, when rates or plans change,`
         : comparison.projectionEnd === billingCycleEndSec
           ? `by ${projectionEndDate} (bill date),`
           : `by ${projectionEndDate},`;

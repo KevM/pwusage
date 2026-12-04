@@ -3,7 +3,7 @@ import { wattsToKilowatts } from './energy-utils';
 import { computeLoadTiming, type LoadTimingActivePeriod, type LoadTimingView } from './load-timing';
 import { buildLoadTimingTimeline, type LoadTimingTimelineSegment } from './load-timing-timeline';
 import type { MobileBillPeriod } from './mobile-dashboard-contract';
-import type { Schedule } from './schedule';
+import type { Schedule, TariffPeriod } from './schedule';
 
 /**
  * The tariff timeline is consumed only for forward planning from the balance
@@ -13,7 +13,13 @@ import type { Schedule } from './schedule';
  * ago would otherwise make this request resolve tariffs across the entire gap
  * between its final sample and now. Clamp the start to that usable window.
  */
-const TIMELINE_LOOKBACK_MS = 60 * 60 * 1000;
+export const TIMELINE_LOOKBACK_MS = 60 * 60 * 1000;
+
+const TIMELINE_LOOKAHEAD_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function loadTimingHorizonEnd(now: Date, cycleEnd: Date, hasRevision: boolean): Date {
+    return new Date(Math.max(+cycleEnd, +now + TIMELINE_LOOKAHEAD_MS + (hasRevision ? 60 * 60 * 1000 : 0)));
+}
 
 export interface MobileLoadTimingWithTimeline extends LoadTimingView {
     tariffTimeline: LoadTimingTimelineSegment[];
@@ -54,21 +60,17 @@ export function summarizeBillUsage(usage: UsageData[]): {
  * Resolve the active TOU period at `now` if all periods in its season have
  * finite buy and sell rates.
  */
-export function resolveActiveLoadTimingPeriod(
-    schedule: Schedule,
-    now: Date
-): LoadTimingActivePeriod | null {
-    const active = schedule.getTariffPeriod(now);
-    const buyRate = active ? active.schedule.buy_rate ?? active.season.buy_rate : null;
-    const sellRate = active ? active.schedule.sell_rate ?? active.season.sell_rate : null;
-    const hasResolvableSeasonRates = active !== null && (active.season.schedules ?? []).every((period) =>
+function resolveActiveLoadTimingPeriod(active: TariffPeriod): LoadTimingActivePeriod | null {
+    const buyRate = active.schedule.buy_rate ?? active.season.buy_rate;
+    const sellRate = active.schedule.sell_rate ?? active.season.sell_rate;
+    const hasResolvableSeasonRates = (active.season.schedules ?? []).every((period) =>
         Number.isFinite(period.buy_rate ?? active.season.buy_rate)
         && Number.isFinite(period.sell_rate ?? active.season.sell_rate)
     );
     const hasResolvableActiveRates = hasResolvableSeasonRates
         && typeof buyRate === 'number' && Number.isFinite(buyRate)
         && typeof sellRate === 'number' && Number.isFinite(sellRate);
-    return active && hasResolvableActiveRates
+    return hasResolvableActiveRates
         ? { name: active.schedule.name || 'Standard', buyRate, sellRate }
         : null;
 }
@@ -78,12 +80,18 @@ interface BillLoadTimingParams {
     usage: UsageData[];
     now: Date;
     timezone: string;
-    hasTariffs: boolean;
 }
 
-export function buildBillLoadTiming({ schedule, usage, now, timezone, hasTariffs }: BillLoadTimingParams): LoadTimingView | null {
-    const activePeriod = resolveActiveLoadTimingPeriod(schedule, now);
-    return hasTariffs && activePeriod ? computeLoadTiming(schedule, usage, now, timezone, activePeriod) : null;
+export function buildBillLoadTiming({ schedule, usage, now, timezone }: BillLoadTimingParams): LoadTimingView | null {
+    const active = schedule.getTariffPeriod(now);
+    if (!active) return null;
+    const activePeriod = resolveActiveLoadTimingPeriod(active);
+    if (!activePeriod) return null;
+    // The bill nets by tariff name and TOU period. A previous plan's balance
+    // must stay separate even when it used the same TOU period name.
+    const tariffName = active.tariff.name || 'Unknown';
+    const activePlanUsage = usage.filter(item => (item.tariff?.name || 'Unknown') === tariffName);
+    return computeLoadTiming(schedule, activePlanUsage, now, timezone, activePeriod);
 }
 
 /** Add the forward schedule that the iOS Smart Shift planner uses. */
@@ -106,14 +114,13 @@ export function buildMobileLoadTiming(params: BillLoadTimingParams & {
         energyDataThrough ? Math.min(energyDataThrough.getTime(), now.getTime()) : now.getTime(),
         now.getTime() - TIMELINE_LOOKBACK_MS,
     ));
-    const sevenDaysOut = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-    const outlookHorizon = sevenDaysOut.getTime() + (hasRevision ? 60 * 60 * 1000 : 0);
+    const sevenDaysOut = new Date(+now + TIMELINE_LOOKAHEAD_MS);
     return {
         ...loadTiming,
         tariffTimeline: buildLoadTimingTimeline(
             schedule,
             timelineStart,
-            new Date(Math.max(outlookHorizon, cycleEnd.getTime())),
+            loadTimingHorizonEnd(now, cycleEnd, hasRevision),
             sevenDaysOut
         ),
     };

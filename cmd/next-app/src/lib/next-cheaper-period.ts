@@ -57,6 +57,10 @@ export interface ScheduleTransition {
  * from Schedule.getTariffPeriod — it stamps both with the query time rather
  * than the period boundaries — so transitions are detected by comparing
  * `schedule.id` against the previous hour's match.
+ *
+ * The walk stops at a rate plan change. Callers key cycle balances by TOU
+ * name, and the bill nets each plan separately, so a later plan's period must
+ * never be matched to the active plan's balance — even when the names agree.
  */
 export function* walkScheduleTransitions(
     schedule: Schedule,
@@ -67,12 +71,14 @@ export function* walkScheduleTransitions(
     const active = schedule.getTariffPeriod(now);
     if (!active) return;
 
+    const planName = active.tariff.name || 'Unknown';
     let prevScheduleId = active.schedule.id;
     const horizonMs = maxHorizonHours * HOUR_MS;
     for (let elapsed = HOUR_MS; elapsed <= horizonMs; elapsed += HOUR_MS) {
         const cursor = new Date(now.getTime() + elapsed);
         const tp = schedule.getTariffPeriod(cursor);
         if (!tp) continue;
+        if ((tp.tariff.name || 'Unknown') !== planName) return;
         if (tp.schedule.id === prevScheduleId) continue;
         yield {
             start: snapToLocalHourStart(cursor, timeZone),

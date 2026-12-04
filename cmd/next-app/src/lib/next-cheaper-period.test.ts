@@ -156,6 +156,29 @@ describe('findNextCheaperPeriod', () => {
         expect(result).toBeNull();
     });
 
+    it('stops at a rate plan change even when the next plan reuses a period name', () => {
+        // 23:00 on the old plan's 40¢ importing period, with an old-plan
+        // Off-peak surplus. The new plan starts at midnight; its Off-peak
+        // imports at 50¢ and the old surplus cannot carry over.
+        const t0 = new Date(Date.UTC(2026, 2, 15, 23, 0, 0));
+        const oldPeak = makePeriod(100, 'Peak', 0.40, 0.03,
+            new Date(Date.UTC(2026, 2, 15, 16, 0, 0)),
+            new Date(Date.UTC(2026, 2, 15, 23, 59, 59, 999)));
+        const newOffPeak = makePeriod(200, 'Off-peak', 0.50, 0.03,
+            new Date(Date.UTC(2026, 2, 16, 0, 0, 0)),
+            new Date(Date.UTC(2026, 2, 16, 23, 59, 59, 999)));
+        newOffPeak.tariff = { ...newOffPeak.tariff, id: 2, name: 'New Plan' };
+
+        const cycle: UsageData[] = [
+            makeUsage('Peak', 0.40, 0.03, 1_000_000),
+            makeUsage('Off-peak', 0.10, 0.03, -50_000),
+        ];
+        const schedule = makeStubSchedule([oldPeak, newOffPeak]);
+
+        expect(findNextCheaperPeriod(schedule, t0, cycle, 'UTC', 48)).toBeNull();
+        expect(findNextStartsByKey(schedule, t0, cycle, 'UTC').has(periodKey('Off-peak'))).toBe(false);
+    });
+
     it('returns null when no current period at now (gap)', () => {
         const schedule = makeStubSchedule([]);
         const t0 = new Date();

@@ -9,7 +9,8 @@ import {
     type MobileBillOutlook,
     type MobileBillSummary,
 } from '@/lib/mobile-dashboard-contract';
-import { buildBillLoadTiming, buildMobileLoadTiming, summarizeBillUsage } from '@/lib/mobile-bill-summary';
+import { buildBillLoadTiming, buildMobileLoadTiming, loadTimingHorizonEnd, summarizeBillUsage, TIMELINE_LOOKBACK_MS } from '@/lib/mobile-bill-summary';
+import { readProjectionSchedule, readProjectionTariffIds } from '@/lib/projection-schedule';
 import { Schedule } from '@/lib/schedule';
 import { buildLoadTimingTimeline } from '@/lib/load-timing-timeline';
 import { matchesMobileBillConfiguration, readCurrentMobileSite, readMobileBillConfiguration, readMobileBillRevision } from '@/lib/mobile-bill-revision';
@@ -47,7 +48,6 @@ export function buildMobileBillOutlook(
             const match = schedule.getTariffPeriod(new Date(segment.start));
             return {
                 ...segment,
-                tariffName: match?.tariff.name || 'Unknown',
                 periodName: match?.schedule.name || 'Unknown',
             };
         }),
@@ -86,10 +86,18 @@ async function readCurrentBillingInternal(siteId: string, {
     const billingDay = site.billing_start_day || 1;
     const cycleStart = getCurrentCycleStart(billingDay, now, site.timezone);
     const cycleEnd = getNextCycleStart(billingDay, cycleStart, site.timezone);
-    const schedule = new Schedule(site.tariffs, site.timezone);
+    // Every caller's load timing walks days ahead, so each needs the plans in effect then, and
+    // its revision must change when a future plan is edited.
+    const projection = await readProjectionSchedule(
+        site,
+        new Date(Math.min(includeOutlook ? +cycleStart : +now, +now - TIMELINE_LOOKBACK_MS)),
+        loadTimingHorizonEnd(now, cycleEnd, Boolean(currentConfig)),
+    );
+    const schedule = projection.schedule;
     const beforeReattribution = currentConfig ? await getSiteReattributionStatus(siteId) : undefined;
     const before = currentConfig
-        ? await readMobileBillRevision(site, currentConfig, schedule, cycleStart, cycleEnd, now, includeOutlook, beforeReattribution)
+        ? await readMobileBillRevision(site, currentConfig, schedule, cycleStart, cycleEnd, now, includeOutlook,
+            beforeReattribution, projection.selections)
         : null;
     if (before && acceptRevision?.(before, energyDataThrough)) {
         return { status: 'unchanged', revision: before, energyDataThrough: energyDataThrough ?? null };
@@ -107,13 +115,15 @@ async function readCurrentBillingInternal(siteId: string, {
     let revision: string | undefined;
     if (before && billing.status === 'complete') {
         try {
-            const [afterConfig, afterReattribution] = await Promise.all([
+            const [afterConfig, afterReattribution, afterSelections] = await Promise.all([
                 readMobileBillConfiguration(siteId),
                 getSiteReattributionStatus(siteId),
+                readProjectionTariffIds(site, projection.dates),
             ]);
             tariffReattribution = afterReattribution;
             const after = afterConfig && matchesMobileBillConfiguration(site, afterConfig)
-                ? await readMobileBillRevision(site, afterConfig, schedule, cycleStart, cycleEnd, now, includeOutlook, afterReattribution)
+                ? await readMobileBillRevision(site, afterConfig, schedule, cycleStart, cycleEnd, now, includeOutlook,
+                    afterReattribution, afterSelections)
                 : null;
             // A writer may commit between the validator read and billing.
             // In that case the response must not authorize later reuse.
@@ -137,7 +147,7 @@ async function readCurrentBillingInternal(siteId: string, {
         ? (latest && +latest < +inclusiveObservedThrough ? latest : inclusiveObservedThrough)
         : latest;
     const { estimatedCost, periods } = summarizeBillUsage(usage);
-    const timingParams = { schedule, usage, now, timezone: site.timezone, hasTariffs: site.tariffs.length > 0 };
+    const timingParams = { schedule, usage, now, timezone: site.timezone };
     let loadTiming: MobileBillSummary['loadTiming'] = null;
     if (billing.status === 'complete') {
         loadTiming = includeLoadTimingTimeline

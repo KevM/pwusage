@@ -9941,6 +9941,7 @@
           "start": "2026-06-20T17:55:00.000Z",
           "end": "2026-06-22T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Seasonal TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.13,
           "sellRate": 0.05
@@ -9949,6 +9950,7 @@
           "start": "2026-06-22T06:00:00.000Z",
           "end": "2026-06-22T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Seasonal TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.13,
           "sellRate": 0.05
@@ -9957,6 +9959,7 @@
           "start": "2026-06-22T22:00:00.000Z",
           "end": "2026-06-23T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Seasonal TOU",
           "name": "ON_PEAK",
           "buyRate": 0.38,
           "sellRate": 0.07
@@ -9965,6 +9968,7 @@
           "start": "2026-06-23T03:00:00.000Z",
           "end": "2026-06-23T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Seasonal TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.13,
           "sellRate": 0.05
@@ -9973,6 +9977,7 @@
           "start": "2026-06-23T06:00:00.000Z",
           "end": "2026-06-23T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Seasonal TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.13,
           "sellRate": 0.05
@@ -9981,6 +9986,7 @@
           "start": "2026-06-23T22:00:00.000Z",
           "end": "2026-06-24T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Seasonal TOU",
           "name": "ON_PEAK",
           "buyRate": 0.38,
           "sellRate": 0.07
@@ -9989,6 +9995,7 @@
           "start": "2026-06-24T03:00:00.000Z",
           "end": "2026-06-24T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Seasonal TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.13,
           "sellRate": 0.05
@@ -9997,6 +10004,7 @@
           "start": "2026-06-24T06:00:00.000Z",
           "end": "2026-06-24T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Seasonal TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.13,
           "sellRate": 0.05
@@ -10005,6 +10013,7 @@
           "start": "2026-06-24T22:00:00.000Z",
           "end": "2026-06-25T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Seasonal TOU",
           "name": "ON_PEAK",
           "buyRate": 0.38,
           "sellRate": 0.07
@@ -10013,6 +10022,7 @@
           "start": "2026-06-25T03:00:00.000Z",
           "end": "2026-06-25T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Seasonal TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.13,
           "sellRate": 0.05
@@ -10021,6 +10031,7 @@
           "start": "2026-06-25T06:00:00.000Z",
           "end": "2026-06-25T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Seasonal TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.13,
           "sellRate": 0.05
@@ -10029,6 +10040,7 @@
           "start": "2026-06-25T22:00:00.000Z",
           "end": "2026-06-26T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Seasonal TOU",
           "name": "ON_PEAK",
           "buyRate": 0.38,
           "sellRate": 0.07
@@ -10037,6 +10049,7 @@
           "start": "2026-06-26T03:00:00.000Z",
           "end": "2026-06-26T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Seasonal TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.13,
           "sellRate": 0.05
@@ -10045,6 +10058,7 @@
           "start": "2026-06-26T06:00:00.000Z",
           "end": "2026-06-26T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Seasonal TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.13,
           "sellRate": 0.05
@@ -10053,6 +10067,7 @@
           "start": "2026-06-26T22:00:00.000Z",
           "end": "2026-06-27T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Seasonal TOU",
           "name": "ON_PEAK",
           "buyRate": 0.38,
           "sellRate": 0.07
@@ -10061,6 +10076,7 @@
           "start": "2026-06-27T03:00:00.000Z",
           "end": "2026-06-27T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Seasonal TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.13,
           "sellRate": 0.05
@@ -10069,6 +10085,7 @@
           "start": "2026-06-27T06:00:00.000Z",
           "end": "2026-06-29T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Seasonal TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.13,
           "sellRate": 0.05
@@ -10077,6 +10094,7 @@
           "start": "2026-06-29T06:00:00.000Z",
           "end": "2026-06-29T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Seasonal TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.13,
           "sellRate": 0.05
@@ -10085,6 +10103,7 @@
           "start": "2026-06-29T22:00:00.000Z",
           "end": "2026-06-30T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Seasonal TOU",
           "name": "ON_PEAK",
           "buyRate": 0.38,
           "sellRate": 0.07
@@ -10093,6 +10112,7 @@
           "start": "2026-06-30T03:00:00.000Z",
           "end": "2026-06-30T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Seasonal TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.13,
           "sellRate": 0.05
@@ -10101,6 +10121,7 @@
           "start": "2026-06-30T06:00:00.000Z",
           "end": "2026-06-30T22:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Seasonal TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.13,
           "sellRate": 0.05
@@ -10109,6 +10130,7 @@
           "start": "2026-06-30T22:00:00.000Z",
           "end": "2026-07-01T03:00:00.000Z",
           "periodKey": "ON_PEAK",
+          "tariffName": "Seasonal TOU",
           "name": "ON_PEAK",
           "buyRate": 0.38,
           "sellRate": 0.07
@@ -10117,6 +10139,7 @@
           "start": "2026-07-01T03:00:00.000Z",
           "end": "2026-07-01T06:00:00.000Z",
           "periodKey": "OFF_PEAK",
+          "tariffName": "Seasonal TOU",
           "name": "OFF_PEAK",
           "buyRate": 0.13,
           "sellRate": 0.05

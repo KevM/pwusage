@@ -3,6 +3,19 @@ import Foundation
 import Testing
 
 extension LoadTimingForecastEstimatorTests {
+    @Test func separatePlanBalancesTruncateProjectionEvenAtTheSameRate() throws {
+        let boundary = start.addingTimeInterval(3600)
+        let tariffs = [
+            LoadTimingTariffSegment(start: start, end: boundary, periodKey: "p", name: "p",
+                                    buyRate: 0.3, sellRate: 0.05, tariffName: "Current"),
+            LoadTimingTariffSegment(start: boundary, end: start.addingTimeInterval(7200), periodKey: "p", name: "p",
+                                    buyRate: 0.3, sellRate: 0.05, tariffName: "Future")
+        ]
+        let result = try #require(evaluate(tariffs: tariffs, forecast: [forecast(0, from: 0, to: 7200)]).comparison)
+        #expect(result.projectionEnd == boundary)
+        #expect(result.projectionEndsAtRateChange)
+    }
+
     @Test("historyProjectsBanksToTheBillDate")
     func historyProjectsBanksToTheBillDate() throws {
         // `start` is 08:00 UTC; ten days of tariff from midnight cover the cycle.

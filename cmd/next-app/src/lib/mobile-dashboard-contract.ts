@@ -27,7 +27,7 @@ export interface MobileBillPeriod {
 }
 
 export interface MobileBillOutlook extends BillOutlookHistory {
-    tariffTimeline: (LoadTimingTimelineSegment & { tariffName: string; periodName: string })[];
+    tariffTimeline: (LoadTimingTimelineSegment & { periodName: string })[];
 }
 
 export interface MobileBillSummary {
@@ -36,7 +36,7 @@ export interface MobileBillSummary {
     site: { id: string; name: string; timezone: string };
     currentBill: MobileCurrentBill;
     outlook?: MobileBillOutlook | null;
-    loadTiming?: LoadTimingView | null;
+    loadTiming?: (LoadTimingView & { tariffTimeline?: LoadTimingTimelineSegment[] }) | null;
     tariffReattribution?: ReattributionStatusDTO | null;
     sources: { calculatedAt: string; energyDataThrough: string | null };
 }

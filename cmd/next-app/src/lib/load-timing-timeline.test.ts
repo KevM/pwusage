@@ -26,8 +26,8 @@ describe('buildLoadTimingTimeline', () => {
         const timeline = buildLoadTimingTimeline(makeSchedule(), now, new Date('2026-07-08T19:32:00Z'));
 
         expect(timeline).toEqual([
-            { start: '2026-07-08T19:29:17.000Z', end: '2026-07-08T19:30:00.000Z', periodKey: 'Day', name: 'Day', buyRate: 0.4, sellRate: 0.05 },
-            { start: '2026-07-08T19:30:00.000Z', end: '2026-07-08T19:32:00.000Z', periodKey: 'Night', name: 'Night', buyRate: 0.1, sellRate: 0.02 },
+            { start: '2026-07-08T19:29:17.000Z', end: '2026-07-08T19:30:00.000Z', periodKey: 'Day', name: 'Day', tariffName: 'Test', buyRate: 0.4, sellRate: 0.05 },
+            { start: '2026-07-08T19:30:00.000Z', end: '2026-07-08T19:32:00.000Z', periodKey: 'Night', name: 'Night', tariffName: 'Test', buyRate: 0.1, sellRate: 0.02 },
         ]);
     });
 

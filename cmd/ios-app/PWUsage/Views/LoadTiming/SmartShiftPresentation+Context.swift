@@ -174,10 +174,10 @@ extension SmartShiftPresentation {
             return [later, startNow]
         }
 
-        /// "by Nov 10 (bill date)", "by Nov 1, when rates change," or "by Oct 20".
+        /// "by Nov 10 (bill date)", "by Nov 1, when rates or plans change," or "by Oct 20".
         var projectionEndPhrase: String {
             let date = shortDate(comparison.projectionEnd)
-            if comparison.projectionEndsAtRateChange { return "by \(date), when rates change," }
+            if comparison.projectionEndsAtRateChange { return "by \(date), when rates or plans change," }
             if let billingCycleEnd, comparison.projectionEnd == billingCycleEnd { return "by \(date) (bill date)," }
             return "by \(date),"
         }

@@ -31,7 +31,7 @@ function makeJobs(overrides: Partial<SiteLoadProfile>[] = []): SiteLoadProfile[]
     return overrides.map((o, idx) => ({ ...defaults[0], ...o, id: o.id ?? `job-${idx}` }));
 }
 
-function makeTiming(opts?: { peakBank?: number; offPeakBank?: number }) {
+function makeTiming(opts?: { peakBank?: number; offPeakBank?: number; planChange?: boolean }) {
     const peakBank = opts?.peakBank ?? -5;
     const offPeakBank = opts?.offPeakBank ?? 25;
     const t0 = new Date('2026-11-28T15:00:00Z').toISOString();
@@ -88,8 +88,10 @@ function makeTiming(opts?: { peakBank?: number; offPeakBank?: number }) {
         ],
         tariffTimeline: [
             { start: t0, end: t1, periodKey: 'PEAK', name: 'PEAK', buyRate: 0.4, sellRate: 0.04 },
-            { start: t1, end: t2, periodKey: 'OFF_PEAK', name: 'OFF_PEAK', buyRate: 0.12, sellRate: 0.04 },
-            { start: t2, end: t3, periodKey: 'OFF_PEAK', name: 'OFF_PEAK', buyRate: 0.12, sellRate: 0.04 },
+            { start: t1, end: t2, periodKey: 'OFF_PEAK', name: 'OFF_PEAK', buyRate: 0.12, sellRate: 0.04,
+                tariffName: opts?.planChange ? 'Previous plan' : undefined },
+            { start: t2, end: t3, periodKey: 'OFF_PEAK', name: 'OFF_PEAK', buyRate: 0.12, sellRate: 0.04,
+                tariffName: opts?.planChange ? 'New plan' : undefined },
         ],
         nextCheaper: { name: 'OFF_PEAK', marginalCost: 0.04, phrase: 'at 12:00 PM' },
         nextCheaperPhrase: 'at 12:00 PM',
@@ -202,7 +204,7 @@ describe('smart-shift-service Wasm integration', () => {
         expect(incomplete?.unavailableReason).toBe('incompleteBalance');
     });
 
-    it('evaluates real Wasm across flat fallback, noEnergyNeeded, and noFittingRun', async () => {
+    it.each([false, true])('evaluates real Wasm with plan change = %s', async (planChange) => {
         const jobs = makeJobs([
             {
                 id: 'car-ready',
@@ -259,7 +261,7 @@ describe('smart-shift-service Wasm integration', () => {
                             cycleEnd: '2026-12-01T06:00:00Z',
                             periods: [],
                         },
-                        loadTiming: makeTiming() as never,
+                        loadTiming: makeTiming({ planChange }) as never,
                         sources: { calculatedAt: baseNow.toISOString(), energyDataThrough: baseNow.toISOString() },
                     },
                 }),
@@ -278,6 +280,10 @@ describe('smart-shift-service Wasm integration', () => {
 
         const readyEval = res?.evaluations.find(e => e.profileId === 'car-ready');
         expect(readyEval?.projection).toBe('flat');
+        if (planChange) {
+            expect(readyEval?.comparison?.projectionEndsAtRateChange).toBe(true);
+            expect(readyEval?.comparison?.projectionEnd).toBe(Date.parse('2026-11-29T00:00:00Z') / 1000);
+        }
         expect(readyEval?.comparison?.savings).toBeGreaterThan(0);
 
         const fullEval = res?.evaluations.find(e => e.profileId === 'car-full');

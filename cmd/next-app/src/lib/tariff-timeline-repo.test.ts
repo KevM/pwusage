@@ -1739,3 +1739,31 @@ describe('loadScopeSelectionSpans on a single transaction client', () => {
     expect(overlaps).toBe(0);
   });
 });
+
+describe('resolveTariffIdsForDates', () => {
+  const periods = [
+    { id: 1, tariff_id: 7, effective_from: '2026-01-01', effective_to: '2026-06-01' },
+    { id: 2, tariff_id: 8, effective_from: '2026-07-01', effective_to: null },
+  ];
+
+  it('ignores the fallback plan when effective periods exist, using the gap policy', async () => {
+    const query = vi.fn(async () => ({ rows: periods }));
+    const client = { query } as unknown as Pick<PoolClient, 'query'>;
+
+    const ids = await new TariffTimelineRepo().resolveTariffIdsForDates(
+      client, 'site-1', ['2026-05-31', '2026-06-15', '2026-07-01'], { tariffId: 9 },
+    );
+
+    expect([...ids]).toEqual([['2026-05-31', 7], ['2026-06-15', 7], ['2026-07-01', 8]]);
+  });
+
+  it('uses the fallback plan only when the site has no effective periods', async () => {
+    const query = vi.fn(async () => ({ rows: [] }));
+    const client = { query } as unknown as Pick<PoolClient, 'query'>;
+
+    const ids = await new TariffTimelineRepo().resolveTariffIdsForDates(client, 'site-1', ['2026-06-15'], { tariffId: 9 });
+
+    expect([...ids]).toEqual([['2026-06-15', 9]]);
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+});

@@ -7,6 +7,7 @@ export interface SmartShiftTariffSegmentDTO {
     /** UTC epoch seconds. */
     end: number;
     periodKey: string;
+    tariffName?: string;
     name: string;
     buyRate: number;
     sellRate: number;

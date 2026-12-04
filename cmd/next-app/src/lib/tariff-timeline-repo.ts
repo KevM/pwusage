@@ -4000,6 +4000,22 @@ export class TariffTimelineRepo {
   ): Promise<Map<string, Tariff[]>> {
     const result = new Map<string, Tariff[]>();
     if (siteLocalDates.length === 0) return result;
+    const tariffIdByDate = await this.resolveTariffIdsForDates(client, siteId, siteLocalDates);
+    const ids = [...new Set([...tariffIdByDate.values()].filter((id): id is number => id !== undefined))];
+    const hydrated = await hydrateTariffs(client, ids);
+    for (const [date, id] of tariffIdByDate) {
+      const tariff = id === undefined ? undefined : hydrated.get(id);
+      result.set(date, tariff ? [tariff] : []);
+    }
+    return result;
+  }
+
+  async resolveTariffIdsForDates(
+    client: Pick<PoolClient, 'query'>,
+    siteId: string,
+    siteLocalDates: readonly string[],
+    fallback?: { tariffId: number | undefined },
+  ): Promise<Map<string, number | undefined>> {
     const periodRes = await client.query<{ id: number; tariff_id: number; effective_from: string; effective_to: string | null }>(
       `SELECT id, tariff_id, effective_from::text AS effective_from, effective_to::text AS effective_to
        FROM "TariffEffectivePeriod" WHERE site_id = $1`,
@@ -4011,8 +4027,12 @@ export class TariffTimelineRepo {
       effectiveFrom: r.effective_from,
       effectiveTo: r.effective_to,
     }));
+    // With any effective period, `pickTariffIdForDate` always picks one (gap → most recent prior,
+    // before every plan → earliest), so the fallback only applies to a site with no periods.
     let fallbackTariffId: number | undefined;
-    if (periods.length === 0) {
+    if (periods.length === 0 && fallback) {
+      fallbackTariffId = fallback.tariffId;
+    } else if (periods.length === 0) {
       const current = await client.query<{ id: number }>(
         'SELECT id FROM "Tariff" WHERE site_id = $1 AND is_current = TRUE LIMIT 1',
         [siteId]
@@ -4024,13 +4044,7 @@ export class TariffTimelineRepo {
     for (const date of siteLocalDates) {
       tariffIdByDate.set(date, pickTariffIdForDate(periods, date) ?? fallbackTariffId);
     }
-    const ids = [...new Set([...tariffIdByDate.values()].filter((id): id is number => id !== undefined))];
-    const hydrated = await hydrateTariffs(client, ids);
-    for (const [date, id] of tariffIdByDate) {
-      const tariff = id === undefined ? undefined : hydrated.get(id);
-      result.set(date, tariff ? [tariff] : []);
-    }
-    return result;
+    return tariffIdByDate;
   }
 
   async createReferencePeriod(

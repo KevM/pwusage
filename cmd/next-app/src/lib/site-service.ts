@@ -15,6 +15,7 @@ import { getCurrentCycleStart, getNextCycleStart } from './billing-cycle';
 import type { SiteSettingsSection } from './site-settings';
 import { DEFAULT_SITE_TAB, type SiteTabId } from './site-tabs';
 import { readBillingAvailability } from './billing-availability';
+import { readProjectionSchedule } from './projection-schedule';
 import { buildMobileBillOutlook } from './current-billing-service';
 import type { MobileBillOutlook } from './mobile-dashboard-contract';
 import { readMobileHistoryRevision } from './mobile-history-revision';
@@ -291,8 +292,9 @@ export class SiteService {
                 );
                 usage = billing.value.usage;
                 billingStatus = billing.status;
-                if (billing.status === 'complete' && billing.value.outlook && schedule) {
-                    outlook = buildMobileBillOutlook(billing.value.outlook, schedule, end, new Date());
+                if (billing.status === 'complete' && billing.value.outlook) {
+                    const projection = await readProjectionSchedule(finalSite, start, end);
+                    outlook = buildMobileBillOutlook(billing.value.outlook, projection.schedule, end, new Date());
                 }
             } else {
                 usage = await billEnergyRepo.getUsageByTOU(siteId, start, end);

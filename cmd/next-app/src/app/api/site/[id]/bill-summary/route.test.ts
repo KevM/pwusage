@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const { verifyAccessMock, siteMock, currencyMock, usageMock, latestMock, outlookMock } = vi.hoisted(() => ({
     verifyAccessMock: vi.fn(), siteMock: vi.fn(), currencyMock: vi.fn(), usageMock: vi.fn(), latestMock: vi.fn(), outlookMock: vi.fn(),
 }));
-const { configQuery, historyRevision, invalidateSite, reattributionMock } = vi.hoisted(() => ({
-    configQuery: vi.fn(), historyRevision: vi.fn(), invalidateSite: vi.fn(), reattributionMock: vi.fn().mockResolvedValue(null),
+const { configQuery, projectionQuery, historyRevision, invalidateSite, reattributionMock } = vi.hoisted(() => ({
+    configQuery: vi.fn(), projectionQuery: vi.fn().mockResolvedValue({ rows: [] }), historyRevision: vi.fn(), invalidateSite: vi.fn(), reattributionMock: vi.fn().mockResolvedValue(null),
 }));
 
 vi.mock('@/lib/auth-checks', () => ({ verifySiteAccess: verifyAccessMock }));
@@ -15,7 +15,9 @@ vi.mock('@/lib/site-repo', () => ({ SiteRepo: class {
 } }));
 vi.mock('@/lib/db', async importOriginal => ({
     ...await importOriginal<typeof import('@/lib/db')>(),
-    pool: { query: configQuery },
+    pool: { query: (sql: string, args: unknown[]) => sql.includes('FROM "Site" s WHERE id = $1')
+        ? configQuery(sql, args)
+        : projectionQuery(sql, args) },
 }));
 vi.mock('@/lib/mobile-history-revision', () => ({ readMobileHistoryRevision: historyRevision }));
 vi.mock('@/lib/tariff-reattribution', () => ({ getSiteReattributionStatus: reattributionMock }));
@@ -77,6 +79,7 @@ const stableHistory = { revision: 'archive-v1', latest: new Date('2026-09-19T01:
 describe('GET /api/site/[id]/bill-summary', () => {
     afterEach(() => {
         vi.useRealTimers();
+        projectionQuery.mockReset().mockResolvedValue({ rows: [] });
     });
 
     beforeEach(() => {
@@ -112,6 +115,89 @@ describe('GET /api/site/[id]/bill-summary', () => {
         expect(outlookMock).toHaveBeenCalledTimes(1);
         expect(latestMock).toHaveBeenCalledTimes(1);
         expect(currencyMock).not.toHaveBeenCalled();
+    });
+
+    it('uses the new plan at local midnight in both timelines and revalidates a future plan edit', async () => {
+        vi.setSystemTime(new Date('2026-09-19T02:00:00Z'));
+        const current = tariff();
+        const future: TariffFixture = {
+            ...current, id: 12, name: 'New utility plan',
+            seasons: [{ ...current.seasons[0], id: 22, tariff_id: 12, schedules: [
+                { ...current.seasons[0].schedules[0], id: 23, season_id: 22,
+                    name: 'Early window', from_hour: 0, from_minute: 15, to_hour: 0, to_minute: 30, buy_rate: 0.25 },
+                { ...current.seasons[0].schedules[0], id: 24, season_id: 22,
+                    from_hour: null, to_hour: null, buy_rate: 0.75 },
+            ] }],
+        };
+        let changeDate = '2026-09-20';
+        siteMock.mockResolvedValue({ ...billConfiguration, id: 'site-a', tariffs: [current] });
+        configQuery.mockResolvedValue({ rows: [{ ...billConfiguration, tariff_ids: [current.id] }] });
+        projectionQuery.mockImplementation(async (sql: string, params?: [number[]]) => {
+            if (sql.includes('FROM "TariffEffectivePeriod" WHERE')) {
+                return { rows: [
+                    { id: 1, tariff_id: current.id, effective_from: '2026-01-01', effective_to: '2026-09-19' },
+                    { id: 2, tariff_id: future.id, effective_from: changeDate, effective_to: null },
+                ] };
+            }
+            if (sql.includes('FROM "Tariff" WHERE id = ANY')) {
+                return { rows: [current, future].filter(plan => params?.[0].includes(plan.id)) };
+            }
+            if (sql.includes('FROM "TariffSeason"')) {
+                return { rows: [current, future].flatMap(plan => params?.[0].includes(plan.id) ? plan.seasons : []) };
+            }
+            if (sql.includes('FROM "TariffSchedule"')) {
+                return { rows: [current, future].flatMap(plan => plan.seasons).flatMap(season =>
+                    params?.[0].includes(season.id) ? season.schedules : []) };
+            }
+            throw new Error('Unexpected projection query');
+        });
+        outlookMock.mockResolvedValue({ usage: [], outlook: {
+            points: [], observedThrough: stableHistory.latest.toISOString(), complete: true,
+        } });
+
+        const first = await callBillSummary('site-a', 'outlook=1&knownRevision=');
+        expect(first.status).toBe(200);
+        const body = await first.json();
+        expect(body.outlook.tariffTimeline).toContainEqual(expect.objectContaining({
+            start: '2026-09-20T07:00:00.000Z', tariffName: 'New utility plan', buyRate: 0.75,
+        }));
+        expect(body.loadTiming.tariffTimeline).toContainEqual(expect.objectContaining({
+            start: '2026-09-20T07:15:00.000Z', buyRate: 0.25,
+        }));
+        expect(body.loadTiming.pricingPeriods).toContainEqual(expect.objectContaining({ name: 'Peak', buyRate: 0.4 }));
+        expect((await callBillSummary('site-a', `outlook=1&knownRevision=${body.revision}`)).status).toBe(304);
+        changeDate = '2026-09-21';
+        const changed = await callBillSummary('site-a', `outlook=1&knownRevision=${body.revision}`);
+        expect(changed.status).toBe(200);
+        const changedBody = await changed.json();
+        expect(changedBody.revision).not.toBe(body.revision);
+        expect(changedBody.outlook.tariffTimeline).toContainEqual(expect.objectContaining({
+            start: '2026-09-21T07:00:00.000Z', tariffName: 'New utility plan', buyRate: 0.75,
+        }));
+
+        // A future plan introduces quarter-hour boundaries, so an hourly
+        // revision would incorrectly reuse the timing advice within this hour.
+        vi.setSystemTime(new Date('2026-09-19T02:01:00Z'));
+        expect((await callBillSummary('site-a', `outlook=1&knownRevision=${changedBody.revision}`)).status).toBe(200);
+    });
+
+    it('keeps the previous plan’s energy out of the active Smart Shift balance', async () => {
+        const previous = tariff('Previous utility plan');
+        const active = { ...tariff('Active utility plan'), id: 12 };
+        vi.setSystemTime(new Date('2026-09-21T12:00:00Z'));
+        siteMock.mockResolvedValue({ ...billConfiguration, id: 'site-a', tariffs: [active] });
+        usageMock.mockResolvedValue([
+            { tariff: previous, touName: 'Off peak', gridUsage: -6000, buyRate: 0.1, sellRate: 0.03, cost: -0.18 },
+            { tariff: active, touName: 'Off peak', gridUsage: 2000, buyRate: 0.1, sellRate: 0.03, cost: 0.2 },
+        ]);
+
+        const response = await callBillSummary('site-a');
+        expect(response.status).toBe(200);
+        const body = await response.json();
+        expect(body.currentBill.periods).toHaveLength(2);
+        expect(body.loadTiming.pricingPeriods).toContainEqual(expect.objectContaining({
+            name: 'Off peak', cycleNetExportKwh: -2,
+        }));
     });
 
     it('opens and revalidates the mobile outlook without registering forecast demand', async () => {

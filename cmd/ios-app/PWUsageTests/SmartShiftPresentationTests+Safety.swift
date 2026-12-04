@@ -150,7 +150,7 @@ extension SmartShiftPresentationTests {
             billingCycleEnd: Self.at(24 * 30), currencyCode: "USD", timeZone: "UTC"))
         #expect(try #require(breakdowns.first).notes
             == ["On-Peak bank is +5 now, projecting +60 by \(Self.shortDate(Self.cycleEnd)), "
-                + "when rates change, +7 after this charge."])
+                + "when rates or plans change, +7 after this charge."])
     }
 
     @Test func ruledOutLineExplainsARejectedCheaperStart() throws {

@@ -102,7 +102,12 @@ export class Schedule {
     private formatter: Intl.DateTimeFormat;
     private memo: Map<string, { month: number, day: number, hour: number, minute: number, weekday: number, year: number }> = new Map();
 
-    constructor(tariffs: Tariff[], timeZone: string, holidayRules?: HolidayRule[]) {
+    constructor(
+        tariffs: Tariff[],
+        timeZone: string,
+        holidayRules?: HolidayRule[],
+        private readonly tariffsByDate?: ReadonlyMap<string, Tariff[]>,
+    ) {
         this.tariffs = tariffs;
         this.timeZone = timeZone;
         this.holidayRules = holidayRules;
@@ -163,7 +168,8 @@ export class Schedule {
      */
     boundaryMinutes(): number[] {
         const minutes = new Set<number>([0]);
-        for (const tariff of this.tariffs) {
+        const tariffs = new Set([...this.tariffs, ...[...(this.tariffsByDate?.values() ?? [])].flat()]);
+        for (const tariff of tariffs) {
             for (const season of tariff.seasons ?? []) {
                 for (const schedule of season.schedules ?? []) {
                     if (schedule.from_hour !== null && schedule.from_hour !== undefined) {
@@ -196,7 +202,10 @@ export class Schedule {
             }
         }
 
-        for (const tariff of this.tariffs) {
+        const date = year === undefined ? undefined :
+            `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        const tariffs = (date && this.tariffsByDate?.get(date)) || this.tariffs;
+        for (const tariff of tariffs) {
             if (!tariff.seasons) continue;
             for (const season of tariff.seasons) {
                 if (!this.matchSeason(month, day, season)) {

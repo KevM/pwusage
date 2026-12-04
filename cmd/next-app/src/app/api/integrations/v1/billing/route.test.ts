@@ -7,7 +7,7 @@ import type { MobileBillSummary } from '@/lib/mobile-dashboard-contract';
 
 const mocks = vi.hoisted(() => ({
     query: vi.fn(), config: vi.fn(), site: vi.fn(), latest: vi.fn(), usage: vi.fn(), history: vi.fn(),
-    refresh: vi.fn(), user: vi.fn(), siteIds: vi.fn(), log: vi.fn(), setLogContext: vi.fn(), rateLimit: vi.fn(),
+    refresh: vi.fn(), user: vi.fn(), siteIds: vi.fn(), log: vi.fn(), setLogContext: vi.fn(), rateLimit: vi.fn(), tariffs: vi.fn(),
 }));
 
 vi.mock('@/lib/db', () => ({ pool: { query: mocks.query } }));
@@ -73,14 +73,16 @@ beforeEach(() => {
     mocks.siteIds.mockResolvedValue(['home']);
     mocks.refresh.mockResolvedValue({ status: 'no-new-rows' });
     mocks.rateLimit.mockResolvedValue({ allowed: true });
+    mocks.tariffs.mockResolvedValue({ rows: [] });
     auth.scopes = ['billing:read'];
     auth.siteIds = ['home'];
-    mocks.query.mockImplementation((sql: string) => {
+    mocks.query.mockImplementation((sql: string, params?: unknown[]) => {
         if (sql.includes('FROM "OAuthToken" t')) {
             return { rows: [{ grant_id: id, user_id: 'owner', client_id: 'pwu_integration', client_name: 'Script', scopes: auth.scopes }] };
         }
         if (sql.includes('FROM "OAuthGrantSite"')) return { rows: auth.siteIds.map(site_id => ({ site_id })) };
         if (sql.includes('UPDATE "OAuthGrant"')) return { rows: [] };
+        if (/FROM "(TariffEffectivePeriod|Tariff|TariffSeason)" WHERE|FROM "TariffSchedule"/.test(sql)) return mocks.tariffs(sql, params);
         return mocks.config(sql);
     });
 });
@@ -126,6 +128,60 @@ describe('billing integration', () => {
         expect(mocks.refresh).not.toHaveBeenCalled();
         const matchingDigest = createHash('sha256').update(token).digest();
         expect(mocks.query.mock.calls[0][1]).toEqual([matchingDigest, 'urn:pwusage:integrations:v1', 'integration', 'token']);
+    });
+
+    it('ends timing advice at an upcoming plan change and revalidates when that plan moves', async () => {
+        const schedule = (id: number, seasonId: number, name: string, buy: number, sell: number, from: number, to: number) => ({
+            id, season_id: seasonId, name, buy_rate: buy, sell_rate: sell,
+            from_day_of_week: 0, to_day_of_week: 6, from_hour: from, from_minute: 0, to_hour: to, to_minute: 0,
+        });
+        const season = (id: number, tariffId: number, schedules: ReturnType<typeof schedule>[]) => ({
+            id, tariff_id: tariffId, name: 'All year', from_month: 1, from_day: 1, to_month: 12, to_day: 31,
+            buy_rate: 0.3, sell_rate: 0.04, schedules,
+        });
+        const active: Tariff = { id: 1, site_id: 'home', name: 'Utility', updated: now, seasons: [season(2, 1, [
+            schedule(3, 2, 'Peak', 0.3, 0.04, 6, 24),
+            schedule(4, 2, 'Off peak', 0.1, 0.03, 0, 6),
+        ])] };
+        // The next plan reuses "Off peak" but imports at 50¢ all day.
+        const next: Tariff = { id: 11, site_id: 'home', name: 'New utility plan', updated: now, seasons: [season(12, 11, [
+            schedule(13, 12, 'Off peak', 0.5, 0.03, 0, 24),
+        ])] };
+        let changeDate = '2026-09-20';
+        const config = { name: 'Home', timezone: 'UTC', billing_start_day: 1, currency: 'USD', tariff_ids: [active.id] };
+        mocks.site.mockResolvedValue({ ...config, id: 'home', tariffs: [active] });
+        mocks.config.mockResolvedValue({ rows: [config] });
+        mocks.tariffs.mockImplementation(async (sql: string, params?: [number[]]) => {
+            if (sql.includes('FROM "TariffEffectivePeriod" WHERE')) {
+                return { rows: [
+                    { id: 1, tariff_id: active.id, effective_from: '2026-01-01', effective_to: changeDate },
+                    { id: 2, tariff_id: next.id, effective_from: changeDate, effective_to: null },
+                ] };
+            }
+            if (sql.includes('FROM "Tariff" WHERE id = ANY')) return { rows: [next].filter(plan => params?.[0].includes(plan.id)) };
+            if (sql.includes('FROM "TariffSeason"')) return { rows: params?.[0].includes(next.id) ? next.seasons : [] };
+            if (sql.includes('FROM "TariffSchedule"')) {
+                return { rows: next.seasons!.flatMap(s => params?.[0].includes(s.id) ? s.schedules! : []) };
+            }
+            throw new Error(`Unexpected tariff query: ${sql}`);
+        });
+        mocks.usage.mockResolvedValue([
+            { cost: 0.6, gridUsage: 2000, tariff: active, touName: 'Peak', buyRate: 0.3, sellRate: 0.04 },
+            { cost: -0.06, gridUsage: -2000, tariff: active, touName: 'Off peak', buyRate: 0.1, sellRate: 0.03 },
+        ]);
+
+        const first = await poll();
+        expect(first.status).toBe(200);
+        const body = await first.json() as MobileBillSummary;
+        expect(body.loadTiming?.nextCheaper).toBeNull();
+        const etag = first.headers.get('ETag')!;
+        expect((await poll(etag)).status).toBe(304);
+        changeDate = '2026-09-21';
+        const moved = await poll(etag);
+        expect(moved.status).toBe(200);
+        expect((await moved.json() as MobileBillSummary).loadTiming?.nextCheaper).toEqual(
+            expect.objectContaining({ name: 'Off peak', marginalCost: 0.03 }),
+        );
     });
 
     it('returns an empty 304 for a matching ETag without recalculating the bill', async () => {
