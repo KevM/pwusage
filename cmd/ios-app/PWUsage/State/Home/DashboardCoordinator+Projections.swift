@@ -39,7 +39,7 @@ extension DashboardCoordinator {
         todaySummary?.energyDataThrough
     }
 
-    var todayHistoryRefreshStatus: MobileLiveResponse.HistoryRefreshStatus? {
+    var todayHistoryRefreshStatus: MobileHistoryRefreshStatus? {
         today.isRestored ? nil : today.response?.status
     }
 

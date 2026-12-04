@@ -157,7 +157,8 @@ describe('POST /api/trmnl/webhook', () => {
             'pending-100',
             'dev-1',
             10,
-            expect.any(Object)
+            expect.any(Object),
+            undefined
         );
     });
 
@@ -188,14 +189,57 @@ describe('POST /api/trmnl/webhook', () => {
             headers: { Authorization: 'Bearer opaque-token-a' },
             body: JSON.stringify({ user: { uuid: 'dev-a', plugin_setting_id: 10 } })
         });
-        const res = await POST(req);
-        expect(res.status).toBe(200);
+        const second = new Request('http://localhost/api/trmnl/webhook', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer opaque-token-b' },
+            body: JSON.stringify({ user: { uuid: 'dev-b', plugin_setting_id: 20 } })
+        });
+        const responses = await Promise.all([POST(req), POST(second)]);
+        expect(responses.map(res => res.status)).toEqual([200, 200]);
+        expect(mocks.claimPendingInstallationById).toHaveBeenCalledTimes(2);
+        expect(mocks.claimPendingInstallationById).toHaveBeenCalledWith(
+            202, 'dev-b', 20, expect.any(Object), { accessToken: 'opaque-token-b', maxAgeMs: 900_000 }
+        );
         expect(mocks.claimPendingInstallationById).toHaveBeenCalledWith(
             101,
             'dev-a',
             10,
-            expect.any(Object)
+            expect.any(Object),
+            { accessToken: 'opaque-token-a', maxAgeMs: 900_000 }
         );
+    });
+
+    it('leaves both loose installations pending when the credential matches multiple rows', async () => {
+        const created_at = new Date().toISOString();
+        mocks.getRecentLoosePendingInstallations.mockResolvedValue([
+            { id: 202, uuid: null, site_id: 'site-b', access_token: 'shared-token', created_at },
+            { id: 101, uuid: null, site_id: 'site-a', access_token: 'shared-token', created_at },
+        ]);
+        const request = new Request('http://localhost/api/trmnl/webhook', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer shared-token' },
+            body: JSON.stringify({ user: { uuid: 'dev-a', plugin_setting_id: 10 } }),
+        });
+
+        expect((await POST(request)).status).toBe(409);
+        expect(mocks.claimPendingInstallationById).not.toHaveBeenCalled();
+        expect(mocks.updateUserEmail).not.toHaveBeenCalled();
+    });
+
+    it('returns conflict without syncing email when a loose claim loses during the write', async () => {
+        mocks.getRecentLoosePendingInstallations.mockResolvedValue([
+            { id: 101, uuid: null, site_id: 'site-a', access_token: 'pending-token', created_at: new Date().toISOString() },
+        ]);
+        mocks.claimPendingInstallationById.mockResolvedValue(false);
+        mocks.getInstallationById.mockResolvedValue({ id: 101, uuid: null, site_id: 'site-a' });
+        const request = new Request('http://localhost/api/trmnl/webhook', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer pending-token' },
+            body: JSON.stringify({ user: { uuid: 'dev-a', plugin_setting_id: 10, email: 'test@example.com' } }),
+        });
+
+        expect((await POST(request)).status).toBe(409);
+        expect(mocks.updateUserEmail).not.toHaveBeenCalled();
     });
 
     it('leaves loose pending install untouched when signed JWT webhook has no plugin_setting_id correlation', async () => {

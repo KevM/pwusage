@@ -29,7 +29,6 @@ function countingReader() {
     const reader = {
         getRawEnergyData: vi.fn(async (_id: string, start: Date, end: Date) =>
             todaySamples.filter(r => r.timestamp >= start && r.timestamp < end)),
-        getBucketedEnergyData: vi.fn(),
         getCycleAggregates: vi.fn(async () => [{ day: cycleStart, tariff_id: 1, tariff_schedule_id: 10, load_power: 5000, solar_power: 0, grid_power: 5000, battery_power: 0 }]),
     };
     return reader;
@@ -52,14 +51,8 @@ describe('readLiveTodayHistory', () => {
         const reader = countingReader();
         const repo = new EnergyRepo(reader as unknown as EnergyHistoryReader);
 
-        // The live page never runs the 15-minute bucketed read; the chart plots raw rows.
-        vi.spyOn(repo, 'getBucketedEnergyData').mockImplementation(() => {
-            throw new Error('bucketed read must not run on the live page');
-        });
-
         const shared = await readLiveTodayHistory(repo, 'site-1', cycleStart, todayStart, now);
         expect(reader.getRawEnergyData).toHaveBeenCalledTimes(1);
-        expect(reader.getBucketedEnergyData).not.toHaveBeenCalled();
         expect(shared).not.toHaveProperty('todayChartRows');
 
         // The former separate reads: billing and totals each read today on their own.

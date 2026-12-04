@@ -139,9 +139,11 @@ match. Rationale: [rate plan selection design](docs/plans/2026-11-17-rate-plan-s
 
 **How claiming is bound:**
 - **Opaque-token webhooks** (`findRecentLoosePending` within the 15-minute window)
-  verify the `Bearer` token against the stored `access_token` (timing-safe) and
-  carry that exact authenticated row through to an atomic `claimPendingById`
-  (`WHERE id = $4 AND uuid IS NULL AND (plugin_setting_id IS NULL OR plugin_setting_id = $2)`).
+  require exactly one loose row to match the `Bearer` token against the stored
+  `access_token` (timing-safe). Multiple matches return `409`. The webhook
+  carries the authenticated row through to an atomic `claimPendingById`, which
+  checks the token, age, and uniqueness again before changing a loose row.
+  Every pending claim requires the row's UUID to still be null.
 - **Signed JWT webhooks** only claim by verified `uuid` or `plugin_setting_id`.
   When neither correlates to a pending row, loose pending rows are left
   untouched for authenticated completion rather than guessing by recency.

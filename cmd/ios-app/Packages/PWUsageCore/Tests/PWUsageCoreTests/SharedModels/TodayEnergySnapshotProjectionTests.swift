@@ -101,7 +101,7 @@ struct TodayEnergySnapshotProjectionTests {
         let day = Self.makeDay(dayStart: dayStart, slots: 72)
         let power = MobileLivePowerResponse(
             siteID: "site-1",
-            live: MobileLiveResponse.Live(solarPower: 3_000, loadPower: 1_200, batteryPower: -600, gridPower: -1_200),
+            live: .init(solarPower: 3_000, loadPower: 1_200, batteryPower: -600, gridPower: -1_200),
             stateOfCharge: 81,
             sources: MobileLivePowerResponse.Sources(
                 liveStatusAt: now.addingTimeInterval(-60),
@@ -169,7 +169,7 @@ struct TodayEnergySnapshotProjectionTests {
 
         let stalePower = MobileLivePowerResponse(
             siteID: "site-1",
-            live: MobileLiveResponse.Live(solarPower: 0, loadPower: 0, batteryPower: 0, gridPower: 0),
+            live: MobileLivePowerResponse.Live(solarPower: 0, loadPower: 0, batteryPower: 0, gridPower: 0),
             stateOfCharge: 99,
             sources: MobileLivePowerResponse.Sources(
                 liveStatusAt: now.addingTimeInterval(-3 * 3600),

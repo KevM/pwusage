@@ -413,16 +413,15 @@ describe('EnergyRepo reads', () => {
         queryMock.mockReset();
         const rows = [makeEnergyRow({})];
         const reader = {
-            getRawEnergyData: vi.fn(async () => rows), getBucketedEnergyData: vi.fn(async () => rows),
+            getRawEnergyData: vi.fn(async () => rows),
             getCycleAggregates: vi.fn(async () => []), getDailyCoverage: vi.fn(async () => []),
             getCycleAggregatesAndCoverage: vi.fn(async () => ({ aggregates: [], coverage: [] })),
-            getLatestEnergyData: vi.fn(async () => null), getLatestBatterySoc: vi.fn(async () => null),
+            getLatestEnergyData: vi.fn(async () => null),
             getLatestTimestamp: vi.fn(async () => null), hasData: vi.fn(async () => true),
         } satisfies EnergyHistoryReader;
         const repo = new EnergyRepo(reader);
         const start = new Date(0), end = new Date(300000);
         expect(await repo.getRawEnergyData('s', start, end)).toBe(rows);
-        expect(await repo.getBucketedEnergyData('s', start, end)).toBe(rows);
         await repo.getCycleAggregates('s', start, end, 'UTC');
         await repo.getDailyCoverage('s', start, end, 'UTC');
         await repo.getLatestEnergyData('s', end);

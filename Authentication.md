@@ -167,7 +167,10 @@ set:
 | `https://auth.tesla.com/oauth2/v3` | `/oauth2/v3/discovery/keys` |
 
 Tesla issues `/nts` tokens. We resolve the JWKS URI from the token issuer's own
-discovery document and cache it for **one hour**. On a discovery failure the
+discovery document and cache it for **one hour**. Each issuer has its own
+JWKS client. Concurrent logins share discovery for that issuer, and expiry
+triggers rediscovery without discarding the key cache unless the URI changes.
+On a discovery failure the
 resolution order is: a previously cached URI first, then a fallback keyed by the
 token's issuer. The fallback defaults to the `/nts` URI for an issuer outside the
 map — unreachable today, because both allowed issuers are in it and
@@ -285,7 +288,7 @@ Common checks (all DB-derived after JWT verification via `validateSessionAgainst
 Protected surfaces include:
 - Site pages (`/site/[id]`)
 - Server actions for settings updates
-- API routes like `/api/hourly-data`, `/api/site/[id]/live`, `/api/site/[id]/analysis`
+- API routes like `/api/hourly-data`, `/api/site/[id]/power`, `/api/site/[id]/analysis`
 
 #### Sign-in screen for failed session or Tesla checks
 
@@ -554,7 +557,8 @@ Route: `POST /api/trmnl/webhook`
 - For opaque-token webhooks, verifies the token against stored `access_token`
   values (existing UUID row, pending `plugin_setting_id` row, or recent loose
   pending rows within 15 minutes) and carries that exact authenticated row
-  through to the write.
+  through to the write. Multiple loose rows matching the same token return
+  `409` and remain pending.
 - For signed JWT webhooks, matches by verified `uuid` or `plugin_setting_id`;
   if neither correlates to an installation, loose pending rows are left
   untouched for authenticated completion.
@@ -651,7 +655,7 @@ cookies being shared between `ASWebAuthenticationSession` and the app's
    handling (`httpShouldHandleCookies = false`) and returns the cookie to
    `MobileAuthService`, which stores it only while that sign-in attempt still owns
    the sign-in (see below). Later requests send it to existing APIs such as
-   `/api/site/[id]/live`, `/api/site/[id]/bill-summary` and `/api/site/[id]/jobs`; those
+   `/api/site/[id]/power`, `/api/site/[id]/bill-summary` and `/api/site/[id]/jobs`; those
    routes continue to call `verifySiteAccess`.
 
 Native sign-in ownership of the cookie (`MobileAuthService`): the ownership check

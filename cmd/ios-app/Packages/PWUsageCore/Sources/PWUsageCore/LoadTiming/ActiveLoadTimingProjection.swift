@@ -1,7 +1,8 @@
 import Foundation
 
-/// Pure projection for the active tariff label and active-period Load Timing state,
-/// matching `getCurrentTariffLabel` and `activeLoadTimingForMobile` on the server.
+/// Pure projection for the active tariff label and active-period Load Timing state, matching
+/// `getCurrentTariffLabel` and the web `SiteStore` derivation (`deriveLoadHeadroom` in
+/// `cmd/next-app/src/lib/site-store/derive.ts`).
 public enum ActiveLoadTimingProjection {
     public struct CycleBalanceSnapshot: Equatable, Sendable {
         public let periods: [Period]

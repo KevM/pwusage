@@ -34,19 +34,19 @@ extension PWUsageAPITests {
         }
     }
 
-    @Test("Live response for another site is rejected, not displayed under the requested one")
-    func liveSiteMismatchIsRejected() async throws {
+    @Test("Live power for another site is rejected, not displayed under the requested one")
+    func livePowerSiteMismatchIsRejected() async throws {
         StubURLProtocol.requestHandler = { request in
-            (try Self.response(request, status: 200), Data(Self.liveFixture(siteID: "other-site").utf8))
+            (try Self.response(request, status: 200), Data(Self.livePowerFixture(siteID: "other-site").utf8))
         }
-        await #expect(throws: MobileLiveResponse.ContractError.siteMismatch(
+        await #expect(throws: MobileLivePowerResponse.ContractError.siteMismatch(
             expected: "site-1", actual: "other-site")) {
-            _ = try await api.fetchLive(siteID: "site-1")
+            _ = try await api.fetchLivePower(siteID: "site-1")
         }
         StubURLProtocol.requestHandler = { request in
-            (try Self.response(request, status: 200), Data(Self.liveFixture(siteID: "site-1").utf8))
+            (try Self.response(request, status: 200), Data(Self.livePowerFixture(siteID: "site-1").utf8))
         }
-        #expect(try await api.fetchLive(siteID: "site-1").site.id == "site-1")
+        #expect(try await api.fetchLivePower(siteID: "site-1").siteID == "site-1")
     }
 
     @Test("A bill whose load timing omits nextStartPhraseByKey still decodes")

@@ -172,15 +172,15 @@ extension DashboardCoordinatorTests {
 private final class HistoryDashboardAPISpy: MobileDashboardDataAPI,
     MobileConditionalDashboardDataAPI {
     let base = DashboardAPISpy()
-    var status: MobileLiveResponse.HistoryRefreshStatus
+    var status: MobileHistoryRefreshStatus
     var followUpError: PWUsageAPIError?
-    var followUpStatuses: [MobileLiveResponse.HistoryRefreshStatus] = []
+    var followUpStatuses: [MobileHistoryRefreshStatus] = []
     var todayEnergyDataThrough: Date?
     var billEnergyDataThrough: Date?
     private let power = FastDashboardAPISpy(now: Date.init)
     var powerRequests: Int { power.powerSiteIDs.count }
 
-    init(status: MobileLiveResponse.HistoryRefreshStatus) {
+    init(status: MobileHistoryRefreshStatus) {
         self.status = status
     }
 

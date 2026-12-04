@@ -130,7 +130,7 @@ struct DashboardView: View {
         }
     }
 
-    private var historyRefreshStatus: MobileLiveResponse.HistoryRefreshStatus? {
+    private var historyRefreshStatus: MobileHistoryRefreshStatus? {
         coordinator.todayHistoryRefreshStatus
     }
 

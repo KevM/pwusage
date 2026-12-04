@@ -155,27 +155,6 @@ enum DemoFixtures {
         ], now: { source })
     }
 
-    static func live(asOf: Date, billingDay: Int? = nil) throws -> MobileLiveResponse {
-        let source = source(asOf)
-        let sourceText = instantText(source)
-        let balance = -usage(through: source, cycleStart: cycle(source, billingDay: billingDay).start).onPeak
-        // Solar covers the home and charges the battery; the rest is exported.
-        return try decode(MobileLiveResponse.self, [
-            "version": 1,
-            "site": ["id": site.id, "name": site.name, "timezone": timeZone.identifier,
-                     "localDate": localDateText(source)],
-            "live": ["solarPower": 3900, "loadPower": 1400, "batteryPower": -1800, "gridPower": -700],
-            "stateOfCharge": stateOfCharge,
-            "activeTariff": tariffName,
-            "activeLoadTiming": [
-                "periodName": onPeak.name, "buyRate": onPeak.buy, "sellRate": onPeak.sell,
-                "marginalCost": onPeak.buy, "basis": "buy", "balanceKwh": cents(balance),
-                "energyDataThrough": sourceText],
-            "today": todayTiles(asOf: asOf),
-            "todayComplete": true,
-            "sources": ["liveStatusAt": sourceText, "energyDataThrough": sourceText, "stateOfChargeAt": sourceText]])
-    }
-
     private static func period(_ rate: Rate, balance: Double, isActive: Bool, nextStart: String) -> [String: Any] {
         ["name": rate.name, "marginalCost": rate.buy, "basis": "buy", "cycleNetExportKwh": cents(balance),
          "isActive": isActive, "nextStartPhrase": nextStart, "buyRate": rate.buy, "sellRate": rate.sell]

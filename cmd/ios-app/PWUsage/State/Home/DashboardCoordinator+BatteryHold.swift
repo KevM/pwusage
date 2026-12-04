@@ -88,7 +88,7 @@ extension DashboardCoordinator {
 
     func batteryHoldStateOfCharge(at date: Date) -> Double? {
         if let response = power.response, response.siteID == selectedSiteID, !power.isUnavailable {
-            return MobileLiveResponse.validatedStateOfCharge(
+            return MobileLivePowerResponse.validatedStateOfCharge(
                 response.stateOfCharge, takenAt: response.sources.stateOfChargeAt, now: date
             )
         }

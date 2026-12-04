@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     DAY_RECORDS_FINAL_CACHE_CONTROL, DAY_RECORDS_REVALIDATE_CACHE_CONTROL, dayRecordsCacheControl, dayRecordsEtag,
-    ifNoneMatchMatches, versionsMatchRows, type DayRecordsEtagInput,
+    ifNoneMatchMatches, todayRefreshEtag, versionsMatchRows, type DayRecordsEtagInput, type TodayRefreshEtagInput,
 } from './day-records-http-cache';
 import type { DayVersion } from './prototypes/compact-history-store';
 
@@ -45,6 +45,37 @@ describe('dayRecordsEtag', () => {
         ['the history start', { historyStart: '2026-10-02' }],
     ])('changes with %s', (_name, overrides) => {
         expect(dayRecordsEtag(input(overrides))).not.toBe(dayRecordsEtag(input()));
+    });
+});
+
+describe('todayRefreshEtag', () => {
+    const todayInput = (overrides: Partial<TodayRefreshEtagInput> = {}): TodayRefreshEtagInput => ({
+        siteId: 'site-1', timeZone: 'America/Chicago', day: '2026-10-02',
+        versions: [version(2, { status: 'open' })],
+        ...overrides,
+    });
+
+    it('is stable when only fetchedAt advances on unchanged content', () => {
+        const initial = todayRefreshEtag(todayInput());
+        expect(initial).toMatch(/^"[A-Za-z0-9_-]+"$/);
+        const refetched = todayRefreshEtag(todayInput({
+            versions: [version(2, { status: 'open', fetchedAt: new Date(Date.UTC(2026, 9, 9)) })],
+        }));
+        expect(refetched).toBe(initial);
+    });
+
+    it.each<[string, Partial<TodayRefreshEtagInput>]>([
+        ['a payload checksum', { versions: [version(2, { status: 'open', payloadChecksum: 'other' })] }],
+        ['a revision', { versions: [version(2, { status: 'open', revision: 'rev-new' })] }],
+        ['a status', { versions: [version(2, { status: 'complete' })] }],
+        ['an empty day settling', { versions: [version(2, { status: 'empty', settledEmpty: true })] }],
+        ['the slot count', { versions: [version(2, { status: 'open', expectedSlots: 276 })] }],
+        ['missing day vs present day', { versions: [] }],
+        ['the site', { siteId: 'site-2' }],
+        ['the timezone', { timeZone: 'America/Denver' }],
+        ['the site-local day', { day: '2026-10-03' }],
+    ])('changes with %s', (_name, overrides) => {
+        expect(todayRefreshEtag(todayInput(overrides))).not.toBe(todayRefreshEtag(todayInput()));
     });
 });
 

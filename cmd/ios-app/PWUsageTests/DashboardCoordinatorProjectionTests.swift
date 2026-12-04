@@ -280,7 +280,7 @@ struct DashboardCoordinatorProjectionTests {
 private class ProjectionAPISpy: MobileDashboardDataAPI {
     var nextDay: SiteDayRecord
     var nextTimeZone: TimeZone
-    var nextStatus: MobileLiveResponse.HistoryRefreshStatus = .current
+    var nextStatus: MobileHistoryRefreshStatus = .current
     var nextEtag: String
     var nextUnchanged = false
     var nextSoc: Double = 60

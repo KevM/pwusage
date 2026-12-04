@@ -113,7 +113,7 @@ final class DashboardAPISpy: MobileDashboardDataAPI, MobileLoadPlanningDataAPI {
     var todayError: Error?
     var billError: Error?
     var contextError: Error?
-    var todayStatus: MobileLiveResponse.HistoryRefreshStatus = .current
+    var todayStatus: MobileHistoryRefreshStatus = .current
     var contextAsOf = Date(timeIntervalSince1970: 1_800_000_000)
     var holdPower = false
     var holdToday = false
@@ -264,7 +264,7 @@ final class DashboardAPISpy: MobileDashboardDataAPI, MobileLoadPlanningDataAPI {
     }
 
     private static func todayResponse(
-        status: MobileLiveResponse.HistoryRefreshStatus = .current
+        status: MobileHistoryRefreshStatus = .current
     ) -> SiteTodayRefreshResponse {
         let dayStart = Date(timeIntervalSince1970: 1_790_121_600) // 2026-09-23T00:00:00Z
         let day = SiteDayRecord(

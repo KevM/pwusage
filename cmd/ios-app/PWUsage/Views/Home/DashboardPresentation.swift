@@ -310,7 +310,7 @@ enum DashboardPresentation {
     /// An import outcome matters only while energy is missing or over an hour old,
     /// so a repeated pull or a brief failure leaves recent readings unannotated.
     static func historyRefreshMessage(
-        _ status: MobileLiveResponse.HistoryRefreshStatus?,
+        _ status: MobileHistoryRefreshStatus?,
         isUnavailable: Bool, energySources: [Date?], now: Date = .now
     ) -> String? {
         guard energySources.contains(where: { isOverAnHourOld($0, now: now) }) else { return nil }

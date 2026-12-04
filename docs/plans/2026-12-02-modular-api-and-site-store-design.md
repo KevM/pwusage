@@ -1,7 +1,7 @@
 # Modular API & Holistic `SiteStore` Design
 
 **Date:** 2026-12-02
-**Status:** Proposed design & phased rollout plan
+**Status:** Phases 1–5 merged; Phase 6 (sunset `/api/site/[id]/live`) in a draft PR gated on iOS rollout
 **Scope:** Next.js API routes & Web client (`cmd/next-app`), `PWUsageCore`, iOS app, and iOS Widgets (`cmd/ios-app`)
 
 ---
@@ -35,7 +35,7 @@ Every phase must preserve the invariants documented in [`DesignDecisions.md`](..
 3. **Auth before cache.** Every route and SSR loader calls `verifySiteAccess(siteId)` *before* reading any Vercel Data Cache entry.
 4. **No Data Cache for multi-month R2 history.** Direct R2 ranged GET + brotli decode stays as-is; Vercel Data Cache is only for small, frequently-re-read metadata and rollups.
 5. **On-device Open-Meteo on iOS.** iOS continues computing solar forecasts on-device using `SolarHistoryStore`'s 14-day actuals so Open-Meteo rate limits scale across user devices rather than concentrating on the server. Web keeps `solar-forecast-service.ts`.
-6. **Backward compatibility for shipped iOS builds.** `GET /api/site/[id]/live?view=mobile` remains operational until shipped iOS versions that depend on it are retired (via `AppUpdateRequirement` / minimum version floor).
+6. **Backward compatibility for shipped iOS builds.** `GET /api/site/[id]/live?view=mobile` remains operational until shipped iOS versions that depend on it are retired (via `AppUpdateRequirement` / minimum version floor). Phase 6 deletes it, and merges only once that holds.
 
 ---
 
@@ -166,8 +166,16 @@ Each phase ships independently, keeps production green, and can be verified befo
 - Add `cmd/next-app/src/app/site/[id]/layout.tsx` with `SiteStoreProvider` hydrated from SSR.
 - Migrate `HeaderLiveStats`, `SiteLiveStats`, `DashboardCards`, and `DataSyncer` to `/power` and `/days/today/refresh` + `SiteStore`.
 - Remove Web's default and `view=card` branches from `live/route.ts` immediately.
-- Once Axiom confirms no active iOS builds are calling `live?view=mobile` (or after bumping the minimum supported iOS app version), delete `live/route.ts` and the legacy `MobileDashboardContract` fields from `mobile-dashboard-contract.ts` and `MobileLiveContract.swift`.
 - **Verification:** Full Web verification (`lint`, `typecheck`, `test`, `build`), Axiom latency/egress comparison (before vs. after cold-start DB query counts and bytes), and update `DesignDecisions.md` + folder `README.md` files.
+
+### Phase 6: Sunset `/api/site/[id]/live`
+**Goal:** Delete the legacy route and every helper only it used, once no shipped iOS build calls it.
+- **Rollout gate (before merge):** the iOS build with Phases 3–4 has shipped, and Axiom shows zero `/api/site/[id]/live` requests (`view=mobile` / `view=power`) — or `MIN_IOS_APP_VERSION` is bumped past the last build that called it. After merge, any build that still calls it gets `404`.
+- Delete `live/route.ts` and its tests, `mobile-load-timing.ts`, the bucketed/SoC-fallback history reads (`EnergyRepo.getBucketedEnergyData`, `getLatestBatterySoc` and their reader/store implementations) and `todayNetExportByPeriod`.
+- Trim `mobile-dashboard-contract.ts` to the live power contract (`MobileLivePowerContract`), `MobileHistoryRefreshStatus` and the bill-summary types; trim `MobileLiveContract.swift` to match (`MobileLivePowerResponse`, `MobileHistoryRefreshStatus`, `ActiveLoadTiming`, `Period`).
+- Remove iOS `fetchLive`, the unused `DashboardCache` and the demo `live` fixture.
+- Move the egress trace (`scripts/test-mobile-route-egress.sh`) to `/power` and `/days/today/refresh`.
+- **Verification:** `lint`, `typecheck`, `test`, `build`, the local egress trace, and `./cmd/ios-app/lint.sh`, `run-core-tests.sh`, `run-tests.sh`.
 
 ---
 
@@ -177,4 +185,4 @@ Track these in Axiom and `scripts/test-mobile-route-egress.sh` across the rollou
 - **Cold-start latency & DB queries** on `/site/[id]`, `/api/site/[id]/bill-summary`, and `/api/site/[id]/days/today/refresh` (expected drop from Vercel Data Cache on site/tariffs + prior-cycle rollup).
 - **304 hit rate** on `/days/today/refresh`, `/bill-summary`, and `/tariffs` (unchanged foreground wakes should transfer near-zero DB payload bytes).
 - **Client request count on iOS launch** — no duplicate reads of today's 5-minute data or cycle rollups.
-- **Contract surface** — `live/route.ts` (494 lines, 4 bespoke views) retired completely after Phase 5.
+- **Contract surface** — `live/route.ts` (494 lines, 4 bespoke views) retired completely in Phase 6.

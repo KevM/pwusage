@@ -16,9 +16,9 @@ Spec: [docs/superpowers/specs/2026-11-29-day-records-route-design.md](docs/super
 
 Spec: [docs/superpowers/specs/2026-11-30-day-year-files-design.md](docs/superpowers/specs/2026-11-30-day-year-files-design.md).
 
-- [ ] **Watch the first fill-in on Prod:** after deploy, check `yearFilesBuilt` on the `archive-history` cron
-  summary each day until no candidates remain (about two weeks at 10 per pass), and that no run stops on
-  budget because of them.
+- [ ] **Watch the first fill-in on Prod:** check `yearFilesBuilt` on the `archive-history` cron summary until
+  candidates drain. On 2026-12-04 two recent runs built 2 and 4 files with no failures; both stopped on the
+  overall budget while also archiving months. Check that the archive queue keeps up with backfill.
 - [ ] **On-device check:** on Harrison, start Load Older History from a fresh install. The walk should skip
   the settled years without fills (no `POST /days` in the logs for them) and the payback and Solar Health
   views should match a fill-based install.
@@ -29,15 +29,15 @@ Spec: [docs/superpowers/specs/2026-11-30-day-year-files-design.md](docs/superpow
 
 Spec: [docs/superpowers/specs/2026-12-01-history-to-install-backfill-design.md](docs/superpowers/specs/2026-12-01-history-to-install-backfill-design.md).
 
-- [ ] **Turn it on in Prod:** set `HISTORY_BACKFILL_ENABLED=true` with `HISTORY_BACKFILL_SITE_IDS` = one site; after a
-  day of `cron.backfill-history.completed` events (check `daysFilled`, outcomes, that the hourly archive drains the
-  months), clear the allowlist. Never set it on Dev/beta.
+- [ ] **Monitor the Prod backfill:** on 2026-12-04 it was running for multiple sites, typically filling 22–26 days
+  per active run; one site finished. One recent run reported two site failures, followed by successful fills;
+  investigate if failures recur and check that the hourly archive drains the months. Never enable it on Dev/beta.
 - [ ] **Watch the quota:** expect ≈ 74 MB more per database (Prod and the full-history Dev copy both; ≈ 1.5 KB
   per archived day since `perf/day-row-footprint`). If
   `stopped: 'db-size'` shows up or the shared 500 MB gets tight, lower `HISTORY_BACKFILL_MAX_DB_MB` or trim
   the Dev copy to recent years.
-- [ ] **Measure per-day fetch time:** the spec's 25–30 day estimate assumes 2–3 s per Tesla day. Compare
-  `daysFilled` and `durationMs` per run and retune `SITE_MAX_TESLA_DAYS` / the 10-minute schedule.
+- [ ] **Measure per-day fetch time:** recent active runs filled 22–26 days in about 34 s overall. Continue comparing
+  `daysFilled` and `durationMs`, including failures and idle runs, before retuning `SITE_MAX_TESLA_DAYS` or the schedule.
 - [ ] **Solar analysis budget with full history:** Savings is now cached per billing cycle and the refresh is
   time-budgeted (`perf/solar-analysis-years`). As sites finish the backfill, check `solar-analysis.refresh`
   and `.checkpoint`: `durationMs` should stay under ~30 s, `savingsCyclesComputed` should be 1–2 on a normal
@@ -48,23 +48,12 @@ Spec: [docs/superpowers/specs/2026-12-01-history-to-install-backfill-design.md](
 
 Spec: [docs/superpowers/specs/2026-12-01-day-row-footprint-design.md](docs/superpowers/specs/2026-12-01-day-row-footprint-design.md).
 
-- [ ] **Watch the compaction on Prod:** after deploy, `rowsCompacted` on the `archive-history` summary should
-  drain ≈ 7.4k rows in about eight hourly passes, then stay at 0. Then check, read-only, that no archived row
-  has `latest_metadata` and only `v1-conversion:` timelines remain inline.
-- [ ] **Checksums as `bytea`, expand shipped (2026-12-01, branch `perf/day-checksums-bytea`):** the `*_bin` twins
-  are written beside the hex columns and read first, and the archive cron's `convertDayChecksums` fills existing
-  rows (≈ 7.4k, about eight hourly passes of 1,000). Still to do:
-  - **Watch the conversion on Prod:** after deploy, `checksumsConverted` on the `archive-history` summary should
-    drain in about eight hourly passes, then stay at 0. Then check, read-only, that none is left (expect 0):
-    ```sql
-    SELECT count(*) FROM "EnergyDayArchive"
-    WHERE (checksum IS NOT NULL AND checksum_bin IS NULL) OR (payload_checksum IS NOT NULL AND payload_checksum_bin IS NULL)
-       OR (metadata_checksum IS NOT NULL AND metadata_checksum_bin IS NULL) OR (latest_checksum IS NOT NULL AND latest_checksum_bin IS NULL);
-    ```
-    Run the same on Dev after its next full copy lands.
-  - **Deploy the binary-write compatibility release before merging the column-drop migration.** The
-    app then works on both schemas. After both deployments, confirm the table was rewritten and the
-    four legacy columns are absent before enabling `HISTORY_BACKFILL_ENABLED` in Prod.
+- [ ] **Verify compaction on Prod:** two recent `archive-history` runs on 2026-12-04 reported `rowsCompacted: 0`.
+  Check read-only that no archived row has `latest_metadata` and only `v1-conversion:` timelines remain inline.
+- [ ] **Verify the checksum contract on Prod and Dev:** the binary-write compatibility release (#531) and
+  legacy column-drop migration (#532) merged on 2026-12-02. Confirm the migration deployed, the table was
+  rewritten, and the four legacy hex columns are absent; check Dev after its full copy as well. The old
+  conversion query referenced the dropped columns and is no longer appropriate after the migration.
 - [ ] **Summaries are now the bulk** (≈ 0.8 KB a day of ≈ 1.5 KB). Look at their unique key (≈ 265 B a day)
   before anything else if the quota gets tight.
 
@@ -313,7 +302,7 @@ Candidates that remain, in rough value order:
   `scripts/measure-mobile-egress.ts` requires `DEV_DATABASE_URL` *and*
   `EGRESS_SITE_ID` (neither is set) and refuses production, and
   `scripts/mobile-route-egress-trace.test.ts` shares that guard and only traces
-  `site-live-data` and `mobile/bill-summary` — **not** the TRMNL markup route,
+  `/power`, `/days/today/refresh` and `/bill-summary` — **not** the TRMNL markup route,
   which is the hot path. This is how a 10× regression ran for a month before
   Supabase's free-tier notice surfaced it. A weekly `pg_stat_statements` check
   ordered by rows, and/or a Supabase egress alert at ~50% of tier, would catch
@@ -329,12 +318,6 @@ Delete items as they land.
 - [ ] **Smaller deferred items:** token rotation leaves a `current` row current, so the new token gets nothing until the next desired change (ActivityKit keeps the shown content, so this is believed fine; confirm on device in Task 6); no `Origin` check on DELETE and no body size cap; optional `register` assertion in the in-window terminal route test; the slow-reconcile test (5 s) is shorter than the 10 s restore deadline (the ordering test already pins placement); no test for the cross-user same-registration-id case; a theoretical deadlock between the no-id and per-hold syncs is bounded by `lock_timeout` and caught. iOS presents `status = 'active'` with the `restoring` phase or a `restore_reason` as "Restoring" (`BatteryHoldActivityPresentation`).
 - [ ] **Rows that lose access stay pending until expiry.** The claim skips them (no push), and expiry clears their token within 12 hours. Disabling at claim time would also strand a user whose `is_active` flips back after a Tesla re-login, so this was left as is.
 - [ ] **Design note before the plan finishes:** add a `DesignDecisions.md` section for the activity bookkeeping invariants: SQL-side monotonic guards in `syncDesired`, bookkeeping only after lease release and outside restore deadlines, the periodic no-id reconcile as the recovery path, production APNs only when `VERCEL_ENV === 'production'` (gated at registration and claim), the dev copy deleting all activity rows, owner-conditioned advance-only acknowledgement, data-time APNs timestamps, and "accepted is not delivered".
-
-## TRMNL: Loose Pending Installation Flow Note
-
-- [ ] **Replace most-recent loose-pending matching before multi-user rollout:** two household members installing devices together can claim the wrong pending row. The opaque token check still authenticates the webhook, but matching by the most recent row is ambiguous.
-
-- **Note (2026-07-01):** The loose-pending fallback flow (installation row with NULL `uuid` and NULL `plugin_setting_id`, claimed by the next webhook within 15 minutes) has been retained. Database inspection confirmed that loose installations still occur (most recent on June 23, 2026). This fallback remains necessary to handle cases where `plugin_setting_id` is missing from the callback URL during manual setups or when the TRMNL API `fetchMe` fails. Revisit and remove this flow if loose installs stop appearing after the manual-install path is fixed.
 
 ## Remove Temporal polyfill after Vercel supports Node 26 (2026-10-01: blocked on Vercel, not on Node)
 
@@ -398,40 +381,6 @@ a confirmed `SigningKeyNotFoundError`, then validates claims and calls
 live issued token and both the `/nts` and `/v3` key sets. Capture the token
 `kid`, the discovery `jwks_uri`, and both key-set contents before proposing a
 change. Related historical work: #92, #104, #118.
-
-## Tesla OAuth: issuer-keyed JWKS client, and re-resolve after the discovery TTL (2026-09-30, PR #118)
-
-Raised by review on PR #118. Both are pre-existing and unchanged by that branch, verified
-against base commit `092b727`.
-
-**1. One module-level client, keyed only by the previous issuer.**
-`getOrCreateJwksClient` (`src/lib/tesla-auth-service.ts`) holds a single
-`teslaJwksClient` + `lastIssuer` pair, and sets `lastIssuer` *before* awaiting
-`getTeslaJwksUri(issuer)`. The racing caller does not lose immediately — each
-continuation assigns and returns in one microtask, so it gets the client built for
-its own issuer. The damage is **desynced module state**: a warm `/nts` client, a
-`/v3` request in flight, then an `/nts` login, then the `/v3` await landing, leaves
-`teslaJwksClient` holding the `/v3` key set while `lastIssuer` says `/nts`. The
-**next** `/nts` login takes the false branch and verifies an `/nts` token against
-the base `/v3` keys → genuine `SigningKeyNotFoundError` → `KidNotFoundError` →
-the degraded path that **skips ID-token signature verification**
-(`tesla-auth-service.ts:533-539`). This is the one path into that bypass which is
-*not* a key-set miss. The same code also thrashes the client on issuer alternation.
-
-**2. The 1-hour discovery TTL is never applied in the single-issuer flow.**
-Once a client exists for the issuer Tesla actually uses, `issuer !== lastIssuer` is
-false forever, so `getTeslaJwksUri` is never called again. Base behaved identically:
-its removed `fetchFreshJwks(jwksUri)` took the *already-resolved* URI and did not
-re-resolve. So if Tesla ever changes an issuer's `jwks_uri`, verification keeps
-querying the old endpoint for the life of the instance. The TTL itself works
-correctly when consulted (`tesla-auth-service.ts:96-98`) — the trigger is missing.
-Rarely observable on serverless, where instances are short-lived.
-
-**Change:** key clients by issuer in a `Map<string, client>` (the sibling
-`discoveryCache` and `FALLBACK_JWKS_URIS` are already Maps, and
-`__resetJwksClientForTests` is the single reset site to update), and rebuild the
-client when the discovery entry has passed `DISCOVERY_CACHE_TTL_MS` so
-`getTeslaJwksUri` is called again. Fixes both.
 
 ## Tesla OAuth: consider `require_requested_scopes` (2026-09-30, PR #118)
 

@@ -26,6 +26,7 @@ export const DAY_RECORDS_VARY = 'Cookie';
  * `dayRecordJson` renders the same samples), so old cached bodies stop matching.
  */
 const ETAG_SCHEME = 'days-v1';
+const TODAY_REFRESH_ETAG_SCHEME = 'today-refresh-v1';
 
 export interface DayRecordsEtagInput {
     siteId: string;
@@ -40,6 +41,14 @@ export interface DayRecordsEtagInput {
     versions: readonly DayVersion[];
 }
 
+export interface TodayRefreshEtagInput {
+    siteId: string;
+    timeZone: string;
+    /** Site-local date for today (YYYY-MM-DD). */
+    day: string;
+    versions: readonly DayVersion[];
+}
+
 /** A strong ETag over everything the page's JSON depends on. */
 export function dayRecordsEtag(input: DayRecordsEtagInput): string {
     const hash = createHash('sha256');
@@ -47,6 +56,24 @@ export function dayRecordsEtag(input: DayRecordsEtagInput): string {
     for (const v of input.versions) {
         hash.update(JSON.stringify([
             +v.dayStart, v.status, v.fetchedAt ? +v.fetchedAt : null, v.expectedSlots, v.revision, v.payloadChecksum,
+            versionIsFinal(v),
+        ]));
+    }
+    return `"${hash.digest('base64url')}"`;
+}
+
+/**
+ * Content-based revision tag for `POST /api/site/[id]/days/today/refresh` (and SSR `todayEtag`
+ * seeding). Unlike `dayRecordsEtag`, this excludes `fetchedAt`: a forced refresh that finds no new
+ * samples still bumps `fetched_at` in Postgres (needed for `isDayFetchFinal`), and clients shouldn't
+ * re-download today's full day record when samples, status, and finalization state haven't changed.
+ */
+export function todayRefreshEtag(input: TodayRefreshEtagInput): string {
+    const hash = createHash('sha256');
+    hash.update(JSON.stringify([TODAY_REFRESH_ETAG_SCHEME, input.siteId, input.timeZone, input.day]));
+    for (const v of input.versions) {
+        hash.update(JSON.stringify([
+            +v.dayStart, v.status, v.expectedSlots, v.revision, v.payloadChecksum,
             versionIsFinal(v),
         ]));
     }

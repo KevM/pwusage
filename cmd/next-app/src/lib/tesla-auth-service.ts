@@ -157,8 +157,9 @@ export async function getTeslaJwksUri(issuer?: string): Promise<string> {
     return fallback;
 }
 
-let teslaJwksClient: ReturnType<typeof jwksClient> | null = null;
-let lastIssuer: string | null = null;
+type TeslaJwksClient = ReturnType<typeof jwksClient>;
+const jwksClients = new Map<string, { uri: string; client: TeslaJwksClient }>();
+const jwksClientRefreshes = new Map<string, Promise<TeslaJwksClient>>();
 
 const JWKS_CACHE_MAX_AGE_MS = 10 * 60 * 1000;
 // Availability vs security trade, documented upstream: when the JWKS endpoint
@@ -196,11 +197,17 @@ const JWKS_REQUEST_TIMEOUT_MS = 5000;
 // the ceiling.
 const JWKS_REQUESTS_PER_MINUTE = 10;
 
-async function getOrCreateJwksClient(issuer?: string) {
-    if (!teslaJwksClient || (issuer && issuer !== lastIssuer)) {
-        lastIssuer = issuer || null;
-        const jwksUri = await getTeslaJwksUri(issuer);
-        teslaJwksClient = jwksClient({
+async function getOrCreateJwksClient(issuer?: string): Promise<TeslaJwksClient> {
+    const cacheKey = issuer ?? 'default';
+    const inFlight = jwksClientRefreshes.get(cacheKey);
+    if (inFlight) return inFlight;
+
+    const refresh = getTeslaJwksUri(issuer).then(jwksUri => {
+        const existing = jwksClients.get(cacheKey);
+        // Keep the key cache and rate limiter alive across discovery refreshes
+        // that return the same URI, including the cached-URI outage fallback.
+        if (existing?.uri === jwksUri) return existing.client;
+        const client = jwksClient({
             jwksUri,
             cache: true,
             cacheMaxEntries: 10,
@@ -219,8 +226,15 @@ async function getOrCreateJwksClient(issuer?: string) {
             jwksRequestsPerMinute: JWKS_REQUESTS_PER_MINUTE,
             timeout: JWKS_REQUEST_TIMEOUT_MS,
         });
+        jwksClients.set(cacheKey, { uri: jwksUri, client });
+        return client;
+    });
+    jwksClientRefreshes.set(cacheKey, refresh);
+    try {
+        return await refresh;
+    } finally {
+        jwksClientRefreshes.delete(cacheKey);
     }
-    return teslaJwksClient;
 }
 
 /**
@@ -229,8 +243,8 @@ async function getOrCreateJwksClient(issuer?: string) {
  * Exported for deterministic tests only; production code has no legitimate use.
  */
 export function __resetJwksClientForTests(): void {
-    teslaJwksClient = null;
-    lastIssuer = null;
+    jwksClients.clear();
+    jwksClientRefreshes.clear();
     discoveryCache.clear();
 }
 
