@@ -27,7 +27,7 @@ struct SolarHouseHealthState: Equatable, Sendable {
     }
 }
 
-/// Per-face shading, dirt tint and aging opacity derived from `SolarHealthResult` and `SolarHealthReport`.
+/// Per-face shading, dirt tint and aging opacity derived from `SolarHealthInspection` and `SolarHealthReport`.
 struct SolarHouseHealthOverlay: Equatable, Sendable {
     let sunVector: SIMD3<Double>
     let sunAzimuth: Double
@@ -39,7 +39,7 @@ struct SolarHouseHealthOverlay: Equatable, Sendable {
 
     init(
         report: SolarHealthReport?,
-        result: SolarHealthResult?,
+        result: SolarHealthInspection?,
         state: SolarHouseHealthState,
         latitude: Double,
         longitude: Double,
@@ -82,7 +82,7 @@ struct SolarHouseHealthOverlay: Equatable, Sendable {
     private static func yearFactors(
         for year: Int,
         report: SolarHealthReport?,
-        result: SolarHealthResult?
+        result: SolarHealthInspection?
     ) -> YearFactors {
         if let baseline = report?.baseline, baseline.isBeforeWindow(year: year) {
             return YearFactors(site: nil, directions: [])
@@ -172,7 +172,7 @@ struct SolarHouseHealthOverlay: Equatable, Sendable {
 
     /// Finds the first season and solar hour (`6.0 ... 20.0`) where the learned shade mask blocks the sun.
     static func firstShadedMoment(
-        in result: SolarHealthResult?, latitude: Double, longitude: Double
+        in result: SolarHealthInspection?, latitude: Double, longitude: Double
     ) -> (season: SolarSeason, hourOfDay: Double)? {
         guard let result, let year = result.years.last?.year else { return nil }
         for season in SolarSeason.allCases {
@@ -189,7 +189,7 @@ struct SolarHouseHealthOverlay: Equatable, Sendable {
     /// Initial interactive scrubber state tailored to inspect a specific health finding on the house.
     static func initialState(
         for finding: SolarHealthFinding,
-        in result: SolarHealthResult?,
+        in result: SolarHealthInspection?,
         latitude: Double,
         longitude: Double,
         now: Date = .now
@@ -225,7 +225,7 @@ struct SolarHouseHealthOverlay: Equatable, Sendable {
         let longitude: Double
     }
 
-    private static func firstShadedHour(_ query: ShadedHourQuery, in result: SolarHealthResult?) -> Double? {
+    private static func firstShadedHour(_ query: ShadedHourQuery, in result: SolarHealthInspection?) -> Double? {
         guard let mask = shadeMask(for: query.season, year: query.year, in: result) else { return nil }
         var firstAny: Double?
         for hour in stride(from: 6.0, through: 20.0, by: 0.25) {
@@ -244,7 +244,7 @@ struct SolarHouseHealthOverlay: Equatable, Sendable {
         return firstAny
     }
 
-    private static func shadeMask(for season: SolarSeason, year: Int, in result: SolarHealthResult?) -> ShadeMask? {
+    private static func shadeMask(for season: SolarSeason, year: Int, in result: SolarHealthInspection?) -> ShadeMask? {
         guard let result else { return nil }
         if let exact = result.years.first(where: { $0.year == year })?
             .shade.first(where: { $0.season == season })?

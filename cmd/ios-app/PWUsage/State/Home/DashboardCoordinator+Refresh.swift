@@ -368,6 +368,7 @@ extension DashboardCoordinator {
         billTask?.cancel()
         tariffsTask?.cancel()
         flowSyncTask?.cancel()
+        solarAnalysisTask?.cancel()
         todayTask = nil
         todayTaskImportsHistory = false
         manualRefreshCount = 0
@@ -375,5 +376,6 @@ extension DashboardCoordinator {
         billTask = nil
         tariffsTask = nil
         flowSyncTask = nil
+        solarAnalysisTask = nil
     }
 }

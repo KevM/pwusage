@@ -184,7 +184,7 @@ struct AppTabView: View {
                          deepHistory: coordinator.solarLayoutStatus == .disabled
                              ? nil : model.siteHistory?.deepHistory,
                          solarHealth: coordinator.solarLayoutStatus == .disabled
-                             ? nil : (model.siteHistory?.solarHealth ?? model.demoSolarHealth),
+                             ? nil : model.demoSolarHealth,
                          trmnl: TrmnlSettingsAccess(api: model.api),
                          connections: connectionsAccess)
         }

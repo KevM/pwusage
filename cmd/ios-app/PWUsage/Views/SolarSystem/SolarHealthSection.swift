@@ -8,7 +8,8 @@ struct SolarHealthSection: View {
     var onShowFindings: () -> Void = {}
     var onEditLayout: () -> Void = {}
     var deepHistory: SiteDeepHistoryModel?
-    var healthResult: SolarHealthResult?
+    var healthResult: SolarHealthInspection?
+    var snapshot: SolarAnalysisSnapshot?
 
     var body: some View {
         Section {
@@ -227,7 +228,8 @@ struct SolarHealthSection: View {
         SolarHistoryAnalyzedRow(
             report: report,
             healthResult: healthResult,
-            deepHistory: deepHistory)
+            deepHistory: deepHistory,
+            snapshot: snapshot)
     }
 }
 
@@ -235,13 +237,11 @@ struct SolarHealthSection: View {
 /// with inline deep-history controls only while more history can be or is being loaded.
 private struct SolarHistoryAnalyzedRow: View {
     let report: SolarHealthReport
-    let healthResult: SolarHealthResult?
+    let healthResult: SolarHealthInspection?
     let deepHistory: SiteDeepHistoryModel?
-
-    @Environment(\.reconnectTesla) private var reconnectTesla
+    let snapshot: SolarAnalysisSnapshot?
 
     var body: some View {
-        let presentation = deepHistory.map { SiteDeepHistoryPresentation(status: $0.status) }
         VStack(alignment: .leading, spacing: 6) {
             LabeledContent("History analyzed", value: headlineValue)
             if !detailParts.isEmpty {
@@ -249,10 +249,8 @@ private struct SolarHistoryAnalyzedRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            if let deepHistory, let presentation,
-               shouldShowHistoryStatus(deepHistory.status, presentation: presentation) {
-                deepHistoryActionView(model: deepHistory, presentation: presentation)
-            }
+            if let snapshot { SolarAnalysisFreshnessLabel(computedAt: snapshot.computedAt) }
+            if let deepHistory { OlderHistoryControls(model: deepHistory) }
         }
     }
 
@@ -264,20 +262,37 @@ private struct SolarHistoryAnalyzedRow: View {
 
     private var detailParts: [String] {
         var parts: [String] = []
-        if let back = deepHistory?.status.loadedBack {
+        if let from = snapshot?.historyFrom, let through = snapshot?.historyThrough {
+            parts.append("\(SiteDeepHistoryPresentation.format(from)) – \(SiteDeepHistoryPresentation.format(through))")
+        } else if let back = deepHistory?.status.loadedBack {
             parts.append("Back to \(SiteDeepHistoryPresentation.format(back))")
         } else if !report.changeOverTime.years.isEmpty {
             let count = report.changeOverTime.years.count
             parts.append("\(count) \(count == 1 ? "year" : "years")")
         }
-        if let days = deepHistory?.status.daysLoaded, days > 0 {
+        if snapshot == nil, let days = deepHistory?.status.daysLoaded, days > 0 {
             parts.append("\(days) days loaded")
         }
-        if let weather = healthResult?.weather, weather.hasPrecipitation {
-            let precipDays = weather.rainDays.union(weather.snowDays).count
+        if let precipDays = healthResult?.precipitationDays, precipDays > 0 {
             parts.append("\(precipDays) rain/snow \(precipDays == 1 ? "day" : "days")")
         }
+        if let through = snapshot?.weatherThrough {
+            parts.append("Weather through \(SiteDeepHistoryPresentation.format(through))")
+        }
+        if snapshot?.weatherComplete == false { parts.append("Weather history is incomplete") }
         return parts
+    }
+}
+
+struct OlderHistoryControls: View {
+    let model: SiteDeepHistoryModel
+    @Environment(\.reconnectTesla) private var reconnectTesla
+
+    var body: some View {
+        let presentation = SiteDeepHistoryPresentation(status: model.status)
+        if shouldShowHistoryStatus(model.status, presentation: presentation) {
+            deepHistoryActionView(model: model, presentation: presentation)
+        }
     }
 
     private func shouldShowHistoryStatus(

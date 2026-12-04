@@ -17,6 +17,7 @@ struct SolarSystemSavingsSection: View {
     /// How much of the site's history the phone holds, which names the lifetime block.
     var historyCoverage: SavingsHistoryCoverage = .complete
     var timeZone: TimeZone = .current
+    var computedAt: Date?
     var onHistoryAction: (SiteDeepHistoryPresentation.Action) -> Void = { _ in }
 
     var body: some View {
@@ -31,13 +32,22 @@ struct SolarSystemSavingsSection: View {
             switch state {
             case .ready(let report):
                 readyRows(year: report.year, lifetime: report.lifetime)
+            case .server(let result):
+                readyRows(year: result.year, lifetime: result.lifetime)
+                if let computedAt { SolarAnalysisFreshnessLabel(computedAt: computedAt) }
+            case .notReady(.serverPending):
+                analysisStatus("Calculating Savings…")
+            case .notReady(.serverUnavailable):
+                analysisStatus("Savings are temporarily unavailable.")
+            case .notReady(.repricing):
+                analysisStatus("Savings are updating after a rate plan change.")
             case .notReady(.noReferencePlan):
                 Text(SavingsPresentation.solarSetupPrompt)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 planActionButton
             case .notReady(.flowsMissing):
-                Text("Savings will appear once daily energy history has synced.")
+                Text("Savings will appear once energy history is available.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 planActionButton
@@ -47,6 +57,10 @@ struct SolarSystemSavingsSection: View {
                     .foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func analysisStatus(_ text: LocalizedStringKey) -> some View {
+        Text(text).font(.subheadline).foregroundStyle(.secondary)
     }
 
     @ViewBuilder

@@ -115,6 +115,7 @@ final class SiteDeepHistory {
             progress.failures = 0
             progress.nextAttemptAt = nil
         }
+        progress.userRequested = true
         try? await store.save(progress, scope: scope, userStopped: false)
         onProgress?(scope)
     }
@@ -127,7 +128,7 @@ final class SiteDeepHistory {
     /// Whether the user asked for this walk and it has work left to try: saved, active, not stopped.
     func isWanted(scope: SolarForecastSiteScope) async -> Bool {
         guard let progress = try? await store.progress(scope: scope) else { return false }
-        return progress.phase == .active && !progress.userStopped
+        return progress.userRequested && progress.phase == .active && !progress.userStopped
     }
 
     private func perform(scope: SolarForecastSiteScope) async -> Outcome {

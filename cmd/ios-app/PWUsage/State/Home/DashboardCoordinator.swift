@@ -95,6 +95,9 @@ final class DashboardCoordinator: ObservableObject {
         }
     }
     @Published var solarForecastAttempt: SolarForecastPublicationAttempt?
+    @Published var solarAnalysis: SolarAnalysisState = .pending
+    var solarAnalysisStore = SolarAnalysisStore.shared
+    var solarAnalysisTask: Task<Void, Never>?
     @Published var savings: SavingsState = .notReady(.noTimeline)
     @Published var savingsTimeline: SiteTariffsTimelineResponse? {
         didSet { if savingsTimeline != oldValue { updateTodayRateBands() } }
@@ -318,6 +321,7 @@ final class DashboardCoordinator: ObservableObject {
         layoutInvalidated = false
         historySync?.cancel()
         savingsModel.reset()
+        solarAnalysis = .pending
         savings = .notReady(.noTimeline)
         savingsTimeline = nil
         todayFlowDay = nil

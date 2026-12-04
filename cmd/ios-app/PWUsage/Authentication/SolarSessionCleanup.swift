@@ -55,6 +55,7 @@ final class SolarSessionCleanup: SolarForecastSessionCleanup {
             { try await self.serverRecords.removeAll() },
             { try await self.deepHistoryStore.removeAll() },
             { try await self.ratePlanTimelineStore.removeAll() },
+            { try SolarAnalysisStore.shared.removeAll() },
             { try await self.additionalCleanup?() }
         ]
         for step in steps {

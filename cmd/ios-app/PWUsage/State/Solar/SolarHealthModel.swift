@@ -7,7 +7,7 @@ import PWUsageCore
 @MainActor
 @Observable
 final class SolarHealthModel {
-    private static let seenKeyPrefix = "solarHealthSeenFindings."
+    static let seenKeyPrefix = "solarHealthSeenFindings."
 
     typealias PassRunner = @Sendable (
         SolarForecastSiteScope, SolarHistoryStore, SolarLayoutRecord, SolarHealthCache, Date

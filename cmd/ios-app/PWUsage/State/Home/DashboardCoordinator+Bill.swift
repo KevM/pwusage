@@ -19,7 +19,7 @@ extension DashboardCoordinator {
                 _ = try? await revalidateTariffTimeline()
             }
             guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled else { return }
-            await syncSavingsFlows(for: response, generation: generation)
+            await refreshFlowConsumers(for: response, generation: generation)
         } catch {
             guard !isAbandonedRequest() else { return }
             guard generation == siteGeneration else { return }

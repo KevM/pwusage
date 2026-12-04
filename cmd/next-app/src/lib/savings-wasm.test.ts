@@ -17,6 +17,8 @@ describe('Savings Wasm', () => {
     it.runIf(shouldTestWasm)('matches native costs, history coverage and Payback', async () => {
         const { expected, ...input } = JSON.parse(readFileSync(fixtureUrl, 'utf8')) as Fixture;
         const result = await callPWUsageCoreJson<typeof input, {
+            cycleStart: number;
+            cycleEnd: number;
             payback: unknown;
             lifetime: {
                 costs: Record<string, number>;
@@ -25,6 +27,8 @@ describe('Savings Wasm', () => {
             };
         }>('savings_evaluate', input);
 
+        expect(result.cycleStart).toBe(Date.parse('2026-06-01T06:00:00Z') / 1000);
+        expect(result.cycleEnd).toBe(Date.parse('2026-07-01T06:00:00Z') / 1000);
         for (const [scenario, cost] of Object.entries(expected)) {
             expect(result.lifetime.costs[scenario]).toBeCloseTo(cost, 9);
         }

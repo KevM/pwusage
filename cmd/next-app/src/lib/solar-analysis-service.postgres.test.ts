@@ -231,7 +231,7 @@ describe.skipIf(!socket || !existsSync('wasm/pwusage-core.wasm'))('solar analysi
         for (const suffix of ['_historic_effective_tariffs.sql', '_tariff_reference_periods.sql', '_urdb_estimated_rate_plans.sql',
             '_compact_day_range_verification.sql', '_history_archive_r2.sql', '_day_year_files.sql', '_day_row_footprint.sql',
             '_day_checksums_bytea.sql', '_day_checksums_binary_writers.sql', '_solar_analysis_snapshot.sql', '_solar_analysis_health_years.sql',
-            '_solar_analysis_savings_cycles.sql']) {
+            '_history_backfill.sql', '_solar_analysis_savings_cycles.sql']) {
             const f = files.find(n => n.endsWith(suffix));
             if (!f) throw new Error(`Missing migration ${suffix}`);
             await apply(f);

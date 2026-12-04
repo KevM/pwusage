@@ -15,6 +15,7 @@ describe('Solar Health Wasm', () => {
             const fixture = JSON.parse(readFileSync(fixtureUrl, 'utf8')) as Parameters<typeof evaluateSolarHealthWasm>[0];
             const input = source === 'manual' ? fixture : { ...fixture, manual: null };
             const result = await evaluateSolarHealthWasm(input);
+            expect(result).toMatchObject({ report: { source, allFindings: [] }, inspection: { years: expect.any(Array) } });
             expect(result.source).toBe(source);
             expect(result.score).toBeUndefined();
             expect(result.findings).toEqual([]);

@@ -194,3 +194,29 @@ public struct SolarHealthResult: Equatable, Sendable {
         self.latestDayEnergy = latestDayEnergy
     }
 }
+
+/// The fitted values used by the interactive house, without the inputs to the health calculation.
+public struct SolarHealthInspection: Codable, Equatable, Sendable {
+    public struct Year: Codable, Equatable, Sendable {
+        public let year: Int
+        public let clearDays: Int
+        public let capacity: SolarHealthCapacity?
+        public let shade: [SolarSeasonShade]
+
+        init(_ year: SolarHealthYear) {
+            self.year = year.year
+            clearDays = year.clearDays
+            capacity = year.capacity
+            shade = year.shade
+        }
+    }
+
+    public let years: [Year]
+    public let precipitationDays: Int
+
+    public init(_ result: SolarHealthResult, weather: SolarHealthWeather? = nil) {
+        years = result.years.map(Year.init)
+        let usedWeather = weather ?? result.weather
+        precipitationDays = usedWeather.rainDays.union(usedWeather.snowDays).count
+    }
+}

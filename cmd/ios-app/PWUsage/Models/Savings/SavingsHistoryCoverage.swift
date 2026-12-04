@@ -12,6 +12,15 @@ enum SavingsHistoryCoverage: Equatable, Sendable {
     case loading(since: Date)
     /// The walk is not running; `action` is how the owner can continue it, nil when nothing more can load.
     case partial(since: Date, action: SiteDeepHistoryPresentation.Action?)
+    case server(since: Date, coverage: SolarAnalysisSnapshot.HistoryCoverage)
+
+    init(snapshot: SolarAnalysisSnapshot) {
+        guard let since = snapshot.savings?.firstStoredDay, snapshot.historyCoverage != .complete else {
+            self = .complete
+            return
+        }
+        self = .server(since: since, coverage: snapshot.historyCoverage ?? .partial)
+    }
 
     init(firstStoredDay: Date?, olderHistory: SiteDeepHistoryModel.Status?) {
         guard let firstStoredDay, let olderHistory else {
@@ -48,6 +57,12 @@ enum SavingsHistoryCoverage: Equatable, Sendable {
             "This covers only the history on this phone. Reconnect Tesla to load the rest."
         case .partial(_, action: .load), .partial(_, action: .continueLoading):
             "This covers only the history on this phone. Load older history to see your lifetime."
+        case .server(_, .loading):
+            "Older history is still filling in. Savings include the days available so far."
+        case .server(_, .reconnect):
+            "Reconnect Tesla to fill in older history."
+        case .server:
+            "Savings start with the earliest available energy history."
         case .partial:
             "Earlier history isn’t available, so this covers only the days on this phone."
         }
@@ -55,6 +70,7 @@ enum SavingsHistoryCoverage: Equatable, Sendable {
 
     var action: SiteDeepHistoryPresentation.Action? {
         if case .partial(_, let action) = self { return action }
+        if case .server(_, .reconnect) = self { return .reconnectTesla }
         return nil
     }
 
@@ -71,7 +87,8 @@ enum SavingsHistoryCoverage: Equatable, Sendable {
     /// savings and pushes the paid-off date out. Wait while days from before the phone's history
     /// can still load; once nothing more can, show what there is.
     func holdsPayback(costs: SystemCostsDTO?, timeZone: TimeZone) -> Bool {
-        guard let since, self == .loading(since: since) || action != nil else { return false }
+        guard let since, self == .loading(since: since) || self == .server(since: since, coverage: .loading)
+            || action != nil else { return false }
         let installs = [costs?.solar?.installDate ?? costs?.siteInstalled, costs?.powerwall?.installDate]
             .compactMap { $0.flatMap { RatePlanTimelineFormatting.parseYMD($0, in: timeZone) } }
         guard let earliest = installs.min() else { return true }
@@ -83,6 +100,12 @@ enum SavingsHistoryCoverage: Equatable, Sendable {
     var paybackNote: String? {
         switch self {
         case .complete: nil
+        case .server(_, .loading):
+            "Payback appears once older history finishes filling in."
+        case .server(_, .reconnect):
+            "Payback needs your history back to install. Reconnect Tesla to fill it in."
+        case .server:
+            nil
         case .loading:
             "Payback appears once older history finishes loading, so it counts every year since install."
         case .partial(_, action: .reconnectTesla):
@@ -95,7 +118,7 @@ enum SavingsHistoryCoverage: Equatable, Sendable {
     private var since: Date? {
         switch self {
         case .complete: nil
-        case .loading(let since), .partial(let since, _): since
+        case .loading(let since), .partial(let since, _), .server(let since, _): since
         }
     }
 }

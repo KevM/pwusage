@@ -57,12 +57,12 @@ extension SolarSystemHouseHealthTests {
             season: .summer, azimuthFrom: 60, azimuthTo: 120)
 
         let state = SolarHouseHealthOverlay.initialState(
-            for: finding, in: result, latitude: 43.4, longitude: -87.9)
+            for: finding, in: SolarHealthInspection(result), latitude: 43.4, longitude: -87.9)
         #expect(state.season == .summer)
         #expect(state.hourOfDay < 12.0)
 
         let overlay = SolarHouseHealthOverlay(
-            report: nil, result: result, state: state, latitude: 43.4, longitude: -87.9)
+            report: nil, result: SolarHealthInspection(result), state: state, latitude: 43.4, longitude: -87.9)
         #expect(overlay.isSunShaded)
     }
 }

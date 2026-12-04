@@ -5,7 +5,7 @@ import SwiftUI
 struct SolarHouseInspectionContext: Equatable, Sendable {
     var layout: SolarLayout?
     var manualLayout: ManualSolarLayout?
-    var result: SolarHealthResult?
+    var result: SolarHealthInspection?
     var latitude = 40.0
     var longitude = 0.0
 }

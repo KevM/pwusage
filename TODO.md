@@ -99,7 +99,9 @@ The old conditional timeline and unchanged flow reads used 21,925 and 2,558 byte
 
 - [ ] Verify scheduled refresh and cached reads once the snapshot migration and cron route deploy together. The [Dev snapshot probe](task.md#harrison-snapshot-probe) covers the worker and stored read.
 - [ ] Verify the web panels and System Costs editing on deployed Harrison Dev.
-- [ ] Verify the iOS cutover on the shared solar setup, including offline relaunch and device checks.
+- [ ] Verify the server-backed iOS screens on a signed-in device after the snapshot worker deploys. Check first-open
+  pending analysis, Savings and Payback through a billing-cycle rollover, the Solar Health inspector, and offline relaunch.
+  The cutover and fixture tests are in `feat/ios-server-solar-analysis` (2026-12-04).
 
 ## Fixed comparison plans follow-ups (2026-11-22, branch `claude/fixed-comparison-rate-plans-59321e`)
 
@@ -220,7 +222,6 @@ The server is again the one place for a site's home location, layout and onboard
   - [x] Delete the now-dead unsynced markers in `SolarLayoutRecordStore` and the serializer's upload helpers.
   - [x] Debug "Ignore Existing Layout" removed (with the background-pass rows).
 - [x] **Server solar setup (d), remove CloudKit:** iCloud layout sync, the phone's layout records, the one-time upload and its ledger, the iCloud entitlement, and the retired background task identifiers. Launch maintenance deletes the files and defaults they left.
-- [ ] **Server backfill past one year:** server onboarding stops at one year (`reached_one_year`), and today only the phone's Load older history (through the fill route, which asks Tesla for missing days) extends a site's server history toward install. Once older history is served from snapshot files (no DB egress), the server needs its own backfill toward install, and the walk should read the files instead of the fill route.
 
 - [ ] **Provider decision rule:** the forward capture (`.forecast-compare/capture.py`, `score.py`, local only) keeps running until it has 20+ scored days; Open-Meteo is now the preferred automatic beta provider. Before wider release, its matched day-ahead forecasts must beat the 14-day history median on both daily and hourly error; the retrospective fixed-lead Harrison backtest supports the trial but does not replace this gate.
 - [ ] **Location check threshold:** the solar-noon check flags a location more than 3° of longitude off (not the spec's 1.5°): terrain shifts one research site's sunrise/sunset edges by ~2.4°. Revisit with more sites.

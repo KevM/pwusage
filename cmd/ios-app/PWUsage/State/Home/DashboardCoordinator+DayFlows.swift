@@ -68,10 +68,36 @@ extension DashboardCoordinator {
 
     /// The day screen opened: show what the phone holds now, then catch up with the server if behind.
     func dayScreenAppeared() async {
+        let generation = siteGeneration
         await refreshTodayFlowDay()
+        guard generation == siteGeneration, !Task.isCancelled else { return }
         loadTodayForecastIfMissing()
-        guard let response = bill.response else { return }
-        await syncSavingsFlows(for: response, generation: siteGeneration)
+        if let response = bill.response { await refreshFlowConsumers(for: response, generation: generation) }
+    }
+
+    func refreshFlowConsumers(for response: MobileBillResponse, generation: Int) async {
+        if usesServerSolarAnalysis {
+            await catchUpToday(to: response.sources.energyDataThrough, generation: generation)
+        } else {
+            await syncSavingsFlows(for: response, generation: generation)
+        }
+    }
+
+    /// The bill can see newer stored readings than the chart. Revalidate just Today without asking Tesla to import.
+    private func catchUpToday(to through: Date?, generation: Int) async {
+        guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled, todayTask == nil,
+              let through, let local = todayFlowDay, let timeZone = knownSiteTimeZone else { return }
+        let siteZone = SiteTimeZone(timeZone)
+        let localDate = siteZone.localDayString(for: now())
+        guard local.day == localDate, siteZone.localDayString(for: through) == localDate else { return }
+        let localThrough = TodayEnergySummary(flowDay: local).energyDataThrough ?? .distantPast
+        guard through > localThrough else { return }
+        let siteID = selectedSiteID
+        let task = Task {
+            await performToday(siteID: siteID, generation: generation, mode: .checkOnly)
+        }
+        todayTask = task
+        await task.value
     }
 
     /// The day charts draw the published solar forecast, which otherwise only loads when Bill or

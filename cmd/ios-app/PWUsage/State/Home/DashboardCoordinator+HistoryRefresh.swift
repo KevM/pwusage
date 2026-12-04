@@ -133,7 +133,7 @@ extension DashboardCoordinator {
         guard let scope = solarScope else { return true }
         let merged = (try? await history.merge(day: day, timeZone: timeZone, scope: scope)) != nil
         guard canPublishToday(generation: generation) else { return false }
-        if merged {
+        if merged, !usesServerSolarAnalysis {
             await refreshSavings()
             guard canPublishToday(generation: generation) else { return false }
         }

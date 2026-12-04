@@ -30,15 +30,13 @@ struct SiteDeepHistoryModelTests {
         #expect(model.status == .init(phase: .finished, loadedBack: "2025-10-20", daysLoaded: 13))
     }
 
-    /// Savings and payback need the history back to install, so a site that never had a walk
-    /// starts one by itself; a user's Stop is still respected.
-    @Test func activationStartsAWalkThatNeverRan() async {
+    @Test func activationLeavesNewSitesIdleUntilAnExplicitLoad() async {
         let environment = FakeDeepHistoryEnvironment()
-        environment.historyStart = "2025-10-20"
         let model = make(environment)
         await model.activate(scope: scope)
-        await model.runTask?.value
-        #expect(model.status == .init(phase: .finished, loadedBack: "2025-10-20", daysLoaded: 13))
+        #expect(model.runTask == nil)
+        #expect(environment.requests.isEmpty)
+        #expect(model.status.phase == .idle)
     }
 
     @Test func activationLeavesAStoppedOrFinishedWalkAlone() async throws {
@@ -46,6 +44,7 @@ struct SiteDeepHistoryModelTests {
         environment.historyStart = "2025-10-20"
         let model = make(environment)
         await model.activate(scope: scope)
+        model.start()
         await model.runTask?.value
         let requests = environment.requests.count
         model.end()
@@ -63,6 +62,7 @@ struct SiteDeepHistoryModelTests {
             store: SiteDeepHistoryStore(directory: directory.appendingPathComponent("stopped")),
             sleep: { _ in }, now: { now })
         await stopped.activate(scope: scope)
+        stopped.start()
         try await eventually { !stoppedEnvironment.requests.isEmpty }
         await stopped.stop()
         stopped.end()
