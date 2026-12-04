@@ -738,9 +738,16 @@ shared between requests and users.
 
 The layout hands the provider a promise, so the page renders without waiting for the store's read
 (day records, cycle balances, stored reading); the read checks `verifySiteAccess` before touching
-cached site data and never calls Tesla. The poll uses `GET /power?cached=1`, not the forced
-default, so open tabs go through the live-refresh claim (§1) instead of each forcing a Tesla read.
-Headroom is derived in the browser from the server's completed-days rollup plus today's slots; it
-is unknown once the site day rolls past that rollup rather than guessed, and month-so-far bills
-stay server-authoritative (§2, §6). Design:
+cached site data, is memoized with React `cache()` so `/site/[id]/live` shares the same read,
+and never calls Tesla. The poll uses `GET /power?cached=1`, not the forced default, so open tabs
+go through the live-refresh claim (§1) instead of each forcing a Tesla read, and midnight
+rollovers in `tick()` use the same unforced `refreshToday()` path. Headroom and `/site/[id]/live`'s
+today-only energy views (totals, chart rows, period table, stale-reading fallback, Sankey SVGs) are
+derived in the browser from the store's primitives; headroom is unknown once the site day rolls
+past the server rollup rather than guessed. `/site/[id]/live` no longer runs its own server refresh
+loop: its `billSummary` (`loadTiming` and cycle status) seeds from `readCurrentBilling` and
+revalidates through `GET /api/site/[id]/bill-summary` on `todayEtag`, period, day/cycle, or
+visibility changes. Smart Shift and Estimated Bill stay server-evaluated because the web WASM
+(`lib/pwusage-core-wasm.ts`) uses `node:wasi` and month-so-far bills stay server-authoritative
+(§2, §6). Design:
 [modular API and SiteStore](docs/plans/2026-12-02-modular-api-and-site-store-design.md).

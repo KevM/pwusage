@@ -1,4 +1,4 @@
-import type { TodayTotals } from '@/lib/energy-repo';
+import type { TodayTotals } from '@/lib/today-totals';
 import { energyColors } from '@/lib/energy-colors';
 import { LOAD_GLYPH_ICONS, LOAD_GLYPH_TONES } from '@/components/ui/load-glyph-icons';
 import type { LoadAffordanceNowView } from '@/lib/load-affordance-now';

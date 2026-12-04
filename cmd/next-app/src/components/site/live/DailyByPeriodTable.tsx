@@ -1,11 +1,11 @@
 import { Table } from '@/components/ui/Table';
 import { formatTouName } from '@/lib/format-utils';
-import type { UsageData } from '@/lib/energy-repo';
+import type { TodayPeriodUsage } from '@/lib/site-store/derive';
 import { wattsToKilowatts } from '@/lib/energy-utils';
 import { energyColors } from '@/lib/energy-colors';
 
 export interface DailyByPeriodTableProps {
-    today: UsageData[];
+    today: TodayPeriodUsage[];
 }
 
 export function DailyByPeriodTable({ today }: DailyByPeriodTableProps) {

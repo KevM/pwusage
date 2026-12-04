@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { computeLoadTiming } from '@/lib/load-timing';
+import { buildBillLoadTiming } from '@/lib/mobile-bill-summary';
 import { findNextCheaperPeriod, findNextStartsByKey, formatRelativeStart } from '@/lib/next-cheaper-period';
 import { computeMarginalCost } from '@/lib/marginal-cost';
 import { Schedule } from '@/lib/schedule';
@@ -55,5 +56,6 @@ describe('live page parity: computeLoadTiming vs former inline logic', () => {
         expect(view.nextCheaper?.name ?? null).toEqual(inlineNextCheaper?.name ?? null);
         expect(view.nextStartPhraseByKey).toEqual(inlineByKey);
         expect(view.activeIsCheapest).toEqual(inlineActiveIsCheapest);
+        expect(buildBillLoadTiming({ schedule, usage: cycle, now, timezone: TZ })).toEqual(view);
     });
 });

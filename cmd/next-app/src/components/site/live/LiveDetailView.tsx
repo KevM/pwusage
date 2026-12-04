@@ -1,13 +1,13 @@
 import { Suspense } from 'react';
 import { SectionCard } from '@/components/ui/SectionCard';
-import type { TodayTotals, UsageData } from '@/lib/energy-repo';
-import type { EnergyData } from '@/lib/db';
+import type { EnergyData } from '@/lib/db-types';
 import type { LoadTimingView } from '@/lib/load-timing';
+import type { TodayPeriodUsage } from '@/lib/site-store/derive';
+import type { TodayTotals } from '@/lib/today-totals';
 import { DailyTotalsRow } from './DailyTotalsRow';
 import { DailyByPeriodTable } from './DailyByPeriodTable';
 import { PeriodCardRow } from './PeriodCardRow';
 import { TodayEnergyChart, type TodayEnergyChartProps } from './TodayEnergyChart';
-import { HalfHourRefresh } from './HalfHourRefresh';
 import { BatteryHoldCard } from './BatteryHoldCard';
 import { SankeyCard } from './SankeyCard';
 import { buildLoadAffordanceNow } from '@/lib/load-affordance-now';
@@ -21,9 +21,10 @@ export interface LiveDetailViewProps {
     solarPower: number;
     gridPower: number;
     loadPower: number;
-    today: UsageData[];
+    today: TodayPeriodUsage[];
     todayPricingUnavailable?: boolean;
     cyclePricingUnavailable?: boolean;
+    waitingForTodayReading?: boolean;
     todayTotals: TodayTotals;
     todayChartRows: EnergyData[];
     todayStart: Date;
@@ -43,7 +44,7 @@ export function LiveDetailView({
     siteId, siteName, siteTimezone,
     batterySoC, batteryPower,
     solarPower, gridPower, loadPower,
-    today, todayTotals, todayPricingUnavailable, cyclePricingUnavailable,
+    today, todayTotals, todayPricingUnavailable, cyclePricingUnavailable, waitingForTodayReading,
     todayChartRows, todayStart, todayEnd, now,
     hasTariff,
     loadTiming,
@@ -65,8 +66,11 @@ export function LiveDetailView({
                     batteryPower={batteryPower}
                     affordance={affordance}
                 />
-                {todayPricingUnavailable ? <p role="status" className="text-sm text-gray-500 dark:text-gray-400">Pricing is unavailable for part of today. Energy totals and charts remain available.</p> : <DailyByPeriodTable today={today} />}
-                <HalfHourRefresh />
+                {waitingForTodayReading
+                    ? <p role="status" className="text-sm text-gray-500 dark:text-gray-400">Waiting for today’s first reading.</p>
+                    : todayPricingUnavailable
+                        ? <p role="status" className="text-sm text-gray-500 dark:text-gray-400">Pricing is unavailable for part of today. Energy totals and charts remain available.</p>
+                        : <DailyByPeriodTable today={today} />}
             </SectionCard>
 
             <SectionCard title={`${siteName} · Today`} density="compact">

@@ -154,15 +154,23 @@ Every `/site/[id]` view shares one client `SiteStore` per home
 current tariffs (Vercel Data Cache), yesterday's and today's day records, today's
 refresh etag, the completed-days cycle balances and the stored live reading, after
 `verifySiteAccess`, without calling Tesla. That read streams in behind the page and
-hydrates the store, so switching tabs or opening Live reuses it.
+hydrates the store (memoized with React `cache()` so `/site/[id]/live` shares the
+same server read), so switching tabs or opening Live reuses it.
 
-While the header strip is visible, the store polls `GET /api/site/[id]/power?cached=1`
-every minute and refreshes today every 5 minutes through
+While the header strip or `/site/[id]/live` is visible, the store polls
+`GET /api/site/[id]/power?cached=1` every minute and refreshes today every 5 minutes
+(and immediately on site-local midnight rollover, without `force: true`) through
 `POST /api/site/[id]/days/today/refresh` with `knownEtag`, so an unchanged check
 reads no payload. It pauses while the tab is hidden. The 24-hour sparklines, the
-active rate period and the active-period headroom glyph are derived in the browser
-from those records, the tariffs and the cycle balances. The headroom is unknown
-after the home's day rolls over until the next server render. DataSyncer's
+active rate period, the active-period headroom glyph, and `/site/[id]/live`'s today
+totals, chart rows, by-period table, stale-reading fallback, and Sankey diagrams
+are derived in the browser from those records, the tariffs and `sankeyRenderer`.
+`LiveDetailClient` seeds `billSummary` from `readCurrentBilling` on SSR and
+revalidates `GET /api/site/[id]/bill-summary` when `todayEtag` moves, the active
+period changes, the day or billing cycle rolls over, or tab visibility is regained;
+Smart Shift and Estimated Bill remain server-evaluated because `pwusage-core.wasm`
+runs on `node:wasi` and month-so-far billing stays server-authoritative. The headroom
+is unknown after the home's day rolls over until the next server render. DataSyncer's
 today check goes through the same store and request. The Products cards poll
 the same cached `/power` reading and derive the rate period from each home's
 tariffs.

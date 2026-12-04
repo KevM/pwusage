@@ -44,7 +44,7 @@ describe('loadSiteStoreInitialData', () => {
         vi.resetAllMocks();
         clearCycleRollupCache();
         h.verifyAccess.mockResolvedValue(true);
-        h.getSite.mockResolvedValue({ id: 's1', name: 'Home', timezone: 'UTC', billing_start_day: 15, tariffs });
+        h.getSite.mockResolvedValue({ id: 's1', name: 'Home', timezone: 'UTC', billing_start_day: 15, sankey_renderer: 'direct', tariffs });
         h.getLiveRefreshState.mockResolvedValue({
             id: 's1', last_live_refresh_at: +NOW - 60_000,
             live_status_cache: {
@@ -79,7 +79,7 @@ describe('loadSiteStoreInitialData', () => {
 
     it('returns site config, both day records with the refresh etag, cycle balances and the stored reading', async () => {
         const data = await loadSiteStoreInitialData('s1', NOW);
-        expect(data?.site).toEqual({ id: 's1', name: 'Home', timezone: 'UTC', billingStartDay: 15 });
+        expect(data?.site).toEqual({ id: 's1', name: 'Home', timezone: 'UTC', billingStartDay: 15, sankeyRenderer: 'direct' });
         expect(data?.tariffs).toBe(tariffs);
         expect(h.readDays).toHaveBeenCalledWith(expect.objectContaining({
             from: new Date('2026-12-01T00:00:00.000Z'), end: new Date('2026-12-03T00:00:00.000Z'), limit: 2,

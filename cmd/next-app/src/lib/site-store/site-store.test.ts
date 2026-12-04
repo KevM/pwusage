@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DayRecordJson } from '../day-records';
-import type { MobileLivePowerContract } from '../mobile-dashboard-contract';
+import type { Tariff } from '../db-types';
+import type { MobileBillSummary, MobileLivePowerContract } from '../mobile-dashboard-contract';
+import type { VisibilitySource } from '../use-visible-polling';
 import { deriveSiteLiveView } from './site-live-view';
 import {
     POWER_POLL_INTERVAL_MS,
@@ -9,6 +11,38 @@ import {
     type SiteStoreDeps,
     type SiteStoreInitialData,
 } from './site-store';
+
+function billSummary(calculatedAt: string, cycleEnd = '2026-12-15T00:00:00.000Z', cost = 12): MobileBillSummary {
+    return {
+        version: 1,
+        site: { id: 's1', name: 'Home', timezone: 'UTC' },
+        currentBill: {
+            status: 'complete',
+            estimatedCost: cost,
+            currency: 'USD',
+            cycleStart: '2026-11-15T00:00:00.000Z',
+            cycleEnd,
+            periods: [],
+        },
+        loadTiming: null,
+        sources: { calculatedAt, energyDataThrough: calculatedAt },
+    };
+}
+
+function touTariffs(): Tariff[] {
+    const schedule = (id: number, name: string, fromHour: number, toHour: number) => ({
+        id, season_id: 2, name, buy_rate: 0.3, sell_rate: 0.05,
+        from_day_of_week: 0, to_day_of_week: 6, from_hour: fromHour, from_minute: 0, to_hour: toHour, to_minute: 0,
+    });
+    return [{
+        id: 1, site_id: 's1', name: 'EV2-A', updated: new Date('2026-01-01'),
+        seasons: [{
+            id: 2, tariff_id: 1, name: 'All', from_month: 1, from_day: 1, to_month: 12, to_day: 31,
+            buy_rate: 0.3, sell_rate: 0.05,
+            schedules: [schedule(3, 'Peak', 16, 21), schedule(4, 'Off-Peak', 0, 16), schedule(5, 'Off-Peak', 21, 24)],
+        }],
+    }] as unknown as Tariff[];
+}
 
 function dayRecord(day: string, fetchedAt: string): DayRecordJson {
     return { day, dayStart: `${day}T00:00:00.000Z`, status: 'open', final: false, fetchedAt, solarWh: [1], gridWh: [1], loadWh: [1] };
@@ -72,6 +106,7 @@ function harness(routes: Record<string, () => Response>) {
 
 const refreshUrl = '/api/site/s1/days/today/refresh';
 const powerUrl = '/api/site/s1/power?cached=1';
+const billSummaryUrl = '/api/site/s1/bill-summary';
 
 describe('SiteStore', () => {
     let h: ReturnType<typeof harness>;
@@ -230,5 +265,168 @@ describe('SiteStore', () => {
         await h.store.refreshPower();
         expect(h.store.getState().powerError).toBe('unauthorized');
         expect(deriveSiteLiveView(h.store.getState()).status).toBe('unavailable');
+    });
+
+    it('immediately checks today on site-local midnight rollover without passing force: true', async () => {
+        const calls: Array<{ url: string; body: unknown }> = [];
+        let clock = Date.parse('2026-12-02T23:58:00.000Z');
+        const store = new SiteStore('s1', {
+            fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+                const url = String(input);
+                const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+                calls.push({ url, body });
+                if (url === powerUrl) return json(power('2026-12-02T23:58:00.000Z'));
+                return json({ version: 1, timeZone: 'UTC', status: 'current', unchanged: true, day: null, etag: '"t1"' });
+            }) as typeof fetch,
+            now: () => clock,
+            visibility: () => undefined,
+            startPolling: (_src, fire) => { fire(); return () => {}; },
+            hydrationWaitMs: 20,
+        });
+        store.hydrate(initial());
+        const release = store.retain();
+        await h.settle();
+        calls.length = 0;
+
+        // Advance only 3 minutes (< 5 min TODAY_REFRESH_INTERVAL_MS), crossing midnight into 2026-12-03.
+        clock = Date.parse('2026-12-03T00:01:00.000Z');
+        store.tick();
+        await h.settle();
+
+        const refreshCalls = calls.filter(c => c.url === refreshUrl);
+        expect(refreshCalls).toHaveLength(1);
+        expect(refreshCalls[0].body).toEqual({ knownEtag: '"t1"' });
+        expect((refreshCalls[0].body as { force?: boolean }).force).toBeUndefined();
+        release();
+    });
+
+    it('hydrates billSummary, dedupes in-flight refreshes, and keeps last good value on 401/404/5xx', async () => {
+        let resolveFetch!: (r: Response) => void;
+        const fetchMock = vi.fn(() => new Promise<Response>(r => { resolveFetch = r; }));
+        const store = new SiteStore('s1', {
+            fetch: fetchMock as unknown as typeof fetch,
+            now: () => Date.parse('2026-12-02T10:05:00.000Z'),
+            visibility: () => undefined,
+            hydrationWaitMs: 20,
+        });
+
+        const freshSeed = billSummary('2026-12-02T10:02:00.000Z', '2026-12-15T00:00:00.000Z', 42);
+        const olderSeed = billSummary('2026-12-02T10:00:00.000Z', '2026-12-15T00:00:00.000Z', 10);
+        store.hydrateBillSummary(freshSeed);
+        store.hydrateBillSummary(olderSeed);
+        expect(store.getState().billSummary?.currentBill.estimatedCost).toBe(42);
+
+        const p1 = store.refreshBillSummary();
+        const p2 = store.refreshBillSummary();
+        expect(p1).toBe(p2);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(fetchMock).toHaveBeenCalledWith(billSummaryUrl, expect.anything());
+
+        resolveFetch(json(billSummary('2026-12-02T10:05:00.000Z', '2026-12-15T00:00:00.000Z', 55)));
+        await p1;
+        expect(store.getState().billSummary?.currentBill.estimatedCost).toBe(55);
+        expect(store.getState().billSummaryError).toBeNull();
+
+        for (const [status, expectedError] of [[401, 'unauthorized'], [404, 'failed'], [500, 'failed']] as const) {
+            fetchMock.mockResolvedValueOnce(json({ error: 'err' }, status));
+            await store.refreshBillSummary();
+            expect(store.getState().billSummary?.currentBill.estimatedCost).toBe(55);
+            expect(store.getState().billSummaryError).toBe(expectedError);
+        }
+    });
+
+    it('revalidates billSummary on todayEtag change, active-period change, day/cycle rollover, and visibility regain', async () => {
+        let clock = Date.parse('2026-12-02T15:58:00.000Z');
+        let currentEtag = '"t1"';
+        let unchanged = true;
+        const currentDay = '2026-12-02';
+        let currentCycleEnd = '2026-12-15T00:00:00.000Z';
+        let billCalls = 0;
+        let visibilityState: DocumentVisibilityState = 'visible';
+        const visListeners = new Set<() => void>();
+        const visibility: VisibilitySource = {
+            get visibilityState() { return visibilityState; },
+            addEventListener: (_t, fn) => visListeners.add(fn),
+            removeEventListener: (_t, fn) => visListeners.delete(fn),
+        };
+        let firePoll: () => void = () => {};
+        const store = new SiteStore('s1', {
+            fetch: (async (input: RequestInfo | URL) => {
+                const url = String(input);
+                if (url === powerUrl) return json(power(new Date(clock).toISOString()));
+                if (url === refreshUrl) {
+                    return json({
+                        version: 1, timeZone: 'UTC', status: unchanged ? 'current' : 'changed', unchanged,
+                        day: unchanged ? null : dayRecord(currentDay, new Date(clock).toISOString()),
+                        etag: currentEtag,
+                    });
+                }
+                if (url === billSummaryUrl) {
+                    billCalls += 1;
+                    return json(billSummary(new Date(clock).toISOString(), currentCycleEnd, 20 + billCalls));
+                }
+                throw new Error(`unexpected ${url}`);
+            }) as typeof fetch,
+            now: () => clock,
+            visibility: () => visibility,
+            startPolling: (_src, fire, _ms, immediate) => {
+                firePoll = fire;
+                if (immediate) fire();
+                return () => {};
+            },
+            hydrationWaitMs: 20,
+        });
+
+        store.hydrate(initial({ tariffs: touTariffs(), today: dayRecord('2026-12-02', '2026-12-02T15:55:00.000Z') }));
+        store.hydrateBillSummary(billSummary('2026-12-02T15:55:00.000Z'));
+        const release = store.retain({ billSummary: true });
+        await h.settle();
+        // Cold load already has SSR seed and unchanged etag -> no immediate bill-summary call.
+        expect(billCalls).toBe(0);
+
+        // 1. Active-period label changes at 16:00 (Off-Peak -> Peak).
+        clock = Date.parse('2026-12-02T16:00:00.000Z');
+        firePoll();
+        await h.settle();
+        expect(billCalls).toBe(1);
+
+        // Next minute in same period, nothing moved -> no call.
+        clock = Date.parse('2026-12-02T16:01:00.000Z');
+        firePoll();
+        await h.settle();
+        expect(billCalls).toBe(1);
+
+        // 2. todayEtag moves.
+        currentEtag = '"t2"';
+        unchanged = false;
+        clock = Date.parse('2026-12-02T16:05:00.000Z');
+        firePoll();
+        await h.settle();
+        expect(billCalls).toBe(2);
+
+        // 3. Visibility regained.
+        visibilityState = 'hidden';
+        for (const fn of visListeners) fn();
+        visibilityState = 'visible';
+        clock = Date.parse('2026-12-02T16:06:00.000Z');
+        for (const fn of visListeners) fn();
+        await h.settle();
+        expect(billCalls).toBe(3);
+
+        // 4. Day rolls over (before today's first samples arrive, so todayEtag hasn't moved yet).
+        unchanged = true;
+        clock = Date.parse('2026-12-03T00:01:00.000Z');
+        firePoll();
+        await h.settle();
+        expect(billCalls).toBe(4);
+
+        // 5. Cycle boundary reached (cycleEnd = 2026-12-15T00:00:00Z -> server advances cycleEnd).
+        currentCycleEnd = '2027-01-15T00:00:00.000Z';
+        clock = Date.parse('2026-12-15T00:00:00.000Z');
+        firePoll();
+        await h.settle();
+        expect(billCalls).toBe(5);
+
+        release();
     });
 });

@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { Temporal } from '@js-temporal/polyfill';
 import { getCurrentCycleStart } from '../billing-cycle';
 import { getCachedCycleRollup } from '../cycle-rollup-cache';
@@ -90,7 +91,13 @@ export async function loadSiteStoreInitialData(siteId: string, now = new Date())
         : null;
 
     return {
-        site: { id: site.id, name: site.name, timezone: timeZone, billingStartDay: site.billing_start_day || 1 },
+        site: {
+            id: site.id,
+            name: site.name,
+            timezone: timeZone,
+            billingStartDay: site.billing_start_day || 1,
+            sankeyRenderer: site.sankey_renderer ?? null,
+        },
         tariffs,
         priorCycle,
         today: todayRow ? dayRecordJson(todayRow, timeZone, settledEmptyStarts) : null,
@@ -104,8 +111,9 @@ export async function loadSiteStoreInitialData(siteId: string, now = new Date())
  * The layout's read: `loadSiteStoreInitialData` for a site the viewer may
  * see, else null. Access is verified before any cached site data is read.
  * Never rejects, so a failed read only leaves the store unhydrated.
+ * Request-memoized via React `cache()` so layout and page share one read.
  */
-export async function loadAuthorizedSiteStoreData(siteId: string): Promise<SiteStoreInitialData | null> {
+export const loadAuthorizedSiteStoreData = cache(async (siteId: string): Promise<SiteStoreInitialData | null> => {
     try {
         // Request-memoized: the page's own access check reuses this answer.
         if (!(await verifySiteAccess(siteId))) return null;
@@ -114,4 +122,4 @@ export async function loadAuthorizedSiteStoreData(siteId: string): Promise<SiteS
         console.warn('[site-store] initial data unavailable:', error);
         return null;
     }
-}
+});
