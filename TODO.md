@@ -155,7 +155,7 @@ v1 ships the read-only demo (see `cmd/ios-app/README.md#demo-mode`); these were 
 Draft terms, the `/terms` page and the App Store Connect steps are in [docs/app-store-terms.md](docs/app-store-terms.md). Nothing is published or submitted yet.
 
 - [ ] **Owner review of the draft terms** (`cmd/next-app/src/lib/legal/terms-of-use.ts`).
-- [ ] **Resolve the `[[REVIEW: ...]]` placeholders with a lawyer where needed:** developer legal name, postal address and phone (ASC copyright says "RSMH LLC"; confirm), minimum age, limitation of liability, governing law and disputes, source-code license, effective date. See the open questions in the doc.
+- [ ] **Resolve the `[[REVIEW: ...]]` placeholders with a lawyer where needed:** developer legal name, postal address and phone (ASC copyright says "RSMH LLC"; confirm), minimum age, limitation of liability, governing law and disputes, effective date. The repo is now FSL-1.1-ALv2 with RSMH LLC as licensor; confirm the code is owned by or assigned to RSMH LLC. See the open questions in the doc.
 - [ ] **Close the privacy policy gaps** the doc lists (Sync to Tesla, AI assistant connections and handoff, Live Activity push tokens, public rate data source) in a separate reviewed change.
 - [ ] **Merge and confirm `/terms` is live and indexed** (it is `noindex` while placeholders remain).
 - [ ] **App Store Connect:** set availability, then add the custom EULA from `npx tsx scripts/print-terms.ts` for the chosen territories; optionally fill TestFlight's License Agreement.

@@ -77,7 +77,7 @@ export const TERMS_SECTIONS: TermsSection[] = [
         title: '6. Your license to use pwusage',
         paragraphs: [
             'We grant you a personal, non-exclusive, non-transferable, revocable license to use the pwusage iOS app on Apple-branded products you own or control, as permitted by the Usage Rules in the Apple Media Services Terms and Conditions (the app may also be used by other accounts associated with you through Family Sharing or volume purchasing), and to use the pwusage website for your own homes. We keep all other rights in pwusage.',
-            '[[REVIEW: the pwusage source code is public on GitHub with no LICENSE file. Confirm whether the code is (or will be) under an open-source license, and if so add a sentence that the license governs the source code and these terms govern the app and service.]]',
+            'The pwusage source code is published separately under the Functional Source License, Version 1.1, ALv2 Future License (FSL-1.1-ALv2). That license governs the source code; these terms govern your use of the pwusage app, website and service.',
         ],
     },
     {

@@ -45,8 +45,9 @@ These are the `[[REVIEW: ...]]` placeholders plus decisions the draft does not m
 2. **Minimum age.** Age rating is 4+, but the terms are a contract and need a Tesla account.
 3. **Limitation of liability**: exclusions and cap, and how they work for consumers abroad.
 4. **Governing law, venue, and whether to use arbitration** (not drafted; needs advice).
-5. **Source code license.** The repository is public with no `LICENSE` file. Decide whether the
-   code is open source and how that relates to the app terms.
+5. **Source code license (decided 2026-12-04).** The repository is under FSL-1.1-ALv2 with RSMH LLC
+   as licensor (`LICENSE.md`); section 6 says that license governs the code and the terms govern
+   the app and service. Confirm the code is owned by (or assigned to) RSMH LLC.
 6. **Territories.** Apply the custom EULA in every territory where the app is offered, or only some
    (e.g. if the liability clause is only reviewed for the US)? Availability is not set yet.
 7. **Consumer law outside the US** (EU/UK/Australia): mandatory rights the disclaimers cannot remove.
