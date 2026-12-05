@@ -78,19 +78,42 @@ The old conditional timeline and unchanged flow reads used 21,925 and 2,558 byte
   Dev trace measured 23,379 PostgreSQL protocol bytes for the conditional bill and timeline
   reads together, compared with 22,745 bytes for the old conditional timeline and unchanged
   flow reads. This sample assumes the phone already has current flows.
-- [ ] Repeat Harrison's Bill, Home, widget and offline relaunch checks on the server-only build.
+- [ ] Repeat Harrison's Bill, Home, widget and offline relaunch checks on the server-only build
+  (device). TestFlight builds 11–14 (2026-11-30 to 2026-12-02) all postdate the server-only bill (#479) and
+  the shadow reporter removal (#480). On 2026-12-04 the Prod server bill (deploy `ffd31073`, read through
+  MCP `get_current_bill`) returned Harrison's $54.55 with OFF_PEAK 532.853 kWh and ON_PEAK −5.681 kWh,
+  data through 9:05 p.m. Still to do on the phone: Bill and Home match that figure, the widget shows it,
+  and a force-quit and offline relaunch keeps it.
 - [ ] Compare the inputs to the cycle-end forecasts. Harrison showed 502.4 kWh off-peak and
-  52.6 kWh on-peak on iOS, compared with 497.2 and 49.8 kWh on the web.
-- [ ] Confirm the beta build with the shadow reporter removed is in use before merging the
-  server route removal.
+  52.6 kWh on-peak on iOS, compared with 497.2 and 49.8 kWh on the web (2026-11-29). Both run the
+  same PWUsageCore `BillOutlook` on the same server `outlook` history and server household pattern,
+  so a gap comes from inputs that are not shared, not from the pricing code:
+  (1) the solar forecast: iOS uses its own Open-Meteo batch and correction (`pricingForecastIntervals`),
+  the web uses the server snapshot (see the [parity notes](docs/plans/2026-11-29-ios-web-solar-forecast-parity.md#independent-refreshes));
+  (2) the planning context's age: iOS caches `load-planning-context` for up to 24 hours
+  (`planningContextLifetime`), the web builds it on every render; (3) the evaluation instant.
+  Code reading on 2026-12-04 found no other difference. To close this, capture both at the same
+  minute on a phone build with fresh planning context and compare the forecast intervals; only a gap
+  that remains with matched forecast and context is a bug.
 
 ## Server Solar Health, Savings, and Payback
 
-- [ ] Verify scheduled refresh and cached reads once the snapshot migration and cron route deploy together. The [Dev snapshot probe](task.md#harrison-snapshot-probe) covers the worker and stored read.
-- [ ] Verify the web panels and System Costs editing on deployed Harrison Dev.
+- [x] Scheduled refresh in Prod (checked 2026-12-04, deploy `ffd31073`): the `solar-analysis-trigger` pg_cron
+  job runs every 10 minutes (739 succeeded since 2026-11-30). Harrison's snapshot refreshes about hourly:
+  history 2023-11-14 to 2026-12-04, coverage complete, 8.4 KB result, no weather requests on the recent runs.
+  Recent `solar-analysis.refresh` runs took 16–29 s (`healthMs` 12–24 s, 1 of 37 Savings cycles recomputed).
+  The 21 `IO_DEADLINE_EXCEEDED` failures were all on 2026-11-30, before the checkpoint release (#526).
+- [ ] Cached reads in Prod: `/api/site/[id]/solar-analysis` has served only two reads (2026-11-30, ~1 s), so
+  the warm read is untimed in Prod. Harrison is the only snapshot row. Its demand stamp is
+  2026-11-30 20:12 UTC, so the scheduled refresh stops after 2026-12-07 20:12 UTC unless the web Bill page
+  or the iOS app reads it again. That is the intended demand window. Time a warm read and check that a
+  read past the window queues a refresh.
+- [ ] Verify the web panels and System Costs editing on deployed Harrison Dev (needs a signed-in browser).
+  Prod and Dev each hold Harrison's two System Costs rows (last saved 2026-11-19); nothing was edited.
 - [ ] Verify the server-backed iOS screens on a signed-in device after the snapshot worker deploys. Check first-open
   pending analysis, Savings and Payback through a billing-cycle rollover, the Solar Health inspector, and offline relaunch.
-  The cutover and fixture tests are in `feat/ios-server-solar-analysis` (2026-12-04).
+  The cutover and fixture tests are in `feat/ios-server-solar-analysis` (#558, merged 2026-12-04). No
+  TestFlight build has it yet: the latest is build 14, uploaded 2026-12-02. Upload a build first.
 
 ## Fixed comparison plans follow-ups (2026-11-22, branch `claude/fixed-comparison-rate-plans-59321e`)
 

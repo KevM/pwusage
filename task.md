@@ -143,5 +143,6 @@ row and protocol overhead. The unchanged revision preserved the original
 computation timestamp, and the stale lease could not write.
 
 A disposable Postgres migration check verified RLS and service-role grants.
-The hosted cron, Vercel warm route timing, and scheduling lag under concurrent
-site demand still need deployment verification.
+The hosted cron is verified in Prod (see `TODO.md`, Server Solar Health, 2026-12-04).
+Vercel warm route timing and scheduling lag under concurrent site demand still need
+verification; Harrison is the only site with a snapshot so far.
