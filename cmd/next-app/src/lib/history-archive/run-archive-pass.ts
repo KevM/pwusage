@@ -24,7 +24,8 @@ export interface ArchivePassSummary {
   failed: number;
   /** Candidates another writer held (ArchiveBusyError). */
   skipped: number;
-  stopped: 'done' | 'budget' | 'disabled';
+  /** `rate-limited`: Tesla answered 429 while healing; the next hourly pass resumes. */
+  stopped: 'done' | 'budget' | 'disabled' | 'rate-limited';
 }
 
 /** The cron's I/O deadline expired: stop the pass instead of counting every remaining candidate as failed. */
@@ -117,7 +118,7 @@ export async function runArchivePass(
     if (outOfBudget()) return summary;
     try {
       const result = await fns.refetchReauthDays(heal, siteId, days, { now: now(), maxTimeMs: remainingMs() });
-      if (result === 'budget') { summary.stopped = 'budget'; return summary; }
+      if (result === 'budget' || result === 'rate-limited') { summary.stopped = result; return summary; }
       if (result === 'retry') { summary.skipped++; continue; }
       summary.reauthRefetched += days.length;
     } catch (error) {
@@ -133,7 +134,7 @@ export async function runArchivePass(
     if (outOfBudget()) return summary;
     try {
       const healed = await fns.healMonthBeforeArchive(heal, candidate, { now: now(), maxTimeMs: remainingMs() });
-      if (healed === 'budget') { summary.stopped = 'budget'; return summary; }
+      if (healed === 'budget' || healed === 'rate-limited') { summary.stopped = healed; return summary; }
       // Busy lock or failed requests: this month waits for a later pass; the others carry on.
       if (healed === 'retry') { summary.skipped++; continue; }
       await fns.archiveMonth({ store, objects, prefix }, candidate);

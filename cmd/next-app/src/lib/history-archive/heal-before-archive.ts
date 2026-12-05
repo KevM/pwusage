@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import type { TeslaClient } from '../tesla-client';
+import { TeslaRateLimitError, type TeslaClient } from '../tesla-client';
 import type { EnsureDataResult } from '../importer';
 import type { DateWindow } from '../importer/import-planner';
 import { siteAuthRestoredSql, siteConnectionUserSql } from '../site-outage-sql';
@@ -21,7 +21,8 @@ export interface HealDeps {
 export function defaultHealDeps(pool: Pool): HealDeps {
   return {
     pool,
-    createClient: async siteId => (await import('../tesla-client-factory')).createTeslaClientForSite(siteId),
+    // Surface 429s: an in-process Retry-After sleep (often 20 s+) outlives the cron's I/O deadline.
+    createClient: async siteId => (await import('../tesla-client-factory')).createTeslaClientForSite(siteId, { rateLimit: 'surface' }),
     refetch: async (client, siteId, days, maxTimeMs) => {
       const { Importer } = await import('../importer');
       return new Importer(client).refetchDays(siteId, days, { maxTimeMs });
@@ -91,9 +92,10 @@ async function recordStillMissing(pool: Pool, siteId: string, days: DateWindow[]
 /**
  * `ready`: every gap was refetched or recorded. `budget`: the time ran out, so the pass should stop.
  * `retry`: the import lock was busy or some requests failed; skip this candidate, its unanswered
- * days stay eligible, and the pass carries on.
+ * days stay eligible, and the pass carries on. `rate-limited`: Tesla answered 429, so the pass
+ * should stop asking; days already written stay written and the rest stay eligible.
  */
-export type HealOutcome = 'ready' | 'budget' | 'retry';
+export type HealOutcome = 'ready' | 'budget' | 'retry' | 'rate-limited';
 
 async function healDays(
   deps: HealDeps, siteId: string, days: DateWindow[], opts: { now: Date; maxTimeMs: number },
@@ -108,6 +110,7 @@ async function healDays(
   try {
     res = await deps.refetch(client, siteId, days, opts.maxTimeMs);
   } catch (error) {
+    if (error instanceof TeslaRateLimitError) return 'rate-limited';
     // A stored token whose connection is revoked or needs reconnecting still yields a client;
     // treat it like no token so the month archives and the days retry after re-auth.
     if (!isTerminalTeslaConnectionError(error)) throw error;

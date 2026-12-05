@@ -93,6 +93,29 @@ describe('runArchivePass', () => {
     expect(await runArchivePass(deps, opts)).toMatchObject({ reauthRefetched: 1, skipped: 1, stopped: 'done' });
   });
 
+  it('stops the pass when Tesla rate-limits a re-auth refetch', async () => {
+    const day = [{ start: new Date(0), end: new Date(1) }];
+    const { fns, deps } = setup({
+      findReauthRefetchDays: vi.fn().mockResolvedValue([{ siteId: 'a', days: day }, { siteId: 'b', days: day }]),
+      refetchReauthDays: vi.fn().mockResolvedValue('rate-limited'),
+      findArchiveCandidates: vi.fn().mockResolvedValue([cand('c')]),
+    });
+    expect(await runArchivePass(deps, opts)).toMatchObject({ reauthRefetched: 0, failed: 0, stopped: 'rate-limited' });
+    expect(fns.refetchReauthDays).toHaveBeenCalledTimes(1);
+    expect(fns.healMonthBeforeArchive).not.toHaveBeenCalled();
+  });
+
+  it('stops the pass when Tesla rate-limits healing a month', async () => {
+    const { fns, deps } = setup({
+      findArchiveCandidates: vi.fn().mockResolvedValue([cand('a'), cand('b')]),
+      healMonthBeforeArchive: vi.fn().mockResolvedValue('rate-limited'),
+    });
+    expect(await runArchivePass(deps, { ...opts, rollup: true })).toMatchObject({ monthsArchived: 0, failed: 0, stopped: 'rate-limited' });
+    expect(fns.healMonthBeforeArchive).toHaveBeenCalledTimes(1);
+    expect(fns.archiveMonth).not.toHaveBeenCalled();
+    expect(fns.findRollupCandidates).not.toHaveBeenCalled();
+  });
+
   it('skips roll-ups unless enabled', async () => {
     const { fns, deps } = setup({ findRollupCandidates: vi.fn().mockResolvedValue([{ siteId: 'a', timezone: 'UTC', year: 2024 }]) });
     expect((await runArchivePass(deps, opts)).yearsRolledUp).toBe(0);

@@ -11,6 +11,7 @@ import type { EnsureDataResult } from '../importer';
 import type { DateWindow } from '../importer/import-planner';
 import { findReauthRefetchDays, healMonthBeforeArchive, refetchReauthDays, type HealDeps } from './heal-before-archive';
 import { TeslaConnectionRequiredError } from '../tesla-refresh-outcome';
+import { TeslaRateLimitError } from '../tesla-client';
 
 const socket = process.env.COMPACT_HISTORY_TEST_SOCKET;
 const migrationDir = new URL('../../../db-migrations/', import.meta.url);
@@ -196,6 +197,13 @@ describe.skipIf(!socket)('heal before archiving on private local PostgreSQL', { 
             { day: '2026-01-11', reason: 'no_token' },
             { day: '2026-01-12', reason: 'no_token' },
         ]);
+    });
+
+    it('returns rate-limited and records nothing when Tesla throttles the refetch', async () => {
+        await seed([10, 11]);
+        const deps: HealDeps = { ...makeDeps().deps, refetch: async () => { throw new TeslaRateLimitError(new Date('2026-04-20T12:00:23Z'), 'header'); } };
+        expect(await heal(deps)).toBe('rate-limited');
+        expect(await attempts()).toEqual([]);
     });
 
     it('rethrows other refetch failures and records nothing', async () => {

@@ -84,7 +84,8 @@ Design: `docs/superpowers/specs/2026-11-28-day-record-r2-archive-design.md`.
 - `run-archive-pass.ts` — `runArchivePass`, the one entry point for the cron and the manual script.
   Order per pass: sweep tombstones, compact a batch of day rows, re-auth refetches, archive months (limit 20), year roll-ups
   (limit 5) when enabled, then year day files (limit 10). Stops at its time budget (a year roll-up needs
-  25 s left, a year file 10 s); a failing candidate is logged and skipped.
+  25 s left, a year file 10 s); a failing candidate is logged and skipped. Healing clients surface Tesla 429s
+  instead of sleeping on `Retry-After`, and the pass stops with `stopped: 'rate-limited'`; the next hourly pass resumes.
 
 Outside this folder:
 
