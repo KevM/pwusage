@@ -156,7 +156,7 @@ Draft terms, the `/terms` page and the App Store Connect steps are in [docs/app-
 
 - [ ] **Owner review of the draft terms** (`cmd/next-app/src/lib/legal/terms-of-use.ts`).
 - [ ] **Resolve the `[[REVIEW: ...]]` placeholders with a lawyer where needed:** developer legal name, postal address and phone (ASC copyright says "RSMH LLC"; confirm), minimum age, limitation of liability, governing law and disputes, effective date. The repo is now FSL-1.1-ALv2 with RSMH LLC as licensor; confirm the code is owned by or assigned to RSMH LLC. See the open questions in the doc.
-- [ ] **Close the privacy policy gaps** the doc lists (Sync to Tesla, AI assistant connections and handoff, Live Activity push tokens, public rate data source) in a separate reviewed change.
+- [ ] **Owner review of the privacy policy additions** on the same branch (Sync to Tesla, AI assistants, Live Activity push tokens, OpenEI rate source).
 - [ ] **Merge and confirm `/terms` is live and indexed** (it is `noindex` while placeholders remain).
 - [ ] **App Store Connect:** set availability, then add the custom EULA from `npx tsx scripts/print-terms.ts` for the chosen territories; optionally fill TestFlight's License Agreement.
 - [ ] **iOS:** link Terms of Use next to Privacy Policy in `AboutSheet.swift` and `SignInView.swift` once `/terms` is live.

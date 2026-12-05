@@ -59,17 +59,9 @@ These are the `[[REVIEW: ...]]` placeholders plus decisions the draft does not m
 
 The terms match `/privacy` on: Tesla handles sign-in and permissions, revoking in Tesla's
 third-party app settings, Battery Saver sending reserve changes and scheduled restores, Open-Meteo
-weather, TRMNL, Delete Account, and support@fm.rodeo. Gaps in the privacy policy found while
-drafting (not changed here; they need their own review):
-
-- **Sync to Tesla** writes the rate plan to the Powerwall and stores sync attempts; the policy
-  mentions only Battery Saver commands.
-- **AI assistant connections** (`/mcp`): an AI app can read homes, live power, daily energy and the
-  bill after OAuth; the policy does not mention these connections or the tokens stored for them.
-- **AI rate plan handoff**: rate plan data passed to and from an AI assistant the user chooses.
-- **Live Activity push tokens**: the server stores APNs tokens for Battery Saver Live Activities.
-- **Public utility rate data**: the policy says the country code is checked; it does not name the
-  source of public rate plans.
+weather, TRMNL, Delete Account, and support@fm.rodeo. Gaps found while drafting were closed in the
+same branch (2026-12-04): Sync to Tesla records, AI assistant connections, the AI rate plan export,
+Live Activity push tokens, and OpenEI as the source of public rate plans.
 
 ## App Store Connect changes (after review, not before)
 
