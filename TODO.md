@@ -150,9 +150,16 @@ v1 ships the read-only demo (see `cmd/ios-app/README.md#demo-mode`); these were 
 - [ ] **Simulated hold Live Activity:** start a local-only Lock Screen / Dynamic Island activity for the demo hold, with no APNs registration and nothing that survives the demo.
 - [ ] **Demo site in the Control Center control:** offer the sample home in the Battery Saver control's site picker without writing it to `BatteryHoldControlSiteStore`, and route it into the demo.
 
-## App Store license agreement (2026-11-02)
+## App Store license agreement (2026-11-02; drafted 2026-12-04, branch `docs/app-store-terms`)
 
-- [ ] **Write PWUsage's own license terms before App Store launch:** TestFlight (build 5) uses Apple's standard beta terms because the License Agreement field in TestFlight Test Information is blank, and the web app has `/privacy` but no terms or EULA page. Draft terms that say the bill, savings and Smart Shift figures are estimates, not billing or financial advice, and cover the Tesla account dependency and battery hold commands. Then put them in App Store Connect's custom EULA (and TestFlight's License Agreement field if wanted), and consider a matching `/terms` page.
+Draft terms, the `/terms` page and the App Store Connect steps are in [docs/app-store-terms.md](docs/app-store-terms.md). Nothing is published or submitted yet.
+
+- [ ] **Owner review of the draft terms** (`cmd/next-app/src/lib/legal/terms-of-use.ts`).
+- [ ] **Resolve the `[[REVIEW: ...]]` placeholders with a lawyer where needed:** developer legal name, postal address and phone (ASC copyright says "RSMH LLC"; confirm), minimum age, limitation of liability, governing law and disputes, source-code license, effective date. See the open questions in the doc.
+- [ ] **Close the privacy policy gaps** the doc lists (Sync to Tesla, AI assistant connections and handoff, Live Activity push tokens, public rate data source) in a separate reviewed change.
+- [ ] **Merge and confirm `/terms` is live and indexed** (it is `noindex` while placeholders remain).
+- [ ] **App Store Connect:** set availability, then add the custom EULA from `npx tsx scripts/print-terms.ts` for the chosen territories; optionally fill TestFlight's License Agreement.
+- [ ] **iOS:** link Terms of Use next to Privacy Policy in `AboutSheet.swift` and `SignInView.swift` once `/terms` is live.
 
 ## iOS: App Store review prompt (2026-11-02)
 
