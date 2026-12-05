@@ -42,7 +42,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -54,7 +54,7 @@ jobs:
         run: python3 cmd/ios-app/restore-git-mtimes.py cmd/ios-app/Packages/PWUsageCore
 
       - name: Cache PWUsageCore build
-        uses: actions/cache@v6.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: cmd/ios-app/Packages/PWUsageCore/.build
           key: ios-core-build-${{ runner.os }}-${{ hashFiles('cmd/ios-app/Packages/PWUsageCore/Package.swift') }}-${{ github.sha }}
@@ -103,7 +103,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Fetch full history so detector_changed can find the merge base with origin/main.
           fetch-depth: 0
@@ -141,7 +141,7 @@ jobs:
       # simulator suite and share one Debug DerivedData cache.
       - name: Restore build products
         id: build-cache
-        uses: actions/cache/restore@v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /tmp/pwusage-derived-data
           key: ios-derived-data-${{ runner.os }}-debug-${{ hashFiles('cmd/ios-app/project.yml') }}-${{ github.sha }}
@@ -159,14 +159,14 @@ jobs:
         run: ./run-tests.sh
 
       - name: Save build products
-        uses: actions/cache/save@v6.1.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /tmp/pwusage-derived-data
           key: ${{ steps.build-cache.outputs.cache-primary-key }}
 
       - name: Upload Test Artifacts
         if: failure()
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-test-artifacts
           # Only the result bundle (with on-failure diagnostics); DerivedData is gigabytes.
