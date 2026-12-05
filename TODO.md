@@ -126,7 +126,7 @@ Spec: [docs/superpowers/specs/2026-11-22-fixed-comparison-in-rate-plans-design.m
 
 Spec: [docs/superpowers/specs/2026-11-19-sync-rate-plan-to-tesla-design.md](docs/superpowers/specs/2026-11-19-sync-rate-plan-to-tesla-design.md). Probe notes: [docs/tesla-tou-write-probe.md](docs/tesla-tou-write-probe.md).
 
-- [ ] **Live check on a Dev-linked site (Harrison), before release:** not yet done. The local Dev environment could not be confirmed as the Dev database (no dev marker), so no write was made. Send a one-rate change, expect "confirmed" and the banner cleared, then Restore Original Tesla Rate Plan, sync again, and confirm with the probe's read-only run that Tesla holds the original.
+- The owner confirmed on 2026-12-04 that Sync to Tesla works.
 - [ ] **Settle unconfirmed sends without a person:** PWUsage has no scheduled tariff import, so an unconfirmed send settles only when the app pulls Tesla's plan (opening the rate plan screen, or Check Tesla). Consider a light scheduled check if unconfirmed sends linger.
 
 ## Rate plan selection follow-ups (2026-11-17, branch `feat/rate-plan-selection`)
@@ -148,7 +148,6 @@ Payback, System Costs and the Powerwall install date (spec and plan are local to
 Design: [Web editor](docs/plans/2026-11-17-rate-plan-selection-design.md#web-editor-2026-11-29).
 
 - [ ] **Live Dev check of the web editor in a browser:** the server flow was verified on Dev on 2026-11-29 (Harrison: Option A from Nov 1, 2025 ongoing, replacing two plans, reprice of 45 days, bill $53.85/$80.63 → $30.83/$65.48, then reverted to the original plans and bill). Still to do: click through the same flow signed in on the beta preview deploy.
-- [ ] **Web Sync to Tesla live write:** only with the owner's go-ahead for that write, on Harrison; it shares the iOS live check under Sync to Tesla follow-ups.
 - [ ] **Date-only edits and deletes on the web:** like iOS, the reviewed editor can't shorten a plan; the web has no Edit Dates or Delete yet.
 
 ## iOS: Solar Health follow-ups from the degradation backtest (2026-11-13)
@@ -235,7 +234,7 @@ The server is again the one place for a site's home location, layout and onboard
   - [x] Debug "Ignore Existing Layout" removed (with the background-pass rows).
 - [x] **Server solar setup (d), remove CloudKit:** iCloud layout sync, the phone's layout records, the one-time upload and its ledger, the iCloud entitlement, and the retired background task identifiers. Launch maintenance deletes the files and defaults they left.
 
-- [ ] **Provider decision rule:** the forward capture (`.forecast-compare/capture.py`, `score.py`, local only) keeps running until it has 20+ scored days; Open-Meteo is now the preferred automatic beta provider. Before wider release, its matched day-ahead forecasts must beat the 14-day history median on both daily and hourly error; the retrospective fixed-lead Harrison backtest supports the trial but does not replace this gate.
+- [ ] **Provider decision rule:** Open-Meteo is the preferred automatic beta provider. A retrospective Harrison backtest found corrected Open-Meteo beat the 14-day history median on daily and hourly error across 996 days, but used fixed-lead weather data and one site. Before wider release, score at least 20 matched prospective day-ahead forecasts against the same baseline on both daily and hourly error. The local capture and scoring tools are in `.forecast-compare/`.
 - [ ] **Location check threshold:** the solar-noon check flags a location more than 3° of longitude off (not the spec's 1.5°): terrain shifts one research site's sunrise/sunset edges by ~2.4°. Revisit with more sites.
 
 ## Single compact store follow-ups (2026-10-27)
