@@ -78,32 +78,55 @@ The old conditional timeline and unchanged flow reads used 21,925 and 2,558 byte
   Dev trace measured 23,379 PostgreSQL protocol bytes for the conditional bill and timeline
   reads together, compared with 22,745 bytes for the old conditional timeline and unchanged
   flow reads. This sample assumes the phone already has current flows.
-- [ ] Repeat Harrison's Bill, Home, widget and offline relaunch checks on the server-only build.
+- [ ] Repeat Harrison's Bill, Home, widget and offline relaunch checks on the server-only build
+  (device). TestFlight builds 11–14 (2026-11-30 to 2026-12-02) all postdate the server-only bill (#479) and
+  the shadow reporter removal (#480). On 2026-12-04 the Prod server bill (deploy `ffd31073`, read through
+  MCP `get_current_bill`) returned Harrison's $54.55 with OFF_PEAK 532.853 kWh and ON_PEAK −5.681 kWh,
+  data through 9:05 p.m. Still to do on the phone: Bill and Home match that figure, the widget shows it,
+  and a force-quit and offline relaunch keeps it.
 - [ ] Compare the inputs to the cycle-end forecasts. Harrison showed 502.4 kWh off-peak and
-  52.6 kWh on-peak on iOS, compared with 497.2 and 49.8 kWh on the web.
-- [ ] Confirm the beta build with the shadow reporter removed is in use before merging the
-  server route removal.
+  52.6 kWh on-peak on iOS, compared with 497.2 and 49.8 kWh on the web (2026-11-29). Both run the
+  same PWUsageCore `BillOutlook` on the same server `outlook` history and server household pattern,
+  so a gap comes from inputs that are not shared, not from the pricing code:
+  (1) the solar forecast: iOS uses its own Open-Meteo batch and correction (`pricingForecastIntervals`),
+  the web uses the server snapshot (see the [parity notes](docs/plans/2026-11-29-ios-web-solar-forecast-parity.md#independent-refreshes));
+  (2) the planning context's age: iOS caches `load-planning-context` for up to 24 hours
+  (`planningContextLifetime`), the web builds it on every render; (3) the evaluation instant.
+  Code reading on 2026-12-04 found no other difference. To close this, capture both at the same
+  minute on a phone build with fresh planning context and compare the forecast intervals; only a gap
+  that remains with matched forecast and context is a bug.
 
 ## Server Solar Health, Savings, and Payback
 
-- [ ] Verify scheduled refresh and cached reads once the snapshot migration and cron route deploy together. The [Dev snapshot probe](task.md#harrison-snapshot-probe) covers the worker and stored read.
-- [ ] Verify the web panels and System Costs editing on deployed Harrison Dev.
+- [x] Scheduled refresh in Prod (checked 2026-12-04, deploy `ffd31073`): the `solar-analysis-trigger` pg_cron
+  job runs every 10 minutes (739 succeeded since 2026-11-30). Harrison's snapshot refreshes about hourly:
+  history 2023-11-14 to 2026-12-04, coverage complete, 8.4 KB result, no weather requests on the recent runs.
+  Recent `solar-analysis.refresh` runs took 16–29 s (`healthMs` 12–24 s, 1 of 37 Savings cycles recomputed).
+  The 21 `IO_DEADLINE_EXCEEDED` failures were all on 2026-11-30, before the checkpoint release (#526).
+- [ ] Cached reads in Prod: `/api/site/[id]/solar-analysis` has served only two reads (2026-11-30, ~1 s), so
+  the warm read is untimed in Prod. Harrison is the only snapshot row. Its demand stamp is
+  2026-11-30 20:12 UTC, so the scheduled refresh stops after 2026-12-07 20:12 UTC unless the web Bill page
+  or the iOS app reads it again. That is the intended demand window. Time a warm read and check that a
+  read past the window queues a refresh.
+- [ ] Verify the web panels and System Costs editing on deployed Harrison Dev (needs a signed-in browser).
+  Prod and Dev each hold Harrison's two System Costs rows (last saved 2026-11-19); nothing was edited.
 - [ ] Verify the server-backed iOS screens on a signed-in device after the snapshot worker deploys. Check first-open
   pending analysis, Savings and Payback through a billing-cycle rollover, the Solar Health inspector, and offline relaunch.
-  The cutover and fixture tests are in `feat/ios-server-solar-analysis` (2026-12-04).
+  The cutover and fixture tests are in `feat/ios-server-solar-analysis` (#558, merged 2026-12-04). No
+  TestFlight build has it yet: the latest is build 14, uploaded 2026-12-02. Upload a build first.
 
 ## Fixed comparison plans follow-ups (2026-11-22, branch `claude/fixed-comparison-rate-plans-59321e`)
 
 Spec: [docs/superpowers/specs/2026-11-22-fixed-comparison-in-rate-plans-design.md](docs/superpowers/specs/2026-11-22-fixed-comparison-in-rate-plans-design.md).
 
-- [ ] **Savings card cost table (next project):** redesign the Bill and Solar System savings cards as a cost table: No Solar / Solar only / Solar + Powerwall, each on the fixed comparison plan and on your rate plan. This was agreed as the next project and kept out of this one. Fold in the old copy "On a fixed rate plan, your system would have…" (`SavingsPresentation.swift`), which should say "fixed comparison plan".
+- [ ] **iOS Savings cost table:** redesign the Bill and Solar System savings cards as a cost table: No Solar / Solar only / Solar + Powerwall, each on the fixed comparison plan and on your rate plan. The web already shows this table. Fold in the old copy "On a fixed rate plan, your system would have…" (`SavingsPresentation.swift`), which should say "fixed comparison plan".
 - [ ] **Moving a follow before the first estimate run:** when the owner moves a followed utility plan to a later start, the earlier range is kept by re-tagging its estimated rows as owner rows. If the estimate job hasn't laid those rows yet, that range falls back to the utility default. Consider expanding the old label over that range instead.
 
 ## Sync to Tesla follow-ups (2026-11-20, branch `claude/tesla-tou-write-probe`)
 
 Spec: [docs/superpowers/specs/2026-11-19-sync-rate-plan-to-tesla-design.md](docs/superpowers/specs/2026-11-19-sync-rate-plan-to-tesla-design.md). Probe notes: [docs/tesla-tou-write-probe.md](docs/tesla-tou-write-probe.md).
 
-- [ ] **Live check on a Dev-linked site (Harrison), before release:** not yet done. The local Dev environment could not be confirmed as the Dev database (no dev marker), so no write was made. Send a one-rate change, expect "confirmed" and the banner cleared, then Restore Original Tesla Rate Plan, sync again, and confirm with the probe's read-only run that Tesla holds the original.
+- The owner confirmed on 2026-12-04 that Sync to Tesla works.
 - [ ] **Settle unconfirmed sends without a person:** PWUsage has no scheduled tariff import, so an unconfirmed send settles only when the app pulls Tesla's plan (opening the rate plan screen, or Check Tesla). Consider a light scheduled check if unconfirmed sends linger.
 
 ## Rate plan selection follow-ups (2026-11-17, branch `feat/rate-plan-selection`)
@@ -118,14 +141,12 @@ Payback, System Costs and the Powerwall install date (spec and plan are local to
 - [ ] **Owner's live check on beta (ruling 9):** after PR #381's server deploys, save system costs on the Harrison site, relaunch, confirm they persist, and confirm a second account on the site sees them. Do this before merging PR 2.
 - [ ] **Manual simulator pass of System Costs and Payback:** check the sheet and section in light and dark and at the largest Dynamic Type. The automated pass got stuck on the demo fixed-rate sheet, likely pre-existing; reproduce at `57d2fed4` first.
 - [ ] **Battery capacity from the gateway:** replace the fixed 3% a year fade and 30% floor with the usable capacity from the gateway reading once it exists (spec §7.3).
-- [ ] **Web payback:** the web savings view needs the scenario port before a Payback section can ship there.
 
 ## Web rate plan editor follow-ups (2026-11-29, branch `feat/web-rate-plan-editor`)
 
 Design: [Web editor](docs/plans/2026-11-17-rate-plan-selection-design.md#web-editor-2026-11-29).
 
 - [ ] **Live Dev check of the web editor in a browser:** the server flow was verified on Dev on 2026-11-29 (Harrison: Option A from Nov 1, 2025 ongoing, replacing two plans, reprice of 45 days, bill $53.85/$80.63 → $30.83/$65.48, then reverted to the original plans and bill). Still to do: click through the same flow signed in on the beta preview deploy.
-- [ ] **Web Sync to Tesla live write:** only with the owner's go-ahead for that write, on Harrison; it shares the iOS live check under Sync to Tesla follow-ups.
 - [ ] **Date-only edits and deletes on the web:** like iOS, the reviewed editor can't shorten a plan; the web has no Edit Dates or Delete yet.
 
 ## iOS: Solar Health follow-ups from the degradation backtest (2026-11-13)
@@ -212,7 +233,7 @@ The server is again the one place for a site's home location, layout and onboard
   - [x] Debug "Ignore Existing Layout" removed (with the background-pass rows).
 - [x] **Server solar setup (d), remove CloudKit:** iCloud layout sync, the phone's layout records, the one-time upload and its ledger, the iCloud entitlement, and the retired background task identifiers. Launch maintenance deletes the files and defaults they left.
 
-- [ ] **Provider decision rule:** the forward capture (`.forecast-compare/capture.py`, `score.py`, local only) keeps running until it has 20+ scored days; Open-Meteo is now the preferred automatic beta provider. Before wider release, its matched day-ahead forecasts must beat the 14-day history median on both daily and hourly error; the retrospective fixed-lead Harrison backtest supports the trial but does not replace this gate.
+- [ ] **Provider decision rule:** Open-Meteo is the preferred automatic beta provider. A retrospective Harrison backtest found corrected Open-Meteo beat the 14-day history median on daily and hourly error across 996 days, but used fixed-lead weather data and one site. Before wider release, score at least 20 matched prospective day-ahead forecasts against the same baseline on both daily and hourly error. The local capture and scoring tools are in `.forecast-compare/`.
 - [ ] **Location check threshold:** the solar-noon check flags a location more than 3° of longitude off (not the spec's 1.5°): terrain shifts one research site's sunrise/sunset edges by ~2.4°. Revisit with more sites.
 
 ## Single compact store follow-ups (2026-10-27)
