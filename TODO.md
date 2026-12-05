@@ -119,7 +119,7 @@ The old conditional timeline and unchanged flow reads used 21,925 and 2,558 byte
 
 Spec: [docs/superpowers/specs/2026-11-22-fixed-comparison-in-rate-plans-design.md](docs/superpowers/specs/2026-11-22-fixed-comparison-in-rate-plans-design.md).
 
-- [ ] **Savings card cost table (next project):** redesign the Bill and Solar System savings cards as a cost table: No Solar / Solar only / Solar + Powerwall, each on the fixed comparison plan and on your rate plan. This was agreed as the next project and kept out of this one. Fold in the old copy "On a fixed rate plan, your system would have…" (`SavingsPresentation.swift`), which should say "fixed comparison plan".
+- [ ] **iOS Savings cost table:** redesign the Bill and Solar System savings cards as a cost table: No Solar / Solar only / Solar + Powerwall, each on the fixed comparison plan and on your rate plan. The web already shows this table. Fold in the old copy "On a fixed rate plan, your system would have…" (`SavingsPresentation.swift`), which should say "fixed comparison plan".
 - [ ] **Moving a follow before the first estimate run:** when the owner moves a followed utility plan to a later start, the earlier range is kept by re-tagging its estimated rows as owner rows. If the estimate job hasn't laid those rows yet, that range falls back to the utility default. Consider expanding the old label over that range instead.
 
 ## Sync to Tesla follow-ups (2026-11-20, branch `claude/tesla-tou-write-probe`)
@@ -141,7 +141,6 @@ Payback, System Costs and the Powerwall install date (spec and plan are local to
 - [ ] **Owner's live check on beta (ruling 9):** after PR #381's server deploys, save system costs on the Harrison site, relaunch, confirm they persist, and confirm a second account on the site sees them. Do this before merging PR 2.
 - [ ] **Manual simulator pass of System Costs and Payback:** check the sheet and section in light and dark and at the largest Dynamic Type. The automated pass got stuck on the demo fixed-rate sheet, likely pre-existing; reproduce at `57d2fed4` first.
 - [ ] **Battery capacity from the gateway:** replace the fixed 3% a year fade and 30% floor with the usable capacity from the gateway reading once it exists (spec §7.3).
-- [ ] **Web payback:** the web savings view needs the scenario port before a Payback section can ship there.
 
 ## Web rate plan editor follow-ups (2026-11-29, branch `feat/web-rate-plan-editor`)
 
