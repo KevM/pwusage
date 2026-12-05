@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     container: swift:6.4.3-noble
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install the Swift Wasm SDK
         run: |
           swift sdk install https://download.swift.org/swift-6.4.3-release/wasm-sdk/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE_wasm.artifactbundle.tar.gz \
@@ -81,7 +81,7 @@ jobs:
             fs.rmSync(archive, { force: true });
             core.addPath(`/opt/binaryen-${version}/bin`);
       - run: bash cmd/next-app/scripts/build-pwusage-core-wasm.sh
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pwusage-core-wasm
           path: cmd/next-app/wasm/pwusage-core.wasm
@@ -96,13 +96,13 @@ jobs:
       run:
         working-directory: ./cmd/next-app
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: actions/download-artifact@v8.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: pwusage-core-wasm
           path: cmd/next-app/wasm
       - name: Use Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: 'npm'
@@ -153,13 +153,13 @@ jobs:
       run:
         working-directory: ./cmd/next-app
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: actions/download-artifact@v8.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: pwusage-core-wasm
           path: cmd/next-app/wasm
       - name: Use Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: 'npm'
@@ -187,11 +187,11 @@ jobs:
       run:
         working-directory: ./cmd/next-app
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Supabase CLI
         uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
         with:
-          version: 3.2.0
+          version: 3.5.0
       
       - name: Prepare Migrations
         env:
@@ -271,9 +271,9 @@ jobs:
             await core.summary.addRaw(deployed
               ? 'Production deployment already succeeded in an earlier attempt; skipping duplicate.'
               : 'No successful production deployment in an earlier attempt.').write();
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.previous.outputs.deployed != 'true'
-      - uses: actions/download-artifact@v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.previous.outputs.deployed != 'true'
         with:
           name: pwusage-core-wasm
@@ -299,7 +299,7 @@ jobs:
       dev_copy: ${{ steps.filter.outputs.dev_copy }}
       web: ${{ steps.filter.outputs.web }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
@@ -335,12 +335,12 @@ jobs:
       run:
         working-directory: ./cmd/next-app
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       
       - name: Install Supabase CLI
         uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
         with:
-          version: 3.2.0
+          version: 3.5.0
 
       # Before any SQL: the dev-only steps below drop and rewrite the target.
       - name: Check dev and prod databases differ
@@ -442,7 +442,7 @@ jobs:
           psql -X -At -v ON_ERROR_STOP=1 "$DEV_DATABASE_URL" -c "SELECT 'Dev DB ' || pg_size_pretty(pg_database_size(current_database())) || ', day records ' || (SELECT count(*) FROM public.\"EnergyDayArchive\") || ' (' || pg_size_pretty(pg_total_relation_size('public.\"EnergyDayArchive\"')) || '), summaries ' || pg_size_pretty(pg_total_relation_size('public.\"EnergyDaySummary\"'))"
 
       - name: Use Node.js (archive object copy)
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: 'npm'
@@ -488,13 +488,13 @@ jobs:
       (needs.verify-db.result == 'success' || needs.verify-db.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: actions/download-artifact@v8.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: pwusage-core-wasm
           path: cmd/next-app/wasm
       - name: Use Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
       - run: test -s cmd/next-app/wasm/pwusage-core.wasm
