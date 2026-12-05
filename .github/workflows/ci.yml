@@ -102,7 +102,7 @@ jobs:
           name: pwusage-core-wasm
           path: cmd/next-app/wasm
       - name: Use Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: '24'
           cache: 'npm'
@@ -159,7 +159,7 @@ jobs:
           name: pwusage-core-wasm
           path: cmd/next-app/wasm
       - name: Use Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: '24'
           cache: 'npm'
@@ -442,7 +442,7 @@ jobs:
           psql -X -At -v ON_ERROR_STOP=1 "$DEV_DATABASE_URL" -c "SELECT 'Dev DB ' || pg_size_pretty(pg_database_size(current_database())) || ', day records ' || (SELECT count(*) FROM public.\"EnergyDayArchive\") || ' (' || pg_size_pretty(pg_total_relation_size('public.\"EnergyDayArchive\"')) || '), summaries ' || pg_size_pretty(pg_total_relation_size('public.\"EnergyDaySummary\"'))"
 
       - name: Use Node.js (archive object copy)
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: '24'
           cache: 'npm'
@@ -494,7 +494,7 @@ jobs:
           name: pwusage-core-wasm
           path: cmd/next-app/wasm
       - name: Use Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: '24'
       - run: test -s cmd/next-app/wasm/pwusage-core.wasm
