@@ -17,8 +17,14 @@ translation-only follow-up. No behavior or pricing changes.
 - No `.xcstrings`/`.strings` anywhere; no `knownRegions`/`developmentRegion` in
   `cmd/ios-app/project.yml`; no `defaultLocalization` in `PWUsageCore/Package.swift`.
 - Foundations are good: `STRING_CATALOG_GENERATE_SYMBOLS: YES` (project.yml:18), iOS 18 minimum,
-  ~430 SwiftUI literal sites that Xcode auto-extracts (`Text("…")`, `Button`/`Label`/`Toggle`,
-  `accessibilityLabel`), 217 `.leading`/`.trailing` uses, 83 `FormatStyle` `.formatted(...)`
+  ~430 SwiftUI literal sites (`Text("…")`, `Button`/`Label`/`Toggle`, `accessibilityLabel`) —
+  note auto-extraction of these into a catalog is an Xcode IDE behavior (GUI build write-back,
+  presupposing `SWIFT_EMIT_LOC_STRINGS = YES` — currently OFF in this project: effective `NO`,
+  not set in `project.yml`, verified via `-showBuildSettings` 2026-12-07, so a GUI build today
+  may extract nothing),
+  verified **not** to occur via CLI builds on 2026-12-07; CLI extraction via `xcstringstool`
+  produces a usable-but-noisy key list that needs the cleanup defined in the plan's Task 11 —
+  217 `.leading`/`.trailing` uses, 83 `FormatStyle` `.formatted(...)`
   calls, and 3 existing `LocalizedStringResource` titles (widget, controls).
 - The gap: 31 `*Presentation*.swift` files in the app target (plus `Shared/BatteryHoldActivityPresentation`,
   `Shared/TodayEnergyPresentation`) return plain `String` — interpolated, sometimes concatenated,
@@ -33,19 +39,33 @@ translation-only follow-up. No behavior or pricing changes.
 - **One `Localizable.xcstrings` in `cmd/ios-app/Shared/`**, compiled into both the app and
   widget targets (both already compile `Shared/`). Widget/control/Live Activity strings resolve
   in the extension bundle from the same catalog; app-only keys ride along harmlessly.
-- **`InfoPlist.xcstrings`** in `Shared/` for `NSLocationWhenInUseUsageDescription` and the
-  widget `CFBundleDisplayName` ("Today's Energy"). The app's `CFBundleDisplayName` is the
-  pwusage brand name and stays untranslated.
-- `project.yml`: `options.developmentRegion: en`, `knownRegions: [en, de]`; regenerate the
-  project (`run-tests.sh`/`generate.sh` path) and verify the generated pbxproj. Spanish joins
-  `knownRegions` in its own follow-up.
+- **Per-target `InfoPlist.xcstrings`** — one in `cmd/ios-app/PWUsage/` (app:
+  `NSLocationWhenInUseUsageDescription`; the app's `CFBundleDisplayName` is the pwusage brand
+  name and stays untranslated) and one in `cmd/ios-app/PWUsageWidgets/` (widget
+  `CFBundleDisplayName` "Today's Energy"). They cannot be a single shared catalog: a shared
+  `InfoPlist.xcstrings` holds one value per locale, which would apply that locale's
+  `CFBundleDisplayName` to **both** bundles and cannot express the app-vs-widget difference.
+- `project.yml`: `options.developmentLanguage: en` (XcodeGen has no supported
+  `developmentRegion`/`knownRegions` options keys — both are ignored with an "Unknown key"
+  warning — XcodeGen 2.49, verified 2026-12-07). XcodeGen derives `knownRegions` from the development language plus the locales
+  present in `.xcstrings` catalogs, so `de` enters the generated `knownRegions` automatically
+  once German translations land; there is no supported way to force it earlier, and
+  placeholder translations are not acceptable. Regenerate the project
+  (`run-tests.sh`/`generate.sh` path) and verify the generated pbxproj. Spanish joins
+  `knownRegions` the same way in its own follow-up, when its translations land.
 - `PWUsageCore`: no catalog. Add a guardrail sentence to its README: user-facing strings must
   not be added to the core package (if that ever changes: `defaultLocalization`, catalog under
   processed resources, `bundle: .module`).
 
 ## Key and type strategy
 
-- **SwiftUI literals**: unchanged code; Xcode auto-extracts English-copy keys on build.
+- **SwiftUI literals**: unchanged code. Xcode (IDE GUI builds) auto-extracts English-copy keys
+  into the catalog only with `SWIFT_EMIT_LOC_STRINGS = YES` — currently OFF in this project
+  (effective `NO`, not set in `project.yml`, verified via `-showBuildSettings` 2026-12-07), so
+  a GUI build today may extract nothing; CLI builds do not write extracted keys back (verified
+  2026-12-07), so catalog population for CLI-driven tasks follows the plan's Task 11 pre-step
+  (copy-first `xcstringstool extract --append` + cleanup). An absent key falls back to the
+  literal at runtime, so an initially empty catalog is safe.
 - **Presentation layer (returns `String`)**: keep signatures, resolve internally with
   `String(localized:)` using **stable dotted keys** (`domain.surface.meaning`, e.g.
   `bill.savings.fixedPlanTitle`) and the current English copy as `defaultValue`. Existing
@@ -111,8 +131,13 @@ confirm at glossary review.
 
 ## Delivery phases (separate draft PRs, in order)
 
-1. **Plumbing**: catalogs in `Shared/`, `knownRegions`, extraction verified by building app +
-   widgets; `de` locale present but untranslated (falls back to en). Chevron flips.
+1. **Plumbing**: `Localizable.xcstrings` in `Shared/` plus per-target `InfoPlist.xcstrings`,
+   `developmentLanguage: en`; catalogs verified compiling into app + widgets. Derived-regions
+   reality: generated `knownRegions=(Base, en)` at this phase — there is no present-but-
+   untranslated `de` locale; `de` enters `knownRegions` automatically only once German entries
+   land in the catalogs. CLI builds do not write extracted keys back (IDE GUI builds only, and
+   only with `SWIFT_EMIT_LOC_STRINGS = YES` — currently OFF in this project, so a GUI build
+   today may extract nothing). Chevron flips.
 2. **Conversion** (per feature batch): Home/Day → Bill/Savings → Smart Shift/Load Timing →
    Solar System/Solar Health → Settings/Sites/Auth/Connections → Battery Hold + Shared
    widget/Live Activity → Trmnl preview. Demo-mode sample *content* (names, fixtures) stays
@@ -126,7 +151,7 @@ confirm at glossary review.
 
 ## Spanish plan (follow-up, tracked in TODO.md)
 
-- Add `es` to the catalog and `knownRegions`; translations only — keys are stable by design.
+- Add `es` entries to the catalogs (knownRegions derives automatically); translations only — keys are stable by design.
 - Scope first to Puerto Rico (dense existing fleet: 68,799–81,199 Tesla VPP enrolments),
   then neutral/Mexican Spanish review; decide `es` vs `es-MX`/`es-PR` variants at that time.
 - App Store `es` listing after UI strings.

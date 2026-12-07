@@ -4,7 +4,7 @@
 
 **Goal:** Ship the PWUsage iOS app, widgets, Live Activity, and Battery Saver control fully localized to German, on stable keys that make Spanish (`es`) a translation-only follow-up.
 
-**Architecture:** One String Catalog (`Localizable.xcstrings`) in `Shared/` compiled into both the app and widget targets, plus `InfoPlist.xcstrings`. SwiftUI literals auto-extract; presentation-layer helpers keep returning `String` but resolve via `String(localized:)` with stable dotted keys and English `defaultValue`s; deferred/system surfaces carry `LocalizedStringResource`. Work lands in phased draft PRs per the design doc.
+**Architecture:** One String Catalog (`Localizable.xcstrings`) in `Shared/` compiled into both the app and widget targets, plus a per-target `InfoPlist.xcstrings` in each target folder. SwiftUI literals auto-extract (IDE GUI builds only, and only with `SWIFT_EMIT_LOC_STRINGS = YES` — currently OFF in this project; CLI builds do not write back — see Task 1); presentation-layer helpers keep returning `String` but resolve via `String(localized:)` with stable dotted keys and English `defaultValue`s; deferred/system surfaces carry `LocalizedStringResource`. Work lands in phased draft PRs per the design doc.
 
 **Tech Stack:** Swift 6 / SwiftUI (iOS 18), XcodeGen (`project.yml` → generated project), String Catalogs with generated symbols (`STRING_CATALOG_GENERATE_SYMBOLS: YES` already set), Swift Testing, `./cmd/ios-app/lint.sh` + `run-tests.sh`.
 
@@ -16,9 +16,10 @@
 
 **Files:**
 - Create: `cmd/ios-app/Shared/Localizable.xcstrings`
-- Create: `cmd/ios-app/Shared/InfoPlist.xcstrings`
-- Modify: `cmd/ios-app/project.yml` (options: `developmentRegion`, `knownRegions`)
-- Modify (generated): `cmd/ios-app/PWUsage.xcodeproj/project.pbxproj` if the generator emits/checks it in
+- Create: `cmd/ios-app/PWUsage/InfoPlist.xcstrings` (app target only)
+- Create: `cmd/ios-app/PWUsageWidgets/InfoPlist.xcstrings` (widget target only)
+- Modify: `cmd/ios-app/project.yml` (options: `developmentLanguage`)
+- Modify (generated): `cmd/ios-app/PWUsage.xcodeproj/project.pbxproj` — gitignored and regenerated locally; never commit it
 
 **Step 1: Create the catalogs**
 
@@ -31,33 +32,50 @@
 }
 ```
 
-Same content for both files. Version `1.1` is required for generated symbols.
+Same content for all three files. Version `1.1` is required for generated symbols. The
+InfoPlist catalogs are per-target (not shared) because a shared catalog cannot express
+different per-locale `CFBundleDisplayName` values for the app (`pwusage`) and the widget
+(`Today's Energy`) bundles.
 
-**Step 2: Declare regions in `project.yml`**
+**Step 2: Declare the development language in `project.yml`**
 
 Under `options:` add:
 
 ```yaml
-  developmentRegion: en
-  knownRegions:
-    - en
-    - de
+  developmentLanguage: en
 ```
+
+XcodeGen has no supported `developmentRegion`/`knownRegions` options keys (both are
+ignored with an "Unknown key" warning — XcodeGen 2.49, verified 2026-12-07). It derives `knownRegions` from the development
+language plus the locales present in `.xcstrings` catalogs, so `de` enters `knownRegions`
+automatically once German translations land in the catalogs — there is no supported way to
+force `de` earlier, and placeholder translations are not acceptable.
 
 **Step 3: Regenerate and verify**
 
 Run: `./cmd/ios-app/generate.sh` (or any `run-tests.sh` invocation, which regenerates).
-Verify in the generated `project.pbxproj`: `knownRegions = (en, de);` and both `.xcstrings`
-file references exist in the PWUsage and PWUsageWidgets targets. If XcodeGen drops
+Verify in the generated `project.pbxproj`: `developmentRegion = en;`,
+`knownRegions = (Base, en)` at this commit (`de` appears automatically once German entries
+exist in the catalogs); `Localizable.xcstrings` (in `Shared/`) is in **both** targets'
+Resources, while each per-target `InfoPlist.xcstrings` is **only** in its own target's
+Resources (`PWUsage/InfoPlist.xcstrings` → PWUsage only; `PWUsageWidgets/InfoPlist.xcstrings`
+→ PWUsageWidgets only). Generation must be warning-free. If XcodeGen drops
 `knownRegions`, stop and fix the generator usage before proceeding — do not hand-edit pbxproj
 as the permanent solution.
 
 **Step 4: Build and confirm extraction**
 
 Run: `./cmd/ios-app/run-tests.sh --quick`
-Expected: build succeeds; `git status` shows `Localizable.xcstrings` gained the auto-extracted
-SwiftUI literal keys (this is intended — commit them). Widget target compiles against the same
-catalog.
+Expected: build succeeds and the widget target compiles against the same catalog. The catalogs
+stay empty at this commit (verified 2026-12-07): CLI `xcodebuild` compiles `.xcstrings` files
+but does **not** write auto-extracted SwiftUI literal keys back to the source catalog — that
+write-back is an Xcode IDE (GUI build) behavior, and it presupposes
+`SWIFT_EMIT_LOC_STRINGS = YES`, which is currently **OFF** in this project (effective `NO`,
+not set in `project.yml`; verified via `-showBuildSettings`, 2026-12-07) — so a GUI build
+today may extract nothing. An empty catalog is safe meanwhile: at runtime SwiftUI falls back
+to the literal key itself when a key is absent from the catalog. Any first-GUI-build
+extraction diff follows Task 11 Step 0's clean/review discipline: review it before
+committing — never commit it blind.
 
 **Step 5: Prove widget-bundle resolution**
 
@@ -68,8 +86,8 @@ extension bundle resolves the Shared catalog). Revert the temporary translation.
 **Step 6: Commit**
 
 ```bash
-git add cmd/ios-app/Shared/Localizable.xcstrings cmd/ios-app/Shared/InfoPlist.xcstrings cmd/ios-app/project.yml
-git commit -m "feat(ios): add String Catalogs and declare en/de regions"
+git add cmd/ios-app/Shared/Localizable.xcstrings cmd/ios-app/PWUsage/InfoPlist.xcstrings cmd/ios-app/PWUsageWidgets/InfoPlist.xcstrings cmd/ios-app/project.yml docs/plans/2026-12-07-ios-localization-de.md docs/plans/2026-12-07-ios-localization-de-design.md
+git commit -m "feat(ios): add String Catalogs and declare developmentLanguage en" -m "de enters knownRegions automatically when German translations land: XcodeGen derives regions from catalog locales. Catalogs start empty — CLI builds do not write extracted keys back (IDE-only); the plan's Task 11 extract+clean step populates them."
 ```
 
 ### Task 2: Shared surfaces — widget tiles and Live Activity (PR 2)
@@ -203,7 +221,7 @@ Commit: `feat(ios): localize Smart Shift presentation strings`
 **Files:**
 - Solar: `cmd/ios-app/PWUsage/Views/SolarSystem/SolarHealthScorePresentation.swift`, `cmd/ios-app/PWUsage/Views/SolarSystem/SiteDeepHistoryPresentation.swift`
 - Settings etc.: `cmd/ios-app/PWUsage/Views/Settings/SiteHistoryPresentation.swift`, `cmd/ios-app/PWUsage/Models/Connections/ConnectionsPresentation.swift`, `cmd/ios-app/PWUsage/Views/BatteryHold/BatteryHoldPresentation.swift`, `cmd/ios-app/PWUsage/Models/BillingDayPresentation.swift` (if not done in Task 4)
-- Views in `cmd/ios-app/PWUsage/Views/Settings/`, `Views/Sites/`, `Views/Auth/`, `Views/Connections/`, `Views/Solar/`, `Views/SolarSystem/` (call-site strings only; literals auto-extract)
+- Views in `cmd/ios-app/PWUsage/Views/Settings/`, `Views/Sites/`, `Views/Auth/`, `Views/Connections/`, `Views/Solar/`, `Views/SolarSystem/` (call-site strings only; literals auto-extract — IDE GUI builds only, with `SWIFT_EMIT_LOC_STRINGS = YES` currently OFF; CLI builds do not write back — see Task 1)
 
 **Step 1: Convert per feature batch** using the Task 3 pattern; keys prefixed `solar.*`,
 `settings.*`, `batterySaver.*`, `connections.*`, `auth.*`, `sites.*`.
@@ -268,7 +286,7 @@ Commit: `feat(ios): finish formatting and RTL audit for localization`
 
 Run: `grep -rn "String(localized:" cmd/ios-app/PWUsage cmd/ios-app/Shared`
 Expected: zero English-sentence keys from the presentation layer (SwiftUI literals in views
-are exempt — they auto-extract).
+are exempt — they auto-extract (IDE GUI builds only, with `SWIFT_EMIT_LOC_STRINGS = YES` currently OFF; CLI builds do not write back — see Task 1)).
 
 **Step 2:** Adopt generated symbols for manual keys file-by-file where the call site is a
 SwiftUI text initializer (`Text(.billSavingsFixedPlanTitle)`), only in files already touched.
@@ -292,7 +310,66 @@ Do not start Task 11 until the owner replies with approval.
 
 **Files:**
 - Modify: `cmd/ios-app/Shared/Localizable.xcstrings` (add `de` to every key)
-- Modify: `cmd/ios-app/Shared/InfoPlist.xcstrings` (add `de`)
+- Modify: `cmd/ios-app/PWUsage/InfoPlist.xcstrings` (add `de` — `NSLocationWhenInUseUsageDescription`; app `CFBundleDisplayName` stays `pwusage`)
+- Modify: `cmd/ios-app/PWUsageWidgets/InfoPlist.xcstrings` (add `de` — widget `CFBundleDisplayName` "Today's Energy")
+
+**Step 0 (pre-step): Populate the catalog with all keys**
+
+Before translating, make sure every user-facing key exists in the catalogs. The required
+path is the verified-working CLI lightweight extraction, done copy-first with `--append`:
+
+1. **Validate on a copy first.** Copy `cmd/ios-app/Shared/Localizable.xcstrings` to a temp
+   directory and work only on the copy — never experiment on the committed catalog. Keep the
+   filename: the copy must be `<temp>/Localizable.xcstrings`, because `--append` merges into
+   `Localizable.xcstrings` in the output directory — a renamed copy would make append create
+   a fresh catalog and silently drop pre-existing manual keys.
+2. **Extract into the copy.** Run:
+
+   ```bash
+   xcrun xcstringstool extract <files> --modern-localizable-strings --SwiftUI --output-format xcstrings --append --output-directory <temp dir>
+   ```
+
+   Both mode flags are required (verified 2026-12-07 on catalog copies: without them the
+   command extracts nothing; with them, keys extract correctly, including the junk keys
+   cleanup in step 3 already anticipates).
+
+   with `<files>` = the app's Swift sources: `PWUsage/`, `Shared/`, and
+   `PWUsageWidgets/` `*.swift` only (e.g. `find cmd/ios-app/PWUsage cmd/ios-app/Shared
+   cmd/ios-app/PWUsageWidgets -name '*.swift'`). Exclude test targets. Demo fixture /
+   sample-data sentences that land in the output are removed during cleanup (step 3).
+3. **Inspect and clean the merged copy** (compare key count before/after; use
+   `git diff --no-index` against the committed catalog or equivalent):
+   - drop junk keys (e.g. `%`, `%arg`, `0`, `—`) and demo fixture/sample-data sentences;
+   - review every `%arg`-placeholder key against its call site;
+   - **manually add** titles that lightweight extraction misses — specifically
+     implicit-literal `LocalizedStringResource` assignments such as `Today's Metric`.
+     (Compiler-emit extraction would catch those; lightweight `extract` does not. Name that
+     distinction when adding them by hand.)
+4. **Replace and verify, don't assume.** Only after cleanup, replace the committed catalog
+   with the cleaned copy, and confirm a build with generated symbols enabled still compiles
+   (`STRING_CATALOG_GENERATE_SYMBOLS: YES` — verify by building, e.g.
+   `./cmd/ios-app/run-tests.sh --quick`). Then commit that extraction as its own commit
+   before adding German translations.
+
+Why copy-first + `--append` is required: the invocation needs the `xcrun` prefix
+(`xcrun xcstringstool extract …`; the tool is not bare on PATH), the default output format
+is `.stringsdata` not `.xcstrings`, and `--output-format xcstrings` **without `--append`
+overwrites** existing catalog files in the output directory — which can clobber the manual
+keys added in Tasks 2–8. Appending into a throwaway copy avoids both failure modes.
+
+Cross-check only (demoted — do not rely on this path without re-validating): building first
+and merging compiler-emitted `.stringsdata` with `xcstringstool sync` has verified traps in
+this project — effective `SWIFT_EMIT_LOC_STRINGS = NO` (not set in `project.yml`; verified
+via `-showBuildSettings`, 2026-12-07), so no per-target compiler stringsdata is emitted by
+default; `run-tests.sh`'s DerivedData is a self-deleting mktemp (use `PWUSAGE_DERIVED_DATA`
+or `xcodebuild -derivedDataPath` if pursuing this path); emit-on produces hundreds of
+per-source-file `.stringsdata` files (exclude `ExtractedAppShortcutsMetadata.*`); and `sync`
+was observed to no-op against a catalog copy on Xcode 27.2 (2026-12-07). If this path is
+ever retried, validate it on a copy first, exactly as above.
+
+Any first-GUI-build extraction diff follows this step's clean/review discipline: review it
+before committing — never commit it blind. (Note the GUI prerequisite in Task 1 Step 4:
+`SWIFT_EMIT_LOC_STRINGS = YES`, currently OFF, so a GUI build today may extract nothing.)
 
 **Step 1: Translate in batches by key prefix** (`home.*`, `bill.*`, `smartShift.*`, `solar.*`,
 `settings.*`, `batterySaver.*`, `shared.*`, SwiftUI-literal keys, InfoPlist). Voice: plain,
@@ -358,8 +435,9 @@ than its own branch if the release is imminent.
 
 ### Task 14: Spanish follow-up (separate branch when triggered)
 
-**Step 1:** Add `es` to `knownRegions` and the catalogs; translate key-by-key (Puerto Rico
-usage first, neutral/Mexican variant review); supply `one`/`other` plurals.
+**Step 1:** Add `es` entries to the catalogs (knownRegions derives automatically); translate
+key-by-key (Puerto Rico usage first, neutral/Mexican variant review); supply `one`/`other`
+plurals.
 
 **Step 2:** Repeat Task 12's locale/visual QA for `es`; add App Store `es` listing.
 
