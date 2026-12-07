@@ -43,17 +43,22 @@ extension SmartShiftPresentation.Context {
             var bar = original
             if bar.periodKey == checkKey {
                 let lowest = timing.pricingPeriods.map(\.buyRate).min()
+                let leastExpensive = bar.buyRate == lowest
+                    ? String(localized: "smartShift.badge.leastExpensive", defaultValue: "Least expensive")
+                    : nil
                 if isNow {
                     bar.now.badge = .cheapest
-                    bar.now.badgeLabel = bar.buyRate == lowest ? "Least expensive" : nil
+                    bar.now.badgeLabel = leastExpensive
                 } else {
                     bar.recommended.badge = .cheapest
-                    bar.recommended.badgeLabel = bar.buyRate == lowest ? "Least expensive" : nil
+                    bar.recommended.badgeLabel = leastExpensive
                 }
             }
             if bar.periodKey == warningKey {
                 bar.now.badge = .priciest
-                bar.now.badgeLabel = bar.buyRate == timing.pricingPeriods.map(\.buyRate).max() ? "Most expensive" : nil
+                bar.now.badgeLabel = bar.buyRate == timing.pricingPeriods.map(\.buyRate).max()
+                    ? String(localized: "smartShift.badge.mostExpensive", defaultValue: "Most expensive")
+                    : nil
             }
             return bar
         }
@@ -71,9 +76,12 @@ extension SmartShiftPresentation.Context {
             return leftCost < rightCost
         }) else { return nil }
         let amount = money(comparison.savings)
+        let time = when(comparison.recommendedStart)
         return SmartShiftSlot(periodKey: best.periodKey, extraKwh: best.recommended.runKwh - best.now.runKwh,
-                              label: "Save \(amount)",
-                              accessibilityLabel: "Save about \(amount) by starting "
-                                  + when(comparison.recommendedStart))
+                              label: String(localized: "smartShift.slot.label",
+                                            defaultValue: "Save \(amount)"),
+                              accessibilityLabel: String(
+                                  localized: "smartShift.slot.accessibilityLabel",
+                                  defaultValue: "Save about \(amount) by starting \(time)"))
     }
 }
