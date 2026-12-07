@@ -74,7 +74,11 @@ extension SolarForecastSettingsStatus {
         case 4: return String(localized: "solar.forecast.compass.south", defaultValue: "south")
         case 5: return String(localized: "solar.forecast.compass.southwest", defaultValue: "southwest")
         case 6: return String(localized: "solar.forecast.compass.west", defaultValue: "west")
-        default: return String(localized: "solar.forecast.compass.northwest", defaultValue: "northwest")
+        case 7: return String(localized: "solar.forecast.compass.northwest", defaultValue: "northwest")
+        default:
+            // The double remainder above normalizes into 0 ..< 360, so /45 rounded is 0...8
+            // and % 8 lands in 0...7; anything else is unreachable.
+            preconditionFailure("Eight-point compass index normalized to 0...7")
         }
     }
 

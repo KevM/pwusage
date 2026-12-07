@@ -181,14 +181,21 @@ final class PWUsageAppModel: ObservableObject {
             return
         }
         if let apiError = error as? PWUsageAPIError, apiError == .signInRequired {
-            let message = pendingBatteryHoldSiteID != nil ? "Your session expired. Sign in to continue." : nil
+            let message = pendingBatteryHoldSiteID != nil
+                ? String(localized: "auth.signIn.sessionExpired",
+                         defaultValue: "Your session expired. Sign in to continue.")
+                : nil
             await invalidateSession(message: message)
             return
         }
         if coordinator == nil { screenState = .unavailable }
         if pendingBatteryHoldSiteID != nil {
-            batteryHoldNavigationMessage =
-                "Could not verify this control’s site. Check your connection and try again."
+            batteryHoldNavigationMessage = String(
+                localized: "batterySaver.navigation.verifySiteFailed",
+                defaultValue: """
+                Could not verify this control’s site. \
+                Check your connection and try again.
+                """)
         }
     }
 
@@ -283,7 +290,9 @@ final class PWUsageAppModel: ObservableObject {
             // even though it does not clear the existing dashboard cookie.
             if wasAuthenticated { authService.restoreAuthenticatedSession() }
             signInMessage = (error as? MobileAuthService.AuthError) == .cancelled
-                ? nil : "Could not reconnect Tesla. Try again."
+                ? nil
+                : String(localized: "auth.signIn.reconnectFailed",
+                         defaultValue: "Could not reconnect Tesla. Try again.")
             return
         }
         guard generation == siteInstallGeneration else { return }
@@ -319,8 +328,12 @@ final class PWUsageAppModel: ObservableObject {
             guard generation == siteInstallGeneration else { return }
             if coordinator == nil { screenState = authService.isAuthenticated ? .unavailable : .signedOut }
             if pendingBatteryHoldSiteID != nil {
-                batteryHoldNavigationMessage =
-                    "Could not verify this control’s site. Check your connection and try again."
+                batteryHoldNavigationMessage = String(
+                    localized: "batterySaver.navigation.verifySiteFailed",
+                    defaultValue: """
+                    Could not verify this control’s site. \
+                    Check your connection and try again.
+                    """)
             }
         }
     }

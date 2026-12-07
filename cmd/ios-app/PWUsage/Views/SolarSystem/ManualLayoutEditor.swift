@@ -254,10 +254,18 @@ private struct ManualFaceFields: View {
     /// What an invalid value of each field should say.
     private static func message(for field: ManualSolarFace.Field) -> String {
         switch field {
-        case .panelCount: "Enter 1 to 1,000 panels."
-        case .panelWatts: "Panel watts are between 50 and 1,000."
-        case .azimuth: "Direction is 0 to 360°. South is 180°."
-        case .tilt: "Tilt is 0 to 90°. Flat is 0°."
+        case .panelCount:
+            return String(localized: "solar.system.manualEditor.validation.panelCount",
+                          defaultValue: "Enter 1 to 1,000 panels.")
+        case .panelWatts:
+            return String(localized: "solar.system.manualEditor.validation.panelWatts",
+                          defaultValue: "Panel watts are between 50 and 1,000.")
+        case .azimuth:
+            return String(localized: "solar.system.manualEditor.validation.azimuth",
+                          defaultValue: "Direction is 0 to 360°. South is 180°.")
+        case .tilt:
+            return String(localized: "solar.system.manualEditor.validation.tilt",
+                          defaultValue: "Tilt is 0 to 90°. Flat is 0°.")
         }
     }
 
