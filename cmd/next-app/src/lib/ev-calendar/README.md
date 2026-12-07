@@ -77,3 +77,8 @@ same table.
 Unit and fixture tests sit beside each module (`npm test -- --run src/lib/ev-calendar`). The storage
 test, `ev-calendar-postgres.test.ts`, runs in the isolated PostgreSQL harness:
 `npm run test:hold:postgres`.
+
+To try a real calendar against Apple Maps without writing anything, run
+`npx tsx scripts/ev-calendar-dry-run.ts --site <siteId>` with `EV_CALENDAR_ICS_URL` and the
+`APPLE_MAPS_*` keys set (see the script header for flags). It prints each trip's title, miles and
+kWh, never the URL or event locations.
