@@ -22,10 +22,8 @@ export interface AlignedHistory {
     historyEnd: Date;
 }
 
-function localMinute(instant: Date, timeZone: string): number {
-    const local = Temporal.Instant.from(instant.toISOString()).toZonedDateTimeISO(timeZone);
-    return local.hour * 60 + local.minute;
-}
+const MS_PER_MINUTE = 60_000;
+const MS_PER_STANDARD_DAY = 24 * 60 * MS_PER_MINUTE;
 
 /**
  * Lay out the `days` complete local days before `asOf` as five-minute
@@ -52,16 +50,34 @@ export function alignHistoryDays(
         // a zoned midnight can preserve 01:00 after a midnight DST gap.
         const day = localDate.toZonedDateTime({ timeZone });
         const nextDay = localDate.add({ days: 1 }).toZonedDateTime({ timeZone });
+        const dayMs = day.epochMilliseconds;
+        const nextDayMs = nextDay.epochMilliseconds;
         const timestamps: Date[] = [];
         const slots = new Map<number, Date[]>();
-        for (let instant = day; Temporal.ZonedDateTime.compare(instant, nextDay) < 0; instant = instant.add({ minutes: INTERVAL_MINUTES })) {
-            const timestamp = new Date(instant.epochMilliseconds);
-            timestamps.push(timestamp);
-            const minute = localMinute(timestamp, timeZone);
-            const slot = Math.floor(minute / HALF_HOUR_MINUTES) * HALF_HOUR_MINUTES;
-            const slotTimestamps = slots.get(slot) ?? [];
-            slotTimestamps.push(timestamp);
-            slots.set(slot, slotTimestamps);
+        if (
+            nextDayMs - dayMs === MS_PER_STANDARD_DAY
+            && day.offsetNanoseconds === nextDay.offsetNanoseconds
+            && day.hour === 0
+            && day.minute === 0
+        ) {
+            for (let minute = 0; minute < 1440; minute += INTERVAL_MINUTES) {
+                const timestamp = new Date(dayMs + minute * MS_PER_MINUTE);
+                timestamps.push(timestamp);
+                const slot = Math.floor(minute / HALF_HOUR_MINUTES) * HALF_HOUR_MINUTES;
+                const slotTimestamps = slots.get(slot);
+                if (slotTimestamps) slotTimestamps.push(timestamp);
+                else slots.set(slot, [timestamp]);
+            }
+        } else {
+            for (let instant = day; Temporal.ZonedDateTime.compare(instant, nextDay) < 0; instant = instant.add({ minutes: INTERVAL_MINUTES })) {
+                const timestamp = new Date(instant.epochMilliseconds);
+                timestamps.push(timestamp);
+                const minute = instant.hour * 60 + instant.minute;
+                const slot = Math.floor(minute / HALF_HOUR_MINUTES) * HALF_HOUR_MINUTES;
+                const slotTimestamps = slots.get(slot);
+                if (slotTimestamps) slotTimestamps.push(timestamp);
+                else slots.set(slot, [timestamp]);
+            }
         }
         expectedDays.push({
             timestamps,
