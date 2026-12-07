@@ -20,8 +20,7 @@ struct TrmnlScreensEditorModelTests {
         var nextID = 0
         let model = TrmnlScreensEditorModel(
             device: device, siteID: "site-1", api: api, previewDelay: delay, saveDelay: saveDelay,
-            makeScreenID: { nextID += 1
-                return "new-\(nextID)" },
+            makeScreenID: { nextID += 1; return "new-\(nextID)" },
             sleep: sleeper?.sleep ?? TrmnlScreensEditorModel.realSleep)
         return (model, api)
     }
@@ -49,15 +48,19 @@ struct TrmnlScreensEditorModelTests {
 
     @Test("A burst of edits waits for quiet, then previews only the final state once")
     func debouncedEdits() async throws {
-        let (model, api) = make(delay: .milliseconds(80))
+        let sleeper = ManualSleeper()
+        let wait = Duration.seconds(20)
+        let (model, api) = make(delay: wait, saveDelay: .seconds(30), sleeper: sleeper)
         await model.load()
         try await eventually { api.previewRequests.count == 1 }
         model.update { $0.showEnergyChart = true }
         model.update { $0.showLoadTiming = true }
         model.update { $0.showLiveGrid = false }
-        try await staysTrue(for: .milliseconds(30)) { api.previewRequests.count == 1 }
+        try await eventually { sleeper.waitingCount(for: wait) == 1 }
+        #expect(api.previewRequests.count == 1)
+        sleeper.finish(wait)
         try await eventually { api.previewRequests.count == 2 }
-        try await staysTrue(for: .milliseconds(200)) { api.previewRequests.count == 2 }
+        try await staysTrue { api.previewRequests.count == 2 }
         let final = try #require(api.previewRequests.last)
         #expect(final.showEnergyChart && final.showLoadTiming && !final.showLiveGrid)
     }
@@ -82,14 +85,14 @@ struct TrmnlScreensEditorModelTests {
 
     @Test("Going back to a state already previewed reuses it without a request")
     func cachedPreview() async throws {
-        let (model, api) = make()
+        let (model, api) = make(delay: .milliseconds(10), saveDelay: .seconds(30))
         await model.load()
         try await eventually { api.previewRequests.count == 1 }
         model.update { $0.showLoadTiming = true }
         try await eventually { api.previewRequests.count == 2 }
         model.update { $0.showLoadTiming = false }
         #expect(model.preview(forScreenAt: 1) == .ready(document: "<doc/>"))
-        try await staysTrue(for: .milliseconds(150)) { api.previewRequests.count == 2 }
+        try await staysTrue { api.previewRequests.count == 2 }
     }
 
     @Test("A failed preview marks only that state unavailable")
@@ -165,12 +168,16 @@ struct TrmnlScreensEditorModelTests {
 
     @Test("An edit saves after things go quiet, once, with everything changed in the meantime")
     func autosavesAfterQuiet() async throws {
-        let (model, api) = make(saveDelay: .milliseconds(80))
+        let sleeper = ManualSleeper()
+        let wait = Duration.seconds(30)
+        let (model, api) = make(delay: .seconds(20), saveDelay: wait, sleeper: sleeper)
         await model.load()
         model.update { $0.showEnergyChart = true }
         model.update { $0.showLoadTiming = true }
         #expect(model.saveState == .idle)
-        try await staysTrue(for: .milliseconds(30)) { api.saves.isEmpty }
+        try await eventually { sleeper.waitingCount(for: wait) == 1 }
+        #expect(api.saves.isEmpty)
+        sleeper.finish(wait)
         try await eventually { api.saves.count == 1 }
         try await eventually { model.saveState == .saved }
         let saved = try #require(api.saves.first)
@@ -180,7 +187,7 @@ struct TrmnlScreensEditorModelTests {
         #expect(saved.device == device)
         #expect(saved.siteID == "site-1")
         #expect(!model.hasUnsavedChanges)
-        try await staysTrue(for: .milliseconds(150)) { api.saves.count == 1 }
+        try await staysTrue { api.saves.count == 1 }
     }
 
     @Test("Each further edit pushes the save out again, and only the last wait goes ahead")
@@ -228,12 +235,13 @@ struct TrmnlScreensEditorModelTests {
 
     @Test("An edit made while a save is on its way is saved next, and nothing is lost")
     func editDuringSave() async throws {
-        let (model, api) = make(saveDelay: .milliseconds(20))
-        api.saveLatency = .milliseconds(150)
+        let (model, api) = make(saveDelay: .milliseconds(5))
+        api.pauseNextSave = true
         await model.load()
         model.update { $0.showEnergyChart = true }
-        try await eventually { api.saveStarts == 1 }
+        try await eventually { api.isSavePaused }
         model.update { $0.showLoadTiming = true }
+        api.resumeSave()
         try await eventually { api.saves.count == 2 }
         try await eventually { model.saveState == .saved }
         #expect(api.saves[1].screens[1].componentConfig.showLoadTiming)
@@ -242,7 +250,7 @@ struct TrmnlScreensEditorModelTests {
 
     @Test("A failed save keeps the edits, says so, and is retried by the next edit or a retry")
     func saveFailure() async throws {
-        let (model, api) = make()
+        let (model, api) = make(saveDelay: .milliseconds(5))
         await model.load()
         api.saveFailure = URLError(.timedOut)
         model.update { $0.showEnergyChart = true }
@@ -281,9 +289,9 @@ private final class FakeScreensAPI: MobileTrmnlAPI, @unchecked Sendable {
         var saveFailure: (any Error)?
         var previewFailures: [TrmnlComponentConfig] = []
         var previewRequests: [TrmnlComponentConfig] = []
-        var saveLatency: Duration = .zero
+        var pauseNextSave = false
+        var saveGate: CheckedContinuation<Void, Never>?
         var saves: [Saved] = []
-        var saveStarts = 0
     }
 
     private let lock = NSLock()
@@ -306,14 +314,23 @@ private final class FakeScreensAPI: MobileTrmnlAPI, @unchecked Sendable {
         set { lock.withLock { state.previewFailures = newValue } }
     }
 
-    var saveLatency: Duration {
-        get { lock.withLock { state.saveLatency } }
-        set { lock.withLock { state.saveLatency = newValue } }
+    var pauseNextSave: Bool {
+        get { lock.withLock { state.pauseNextSave } }
+        set { lock.withLock { state.pauseNextSave = newValue } }
     }
 
+    var isSavePaused: Bool { lock.withLock { state.saveGate != nil } }
     var previewRequests: [TrmnlComponentConfig] { lock.withLock { state.previewRequests } }
     var saves: [Saved] { lock.withLock { state.saves } }
-    var saveStarts: Int { lock.withLock { state.saveStarts } }
+
+    func resumeSave() {
+        let gate = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+            let current = state.saveGate
+            state.saveGate = nil
+            return current
+        }
+        gate?.resume()
+    }
 
     func fetchTrmnlDevices(siteID _: String) async throws -> [TrmnlDevice] { [] }
 
@@ -334,60 +351,19 @@ private final class FakeScreensAPI: MobileTrmnlAPI, @unchecked Sendable {
     }
 
     func saveTrmnlScreens(_ screens: [TrmnlManagedScreen], for device: TrmnlDevice, siteID: String) async throws {
-        let latency = lock.withLock {
-            state.saveStarts += 1
-            return state.saveLatency
+        let shouldPause = lock.withLock { () -> Bool in
+            let pause = state.pauseNextSave
+            state.pauseNextSave = false
+            return pause
         }
-        if latency > .zero { try await Task.sleep(for: latency) }
+        if shouldPause {
+            await withCheckedContinuation { continuation in
+                lock.withLock { state.saveGate = continuation }
+            }
+        }
         try lock.withLock {
             if let failure = state.saveFailure { throw failure }
             state.saves.append(Saved(screens: screens, device: device, siteID: siteID))
         }
-    }
-}
-
-/// Stands in for the clock: a wait ends only when the test says so, or when the model cancels it.
-@MainActor
-final class ManualSleeper {
-    private struct Waiter {
-        let id: Int
-        let duration: Duration
-        let continuation: CheckedContinuation<Void, any Error>
-    }
-
-    private var waiters: [Waiter] = []
-    private var requests: [Duration] = []
-    private var nextID = 0
-
-    var sleep: TrmnlScreensEditorModel.Sleep {
-        { [self] duration in try await wait(duration) }
-    }
-
-    func waitingCount(for duration: Duration) -> Int { waiters.filter { $0.duration == duration }.count }
-    func requestedCount(for duration: Duration) -> Int { requests.filter { $0 == duration }.count }
-
-    /// Ends every wait of `duration` still going, as the clock reaching it would.
-    func finish(_ duration: Duration) {
-        let ending = waiters.filter { $0.duration == duration }
-        waiters.removeAll { $0.duration == duration }
-        for waiter in ending { waiter.continuation.resume() }
-    }
-
-    private func wait(_ duration: Duration) async throws {
-        let id = nextID
-        nextID += 1
-        requests.append(duration)
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                waiters.append(Waiter(id: id, duration: duration, continuation: continuation))
-            }
-        } onCancel: {
-            Task { @MainActor in self.cancel(id) }
-        }
-    }
-
-    private func cancel(_ id: Int) {
-        guard let index = waiters.firstIndex(where: { $0.id == id }) else { return }
-        waiters.remove(at: index).continuation.resume(throwing: CancellationError())
     }
 }

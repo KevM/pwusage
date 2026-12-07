@@ -10,13 +10,15 @@ import Testing
 struct DemoRatePlansTests {
     private let suiteName = "pwusage.demo.tests.\(UUID().uuidString)"
 
-    private func demoCoordinator() async throws -> DashboardCoordinator {
+    private func demoCoordinator(refresh: Bool = true) async throws -> DashboardCoordinator {
         let model = DemoSession.makeModel(suiteName: suiteName)
         await model.bootstrap()
         let coordinator = try #require(model.coordinator)
-        coordinator.scenePhaseChanged(isActive: true)
-        await coordinator.refreshAll(trigger: .userGesture)
-        await coordinator.refreshSavings()
+        if refresh {
+            coordinator.scenePhaseChanged(isActive: true)
+            await coordinator.refreshAll(trigger: .userGesture)
+            await coordinator.refreshSavings()
+        }
         return coordinator
     }
 
@@ -62,7 +64,7 @@ struct DemoRatePlansTests {
         var attempts = 0
         while attempts < 50, !isReady() {
             attempts += 1
-            try await Task.sleep(for: .milliseconds(100))
+            try await Task.sleep(for: .milliseconds(10))
             await coordinator.refreshSavings()
         }
         guard case .ready(let report) = coordinator.savingsModel.state else {
@@ -97,7 +99,7 @@ struct DemoRatePlansTests {
     @Test("Changing a demo row replaces exactly its dates")
     func demoChangeReplacesRowDates() async throws {
         defer { DemoSession.tearDown(suiteName: suiteName) }
-        let coordinator = try await demoCoordinator()
+        let coordinator = try await demoCoordinator(refresh: false)
         let actions = TariffTimelineActions.live(coordinator)
         let before = try await actions.load()
         let currentMatch = before.periods.first(where: \.isCurrentToday)

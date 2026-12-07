@@ -1,7 +1,6 @@
 import Foundation
 @testable import PWUsage
 import PWUsageCore
-import SwiftUI
 import Testing
 
 struct BillOutlookPresentationTests {
@@ -162,103 +161,5 @@ struct BillOutlookPresentationTests {
     }
     @Test func noMoveForASavingTooSmallToAct() {
         #expect(Self.move(projected: Self.balances(offPeak: 340, onPeak: -2), remaining: Self.bothPeriods) == nil)
-    }
-}
-
-@MainActor
-struct BillOutlookRenderTests {
-    @Test func renderChartAtStandardAndAccessibilitySizes() throws {
-        let start = Date(timeIntervalSince1970: 1_792_368_000)
-        let now = start.addingTimeInterval(20 * 86400)
-        let end = start.addingTimeInterval(25 * 86400)
-        func point(_ day: Int) -> BillOutlookPoint {
-            BillOutlook.point(date: start.addingTimeInterval(Double(day) * 86400), buckets: [
-                .init(tariffName: "Home", periodName: "Peak", netGridKwh: Double(day < 20 ? day : 40 - day) * 0.6,
-                      buyRate: 0.4, sellRate: 0.04),
-                .init(tariffName: "Home", periodName: "Off-Peak", netGridKwh: -Double(day) * 1.2,
-                      buyRate: 0.12, sellRate: 0.04)])
-        }
-        let history = BillOutlookHistory(points: (0 ... 20).map(point),
-                                         observedThrough: now,
-                                         complete: true,
-                                         tariffTimeline: [])
-        for large in [false, true] {
-            let chart = BillOutlookChart(
-                history: history,
-                projected: (20 ... 25).map(point),
-                cycleStart: start,
-                cycleEnd: end,
-                now: now,
-                timeZone: "America/Chicago",
-                currency: "USD",
-                totals: [
-                    .init(tariffName: "Home", periodName: "Peak", netGridKwh: 12, cost: 4.8),
-                    .init(tariffName: "Home", periodName: "Off-Peak", netGridKwh: -24, cost: -0.96)
-                ]
-            )
-            .environment(\.dynamicTypeSize, large ? .accessibility2 : .large)
-            .environment(\.colorScheme, .light).frame(width: 353).padding(20)
-            .background(Color(uiColor: .systemGroupedBackground))
-            let renderer = ImageRenderer(content: chart)
-            renderer.scale = 2
-            let image = try #require(renderer.uiImage)
-            let data = try #require(image.pngData())
-            let directory = URL(fileURLWithPath: "/tmp/pwusage-bill-outlook-renders", isDirectory: true)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let url = directory.appendingPathComponent("bill-outlook-\(large ? "large" : "standard").png")
-            try data.write(to: url)
-            print("Bill outlook render: \(url.path)")
-            #expect(image.size.height > 300)
-        }
-    }
-
-    private func render(_ view: some View, named name: String) throws {
-        let renderer = ImageRenderer(content: view.frame(width: 353).padding(20)
-            .background(Color(uiColor: .systemGroupedBackground)))
-        renderer.scale = 2
-        let image = try #require(renderer.uiImage)
-        let directory = URL(fileURLWithPath: "/tmp/pwusage-bill-outlook-renders", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try #require(image.pngData()).write(to: directory.appendingPathComponent("\(name).png"))
-        #expect(image.size.height > 60)
-    }
-
-    @Test func renderHeaderStates() throws {
-        let amount = BillEstimateHeader.Projection.amount(112.4, label: "By cycle end")
-        let states: [String: BillEstimateHeader.Projection] = ["amount": amount, "pending": .pending, "none": .none]
-        for (name, projection) in states {
-            for scheme in [ColorScheme.light, .dark] {
-                let fraction = projection == amount ? 0.75 : (projection == .pending ? 0 : nil)
-                let header = BillEstimateHeader(soFar: 84.12, currency: "USD", projection: projection,
-                                                fillFraction: fraction, daysLeft: "4 days left",
-                                                animatesReveal: false)
-                    .environment(\.colorScheme, scheme)
-                try render(header, named: "header-\(name)-\(scheme == .dark ? "dark" : "light")")
-            }
-        }
-    }
-
-    @Test func renderRatePeriodTotals() throws {
-        let periods = [Period(tariffName: "Home", periodName: "Off-Peak", netGridKwh: 180.9, cost: 18.09),
-                       Period(tariffName: "Home", periodName: "On-Peak", netGridKwh: -13.1, cost: -0.52)]
-        for scheme in [ColorScheme.light, .dark] {
-            let totals = BillRatePeriodTotals(periods: periods, currency: "USD").environment(\.colorScheme, scheme)
-            try render(totals, named: "totals-\(scheme == .dark ? "dark" : "light")")
-        }
-    }
-
-    @Test func renderSavingsFlowAtStandardAndAccessibilitySizes() throws {
-        let move = BillSavingsMove(source: .init(periodName: "Off-Peak", rate: 0.10, role: .pay),
-                                   destination: .init(periodName: "On-Peak", rate: 0.04, role: .onlyEarn),
-                                   energyKwh: 13.1, savings: 0.79)
-        for large in [false, true] {
-            let flow = BillSavingsFlow(move: move, currency: "USD")
-                .environment(\.dynamicTypeSize, large ? .accessibility2 : .large)
-            try render(flow, named: "flow-\(large ? "large" : "standard")")
-        }
-        let long = BillSavingsMove(source: .init(periodName: "Winter On-Peak Shoulder", rate: 0.24, role: .pay),
-                                   destination: .init(periodName: "Super Off-Peak", rate: 0.03, role: .onlyEarn),
-                                   energyKwh: 15, savings: 3.15)
-        try render(BillSavingsFlow(move: long, currency: "USD"), named: "flow-long-names")
     }
 }

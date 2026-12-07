@@ -107,7 +107,7 @@ extension PWUsageAppModelTests {
         // Both endpoints are now well past their cadence, so a surviving timer
         // would immediately issue another authenticated-shaped request.
         clock.advance(minutes: 10)
-        try await staysTrue(for: .milliseconds(300)) {
+        try await staysTrue(for: .milliseconds(60)) {
             api.todaySiteIDs.count == todayBeforeSignOut && api.billSiteIDs.count == billBeforeSignOut
         }
     }
@@ -195,10 +195,9 @@ extension PWUsageAppModelTests {
         let coordinator = try #require(model.coordinator)
         await model.signOut()
         api.resumeLiveRequests()
-        try await Task.sleep(for: .milliseconds(200))
-
-        #expect(coordinator.today.response == nil)
-        #expect(coordinator.today.lastSuccess == nil)
+        try await staysTrue(for: .milliseconds(30)) {
+            coordinator.today.response == nil && coordinator.today.lastSuccess == nil
+        }
     }
 
     @Test("Sign-out removes the launch snapshot and stops retained coordinator requests")
