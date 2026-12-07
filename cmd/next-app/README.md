@@ -35,7 +35,6 @@ Create a `.env` file in the root directory (or use `env_file` in Docker) with th
 - `HISTORY_BACKFILL_SITE_IDS`: optional comma-separated site ids to restrict the backfill to (default: all sites).
 - `HISTORY_BACKFILL_MAX_DB_MB`: the backfill pauses while the database is larger than this (default: `220`).
 - `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY`: Apple Push Notification service token-auth key (10-character Key ID, Team ID, and the full `.p8` PEM; `\n` escapes accepted) for battery hold Live Activity updates. `APNS_BUNDLE_ID` is optional (default `fm.rodeo.pwusage`). Without them the delivery cron does nothing. Production APNs is used only when `VERCEL_ENV=production`; Preview deployments send sandbox pushes only. Setup steps: [Live Activity delivery](../../docs/battery-hold-live-activity-delivery.md).
-- `APPLE_MAPS_TEAM_ID`, `APPLE_MAPS_KEY_ID`, `APPLE_MAPS_PRIVATE_KEY`: Apple Maps Server API key (10-character Team ID and Key ID, and the full `.p8` PEM; `\n` escapes accepted) for calendar trip geocoding and driving distances. Without them calendar sync records `maps_unavailable` and makes no Maps calls. See [`src/lib/ev-calendar/README.md`](src/lib/ev-calendar/README.md).
 
 ### Deployment & CI (GitHub Actions Secrets)
 These variables are set as Secrets in your GitHub repository for automated deployments, backups, and migrations:

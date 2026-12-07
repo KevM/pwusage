@@ -1,9 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
     TokenCryptoError,
-    decryptSecret,
     decryptToken,
-    encryptSecret,
     encryptToken,
     isEncryptedToken,
     sealToken,
@@ -167,27 +165,5 @@ describe('token-crypto', () => {
             setEnv(`k1:${KEY_A}`, null);
             expect(() => tokenFingerprint('x')).toThrow(/TOKEN_FINGERPRINT_KEY/);
         });
-    });
-});
-
-describe('token-crypto secrets', () => {
-    const saved = { keys: process.env.TOKEN_ENCRYPTION_KEYS, fp: process.env.TOKEN_FINGERPRINT_KEY };
-    beforeEach(() => setEnv(`k1:${KEY_A},k0:${KEY_B}`));
-    afterEach(() => setEnv(saved.keys, saved.fp));
-
-    it('round-trips a secret bound to its context', () => {
-        const enc = encryptSecret('https://calendar.example.com/private-abc/basic.ics', 'SiteCalendarSubscription:url:sub-1');
-        expect(enc).toMatch(/^enc:v1:k1:/);
-        expect(enc).not.toContain('private-abc');
-        expect(decryptSecret(enc, 'SiteCalendarSubscription:url:sub-1')).toBe('https://calendar.example.com/private-abc/basic.ics');
-    });
-
-    it('refuses a secret moved to another row, a token envelope, or plaintext', () => {
-        const enc = encryptSecret('https://a.example/x.ics', 'SiteCalendarSubscription:url:sub-1');
-        expect(() => decryptSecret(enc, 'SiteCalendarSubscription:url:sub-2')).toThrow(TokenCryptoError);
-        // Token and secret AADs never overlap, even for a crafted context.
-        const token = encryptToken('tok', 'refresh_token', 'u1');
-        expect(() => decryptSecret(token, 'User:refresh_token:u1')).toThrow(TokenCryptoError);
-        expect(() => decryptSecret('https://a.example/x.ics', 'ctx')).toThrow(TokenCryptoError);
     });
 });

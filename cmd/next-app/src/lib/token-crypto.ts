@@ -90,46 +90,18 @@ export function isEncryptedToken(value: string | null | undefined): boolean {
 }
 
 export function encryptToken(plaintext: string, column: TokenColumn, userId: string): string {
-    return sealWithAad(plaintext, aad(column, userId));
+    const { id, key } = loadKeys()[0];
+    const iv = randomBytes(IV_BYTES);
+    const cipher = createCipheriv('aes-256-gcm', key, iv);
+    cipher.setAAD(aad(column, userId));
+    const ct = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final(), cipher.getAuthTag()]);
+    return `${PREFIX}${id}:${iv.toString('base64')}:${ct.toString('base64')}`;
 }
 
 /** Null and empty values pass through; unprefixed values are legacy plaintext. */
 export function decryptToken<T extends string | null | undefined>(value: T, column: TokenColumn, userId: string): T {
     if (!value || !isEncryptedToken(value)) return value;
-    return openWithAad(value as string, aad(column, userId)) as T;
-}
-
-/**
- * Encrypts another at-rest secret (for example a calendar's secret `.ics` URL) with the same
- * keys and envelope as Tesla tokens. `context` is bound as AAD, so name the table, column and
- * row (`SiteCalendarSubscription:url:<id>`): a ciphertext then cannot be moved to another row.
- */
-export function encryptSecret(plaintext: string, context: string): string {
-    return sealWithAad(plaintext, secretAad(context));
-}
-
-/** Decrypts an `encryptSecret` envelope. Unlike tokens there is no plaintext fallback. */
-export function decryptSecret(value: string, context: string): string {
-    if (!isEncryptedToken(value)) throw new TokenCryptoError('ENVELOPE_MALFORMED', 'Malformed encrypted secret envelope');
-    return openWithAad(value, secretAad(context));
-}
-
-function secretAad(context: string): Buffer {
-    // A distinct prefix keeps secret contexts from ever colliding with the `User:` token AAD.
-    return Buffer.from(`Secret:${context}`, 'utf8');
-}
-
-function sealWithAad(plaintext: string, additionalData: Buffer): string {
-    const { id, key } = loadKeys()[0];
-    const iv = randomBytes(IV_BYTES);
-    const cipher = createCipheriv('aes-256-gcm', key, iv);
-    cipher.setAAD(additionalData);
-    const ct = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final(), cipher.getAuthTag()]);
-    return `${PREFIX}${id}:${iv.toString('base64')}:${ct.toString('base64')}`;
-}
-
-function openWithAad(value: string, additionalData: Buffer): string {
-    const [keyId, ivB64, ctB64, ...rest] = value.slice(PREFIX.length).split(':');
+    const [keyId, ivB64, ctB64, ...rest] = (value as string).slice(PREFIX.length).split(':');
     if (!keyId || !ivB64 || !ctB64 || rest.length) throw new TokenCryptoError('ENVELOPE_MALFORMED', 'Malformed encrypted token envelope');
     const entry = loadKeys().find(k => k.id === keyId);
     if (!entry) throw new TokenCryptoError('KEY_ID_UNKNOWN', `No TOKEN_ENCRYPTION_KEYS entry for key id "${keyId}"`);
@@ -137,10 +109,10 @@ function openWithAad(value: string, additionalData: Buffer): string {
     const ct = Buffer.from(ctB64, 'base64');
     if (iv.length !== IV_BYTES || ct.length < TAG_BYTES) throw new TokenCryptoError('ENVELOPE_MALFORMED', 'Malformed encrypted token envelope');
     const decipher = createDecipheriv('aes-256-gcm', entry.key, iv);
-    decipher.setAAD(additionalData);
+    decipher.setAAD(aad(column, userId));
     decipher.setAuthTag(ct.subarray(ct.length - TAG_BYTES));
     try {
-        return Buffer.concat([decipher.update(ct.subarray(0, ct.length - TAG_BYTES)), decipher.final()]).toString('utf8');
+        return Buffer.concat([decipher.update(ct.subarray(0, ct.length - TAG_BYTES)), decipher.final()]).toString('utf8') as T;
     } catch {
         // GCM tag mismatch: tampered, wrong key material for this id, or wrong row/column.
         throw new TokenCryptoError('DECRYPT_FAILED', 'Encrypted token failed authentication');

@@ -1,6 +1,5 @@
 import http2 from 'node:http2';
-import { createPrivateKey, randomUUID, type KeyObject } from 'node:crypto';
-import { signEs256Jwt } from './es256-jwt';
+import { createPrivateKey, randomUUID, sign, type KeyObject } from 'node:crypto';
 import type { ApnsEnvironment } from './battery-hold-activity-repo';
 
 // Server-only Apple Push Notification service client for Live Activity updates.
@@ -40,6 +39,7 @@ const signingKeys = new Map<string, KeyObject>();
 
 export function resetProviderTokenCache(): void { cachedToken = null; signingKeys.clear(); }
 
+const base64url = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
 
 /** ES256 provider token, shared by every request in this instance for 30 minutes. */
 export function providerToken(credentials: ApnsCredentials, nowMs = Date.now()): string {
@@ -51,8 +51,10 @@ export function providerToken(credentials: ApnsCredentials, nowMs = Date.now()):
     signingKeys.clear();
     signingKeys.set(cacheKey, key);
   }
-  let token: string;
-  try { token = signEs256Jwt({ kid: credentials.keyId }, { iss: credentials.teamId, iat: Math.floor(nowMs / 1000) }, key); } catch { throw new SigningKeyError(); }
+  const unsigned = `${base64url({ alg: 'ES256', kid: credentials.keyId })}.${base64url({ iss: credentials.teamId, iat: Math.floor(nowMs / 1000) })}`;
+  let signature: Buffer;
+  try { signature = sign('sha256', Buffer.from(unsigned), { key, dsaEncoding: 'ieee-p1363' }); } catch { throw new SigningKeyError(); }
+  const token = `${unsigned}.${signature.toString('base64url')}`;
   cachedToken = { cacheKey, issuedAtMs: nowMs, token };
   return token;
 }

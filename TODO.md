@@ -6,19 +6,6 @@ Cross-session work that didn't fit the current focus. Pull from this list when p
 
 When starting fresh work in this repo, check this file. If a session begins something here, leave a short note (date + branch/PR) under the item so the next session knows it's in flight. Once landed, delete the item.
 
-## Calendar EV charging forecast (2026-12-07, PR #571, branch `feat/calendar-ev-charging-phase-1`)
-
-Spec: [docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md](docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md).
-Phase 1 (server storage, `.ics` fetch/parse, `#tag` attribution, trip chaining, Apple Maps client) is in
-`cmd/next-app/src/lib/ev-calendar/`.
-
-- [ ] **Apple Maps key:** create a Maps ID + key and set `APPLE_MAPS_TEAM_ID`, `APPLE_MAPS_KEY_ID`,
-  `APPLE_MAPS_PRIVATE_KEY` in Vercel (Preview and Production), plus `example.env`.
-- [ ] **Schedule 6 check:** confirm storing only derived trip distance/kWh per event is allowed (spec open question).
-- [ ] **Declined events:** pass the calendar owner's emails to `attributeTrips` so a meeting the owner declined
-  is dropped even when others accepted.
-- [ ] **Phase 2:** estimated charge + Next-2-Charges planner on `syncCalendarSubscription` and `VehicleSocRepo`.
-
 ## Day records follow-ups (2026-11-30, branch `feat/day-records`)
 
 Spec: [docs/superpowers/specs/2026-11-29-day-records-route-design.md](docs/superpowers/specs/2026-11-29-day-records-route-design.md).

@@ -181,10 +181,6 @@ record's segment timeline.
     is a no-op. Production APNs is used only when `VERCEL_ENV=production`; previews send sandbox
     pushes only. See
     [`docs/battery-hold-live-activity-delivery.md`](../../docs/battery-hold-live-activity-delivery.md).
-  - Calendar EV trips (Apple Maps Server API, optional): `APPLE_MAPS_TEAM_ID`, `APPLE_MAPS_KEY_ID`,
-    `APPLE_MAPS_PRIVATE_KEY` (the `.p8` PEM). Unset means calendar sync records `maps_unavailable`.
-    Never persist Maps results (Apple Schedule 6); see
-    [`src/lib/ev-calendar/README.md`](src/lib/ev-calendar/README.md).
 
 ## Authentication quick reference
 

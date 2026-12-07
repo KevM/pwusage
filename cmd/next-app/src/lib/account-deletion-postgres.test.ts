@@ -64,50 +64,12 @@ async function applyMigrationsTwice(): Promise<void> {
   await local.database.query(siteMemberSql);
   await local.database.query(siteMemberSql);
 
-  const files = await readdir('db-migrations');
-  for (const suffix of ['_user_account_deletion_cascades.sql', '_add_site_load_profile.sql', '_add_calendar_ev_forecast.sql']) {
-    const file = files.find(name => name.endsWith(suffix));
-    if (!file) throw new Error(`Migration ${suffix} not found`);
-    const sql = await readFile(`db-migrations/${file}`, 'utf8');
-    await local.database.query(sql);
-    await local.database.query(sql);
-  }
+  const file = (await readdir('db-migrations')).find(name => name.endsWith('_user_account_deletion_cascades.sql'));
+  if (!file) throw new Error('Migration not found');
+  const sql = await readFile(`db-migrations/${file}`, 'utf8');
+  await local.database.query(sql);
+  await local.database.query(sql);
 }
-
-/** A car job, a calendar the user subscribed, one trip, one ignored place and one charge snapshot. */
-async function seedCalendar(userId: string, siteId: string): Promise<string> {
-  const db = local.database;
-  const subscriptionId = `cal-${userId}-${siteId}`;
-  await db.query(
-    `INSERT INTO "SiteLoadProfile" (id, site_id, name, kind, energy_kwh, duration_hours, car_settings)
-     VALUES ('car', $1, 'Car', 'car', 30, 4, '{"capacityKwh":60}') ON CONFLICT DO NOTHING`,
-    [siteId],
-  );
-  await db.query(
-    `INSERT INTO "SiteCalendarSubscription" (id, site_id, created_by_user_id, label, encrypted_url, url_host)
-     VALUES ($1, $2, $3, 'Family', 'enc:v1:k:x:y', 'calendar.example.com')`,
-    [subscriptionId, siteId, userId],
-  );
-  await db.query(
-    `INSERT INTO "SiteCalendarTripForecast" (site_id, subscription_id, vehicle_job_id, event_uid_hash, trip_date,
-       start_at, end_at, display_title, location_hash)
-     VALUES ($1, $2, 'car', $3, '2026-12-08', now(), now(), 'Soccer', 'h')`,
-    [siteId, subscriptionId, `uid-${subscriptionId}`],
-  );
-  await db.query(
-    `INSERT INTO "SiteIgnoredLocation" (site_id, normalized_location_hash, label) VALUES ($1, $2, 'Office')
-     ON CONFLICT DO NOTHING`,
-    [siteId, `h-${siteId}`],
-  );
-  await db.query(
-    `INSERT INTO "VehicleSocSnapshot" (site_id, vehicle_job_id, soc_pct, source, confidence, recorded_at)
-     VALUES ($1, 'car', 50, 'manual', 'anchored', now())`,
-    [siteId],
-  );
-  return subscriptionId;
-}
-
-const CALENDAR_TABLES = ['SiteLoadProfile', 'SiteCalendarSubscription', 'SiteCalendarTripForecast', 'SiteIgnoredLocation', 'VehicleSocSnapshot'];
 
 async function seedAccount(userId: string, siteId: string, name = 'Home'): Promise<void> {
   const db = local.database;
@@ -161,8 +123,6 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       await applyMigrationsTwice();
       await seedAccount('leaving', 'site-a');
       await seedAccount('staying', 'site-b');
-      await seedCalendar('leaving', 'site-a');
-      await seedCalendar('staying', 'site-b');
       // Also verify a legacy TRMNL row with installed_by_user_id IS NULL cascades with a deleted site.
       await local.database.query('INSERT INTO "TrmnlInstallation" (site_id, installed_by_user_id) VALUES ($1, NULL)', ['site-a']);
 
@@ -171,7 +131,7 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       expect(result).toEqual({ deletedSiteIds: ['site-a'], survivingSiteIds: [] });
       expect(await countFor('User', 'id', 'leaving')).toBe(0);
       expect(await countFor('Site', 'id', 'site-a')).toBe(0);
-      for (const table of ['SiteMember', 'Tariff', 'TariffEffectivePeriod', 'SiteTariffReattribution', 'EnergyDayArchive', 'EnergyDaySummary', 'TrmnlInstallation', ...CALENDAR_TABLES]) {
+      for (const table of ['SiteMember', 'Tariff', 'TariffEffectivePeriod', 'SiteTariffReattribution', 'EnergyDayArchive', 'EnergyDaySummary', 'TrmnlInstallation']) {
         expect(await countFor(table, 'site_id', 'site-a'), table).toBe(0);
         expect(await countFor(table, 'site_id', 'site-b'), table).toBe(1);
       }
@@ -186,8 +146,6 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       await db.query('INSERT INTO "User" (id, refresh_token, auth_status, email) VALUES (\'member-2\', \'rt-2\', \'active\', \'two@example.com\')');
       await db.query('INSERT INTO "SiteMember" (site_id, user_id, tesla_energy_site_id) VALUES (\'site-shared\', \'member-2\', \'site-shared-2\')');
       await db.query('INSERT INTO "TrmnlInstallation" (site_id, installed_by_user_id) VALUES (\'site-shared\', \'member-2\')');
-      const departingCalendar = await seedCalendar('member-1', 'site-shared');
-      const remainingCalendar = await seedCalendar('member-2', 'site-shared');
 
       const overview = await new AccountDeletionRepo().getSitesForDeletion('member-1');
       expect(overview).toEqual([
@@ -206,13 +164,6 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       expect(await countFor('SiteTariffReattribution', 'site_id', 'site-shared')).toBe(1);
       const sharedPeriod = (await db.query('SELECT updated_by_user_id FROM "TariffEffectivePeriod" WHERE site_id = \'site-shared\'')).rows[0];
       expect(sharedPeriod.updated_by_user_id).toBeNull();
-      // The departing member's calendar (a personal secret URL) and its trips go; the site's other data stays.
-      expect(await countFor('SiteCalendarSubscription', 'id', departingCalendar)).toBe(0);
-      expect(await countFor('SiteCalendarTripForecast', 'subscription_id', departingCalendar)).toBe(0);
-      expect(await countFor('SiteCalendarSubscription', 'id', remainingCalendar)).toBe(1);
-      expect(await countFor('SiteCalendarTripForecast', 'subscription_id', remainingCalendar)).toBe(1);
-      expect(await countFor('SiteIgnoredLocation', 'site_id', 'site-shared')).toBe(1);
-      expect(await countFor('VehicleSocSnapshot', 'site_id', 'site-shared')).toBe(2);
       const siteRow = (await db.query('SELECT user_id, tesla_connection_user_id FROM "Site" WHERE id = \'site-shared\'')).rows[0];
       expect(siteRow).toEqual({ user_id: null, tesla_connection_user_id: null });
 
