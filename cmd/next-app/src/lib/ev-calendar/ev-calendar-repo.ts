@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { pool as defaultPool } from '../db';
 import { decryptSecret, encryptSecret } from '../token-crypto';
+import { calendarUrlContext } from './calendar-secret-backfill';
 import { locationHash } from './calendar-trips';
 import { normalizeCalendarUrl } from './ics-fetch';
 import type { LatLng, PlannedTrip, TripSkipReason } from './trip-chainer';
@@ -22,7 +23,6 @@ export class EvCalendarValidationError extends Error {
     }
 }
 
-const urlContext = (subscriptionId: string) => `SiteCalendarSubscription:url:${subscriptionId}`;
 
 export interface CalendarSubscription {
     id: string;
@@ -203,7 +203,7 @@ export class EvCalendarRepo {
                (id, site_id, created_by_user_id, label, encrypted_url, url_host, tagged_only, max_round_trip_miles)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
              RETURNING ${SUBSCRIPTION_COLUMNS}`,
-            [id, siteId, input.createdByUserId, label, encryptSecret(url.href, urlContext(id)), url.hostname,
+            [id, siteId, input.createdByUserId, label, encryptSecret(url.href, calendarUrlContext(id)), url.hostname,
                 input.taggedOnly ?? false, maxRoundTripMiles],
         );
         return mapSubscription(res.rows[0]);
@@ -228,7 +228,7 @@ export class EvCalendarRepo {
         );
         return res.rows.map(row => ({
             ...mapSubscription(row),
-            url: decryptSecret(row.encrypted_url, urlContext(row.id)),
+            url: decryptSecret(row.encrypted_url, calendarUrlContext(row.id)),
             etag: row.etag,
             lastModified: row.last_modified,
         }));

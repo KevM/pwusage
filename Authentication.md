@@ -349,6 +349,8 @@ Tesla token encryption:
   idempotent and guarded by the exact old values, so a concurrent rotation wins.
 - Random-IV ciphertext cannot be compared, so the refresh compare-and-swap uses
   `User.refresh_token_fp` (HMAC-SHA256 of the refresh token). See `DesignDecisions.md`.
+- Calendar subscription URLs (`SiteCalendarSubscription.encrypted_url`) share these keys, with
+  AAD `Secret:SiteCalendarSubscription:url:<id>` and no plaintext fallback.
 - TRMNL tokens are not covered; they remain a separate follow-up.
 
 Rotating `TOKEN_ENCRYPTION_KEYS` (runbook; example `k2` to `k3`):
@@ -371,11 +373,13 @@ corrupt ciphertext).
    the first rotation was backfilled before the redeploy went live.
 3. Re-encrypt every row: from `cmd/next-app`, export `DATABASE_URL`, the same
    `TOKEN_ENCRYPTION_KEYS` (`k3:...,k2:...`) and the existing `TOKEN_FINGERPRINT_KEY`,
-   then run `npx tsx scripts/encrypt-tesla-tokens.ts --dry-run` and the real run. Re-run
-   until `scanned=0`. `raced` rows were rewritten by a live refresh and need nothing.
+   then run `npx tsx scripts/encrypt-tesla-tokens.ts --dry-run` and the real run. It also
+   re-encrypts calendar subscription URLs (`SiteCalendarSubscription.encrypted_url`), which use
+   the same keys. Re-run until both passes report `scanned=0`. `raced` rows were rewritten by a live refresh and need nothing.
    Dormant and revoked users never refresh, which is why the backfill is required.
 4. Verify (read-only), expecting 0:
    `SELECT count(*) FROM "User" WHERE (NULLIF(access_token,'') IS NOT NULL AND access_token NOT LIKE 'enc:v1:k3:%') OR (NULLIF(refresh_token,'') IS NOT NULL AND refresh_token NOT LIKE 'enc:v1:k3:%');`
+   and `SELECT count(*) FROM "SiteCalendarSubscription" WHERE encrypted_url NOT LIKE 'enc:v1:k3:%';`
 5. Retire the old key: set `TOKEN_ENCRYPTION_KEYS` to `k3:<new>` only and deploy, and
    confirm the new deployment is serving as in step 2.
 6. Keep `k2` archived in 1Password for as long as the oldest database backup
