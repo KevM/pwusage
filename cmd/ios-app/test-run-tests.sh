@@ -84,6 +84,7 @@ grep -qE '^-parallel-testing-enabled$' "$PWUSAGE_TEST_ARGS"
 grep -qE '^-collect-test-diagnostics$' "$PWUSAGE_TEST_ARGS"
 grep -qE '^on-failure$' "$PWUSAGE_TEST_ARGS"
 grep -qE '^COMPILER_INDEX_STORE_ENABLE=NO$' "$PWUSAGE_TEST_ARGS"
+grep -qE '^ENABLE_PREVIEWS=NO$' "$PWUSAGE_TEST_ARGS"
 # The simulator boots alongside the build, with its own limit for a slow boot.
 grep -qxF 'boot:TEST-UDID -b' "$PWUSAGE_TEST_CALLS"
 
