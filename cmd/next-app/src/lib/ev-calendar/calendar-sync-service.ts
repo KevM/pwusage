@@ -136,6 +136,9 @@ export async function syncSiteCalendars(
     deps: CalendarSyncDeps = defaultCalendarSyncDeps(),
     options: CalendarSyncOptions = {},
 ): Promise<SiteCalendarSyncResult> {
+    // The calendars' settings revision is read before the settings themselves, so it can only be older
+    // than the snapshot planned with: an edit in between makes the plan look stale, never current.
+    const calendarsRevision = (await deps.repo.forecastBasis(siteId)).calendars;
     const subscriptions = await deps.repo.listSubscriptionsForSync(siteId);
     if (subscriptions.length === 0) return { status: 'no_subscriptions', subscriptions: [] };
     const now = deps.now();
@@ -212,7 +215,11 @@ export async function syncSiteCalendars(
     let stored: Map<string, TripForecast[]> | null = null;
     const stats = new Map<string, CalendarSyncStats>();
     for (let attempt = 0; attempt < MAX_PLAN_ATTEMPTS && stored === null; attempt += 1) {
-        const basis = await deps.repo.forecastBasis(siteId);
+        const current = await deps.repo.forecastBasis(siteId);
+        // Calendar settings changed since they were read: re-planning with the old snapshot cannot
+        // help. The edit cleared "parsed today", so the next sync starts over with the new settings.
+        if (current.calendars !== calendarsRevision) return recordEach('conflict');
+        const basis = { ...current, calendars: calendarsRevision };
         const trips: CalendarTrip[] = [];
         for (const { subscription, parsed, expansion } of expanded) {
             const attribution = attributeTrips(expansion.instances, {

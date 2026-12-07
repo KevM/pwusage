@@ -42,9 +42,12 @@ injected dependencies:
 6. **Store** (`ev-calendar-repo.ts`): replaces every calendar's forecast, and records each fetch,
    in one transaction, but only if the site's calendars and their settings, the user's exclusions
    and ignored places are unchanged since planning (`forecastBasis`); otherwise the sync re-plans
-   (Maps results are cached in memory), up to 3 times, then records `conflict`.
+   (Maps results are cached in memory), up to 3 times, then records `conflict`. The calendars'
+   settings revision is read before their settings, so a settings edit mid-sync always shows as a
+   conflict (re-planning cannot pick it up; the edit already queued a full re-plan).
 
-Plan edits (excluding a trip, ignoring a place, changing or deleting a calendar) lock the site's
+Plan edits (excluding a trip, ignoring a place, changing or deleting a calendar, and account
+deletion removing a user's calendars from a shared site) lock the site's
 calendar rows, so they serialize with the replacement, and clear every calendar's
 `last_parsed_at`: the next sync re-reads all of them (no 304) and re-chains the site, so no trip
 stays routed around a stop that changed. Car settings live on Smart Shift jobs; after changing a

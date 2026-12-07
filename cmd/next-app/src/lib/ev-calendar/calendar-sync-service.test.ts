@@ -275,4 +275,42 @@ describe('syncSiteCalendars', () => {
         expect(saved.size).toBe(0);
         expect(records).toEqual([{ id: 'family', status: 'conflict', fetchedAt: new Date(NOW.epochMilliseconds) }]);
     });
+
+    it('plans with the calendar settings it read, and stops if they change mid-sync', async () => {
+        const { deps, records, saved } = setup([subscription('family')], () => ok(FAMILY_ICS));
+        const calls: string[] = [];
+        let revision = 'family:v1';
+        deps.repo.forecastBasis = async () => {
+            calls.push('basis');
+            return { excludedKeys: new Set(), ignoredLocationHashes: new Set(), calendars: revision };
+        };
+        const list = deps.repo.listSubscriptionsForSync;
+        deps.repo.listSubscriptionsForSync = async site => { calls.push('list'); return list(site); };
+        const replace = vi.fn(deps.repo.replaceSiteTripForecasts);
+        deps.repo.replaceSiteTripForecasts = replace;
+        // The calendar's driving limit changes while its feed is being fetched.
+        deps.fetchIcs = async () => { revision = 'family:v2'; return ok(FAMILY_ICS); };
+
+        expect((await syncSiteCalendars('s1', deps)).status).toBe('conflict');
+        // The revision is read before the settings, so it can only be older than them, never newer.
+        expect(calls.slice(0, 2)).toEqual(['basis', 'list']);
+        expect(replace).not.toHaveBeenCalled();
+        expect(saved.size).toBe(0);
+        expect(records.map(r => [r.id, r.status, r.parsedAt])).toEqual([['family', 'conflict', undefined]]);
+    });
+
+    it('checks the stored plan against the settings snapshot it planned with', async () => {
+        const { deps } = setup([subscription('family')], () => ok(FAMILY_ICS));
+        let revision = 'family:v1';
+        deps.repo.forecastBasis = async () => ({ excludedKeys: new Set(), ignoredLocationHashes: new Set(), calendars: revision });
+        const replace = deps.repo.replaceSiteTripForecasts;
+        const bases: string[] = [];
+        deps.repo.replaceSiteTripForecasts = async (site, basis, forecasts) => {
+            bases.push(basis.calendars);
+            revision = 'family:v2'; // edited after planning; the repo compares against what we pass
+            return replace(site, basis, forecasts);
+        };
+        expect((await syncSiteCalendars('s1', deps)).status).toBe('ok');
+        expect(bases).toEqual(['family:v1']);
+    });
 });

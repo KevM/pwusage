@@ -194,6 +194,8 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
         { id: 'site-shared', name: 'Shared Home', shared: true, hasOtherUsableMember: true, otherMembers: ['two@example.com'], activeHoldOriginalReserve: null },
       ]);
 
+      // The surviving calendar was parsed today, so a sync would otherwise get a 304 and keep its old plan.
+      await db.query('UPDATE "SiteCalendarSubscription" SET last_parsed_at = now() WHERE id = $1', [remainingCalendar]);
       const result = await new AccountDeletionRepo().deleteAccount('member-1');
       expect(result).toEqual({ deletedSiteIds: [], survivingSiteIds: ['site-shared'] });
       expect(await countFor('User', 'id', 'member-1')).toBe(0);
@@ -211,6 +213,9 @@ describe.skipIf(!safeSocket)('AccountDeletionRepo isolated PostgreSQL', () => {
       expect(await countFor('SiteCalendarTripForecast', 'subscription_id', departingCalendar)).toBe(0);
       expect(await countFor('SiteCalendarSubscription', 'id', remainingCalendar)).toBe(1);
       expect(await countFor('SiteCalendarTripForecast', 'subscription_id', remainingCalendar)).toBe(1);
+      // Its trips may have been chained through the departing calendar's stops: the next sync re-plans.
+      expect((await db.query('SELECT last_parsed_at FROM "SiteCalendarSubscription" WHERE id = $1', [remainingCalendar])).rows[0])
+        .toEqual({ last_parsed_at: null });
       expect(await countFor('SiteIgnoredLocation', 'site_id', 'site-shared')).toBe(1);
       expect(await countFor('VehicleSocSnapshot', 'site_id', 'site-shared')).toBe(2);
       const siteRow = (await db.query('SELECT user_id, tesla_connection_user_id FROM "Site" WHERE id = \'site-shared\'')).rows[0];
