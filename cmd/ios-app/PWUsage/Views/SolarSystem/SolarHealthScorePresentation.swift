@@ -8,7 +8,10 @@ struct SolarHealthScorePresentation: Equatable {
         let value: String
     }
 
-    static let waitingForClearDays = "Learning your system · waiting for clear days"
+    static var waitingForClearDays: String {
+        String(localized: "solar.healthScore.waitingForClearDays",
+               defaultValue: "Learning your system · waiting for clear days")
+    }
 
     let headline: String
     let headlineDetail: String?
@@ -30,81 +33,159 @@ struct SolarHealthScorePresentation: Equatable {
         (headline, headlineDetail) = Self.makeHeadline(
             score: score,
             percentStyle: percentStyle,
-            numberStyle: numberStyle)
+            numberStyle: numberStyle,
+            locale: locale)
 
-        let bandPercent = (score.bandPercent / 100).formatted(percentStyle)
-        band = "(±\(bandPercent))"
+        band = String(localized: "solar.healthScore.band",
+                      defaultValue: "(±\(score.bandPercent / 100, format: percentStyle))",
+                      locale: locale)
         isEmphasized = score.isBelowBand
 
-        let baseEfficiencyLabel: String
-        switch score.baseline.label {
-        case .asNew:
-            baseEfficiencyLabel = "When new"
-            olderPanelsNote = nil
-        case let .firstYear(year):
-            baseEfficiencyLabel = "In \(year)"
-            olderPanelsNote = "Older panels usually sit lower in this range."
-        }
-        efficiencyLabel = score.isProvisional ? "\(baseEfficiencyLabel) (so far)" : baseEfficiencyLabel
+        (efficiencyLabel, olderPanelsNote) = Self.makeEfficiencyLabel(score: score, locale: locale)
         efficiencyValue = Self.makeEfficiencyValue(
             score: score,
             percentStyle: percentStyle,
-            numberStyle: numberStyle)
+            numberStyle: numberStyle,
+            locale: locale)
 
         restartNote = score.baseline.restartYear.map {
-            "Baseline restarted when the \($0) system was added"
+            String(localized: "solar.healthScore.restartNote",
+                   defaultValue: "Baseline restarted when the \($0, format: .number.grouping(.never)) system was added",
+                   locale: locale)
         }
 
-        directionRows = Self.makeDirectionRows(score: score, percentStyle: percentStyle)
+        directionRows = Self.makeDirectionRows(score: score, percentStyle: percentStyle, locale: locale)
 
         panelCheckPrompt = score.isAboveHealthyRange
-            ? "Your system makes more than its entered rating allows. Check the panel count and wattage."
+            ? String(localized: "solar.healthScore.panelCheckPrompt",
+                     defaultValue: """
+                     Your system makes more than its entered rating allows. \
+                     Check the panel count and wattage.
+                     """,
+                     locale: locale)
             : nil
+    }
+
+    private static func makeEfficiencyLabel(
+        score: SolarHealthReport.HealthScore,
+        locale: Locale
+    ) -> (String, String?) {
+        switch (score.baseline.label, score.isProvisional) {
+        case (.asNew, false):
+            return (String(localized: "solar.healthScore.efficiencyLabel.asNew",
+                           defaultValue: "When new", locale: locale), nil)
+        case (.asNew, true):
+            return (String(localized: "solar.healthScore.efficiencyLabel.asNewProvisional",
+                           defaultValue: "When new (so far)", locale: locale), nil)
+        case let (.firstYear(year), false):
+            let note = String(localized: "solar.healthScore.olderPanelsNote",
+                              defaultValue: "Older panels usually sit lower in this range.",
+                              locale: locale)
+            return (String(localized: "solar.healthScore.efficiencyLabel.firstYear",
+                           defaultValue: "In \(year, format: .number.grouping(.never))",
+                           locale: locale), note)
+        case let (.firstYear(year), true):
+            let note = String(localized: "solar.healthScore.olderPanelsNote",
+                              defaultValue: "Older panels usually sit lower in this range.",
+                              locale: locale)
+            return (String(localized: "solar.healthScore.efficiencyLabel.firstYearProvisional",
+                           defaultValue: """
+                           In \(year, format: .number.grouping(.never)) (so far)
+                           """,
+                           locale: locale), note)
+        }
+    }
+
+    /// "98% of new" or "98% of 2022", against the baseline the score was measured from. The
+    /// baseline's own unit wording stays in PWUsageCore, so the two whole phrases live here.
+    private static func percentHeadline(
+        score: SolarHealthReport.HealthScore,
+        percentStyle: FloatingPointFormatStyle<Double>.Percent,
+        locale: Locale
+    ) -> String {
+        switch score.baseline.label {
+        case .asNew:
+            return String(localized: "solar.healthScore.percentOfNew",
+                          defaultValue: "\(score.scoreVsNew, format: percentStyle) of new",
+                          locale: locale)
+        case let .firstYear(year):
+            return String(localized: "solar.healthScore.percentOfYear",
+                          defaultValue: """
+                          \(score.scoreVsNew, format: percentStyle) \
+                          of \(year, format: .number.grouping(.never))
+                          """,
+                          locale: locale)
+        }
     }
 
     private static func makeHeadline(
         score: SolarHealthReport.HealthScore,
         percentStyle: FloatingPointFormatStyle<Double>.Percent,
-        numberStyle: IntegerFormatStyle<Int>
+        numberStyle: IntegerFormatStyle<Int>,
+        locale: Locale
     ) -> (String, String?) {
-        let unit = score.baseline.relativeUnit
-        let scorePercent = score.scoreVsNew.formatted(percentStyle)
         guard score.isProvisional else {
-            return ("\(scorePercent) \(unit)", nil)
+            return (percentHeadline(score: score, percentStyle: percentStyle, locale: locale), nil)
         }
-        let seasons = score.baseline.seasonsCovered.formatted(numberStyle)
-        let totalSeasons = 4.formatted(numberStyle)
-        let clearDays = score.baseline.clearDays.formatted(numberStyle)
-        let progress = "\(seasons) of \(totalSeasons) seasons · \(clearDays) clear days"
+        let progress = String(
+            localized: "solar.healthScore.progress",
+            defaultValue: """
+            \(score.baseline.seasonsCovered, format: numberStyle) of \
+            \(4, format: numberStyle) seasons · \
+            \(score.baseline.clearDays, format: numberStyle) clear days
+            """,
+            locale: locale)
         if score.comparedMonths == 0 {
-            return ("Learning your system", progress)
+            return (String(localized: "solar.healthScore.learning",
+                           defaultValue: "Learning your system", locale: locale), progress)
         }
-        return ("\(scorePercent) \(unit)", "Learning your system · \(progress)")
+        let headline = percentHeadline(score: score, percentStyle: percentStyle, locale: locale)
+        let detail = String(localized: "solar.healthScore.learningProgress",
+                            defaultValue: "Learning your system · \(progress)",
+                            locale: locale)
+        return (headline, detail)
     }
 
     private static func makeEfficiencyValue(
         score: SolarHealthReport.HealthScore,
         percentStyle: FloatingPointFormatStyle<Double>.Percent,
-        numberStyle: IntegerFormatStyle<Int>
+        numberStyle: IntegerFormatStyle<Int>,
+        locale: Locale
     ) -> String {
-        let rated = score.ratedEfficiency.formatted(percentStyle)
         let nameplate = SolarSystemDetailsRows.kilowatts(score.nameplateKw)
         let low = Int((SolarHealthClassifier.healthyEfficiencyRange.lowerBound * 100).rounded())
-            .formatted(numberStyle)
-        let high = SolarHealthClassifier.healthyEfficiencyRange.upperBound.formatted(percentStyle)
-        return "\(rated) of its \(nameplate) rating · healthy range \(low)–\(high)"
+        return String(
+            localized: "solar.healthScore.efficiencyValue",
+            defaultValue: """
+            \(score.ratedEfficiency, format: percentStyle) of its \(nameplate) rating · \
+            healthy range \(low, format: numberStyle)–\
+            \(SolarHealthClassifier.healthyEfficiencyRange.upperBound, format: percentStyle)
+            """,
+            locale: locale)
     }
 
     private static func makeDirectionRows(
         score: SolarHealthReport.HealthScore,
-        percentStyle: FloatingPointFormatStyle<Double>.Percent
+        percentStyle: FloatingPointFormatStyle<Double>.Percent,
+        locale: Locale
     ) -> [DirectionRow] {
         guard score.perDirection.count > 1 else { return [] }
-        let unit = score.baseline.relativeUnit
         return score.perDirection.map { direction in
-            DirectionRow(
-                azimuth: direction.azimuth,
-                value: "\(direction.factor.formatted(percentStyle)) \(unit)")
+            let value: String
+            switch score.baseline.label {
+            case .asNew:
+                value = String(localized: "solar.healthScore.percentOfNew",
+                               defaultValue: "\(direction.factor, format: percentStyle) of new",
+                               locale: locale)
+            case let .firstYear(year):
+                value = String(localized: "solar.healthScore.percentOfYear",
+                               defaultValue: """
+                               \(direction.factor, format: percentStyle) \
+                               of \(year, format: .number.grouping(.never))
+                               """,
+                               locale: locale)
+            }
+            return DirectionRow(azimuth: direction.azimuth, value: value)
         }
     }
 
@@ -115,12 +196,19 @@ struct SolarHealthScorePresentation: Equatable {
         let kwhStyle = FloatingPointFormatStyle<Double>.number
             .precision(.fractionLength(1))
             .locale(locale)
-        let expected = pva.expectedKwh.formatted(kwhStyle)
-        let actual = pva.actualKwh.formatted(kwhStyle)
         if pva.isAsNew {
-            return "As new, your system made about \(expected) kWh on a clear day like \(pva.day); "
-                + "yours made \(actual) kWh."
+            return String(localized: "solar.healthScore.potentialCaption.asNew",
+                          defaultValue: """
+                          As new, your system made about \(pva.expectedKwh, format: kwhStyle) kWh \
+                          on a clear day like \(pva.day); yours made \(pva.actualKwh, format: kwhStyle) kWh.
+                          """,
+                          locale: locale)
         }
-        return "Expected \(expected) kWh on a clear day like \(pva.day); yours made \(actual) kWh."
+        return String(localized: "solar.healthScore.potentialCaption.expected",
+                      defaultValue: """
+                      Expected \(pva.expectedKwh, format: kwhStyle) kWh on a clear day like \
+                      \(pva.day); yours made \(pva.actualKwh, format: kwhStyle) kWh.
+                      """,
+                      locale: locale)
     }
 }

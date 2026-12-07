@@ -133,7 +133,10 @@ struct SolarSystemPaybackSection: View {
             SavingsPresentation.coverageLine(result.coverage),
             SavingsPresentation.estimatedShareLine(result.coverage)
         ].compactMap(\.self)
-        Text(verbatim: parts.joined(separator: " · "))
+        let coverageText = parts.count == 2
+            ? String(localized: "solar.system.coverageJoin", defaultValue: "\(parts[0]) · \(parts[1])")
+            : (parts.first ?? "")
+        Text(verbatim: coverageText)
             .font(.caption2)
             .foregroundStyle(.tertiary)
         if let note = PaybackPresentation.preHistoryNote(firstStoredDay: result.unrecordedBeforeDay) {

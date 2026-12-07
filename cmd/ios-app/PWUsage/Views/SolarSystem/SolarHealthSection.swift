@@ -117,10 +117,14 @@ struct SolarHealthSection: View {
 
     @ViewBuilder private var potentialRow: some View {
         if let pva = report.potentialVsActual {
-            let expected = pva.expectedKwh.formatted(.number.precision(.fractionLength(1)))
-            let actual = pva.actualKwh.formatted(.number.precision(.fractionLength(1)))
+            let value = String(
+                localized: "solar.health.potentialValue",
+                defaultValue: """
+                \(pva.actualKwh, format: .number.precision(.fractionLength(1))) / \
+                \(pva.expectedKwh, format: .number.precision(.fractionLength(1))) kWh
+                """)
             VStack(alignment: .leading, spacing: 4) {
-                LabeledContent("Potential vs actual", value: "\(actual) / \(expected) kWh")
+                LabeledContent("Potential vs actual", value: value)
                 Text(SolarHealthScorePresentation.potentialCaption(pva))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -133,11 +137,13 @@ struct SolarHealthSection: View {
     private var shadingRow: some View {
         let value: String
         if !report.shading.isShaded {
-            value = "None detected"
+            value = String(localized: "solar.health.shadingNone", defaultValue: "None detected")
         } else {
-            let seasons = Array(Set(report.shading.entries.map(\.season.capitalizedName))).sorted()
+            let seasons = Array(Set(report.shading.entries.map(\.season.localizedCapitalizedName))).sorted()
             let joined = seasons.joined(separator: ", ")
-            value = report.shading.hasGrowth ? "\(joined) (grown)" : joined
+            value = report.shading.hasGrowth
+                ? String(localized: "solar.health.shadingGrown", defaultValue: "\(joined) (grown)")
+                : joined
         }
         return LabeledContent("Shading", value: value)
     }
@@ -145,11 +151,13 @@ struct SolarHealthSection: View {
     private var dirtRow: some View {
         let value: String
         if report.dirtLevel.isActive, let loss = report.dirtLevel.currentLossPercent {
-            value = "About \(loss.formatted(.number.precision(.fractionLength(1))))% loss"
+            value = String(localized: "solar.health.dirtLoss",
+                           defaultValue: "About \(loss, format: .number.precision(.fractionLength(1)))% loss")
         } else if let recovered = report.dirtLevel.lastRecoveredDay {
-            value = "Clean · recovered \(recovered)"
+            value = String(localized: "solar.health.dirtRecovered",
+                           defaultValue: "Clean · recovered \(recovered)")
         } else {
-            value = "Clean"
+            value = String(localized: "solar.health.dirtClean", defaultValue: "Clean")
         }
         return LabeledContent("Dirt level", value: value)
     }
@@ -160,12 +168,18 @@ struct SolarHealthSection: View {
         if change.hasEnoughHistoryForTrend {
             if let rate = change.agingPercentPerYear {
                 let sign = rate >= 0 ? "+" : ""
-                value = "\(sign)\(rate.formatted(.number.precision(.fractionLength(1))))% / yr"
+                value = String(
+                    localized: "solar.health.changeRate",
+                    defaultValue: "\(sign)\(rate, format: .number.precision(.fractionLength(1)))% / yr")
             } else {
-                value = "\(change.years.count) years loaded"
+                value = String(localized: "solar.health.yearsLoaded",
+                               defaultValue: """
+                               \(change.years.count, format: .number.grouping(.never)) years loaded
+                               """)
             }
         } else {
-            value = "Needs more history"
+            value = String(localized: "solar.health.needsMoreHistory",
+                           defaultValue: "Needs more history")
         }
         return LabeledContent("Change over time", value: value)
     }
@@ -242,10 +256,12 @@ private struct SolarHistoryAnalyzedRow: View {
     let snapshot: SolarAnalysisSnapshot?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let parts = detailParts
+        let detailText = parts.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 6) {
             LabeledContent("History analyzed", value: headlineValue)
-            if !detailParts.isEmpty {
-                Text(detailParts.joined(separator: " · "))
+            if !parts.isEmpty {
+                Text(detailText)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -257,29 +273,45 @@ private struct SolarHistoryAnalyzedRow: View {
     private var headlineValue: String {
         let resultDays = healthResult?.years.reduce(0) { $0 + $1.clearDays }
         let clearCount = resultDays ?? report.dailyRatios.count
-        return "\(clearCount) clear \(clearCount == 1 ? "day" : "days")"
+        return String(localized: "solar.health.clearDaysCount",
+                      defaultValue: "\(clearCount, format: .number.grouping(.never)) clear days")
     }
 
     private var detailParts: [String] {
         var parts: [String] = []
         if let from = snapshot?.historyFrom, let through = snapshot?.historyThrough {
-            parts.append("\(SiteDeepHistoryPresentation.format(from)) – \(SiteDeepHistoryPresentation.format(through))")
+            parts.append(String(
+                localized: "solar.health.historyRange",
+                defaultValue: """
+                \(SiteDeepHistoryPresentation.format(from)) – \
+                \(SiteDeepHistoryPresentation.format(through))
+                """))
         } else if let back = deepHistory?.status.loadedBack {
-            parts.append("Back to \(SiteDeepHistoryPresentation.format(back))")
+            parts.append(String(localized: "solar.deepHistory.backTo",
+                                defaultValue: "Back to \(SiteDeepHistoryPresentation.format(back))"))
         } else if !report.changeOverTime.years.isEmpty {
             let count = report.changeOverTime.years.count
-            parts.append("\(count) \(count == 1 ? "year" : "years")")
+            parts.append(String(localized: "solar.health.yearsCount",
+                                defaultValue: "\(count, format: .number.grouping(.never)) years"))
         }
         if snapshot == nil, let days = deepHistory?.status.daysLoaded, days > 0 {
-            parts.append("\(days) days loaded")
+            parts.append(String(localized: "solar.health.daysLoaded",
+                                defaultValue: "\(days, format: .number.grouping(.never)) days loaded"))
         }
         if let precipDays = healthResult?.precipitationDays, precipDays > 0 {
-            parts.append("\(precipDays) rain/snow \(precipDays == 1 ? "day" : "days")")
+            parts.append(String(localized: "solar.health.precipitationDays",
+                                defaultValue: """
+                                \(precipDays, format: .number.grouping(.never)) rain/snow days
+                                """))
         }
         if let through = snapshot?.weatherThrough {
-            parts.append("Weather through \(SiteDeepHistoryPresentation.format(through))")
+            parts.append(String(localized: "solar.health.weatherThrough",
+                                defaultValue: "Weather through \(SiteDeepHistoryPresentation.format(through))"))
         }
-        if snapshot?.weatherComplete == false { parts.append("Weather history is incomplete") }
+        if snapshot?.weatherComplete == false {
+            parts.append(String(localized: "solar.health.weatherIncomplete",
+                                defaultValue: "Weather history is incomplete"))
+        }
         return parts
     }
 }

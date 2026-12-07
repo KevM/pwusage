@@ -5,8 +5,13 @@ import SwiftUI
 struct SolarSystemBannerModel: Equatable {
     enum Mode: Equatable { case loading, needsLocation, found }
 
-    let title = "Found your solar system"
-    let inlineTitle = "Solar system found"
+    var title: String {
+        String(localized: "solar.system.banner.title", defaultValue: "Found your solar system")
+    }
+
+    var inlineTitle: String {
+        String(localized: "solar.system.banner.inlineTitle", defaultValue: "Solar system found")
+    }
 
     let mode: Mode
     let countText: String
@@ -36,18 +41,30 @@ struct SolarSystemBannerModel: Equatable {
         latitude = status?.latitude
         foundAzimuth = found?.planes.max(by: { $0.dcKwp < $1.dcKwp })?.azimuth
         detailText = found.map(Self.detail) ?? ""
-        accessibilityLabel = switch mode {
-        case .needsLocation: "Add your location to find your solar system"
-        case .loading: presentation.accessibilitySummary
-        case .found: "Found your solar system. " + (found.map(SiteHistoryPresentation.describe) ?? "")
+        switch mode {
+        case .needsLocation:
+            accessibilityLabel = String(localized: "solar.system.banner.needsLocation",
+                                        defaultValue: "Add your location to find your solar system")
+        case .loading:
+            accessibilityLabel = presentation.accessibilitySummary
+        case .found:
+            let foundSentence = String(localized: "solar.system.banner.foundSentence",
+                                       defaultValue: "Found your solar system.")
+            if let summary = found.map(SiteHistoryPresentation.describe) {
+                accessibilityLabel = String(localized: "solar.system.banner.sentenceJoin",
+                                            defaultValue: "\(foundSentence) \(summary)")
+            } else {
+                accessibilityLabel = foundSentence
+            }
         }
     }
 
     private static func detail(_ layout: SolarLayout) -> String {
         let total = layout.planes.reduce(0) { $0 + $1.dcKwp }
-        let size = "\(total.formatted(.number.precision(.fractionLength(1)))) kW"
+        let size = SolarSystemDetailsRows.kilowatts(total)
         guard let main = layout.planes.max(by: { $0.dcKwp < $1.dcKwp }) else { return size }
-        return "\(size) · facing \(SolarSystemCompass.name(main.azimuth))"
+        return String(localized: "solar.system.banner.detailFacing",
+                      defaultValue: "\(size) · facing \(SolarSystemCompass.name(main.azimuth))")
     }
 
     var wedgeCenter: Double {

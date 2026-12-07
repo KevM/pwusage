@@ -33,18 +33,38 @@ struct SolarHealthTrendView: View {
     @ViewBuilder
     private func yearlyRow(for entry: SolarHealthYearEntry) -> some View {
         if let baseline = report.baseline {
-            let percent = (baseline.relative(entry.factor) * 100)
-                .formatted(.number.precision(.fractionLength(0)))
-            LabeledContent(
-                String(entry.year),
-                value: "\(percent)% \(baseline.relativeUnit) · \(entry.clearDays) clear days")
+            LabeledContent(String(entry.year), value: yearlyValue(for: entry, baseline: baseline))
                 .foregroundStyle(baseline.isBeforeWindow(year: entry.year) ? .secondary : .primary)
         } else {
-            let percent = (entry.factor * 100)
-                .formatted(.number.precision(.fractionLength(0)))
-            LabeledContent(
-                String(entry.year),
-                value: "\(percent)% · \(entry.clearDays) clear days")
+            LabeledContent(String(entry.year), value: yearlyValue(for: entry, baseline: nil))
+        }
+    }
+
+    private func yearlyValue(for entry: SolarHealthYearEntry, baseline: SolarHealthBaseline?) -> String {
+        guard let baseline else {
+            return String(
+                localized: "solar.health.trend.yearlyNoBaseline",
+                defaultValue: """
+                \(entry.factor * 100, format: .number.precision(.fractionLength(0)))% · \
+                \(entry.clearDays, format: .number.grouping(.never)) clear days
+                """)
+        }
+        switch baseline.label {
+        case .asNew:
+            return String(
+                localized: "solar.health.trend.yearlyAsNew",
+                defaultValue: """
+                \(baseline.relative(entry.factor) * 100, format: .number.precision(.fractionLength(0)))% \
+                of new · \(entry.clearDays, format: .number.grouping(.never)) clear days
+                """)
+        case let .firstYear(year):
+            return String(
+                localized: "solar.health.trend.yearlyFirstYear",
+                defaultValue: """
+                \(baseline.relative(entry.factor) * 100, format: .number.precision(.fractionLength(0)))% \
+                of \(year, format: .number.grouping(.never)) · \
+                \(entry.clearDays, format: .number.grouping(.never)) clear days
+                """)
         }
     }
 
@@ -80,7 +100,13 @@ struct SolarHealthTrendView: View {
 
     private var monthlyYAxisLabel: String {
         guard let baseline = report.baseline else { return "%" }
-        return "% \(baseline.relativeUnit)"
+        switch baseline.label {
+        case .asNew:
+            return String(localized: "solar.health.trend.axisPercentOfNew", defaultValue: "% of new")
+        case let .firstYear(year):
+            return String(localized: "solar.health.trend.axisPercentOfYear",
+                          defaultValue: "% of \(year, format: .number.grouping(.never))")
+        }
     }
 
     private var dailyChartSection: some View {

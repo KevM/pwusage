@@ -51,7 +51,8 @@ struct ManualLayoutReview: View {
     }
 
     private func entered(_ face: ManualSolarFace) -> some View {
-        let direction = face.azimuthDegrees.map(SolarSystemDetailsRows.direction) ?? "Direction found"
+        let direction = face.azimuthDegrees.map(SolarSystemDetailsRows.direction)
+            ?? String(localized: "solar.system.manualReview.directionFound", defaultValue: "Direction found")
         return LabeledContent(
             "\(face.panelCount) × \(Int(face.panelWatts.rounded())) W", value: direction)
     }
@@ -72,19 +73,59 @@ struct ManualLayoutReview: View {
 
     static func message(for flag: ManualLayoutFlag) -> String {
         switch flag {
-        case .azimuthOutsideDetectedRange(_, let entered, let found):
-            "A face points \(Int(entered.rounded()))°, more than 5° from the \(Int(found.rounded()))° found."
-        case .tiltOutsideDetectedRange(_, let entered, let found):
-            "A face is tilted \(Int(entered.rounded()))°, more than 5° from the \(Int(found.rounded()))° found."
-        case .directionCountDiffers(let entered, let found):
-            "You entered \(count(entered, "direction")); \(found) \(found == 1 ? "was" : "were") found."
-        case .capacityOutsideBand(let fitted, let nameplate):
-            "Your production implies about \(SolarSystemDetailsRows.kilowatts(fitted)) from panels rated "
-                + "\(SolarSystemDetailsRows.kilowatts(nameplate)). A healthy system usually makes 60–90%."
+        case let .azimuthOutsideDetectedRange(_, entered, found):
+            return String(
+                localized: "solar.system.manualReview.azimuthOutside",
+                defaultValue: """
+                A face points \(Int(entered.rounded()), format: .number.grouping(.never))°, \
+                more than 5° from the \(Int(found.rounded()), format: .number.grouping(.never))° found.
+                """)
+        case let .tiltOutsideDetectedRange(_, entered, found):
+            return String(
+                localized: "solar.system.manualReview.tiltOutside",
+                defaultValue: """
+                A face is tilted \(Int(entered.rounded()), format: .number.grouping(.never))°, \
+                more than 5° from the \(Int(found.rounded()), format: .number.grouping(.never))° found.
+                """)
+        case let .directionCountDiffers(entered, found):
+            return directionCountMessage(entered: entered, found: found)
+        case let .capacityOutsideBand(fitted, nameplate):
+            return String(
+                localized: "solar.system.manualReview.capacityOutsideBand",
+                defaultValue: """
+                Your production implies about \(SolarSystemDetailsRows.kilowatts(fitted)) \
+                from panels rated \(SolarSystemDetailsRows.kilowatts(nameplate)). \
+                A healthy system usually makes 60–90%.
+                """)
         }
     }
 
-    private static func count(_ number: Int, _ noun: String) -> String {
-        "\(number) \(noun)\(number == 1 ? "" : "s")"
+    private static func directionCountMessage(entered: Int, found: Int) -> String {
+        switch (entered == 1, found == 1) {
+        case (true, true):
+            return String(localized: "solar.system.manualReview.directionCount.oneWas",
+                          defaultValue: """
+                          You entered \(entered, format: .number.grouping(.never)) direction; \
+                          \(found, format: .number.grouping(.never)) was found.
+                          """)
+        case (true, false):
+            return String(localized: "solar.system.manualReview.directionCount.oneWere",
+                          defaultValue: """
+                          You entered \(entered, format: .number.grouping(.never)) direction; \
+                          \(found, format: .number.grouping(.never)) were found.
+                          """)
+        case (false, true):
+            return String(localized: "solar.system.manualReview.directionCount.manyWas",
+                          defaultValue: """
+                          You entered \(entered, format: .number.grouping(.never)) directions; \
+                          \(found, format: .number.grouping(.never)) was found.
+                          """)
+        case (false, false):
+            return String(localized: "solar.system.manualReview.directionCount.manyWere",
+                          defaultValue: """
+                          You entered \(entered, format: .number.grouping(.never)) directions; \
+                          \(found, format: .number.grouping(.never)) were found.
+                          """)
+        }
     }
 }

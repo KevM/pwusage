@@ -52,13 +52,18 @@ struct SolarSystemDetailsRows: View {
     }
 
     nonisolated static func kilowatts(_ value: Double) -> String {
-        "\(value.formatted(.number.precision(.fractionLength(1)))) kW"
+        String(localized: "shared.batteryHold.kilowatts",
+               defaultValue: "\(value, format: .number.precision(.fractionLength(1))) kW")
     }
 
     /// "SSW 202°".
     static func direction(_ azimuth: Double) -> String {
         let degrees = Int(azimuth.rounded()) % 360
-        return "\(SolarSystemCompass.abbreviation(azimuth)) \(degrees)°"
+        return String(localized: "solar.system.direction",
+                      defaultValue: """
+                      \(SolarSystemCompass.abbreviation(azimuth)) \
+                      \(degrees, format: .number.grouping(.never))°
+                      """)
     }
 }
 
@@ -85,11 +90,32 @@ private struct ManualLayoutRows: View {
         let fallback = detected.planes.max { $0.dcKwp < $1.dcKwp }
         let azimuth = face.azimuthDegrees ?? fallback?.azimuth
         let tilt = face.tiltDegrees ?? fallback?.tilt
-        let size = "\(face.panelCount) × \(Int(face.panelWatts.rounded())) W"
-        let facing = [
-            azimuth.map(SolarSystemDetailsRows.direction),
-            tilt.map { "\(Int($0.rounded()))° tilt" }
-        ].compactMap(\.self).joined(separator: ", ")
-        return LabeledContent(face.label ?? "Face", value: facing.isEmpty ? size : "\(size), \(facing)")
+        let size = String(
+            localized: "solar.system.manualFaceSize",
+            defaultValue: """
+            \(face.panelCount, format: .number.grouping(.never)) × \
+            \(Int(face.panelWatts.rounded()), format: .number.grouping(.never)) W
+            """)
+        let tiltText = tilt.map {
+            String(localized: "solar.system.tiltDegrees",
+                   defaultValue: "\(Int($0.rounded()), format: .number.grouping(.never))° tilt")
+        }
+        let facing: String
+        switch (azimuth.map(SolarSystemDetailsRows.direction), tiltText) {
+        case let (direction?, tilt?):
+            facing = String(localized: "solar.system.listJoin",
+                            defaultValue: "\(direction), \(tilt)")
+        case let (direction?, nil):
+            facing = direction
+        case let (nil, tilt?):
+            facing = tilt
+        case (nil, nil):
+            facing = ""
+        }
+        let value = facing.isEmpty
+            ? size
+            : String(localized: "solar.system.manualFaceValue",
+                     defaultValue: "\(size), \(facing)")
+        return LabeledContent(face.label ?? "Face", value: value)
     }
 }

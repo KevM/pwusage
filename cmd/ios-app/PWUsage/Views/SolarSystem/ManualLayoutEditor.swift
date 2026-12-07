@@ -276,8 +276,11 @@ private struct ManualFaceFields: View {
 
     /// The detected value for a face, shown where the field is empty.
     private func hint(_ value: KeyPath<DetectedSolarLayout.Plane, Double>) -> String {
-        guard let plane = detected?.planes.max(by: { $0.dcKwp < $1.dcKwp }) else { return "Optional" }
-        return "Found: \(Int(plane[keyPath: value].rounded()))"
+        guard let plane = detected?.planes.max(by: { $0.dcKwp < $1.dcKwp }) else {
+            return String(localized: "solar.system.manualEditor.hintOptional", defaultValue: "Optional")
+        }
+        return String(localized: "solar.system.manualEditor.hintFound",
+                      defaultValue: "Found: \(Int(plane[keyPath: value].rounded()), format: .number.grouping(.never))")
     }
 }
 
