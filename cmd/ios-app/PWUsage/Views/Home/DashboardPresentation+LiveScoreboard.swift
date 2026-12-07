@@ -32,7 +32,9 @@ extension DashboardPresentation {
 
         func accessibilityLabel(siteName: String) -> String {
             let stats = [battery?.spokenLabel, home.spokenLabel, solar.spokenLabel, grid?.spokenLabel]
-            return "\(siteName). " + stats.compactMap(\.self).joined(separator: ", ")
+                .compactMap(\.self).joined(separator: ", ")
+            return String(localized: "home.dashboard.liveScoreboard.accessibilityLabel",
+                          defaultValue: "\(siteName). \(stats)")
         }
     }
 
@@ -56,11 +58,16 @@ extension DashboardPresentation {
     private static func scoreboardStat(cards: [PowerCard], source: PowerSource, symbol: String) -> ScoreboardStat {
         let reading = scoreboardCard(cards: cards, source: source).flatMap { $0.role == .unknown ? nil : $0.watts }
         let value = reading.map(power) ?? "--"
-        return ScoreboardStat(symbol: symbol, value: value, spokenLabel: "\(source.title) \(value)")
+        let title = source.title
+        return ScoreboardStat(symbol: symbol, value: value,
+                              spokenLabel: String(localized: "home.dashboard.liveScoreboard.statLabel",
+                                                  defaultValue: "\(title) \(value)"))
     }
 
     private static func scoreboardBattery(cards: [PowerCard], charge: Double) -> BatteryScoreboardStat {
-        let percent = "\(Int(charge.rounded()))%"
+        let rounded = Int(charge.rounded())
+        let percent = String(localized: "home.dashboard.liveScoreboard.batteryPercent",
+                             defaultValue: "\(rounded, format: .number.precision(.fractionLength(0)))%")
         let batteryCard = scoreboardCard(cards: cards, source: .battery)
         let watts = batteryCard?.watts ?? 0
         let signedWatts: Double
@@ -74,14 +81,19 @@ extension DashboardPresentation {
         let spoken: String
         switch batteryCard?.role {
         case .receiving:
-            flow = "+\(flowValue)"
-            spoken = "Battery \(percent), charging \(flowValue)"
+            flow = String(localized: "home.dashboard.liveScoreboard.batteryFlowCharging",
+                          defaultValue: "+\(flowValue)")
+            spoken = String(localized: "home.dashboard.liveScoreboard.batteryCharging",
+                            defaultValue: "Battery \(percent), charging \(flowValue)")
         case .supplying:
-            flow = "\u{2212}\(flowValue)"
-            spoken = "Battery \(percent), discharging \(flowValue)"
+            flow = String(localized: "home.dashboard.liveScoreboard.batteryFlowDischarging",
+                          defaultValue: "\u{2212}\(flowValue)")
+            spoken = String(localized: "home.dashboard.liveScoreboard.batteryDischarging",
+                            defaultValue: "Battery \(percent), discharging \(flowValue)")
         default:
             flow = nil
-            spoken = "Battery \(percent)"
+            spoken = String(localized: "home.dashboard.liveScoreboard.batteryLabel",
+                            defaultValue: "Battery \(percent)")
         }
         return BatteryScoreboardStat(
             symbol: batterySymbol(powerWatts: signedWatts, stateOfCharge: charge),
@@ -94,10 +106,12 @@ extension DashboardPresentation {
         guard gridCard?.role == .supplying || gridCard?.role == .receiving,
               let watts = gridCard?.watts else { return nil }
         let value = power(watts)
+        let gridLabel = gridCard?.detail ?? PowerSource.grid.title
         return ScoreboardStat(
             symbol: gridCard?.role == .supplying ? "arrow.down.to.line" : "arrow.up.to.line",
             value: value,
-            spokenLabel: "\(gridCard?.detail ?? "Grid") \(value)"
+            spokenLabel: String(localized: "home.dashboard.liveScoreboard.gridStatLabel",
+                                defaultValue: "\(gridLabel) \(value)")
         )
     }
 }

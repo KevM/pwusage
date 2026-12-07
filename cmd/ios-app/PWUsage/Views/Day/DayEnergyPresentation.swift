@@ -27,26 +27,32 @@ enum DayEnergyPresentation {
         )
         let values: [DayEnergyReadoutValue] = selection.point.map { point in
             [
-                .init(series: .solar, text: power(point.solarKw)),
-                .init(series: .usage, text: power(point.loadKw)),
-                .init(series: .grid, text: power(point.gridKw, downWhenPositive: true)),
-                .init(series: .battery, text: power(point.batteryKw, downWhenPositive: false))
+                .init(series: .solar, text: power(point.solarKw, locale: locale)),
+                .init(series: .usage, text: power(point.loadKw, locale: locale)),
+                .init(series: .grid, text: power(point.gridKw, downWhenPositive: true, locale: locale)),
+                .init(series: .battery, text: power(point.batteryKw, downWhenPositive: false, locale: locale))
             ]
         } ?? []
-        return Readout(time: time, values: values, forecast: selection.forecastKw.map { power($0) })
+        return Readout(time: time, values: values, forecast: selection.forecastKw.map { power($0, locale: locale) })
     }
 
     /// "Today: Solar 18.2 kWh, Home 24.6 kWh"
     static func accessibilitySummary(totals: DayEnergyTotals) -> String {
-        "Today: Solar \(TodayEnergyPresentation.energy(totals.solarWh / 1000)), "
-            + "Home \(TodayEnergyPresentation.energy(totals.loadWh / 1000))"
+        let solar = TodayEnergyPresentation.energy(totals.solarWh / 1000)
+        let home = TodayEnergyPresentation.energy(totals.loadWh / 1000)
+        return String(localized: "day.accessibilitySummary", defaultValue: "Today: Solar \(solar), Home \(home)")
     }
 
-    private static func power(_ kilowatts: Double?, downWhenPositive: Bool? = nil) -> String {
+    private static func power(_ kilowatts: Double?, downWhenPositive: Bool? = nil,
+                              locale: Locale = .current) -> String {
         guard let kilowatts else { return missing }
-        let text = abs(kilowatts).formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "en_US")))
-        guard let downWhenPositive, text != "0.0" else { return "\(text) kW" }
+        let magnitude = abs(kilowatts)
+        let text = String(localized: "day.power.kilowatts",
+                          defaultValue: "\(magnitude, format: .number.precision(.fractionLength(1))) kW",
+                          locale: locale)
+        // No arrow at zero: compare the rounded magnitude, as the formatted "0.0" check did.
+        guard let downWhenPositive, (magnitude * 10).rounded() != 0 else { return text }
         let arrow = (kilowatts > 0) == downWhenPositive ? "↓" : "↑"
-        return "\(arrow) \(text) kW"
+        return "\(arrow) \(text)"
     }
 }
