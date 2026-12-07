@@ -188,6 +188,45 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         expect(await repo.replaceSiteTripForecasts('s1', withGym, [{ subscriptionId: id, trips: [planned('e1')] }])).toBeNull();
     });
 
+    it('records the fetch with the trips, and any plan edit makes every calendar re-read and re-plan', async () => {
+        const a = await repo.createSubscription('s1', { url: 'https://x.example/a.ics', label: 'A', createdByUserId: 'u1' });
+        const b = await repo.createSubscription('s1', { url: 'https://x.example/b.ics', label: 'B', createdByUserId: 'u1' });
+        const fetchedAt = new Date('2026-12-07T18:00:00Z');
+        const fetch = { status: 'ok' as const, fetchedAt, parsedAt: fetchedAt, etag: '"v1"', lastModified: null };
+        const parsed = async () => (await repo.listSubscriptionsForSync('s1')).map(s => [s.label, s.lastParsedAt]);
+        const syncBoth = async () => {
+            const stored = await repo.replaceSiteTripForecasts('s1', await repo.forecastBasis('s1'), [
+                { subscriptionId: a.id, trips: [planned('a1')], fetch },
+                { subscriptionId: b.id, trips: [planned('b1')], fetch },
+            ]);
+            expect(stored).not.toBeNull();
+            expect(await parsed()).toEqual([['A', '2026-12-07T18:00:00.000Z'], ['B', '2026-12-07T18:00:00.000Z']]);
+        };
+
+        await syncBoth();
+        const [a1] = await repo.listTripForecasts('s1');
+        await repo.setTripExcluded('s1', a1.id, true);
+        expect(await parsed()).toEqual([['A', null], ['B', null]]);
+
+        await syncBoth();
+        await repo.addIgnoredLocation('s1', 'Gym', 'Gym');
+        expect(await parsed()).toEqual([['A', null], ['B', null]]);
+
+        await syncBoth();
+        const settingsBasis = await repo.forecastBasis('s1');
+        await repo.updateSubscription('s1', b.id, { maxRoundTripMiles: 50 });
+        expect(await parsed()).toEqual([['A', null], ['B', null]]);
+        // A plan made with the old settings is refused.
+        expect(await repo.replaceSiteTripForecasts('s1', settingsBasis, [{ subscriptionId: a.id, trips: [], fetch }])).toBeNull();
+
+        await syncBoth();
+        const deleteBasis = await repo.forecastBasis('s1');
+        await repo.deleteSubscription('s1', b.id);
+        // A's trips may have been chained through B's stops.
+        expect(await parsed()).toEqual([['A', null]]);
+        expect(await repo.replaceSiteTripForecasts('s1', deleteBasis, [{ subscriptionId: a.id, trips: [], fetch }])).toBeNull();
+    });
+
     it('makes exclusions wait for an in-flight forecast replacement', async () => {
         const { id } = await repo.createSubscription('s1', { url: 'https://x.example/a.ics', label: 'Family', createdByUserId: 'u1' });
         const [trip] = await replace('s1', id, [planned('e1')]);

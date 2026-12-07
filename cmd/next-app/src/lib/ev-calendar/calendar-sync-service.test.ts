@@ -76,10 +76,11 @@ function setup(
             listSubscriptionsForSync: async () => subscriptions,
             recordFetch: async (id, record) => { records.push({ id, ...record }); },
             getSiteContext: async () => ({ timeZone: 'America/Los_Angeles', home: { latitude: 0, longitude: 0 } }),
-            forecastBasis: async () => ({ excludedKeys: new Set(), ignoredLocationHashes: new Set() }),
+            forecastBasis: async () => ({ excludedKeys: new Set(), ignoredLocationHashes: new Set(), calendars: '' }),
             replaceSiteTripForecasts: async (_site, _basis, forecasts) => {
                 const stored = new Map<string, TripForecast[]>();
-                for (const { subscriptionId, trips } of forecasts) {
+                for (const { subscriptionId, trips, fetch } of forecasts) {
+                    if (fetch) records.push({ id: subscriptionId, ...fetch });
                     saved.set(subscriptionId, trips === null ? null : [...trips]);
                     stored.set(subscriptionId, (trips ?? []).map((t, id) => ({ id, displayTitle: t.displayTitle, distanceMiles: t.distanceMiles }) as TripForecast));
                 }
@@ -246,7 +247,7 @@ describe('syncSiteCalendars', () => {
         deps.createRouter = createRouter;
         let soccerKey = '';
         let attempts = 0;
-        deps.repo.forecastBasis = async () => ({ excludedKeys: new Set(attempts > 0 ? [soccerKey] : []), ignoredLocationHashes: new Set() });
+        deps.repo.forecastBasis = async () => ({ excludedKeys: new Set(attempts > 0 ? [soccerKey] : []), ignoredLocationHashes: new Set(), calendars: '' });
         const replace = deps.repo.replaceSiteTripForecasts;
         deps.repo.replaceSiteTripForecasts = async (site, basis, forecasts) => {
             attempts += 1;

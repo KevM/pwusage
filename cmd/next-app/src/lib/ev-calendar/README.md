@@ -39,11 +39,16 @@ injected dependencies:
    A → Home → B. Events whose home round trip exceeds their calendar's driving limit are kept with
    `over_driving_limit`; unresolvable places with `location_not_found`. Wall kWh =
    `(miles / efficiencyMiPerKwh) / chargingEfficiency` (null until the car has an efficiency).
-6. **Store** (`ev-calendar-repo.ts`): replaces every calendar's forecast in one transaction, but
-   only if the user's exclusions and ignored places are unchanged since planning
-   (`forecastBasis`); otherwise the sync re-plans (Maps results are cached in memory), up to 3
-   times, then records `conflict`. Exclusion and ignore edits hold the site's calendar rows
-   `FOR SHARE`, so they serialize with the replacement.
+6. **Store** (`ev-calendar-repo.ts`): replaces every calendar's forecast, and records each fetch,
+   in one transaction, but only if the site's calendars and their settings, the user's exclusions
+   and ignored places are unchanged since planning (`forecastBasis`); otherwise the sync re-plans
+   (Maps results are cached in memory), up to 3 times, then records `conflict`.
+
+Plan edits (excluding a trip, ignoring a place, changing or deleting a calendar) lock the site's
+calendar rows, so they serialize with the replacement, and clear every calendar's
+`last_parsed_at`: the next sync re-reads all of them (no 304) and re-chains the site, so no trip
+stays routed around a stop that changed. Car settings live on Smart Shift jobs; after changing a
+car's efficiency or tags, sync with `{ force: true }`.
 
 The first sync of each site-local day ignores the validators (the window moved); later syncs that
 day get a 304 and cost no parsing or Maps calls. When any calendar changed, the unchanged ones are

@@ -193,6 +193,8 @@ export interface SiteForecastBasis {
     /** `${eventUidHash}:${vehicleJobId}` of every trip the user excluded on the site. */
     excludedKeys: ReadonlySet<string>;
     ignoredLocationHashes: ReadonlySet<string>;
+    /** The site's calendars and their settings revision (`id:updated_at`, sorted). */
+    calendars: string;
 }
 
 type Queryable = Pick<Pool, 'query'> | PoolClient;
@@ -206,10 +208,34 @@ async function readForecastBasis(db: Queryable, siteId: string): Promise<SiteFor
         'SELECT normalized_location_hash FROM "SiteIgnoredLocation" WHERE site_id = $1',
         [siteId],
     );
+    const calendars = await db.query<{ revision: string }>(
+        `SELECT id || ':' || to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS revision
+         FROM "SiteCalendarSubscription" WHERE site_id = $1 ORDER BY id`,
+        [siteId],
+    );
     return {
         excludedKeys: new Set(excluded.rows.map(r => `${r.event_uid_hash}:${r.vehicle_job_id}`)),
         ignoredLocationHashes: new Set(ignored.rows.map(r => r.normalized_location_hash)),
+        calendars: calendars.rows.map(r => r.revision).join(','),
     };
+}
+
+/** Records one fetch. `parsedAt` and validators are only written when given (304s keep them). */
+async function writeFetchRecord(db: Queryable, subscriptionId: string, record: CalendarFetchRecord): Promise<void> {
+    await db.query(
+        `UPDATE "SiteCalendarSubscription"
+         SET last_status = $2,
+             last_fetched_at = $3,
+             last_parsed_at = COALESCE($4, last_parsed_at),
+             etag = CASE WHEN $5 THEN $6 ELSE etag END,
+             last_modified = CASE WHEN $7 THEN $8 ELSE last_modified END
+         WHERE id = $1`,
+        [
+            subscriptionId, record.status, record.fetchedAt, record.parsedAt ?? null,
+            record.etag !== undefined, record.etag ?? null,
+            record.lastModified !== undefined, record.lastModified ?? null,
+        ],
+    );
 }
 
 const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every(value => b.has(value));
@@ -304,43 +330,36 @@ export class EvCalendarRepo {
     ): Promise<CalendarSubscription | null> {
         const label = patch.label === undefined ? null : validateLabel(patch.label, MAXIMUM_CALENDAR_LABEL_LENGTH, 'calendar name');
         const maxRoundTripMiles = patch.maxRoundTripMiles === undefined ? null : validateMaxRoundTrip(patch.maxRoundTripMiles);
-        const res = await this.db.query<RawSubscriptionRow>(
-            `UPDATE "SiteCalendarSubscription"
-             SET label = COALESCE($3, label),
-                 tagged_only = COALESCE($4, tagged_only),
-                 max_round_trip_miles = COALESCE($5, max_round_trip_miles),
-                 updated_at = now()
-             WHERE site_id = $1 AND id = $2
-             RETURNING ${SUBSCRIPTION_COLUMNS}`,
-            [siteId, subscriptionId, label, patch.taggedOnly ?? null, maxRoundTripMiles],
-        );
-        return res.rows[0] ? mapSubscription(res.rows[0]) : null;
+        // Settings change the plan (tags, driving limit), so the edit replans the site.
+        return this.withSiteEditLock(siteId, async client => {
+            const res = await client.query<RawSubscriptionRow>(
+                `UPDATE "SiteCalendarSubscription"
+                 SET label = COALESCE($3, label),
+                     tagged_only = COALESCE($4, tagged_only),
+                     max_round_trip_miles = COALESCE($5, max_round_trip_miles),
+                     updated_at = clock_timestamp()
+                 WHERE site_id = $1 AND id = $2
+                 RETURNING ${SUBSCRIPTION_COLUMNS}`,
+                [siteId, subscriptionId, label, patch.taggedOnly ?? null, maxRoundTripMiles],
+            );
+            return res.rows[0] ? mapSubscription(res.rows[0]) : null;
+        });
     }
 
-    /** Deleting a subscription removes its trip forecast (FK cascade). */
+    /**
+     * Deleting a subscription removes its trip forecast (FK cascade). The other calendars' trips
+     * may have been chained through its stops, so the site is replanned on the next sync.
+     */
     async deleteSubscription(siteId: string, subscriptionId: string): Promise<boolean> {
-        const res = await this.db.query(
+        const res = await this.withSiteEditLock(siteId, client => client.query(
             'DELETE FROM "SiteCalendarSubscription" WHERE site_id = $1 AND id = $2',
             [siteId, subscriptionId],
-        );
+        ));
         return (res.rowCount ?? 0) > 0;
     }
 
     async recordFetch(subscriptionId: string, record: CalendarFetchRecord): Promise<void> {
-        await this.db.query(
-            `UPDATE "SiteCalendarSubscription"
-             SET last_status = $2,
-                 last_fetched_at = $3,
-                 last_parsed_at = COALESCE($4, last_parsed_at),
-                 etag = CASE WHEN $5 THEN $6 ELSE etag END,
-                 last_modified = CASE WHEN $7 THEN $8 ELSE last_modified END
-             WHERE id = $1`,
-            [
-                subscriptionId, record.status, record.fetchedAt, record.parsedAt ?? null,
-                record.etag !== undefined, record.etag ?? null,
-                record.lastModified !== undefined, record.lastModified ?? null,
-            ],
-        );
+        await writeFetchRecord(this.db, subscriptionId, record);
     }
 
     /** Where the forecast starts each car's day, and the zone its days are counted in. */
@@ -373,31 +392,40 @@ export class EvCalendarRepo {
      * so a stale exclusion or ignored place would leave other trips routed through it.
      *
      * `trips: null` drops a calendar's planned trips but keeps its exclusions (it failed to load).
-     * Calendars no longer on the site, and trips for non-car or deleted jobs, are skipped.
+     * `fetch` is recorded in the same transaction. The basis also covers the site's calendars and
+     * their settings, so a calendar added, changed or deleted mid-sync refuses the plan too.
+     * Trips for non-car or deleted jobs are skipped.
      */
     async replaceSiteTripForecasts(
         siteId: string,
         basis: SiteForecastBasis,
-        forecasts: ReadonlyArray<{ subscriptionId: string; trips: readonly PlannedTrip[] | null }>,
+        forecasts: ReadonlyArray<{ subscriptionId: string; trips: readonly PlannedTrip[] | null; fetch?: CalendarFetchRecord }>,
     ): Promise<Map<string, TripForecast[]> | null> {
         const client = await this.db.connect();
         try {
             await client.query('BEGIN');
-            // Exclusion and ignore changes hold these rows FOR SHARE (lockSiteForEdit), so the basis
-            // read below cannot change before commit.
+            // Plan edits hold these rows too (withSiteEditLock), so the basis read below cannot
+            // change before commit.
             const owned = await client.query<{ id: string }>(
                 'SELECT id FROM "SiteCalendarSubscription" WHERE site_id = $1 ORDER BY id FOR UPDATE',
                 [siteId],
             );
             const current = await readForecastBasis(client, siteId);
-            if (!sameSet(current.excludedKeys, basis.excludedKeys) || !sameSet(current.ignoredLocationHashes, basis.ignoredLocationHashes)) {
+            if (
+                current.calendars !== basis.calendars
+                || !sameSet(current.excludedKeys, basis.excludedKeys)
+                || !sameSet(current.ignoredLocationHashes, basis.ignoredLocationHashes)
+            ) {
                 await client.query('ROLLBACK');
                 return null;
             }
             const ownedIds = new Set(owned.rows.map(row => row.id));
             const stored = new Map<string, TripForecast[]>();
-            for (const { subscriptionId, trips } of forecasts) {
+            for (const { subscriptionId, trips, fetch } of forecasts) {
                 if (!ownedIds.has(subscriptionId)) continue;
+                // In the same transaction, so an edit committed after this cannot be overwritten by
+                // a stale "parsed today" (which would let 304s keep an outdated plan).
+                if (fetch) await writeFetchRecord(client, subscriptionId, fetch);
                 if (trips === null) {
                     await client.query(
                         'DELETE FROM "SiteCalendarTripForecast" WHERE subscription_id = $1 AND NOT excluded',
@@ -500,15 +528,18 @@ export class EvCalendarRepo {
     }
 
     /**
-     * Runs a change to the forecast basis (an exclusion or ignored place) holding the site's calendar
-     * rows FOR SHARE, so it serializes with `replaceSiteTripForecasts` (FOR UPDATE).
+     * Runs a change that affects the site's plan (an exclusion, ignored place, or calendar setting or
+     * deletion) holding the site's calendar rows, so it serializes with `replaceSiteTripForecasts`.
+     * It then clears every calendar's `last_parsed_at`, so the next sync re-reads them all (no 304)
+     * and re-chains the site instead of keeping trips routed around the old plan.
      */
     private async withSiteEditLock<T>(siteId: string, edit: (client: PoolClient) => Promise<T>): Promise<T> {
         const client = await this.db.connect();
         try {
             await client.query('BEGIN');
-            await client.query('SELECT 1 FROM "SiteCalendarSubscription" WHERE site_id = $1 ORDER BY id FOR SHARE', [siteId]);
+            await client.query('SELECT 1 FROM "SiteCalendarSubscription" WHERE site_id = $1 ORDER BY id FOR UPDATE', [siteId]);
             const result = await edit(client);
+            await client.query('UPDATE "SiteCalendarSubscription" SET last_parsed_at = NULL WHERE site_id = $1', [siteId]);
             await client.query('COMMIT');
             return result;
         } catch (error) {

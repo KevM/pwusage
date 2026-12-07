@@ -12,12 +12,14 @@ Spec: [docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md
 Phase 1 (server storage, `.ics` fetch/parse, `#tag` attribution, trip chaining, Apple Maps client) is in
 `cmd/next-app/src/lib/ev-calendar/`.
 
-- [ ] **Apple Maps key:** create a Maps ID + key and set `APPLE_MAPS_TEAM_ID`, `APPLE_MAPS_KEY_ID`,
-  `APPLE_MAPS_PRIVATE_KEY` in Vercel (Preview and Production), plus `example.env`.
+- [ ] **Apple Maps key:** set in Vercel (Preview and Production) on 2026-12-07; still to add the three
+  `APPLE_MAPS_*` names to `example.env` (agents are blocked from editing it).
 - [ ] **Schedule 6 check:** confirm storing only derived trip distance/kWh per event is allowed (spec open question).
 - [ ] **Declined events:** pass the calendar owner's emails to `attributeTrips` so a meeting the owner declined
   is dropped even when others accepted.
 - [ ] **Phase 2:** estimated charge + Next-2-Charges planner on `syncSiteCalendars` and `VehicleSocRepo`.
+  When a car's driving settings (efficiency, tags, default car) change, call `syncSiteCalendars` with
+  `{ force: true }`: those live on Smart Shift jobs, which do not invalidate the calendar forecast.
 
 ## Day records follow-ups (2026-11-30, branch `feat/day-records`)
 

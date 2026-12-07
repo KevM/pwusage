@@ -248,10 +248,17 @@ export async function syncSiteCalendars(
         }
 
         stored = await deps.repo.replaceSiteTripForecasts(siteId, basis, [
-            ...expanded.map(({ subscription }) => ({
-                subscriptionId: subscription.id,
-                trips: planned.filter(trip => trip.subscriptionId === subscription.id),
-            })),
+            ...expanded.map(({ subscription }) => {
+                const result = fetched.get(subscription.id)!;
+                return {
+                    subscriptionId: subscription.id,
+                    trips: planned.filter(trip => trip.subscriptionId === subscription.id),
+                    // Stored with the trips, so a later edit's invalidation is never overwritten.
+                    fetch: result.kind === 'body'
+                        ? { status: 'ok' as const, fetchedAt, parsedAt: fetchedAt, etag: result.etag, lastModified: result.lastModified }
+                        : undefined,
+                };
+            }),
             ...cleared.map(subscription => ({ subscriptionId: subscription.id, trips: null })),
         ]);
     }
@@ -267,13 +274,6 @@ export async function syncSiteCalendars(
             outcomes.push({ subscriptionId: subscription.id, status });
             continue;
         }
-        await deps.repo.recordFetch(subscription.id, {
-            status: 'ok',
-            fetchedAt,
-            parsedAt: fetchedAt,
-            etag: result.etag,
-            lastModified: result.lastModified,
-        });
         outcomes.push({ subscriptionId: subscription.id, status: 'ok', trips: stored.get(subscription.id) ?? [], stats: stats.get(subscription.id) });
     }
     return { status: 'ok', subscriptions: outcomes };
