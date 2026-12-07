@@ -43,8 +43,10 @@ injected dependencies:
 
 The first sync of each site-local day ignores the validators (the window moved); later syncs that
 day get a 304 and cost no parsing or Maps calls. When any calendar changed, the unchanged ones are
-re-read too, since chaining needs every calendar's events. A calendar that fails to load keeps its
-stored trips and is left out of that run's chaining.
+re-read too, since chaining needs every calendar's events. Stored trips always come from one
+route calculation: if a calendar read earlier today fails, the site's previous forecast is kept and
+the next run retries; if one not read today fails, the others are planned without it and its stale
+trips are cleared.
 
 ## Privacy and Apple Maps terms
 

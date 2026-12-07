@@ -193,8 +193,30 @@ describe('syncSiteCalendars', () => {
         expect(result.subscriptions.map(s => [s.subscriptionId, s.status])).toEqual([
             ['family', 'ok'], ['work', 'blocked_address'], ['broken', 'not_calendar'],
         ]);
-        expect([...saved.keys()]).toEqual(['family']);
+        // Not read today, so their stored trips are from an older window: cleared, not mixed in.
+        expect([...saved.keys()]).toEqual(['family', 'work', 'broken']);
+        expect(saved.get('work')).toEqual([]);
+        expect(saved.get('broken')).toEqual([]);
         expect(records.map(r => [r.id, r.status])).toEqual([['family', 'ok'], ['work', 'blocked_address'], ['broken', 'not_calendar']]);
+    });
+
+    it('keeps the whole previous forecast when a calendar read today fails while another changed', async () => {
+        const parsedToday = '2026-12-07T16:00:00.000Z';
+        const { deps, records, saved } = setup(
+            [subscription('family', { lastParsedAt: parsedToday }), subscription('work', { lastParsedAt: parsedToday })],
+            url => {
+                if (url.includes('work')) throw new IcsFetchError('timeout', 'x');
+                return ok(FAMILY_ICS);
+            },
+        );
+        const result = await syncSiteCalendars('s1', deps);
+        expect(result.status).toBe('fetch_failed');
+        expect(result.subscriptions.map(s => [s.subscriptionId, s.status])).toEqual([
+            ['family', 'waiting_for_other_calendar'], ['work', 'timeout'],
+        ]);
+        // Nothing replaced, and no validators advanced, so the next run re-reads and re-plans both.
+        expect(saved.size).toBe(0);
+        expect(records.every(r => r.etag === undefined && r.parsedAt === undefined)).toBe(true);
     });
 
     it('reports fetch_failed when no calendar loaded', async () => {

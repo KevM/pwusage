@@ -25,6 +25,8 @@ export type CalendarSyncStatus =
     | 'maps_rate_limited'
     | 'no_cars'
     | 'not_calendar'
+    /** This calendar loaded, but another one read today failed, so the site's forecast was kept. */
+    | 'waiting_for_other_calendar'
     | IcsFetchErrorCode;
 
 export interface CalendarSyncStats {
@@ -120,8 +122,9 @@ async function fetchCalendar(
 }
 
 /**
- * Syncs every calendar on a site. A calendar that fails to load keeps its stored trips and is left
- * out of this run's chaining; the others are planned without it.
+ * Syncs every calendar on a site. Every stored trip comes from one route calculation: when a
+ * calendar read earlier today fails, the previous forecast is kept and retried; when one not read
+ * today fails, the rest are planned without it and its stale trips are cleared.
  */
 export async function syncSiteCalendars(
     siteId: string,
@@ -171,6 +174,21 @@ export async function syncSiteCalendars(
         if (fetched.get(subscription.id)!.kind === 'not_modified') {
             fetched.set(subscription.id, await fetchCalendar(deps, subscription, false));
         }
+    }
+
+    // Stored trips must all come from one route calculation. A calendar that was read today but failed
+    // now is likely a passing failure, and its stored trips were chained with the others: keep the
+    // whole forecast and retry next run (no validators advance). One not read today holds trips from
+    // an older window; plan without it and clear them, so a dead link cannot freeze the forecast.
+    if (subscriptions.some(s => fetched.get(s.id)!.kind === 'failed' && parsedToday(s))) {
+        const outcomes: SubscriptionSyncOutcome[] = [];
+        for (const subscription of subscriptions) {
+            const result = fetched.get(subscription.id)!;
+            const status: CalendarSyncStatus = result.kind === 'failed' ? result.status : 'waiting_for_other_calendar';
+            await deps.repo.recordFetch(subscription.id, { status, fetchedAt });
+            outcomes.push({ subscriptionId: subscription.id, status });
+        }
+        return { status: 'fetch_failed', subscriptions: outcomes };
     }
 
     const window = forecastWindow(now, context.timeZone);
@@ -229,7 +247,9 @@ export async function syncSiteCalendars(
     for (const subscription of subscriptions) {
         const result = fetched.get(subscription.id)!;
         if (result.kind !== 'body') {
+            // Only failures reach here (unchanged calendars were re-read); see the rule above.
             const status: CalendarSyncStatus = result.kind === 'failed' ? result.status : 'not_modified';
+            await deps.repo.replaceTripForecasts(siteId, subscription.id, []);
             await deps.repo.recordFetch(subscription.id, { status, fetchedAt });
             outcomes.push({ subscriptionId: subscription.id, status });
             continue;
