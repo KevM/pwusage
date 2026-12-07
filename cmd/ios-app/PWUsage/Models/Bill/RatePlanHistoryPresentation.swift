@@ -5,27 +5,52 @@ import PWUsageCore
 enum RatePlanHistoryPresentation {
     // MARK: Offer (Home accessory and Rate Plans card)
 
-    static let accessoryTitle = "Find your past rate plans"
+    static var accessoryTitle: String {
+        String(localized: "bill.ratePlan.history.accessoryTitle", defaultValue: "Find your past rate plans")
+    }
+
     static let accessorySymbol = "clock.arrow.circlepath"
-    static let notNowLabel = "Not now"
-    static let findButtonTitle = "Find My Rate Plans"
-    static let notNowButtonTitle = "Not Now"
+
+    static var notNowLabel: String {
+        String(localized: "bill.notNow", defaultValue: "Not now")
+    }
+
+    static var findButtonTitle: String {
+        String(localized: "bill.ratePlan.history.findButtonTitle", defaultValue: "Find My Rate Plans")
+    }
+
+    static var notNowButtonTitle: String {
+        String(localized: "bill.ratePlan.history.notNowButtonTitle", defaultValue: "Not Now")
+    }
 
     static func accessorySubtitle(utilityName: String?, historyStart: String) -> String {
-        let since = "since \(monthYear(historyStart))"
-        guard let utilityName, !utilityName.isEmpty else { return "Since \(monthYear(historyStart))" }
-        return "\(utilityName) · \(since)"
+        let month = monthYear(historyStart)
+        guard let utilityName, !utilityName.isEmpty else {
+            return String(localized: "bill.ratePlan.history.accessorySubtitle.noUtility",
+                          defaultValue: "Since \(month)")
+        }
+        return String(localized: "bill.ratePlan.history.accessorySubtitle.withUtility",
+                      defaultValue: "\(utilityName) · since \(month)")
     }
 
     static func offerMessage(historyStart: String) -> String {
-        "Your system has been running since \(monthYear(historyStart)). "
-            + "Want help finding the rate plans you’ve been on?"
+        let month = monthYear(historyStart)
+        return String(localized: "bill.ratePlan.history.offerMessage",
+                      defaultValue: """
+                      Your system has been running since \(month). \
+                      Want help finding the rate plans you’ve been on?
+                      """)
     }
 
     // MARK: Titles and questions
 
-    static let flowTitle = "Your Rate Plans"
-    static let reviewTitle = "Review"
+    static var flowTitle: String {
+        String(localized: "bill.ratePlan.history.flowTitle", defaultValue: "Your Rate Plans")
+    }
+
+    static var reviewTitle: String {
+        String(localized: "bill.ratePlan.history.reviewTitle", defaultValue: "Review")
+    }
 
     /// The navigation title: `Your Rate Plans` while asking, `Review` last.
     static func navigationTitle(_ flow: RatePlanHistoryFlow) -> String {
@@ -41,39 +66,101 @@ enum RatePlanHistoryPresentation {
         case .currentKind: return currentQuestion(flow, kind: true)
         case .currentPlan: return currentQuestion(flow, kind: false)
         case .sinceStart:
-            guard flow.spans.count > 1 else { return "Have you been on \(plan) since \(start)?" }
+            guard flow.spans.count > 1 else {
+                return String(localized: "bill.ratePlan.history.question.sinceStart",
+                              defaultValue: "Have you been on \(plan) since \(start)?")
+            }
             let newer = monthYear(flow.spans[flow.spans.count - 2].from)
-            return "Before \(newer), had you been on \(plan) since \(start)?"
-        case .switchMonth: return "When did you switch to \(plan)?"
-        case .kind: return "What kind of rate plan were you on before \(before)?"
-        case .plan: return "Which plan were you on before \(before)?"
-        case .peakHours: return "When does your Peak start and stop?"
+            return String(localized: "bill.ratePlan.history.question.beforeSinceStart",
+                          defaultValue: "Before \(newer), had you been on \(plan) since \(start)?")
+        case .switchMonth:
+            return String(localized: "bill.ratePlan.history.question.switchMonth",
+                          defaultValue: "When did you switch to \(plan)?")
+        case .kind:
+            return String(localized: "bill.ratePlan.history.question.kindBefore",
+                          defaultValue: "What kind of rate plan were you on before \(before)?")
+        case .plan:
+            return String(localized: "bill.ratePlan.history.question.planBefore",
+                          defaultValue: "Which plan were you on before \(before)?")
+        case .peakHours:
+            return String(localized: "bill.ratePlan.history.question.peakHours",
+                          defaultValue: "When does your Peak start and stop?")
         case .review: return reviewHeading(historyStart: flow.history.historyStart)
         }
     }
 
     /// With a Tesla plan the guide fills up to its start, so it asks about the plan there.
     private static func currentQuestion(_ flow: RatePlanHistoryFlow, kind: Bool) -> String {
-        let subject = kind ? "What kind of rate plan" : "Which plan"
-        guard let end = flow.history.fillThrough else { return "\(subject) are you on now?" }
-        return "\(subject) were you on in \(monthYear(end))?"
+        guard let end = flow.history.fillThrough else {
+            return kind
+                ? String(localized: "bill.ratePlan.history.question.currentKindNow",
+                         defaultValue: "What kind of rate plan are you on now?")
+                : String(localized: "bill.ratePlan.history.question.currentPlanNow",
+                         defaultValue: "Which plan are you on now?")
+        }
+        let month = monthYear(end)
+        return kind
+            ? String(localized: "bill.ratePlan.history.question.currentKindInMonth",
+                     defaultValue: "What kind of rate plan were you on in \(month)?")
+            : String(localized: "bill.ratePlan.history.question.currentPlanInMonth",
+                     defaultValue: "Which plan were you on in \(month)?")
     }
 
     // MARK: Buttons and pills
 
-    static let continueTitle = "Continue"
-    static let notSureTitle = "Not sure?"
-    static let yesTitle = "Yes"
-    static let noTitle = "No"
-    static let changeTitle = "Change"
-    static let saveTitle = "Save Rate Plans"
-    static let savingTitle = "Saving Rate Plans…"
-    static let retryTitle = "Try Again"
-    static let kindMatchesTeslaPill = "Matches your Tesla rate plan"
-    static let hoursMatchTeslaPill = "Matches your Tesla plan"
-    static let closestPill = "Closest to your Tesla plan"
-    static let standardPill = "Standard plan"
-    static let assumedPill = "Assumed"
+    static var continueTitle: String {
+        String(localized: "bill.ratePlan.history.continueTitle", defaultValue: "Continue")
+    }
+
+    static var notSureTitle: String {
+        String(localized: "bill.ratePlan.history.notSureTitle", defaultValue: "Not sure?")
+    }
+
+    static var yesTitle: String {
+        String(localized: "bill.ratePlan.history.yesTitle", defaultValue: "Yes")
+    }
+
+    static var noTitle: String {
+        String(localized: "bill.ratePlan.history.noTitle", defaultValue: "No")
+    }
+
+    static var changeTitle: String {
+        String(localized: "bill.changeTitle", defaultValue: "Change")
+    }
+
+    static var saveTitle: String {
+        String(localized: "bill.ratePlan.history.saveTitle", defaultValue: "Save Rate Plans")
+    }
+
+    static var savingTitle: String {
+        String(localized: "bill.ratePlan.history.savingTitle", defaultValue: "Saving Rate Plans…")
+    }
+
+    static var retryTitle: String {
+        String(localized: "bill.ratePlan.history.retryTitle", defaultValue: "Try Again")
+    }
+
+    static var kindMatchesTeslaPill: String {
+        String(localized: "bill.ratePlan.history.kindMatchesTeslaPill",
+               defaultValue: "Matches your Tesla rate plan")
+    }
+
+    static var hoursMatchTeslaPill: String {
+        String(localized: "bill.ratePlan.history.hoursMatchTeslaPill",
+               defaultValue: "Matches your Tesla plan")
+    }
+
+    static var closestPill: String {
+        String(localized: "bill.ratePlan.history.closestPill", defaultValue: "Closest to your Tesla plan")
+    }
+
+    static var standardPill: String {
+        String(localized: "bill.ratePlan.history.standardPill", defaultValue: "Standard plan")
+    }
+
+    static var assumedPill: String {
+        String(localized: "bill.ratePlan.history.assumedPill", defaultValue: "Assumed")
+    }
 
     /// The pill on a plan row: closest to the Tesla plan wins over the utility's standard plan.
     static func planPill(_ plan: RatePlanHistoryPlanDTO) -> String? {
@@ -85,8 +172,10 @@ enum RatePlanHistoryPresentation {
 
     static func kindTitle(_ kind: RatePlanKind) -> String {
         switch kind {
-        case .fixed: "Fixed"
-        case .timeOfUse: "Time of Use"
+        case .fixed:
+            String(localized: "bill.ratePlan.history.kindTitle.fixed", defaultValue: "Fixed")
+        case .timeOfUse:
+            String(localized: "bill.ratePlan.history.kindTitle.timeOfUse", defaultValue: "Time of Use")
         }
     }
 
@@ -102,11 +191,16 @@ enum RatePlanHistoryPresentation {
             guard let plan = plans.filter({ $0.kind == .fixed }).min(by: { $0.lowRate < $1.lowRate }) else {
                 return nil
             }
-            return "One price all day, like \(fixedPrice(plan.lowRate))"
+            let example = fixedPrice(plan.lowRate)
+            return String(localized: "bill.ratePlan.history.kindDetail.fixed",
+                          defaultValue: "One price all day, like \(example)")
         case .timeOfUse:
             let options = plans.filter { $0.kind == .timeOfUse }
             guard let plan = options.first(where: \.closest) ?? options.first else { return nil }
-            return "Off-Peak and Peak prices, like \(price(plan.lowRate)) and \(price(plan.highRate))"
+            let low = price(plan.lowRate)
+            let high = price(plan.highRate)
+            return String(localized: "bill.ratePlan.history.kindDetail.timeOfUse",
+                          defaultValue: "Off-Peak and Peak prices, like \(low) and \(high)")
         }
     }
 
@@ -128,121 +222,143 @@ enum RatePlanHistoryPresentation {
         let sharesName = plans.contains { $0.id != plan.id && displayName($0.name) == name }
         guard sharesName, let first = plan.peakWindows.first, let last = plan.peakWindows.last else { return name }
         let span = RatePlanPeakWindowDTO(label: first.label, fromHour: first.fromHour, toHour: last.toHour)
-        return "\(name) · Peak \(windowRow(span))"
+        let window = windowRow(span)
+        return String(localized: "bill.ratePlan.history.planPeakTitle",
+                      defaultValue: "\(name) · Peak \(window)")
     }
 
     /// `Off-Peak $0.10 · Peak $0.27`, or `$0.19/kWh` for a Fixed plan.
     static func priceRow(_ plan: RatePlanHistoryPlanDTO) -> String {
         switch plan.kind {
-        case .fixed: fixedPrice(plan.lowRate)
-        case .timeOfUse: "Off-Peak \(price(plan.lowRate)) · Peak \(price(plan.highRate))"
+        case .fixed: return fixedPrice(plan.lowRate)
+        case .timeOfUse:
+            let low = price(plan.lowRate)
+            let high = price(plan.highRate)
+            return String(localized: "bill.ratePlan.history.priceRow.timeOfUse",
+                          defaultValue: "Off-Peak \(low) · Peak \(high)")
         }
     }
 
     static func price(_ value: Double) -> String {
-        String(format: "$%.2f", value)
+        // Public utility plans are US-priced, so the currency code stays USD; the locale only
+        // decides how the amount is written.
+        value.formatted(.currency(code: "USD").precision(.fractionLength(2)))
     }
 
     static func fixedPrice(_ value: Double) -> String {
-        "\(price(value))/kWh"
+        let formatted = price(value)
+        return String(localized: "bill.ratePlan.history.fixedPrice",
+                      defaultValue: "\(formatted)/kWh")
     }
 
     /// `8 AM – 8 PM`; midnight is 12 AM, noon 12 PM, and hour 24 is 12 AM.
     static func windowRow(_ window: RatePlanPeakWindowDTO) -> String {
-        "\(hourLabel(window.fromHour)) – \(hourLabel(window.toHour))"
+        let start = hourLabel(window.fromHour)
+        let end = hourLabel(window.toHour)
+        return String(localized: "bill.ratePlan.history.windowRow",
+                      defaultValue: "\(start) – \(end)")
     }
 
     static func hourLabel(_ hour: Int) -> String {
         let normalized = ((hour % 24) + 24) % 24
         let twelve = normalized % 12 == 0 ? 12 : normalized % 12
-        return "\(twelve) \(normalized < 12 ? "AM" : "PM")"
+        return normalized < 12
+            ? String(localized: "bill.ratePlan.history.hourLabel.am",
+                     defaultValue: "\(twelve, format: .number.grouping(.never).precision(.fractionLength(0))) AM")
+            : String(localized: "bill.ratePlan.history.hourLabel.pm",
+                     defaultValue: "\(twelve, format: .number.grouping(.never).precision(.fractionLength(0))) PM")
     }
 
-    static let hoursCaption = "Weekdays. Weekends are Off-Peak."
+    static var hoursCaption: String {
+        String(localized: "bill.ratePlan.history.hoursCaption", defaultValue: "Weekdays. Weekends are Off-Peak.")
+    }
 
     // MARK: Help sheet
 
-    static let helpTitle = "Which Kind Is It?"
-    static let helpIntro = "Look at the energy charges on your bill."
-    static let helpTimeOfUseBullets = [
-        "• Separate “On-peak” and “Off-peak” kWh lines",
-        "• The words “Time of Use”, “TOU” or “Time-of-Day”"
-    ]
-    static let helpFixedBullets = [
-        "• One kWh line at one price",
-        "• “Residential service” or “Standard”"
-    ]
-    static let stillNotSureTitle = "Still Not Sure"
-    static let doneTitle = "Done"
+    static var helpTitle: String {
+        String(localized: "bill.ratePlan.history.helpTitle", defaultValue: "Which Kind Is It?")
+    }
+
+    static var helpIntro: String {
+        String(localized: "bill.ratePlan.history.helpIntro", defaultValue: "Look at the energy charges on your bill.")
+    }
+
+    static var helpTimeOfUseBullets: [String] {
+        [
+            String(localized: "bill.ratePlan.history.helpTimeOfUseBulletChargelines",
+                   defaultValue: "• Separate “On-peak” and “Off-peak” kWh lines"),
+            String(localized: "bill.ratePlan.history.helpTimeOfUseBulletWords",
+                   defaultValue: "• The words “Time of Use”, “TOU” or “Time-of-Day”")
+        ]
+    }
+
+    static var helpFixedBullets: [String] {
+        [
+            String(localized: "bill.ratePlan.history.helpFixedBulletOnePrice",
+                   defaultValue: "• One kWh line at one price"),
+            String(localized: "bill.ratePlan.history.helpFixedBulletWords",
+                   defaultValue: "• “Residential service” or “Standard”")
+        ]
+    }
+
+    static var stillNotSureTitle: String {
+        String(localized: "bill.ratePlan.history.stillNotSureTitle", defaultValue: "Still Not Sure")
+    }
+
+    static var doneTitle: String {
+        String(localized: "bill.ratePlan.history.doneTitle", defaultValue: "Done")
+    }
 
     static func planCodesTitle(utilityName: String) -> String {
-        "\(utilityName) plan codes"
+        String(localized: "bill.ratePlan.history.planCodesTitle",
+               defaultValue: "\(utilityName) plan codes")
     }
 
     /// One row per plan in effect: `Residential Rg 1 · Fixed`.
     static func planCodeRow(_ plan: RatePlanHistoryPlanDTO) -> String {
-        "\(displayName(plan.name)) · \(kindTitle(plan.kind))"
+        let name = displayName(plan.name)
+        let kind = kindTitle(plan.kind)
+        return String(localized: "bill.ratePlan.history.planCodeRow",
+                      defaultValue: "\(name) · \(kind)")
     }
 
     static func stillNotSureCaption(hasTeslaPlan: Bool) -> String {
-        hasTeslaPlan ? "We’ll go with your Tesla rate plan." : "We’ll go with your utility’s standard plan."
-    }
-
-    // MARK: Switch month
-
-    /// `March 2025` for a `YYYY-MM` month.
-    static func switchMonthLabel(_ month: String) -> String {
-        guard let (year, index) = yearAndMonth(month) else { return month }
-        return "\(monthNames[index - 1]) \(year)"
+        hasTeslaPlan
+            ? String(localized: "bill.ratePlan.history.stillNotSureCaption.teslaPlan",
+                     defaultValue: "We’ll go with your Tesla rate plan.")
+            : String(localized: "bill.ratePlan.history.stillNotSureCaption.standardPlan",
+                     defaultValue: "We’ll go with your utility’s standard plan.")
     }
 
     // MARK: Review
 
-    static let reviewFooter = "Priced from public utility rates. You can edit them in Rate Plans."
-    static let teslaRowCaption = "Your Tesla rate plan"
-
-    static func reviewHeading(historyStart: String) -> String {
-        "Your rate plans since \(monthYear(historyStart))"
+    static var reviewFooter: String {
+        String(localized: "bill.ratePlan.history.reviewFooter",
+               defaultValue: "Priced from public utility rates. You can edit them in Rate Plans.")
     }
 
-    static func teslaRange(from start: String) -> String {
-        RatePlanTimelineFormatting.displayRange(from: start, to: nil)
+    static var teslaRowCaption: String {
+        String(localized: "bill.ratePlan.history.teslaRowCaption", defaultValue: "Your Tesla rate plan")
     }
 
     /// The greyed Tesla row in review: the plan Tesla reports, from the day after the last span the
-    /// guide fills. Absent without a Tesla plan name or a `fillThrough` (nothing marks where Tesla starts).
+    /// guide fills; built by `teslaRow(history:teslaPlanName:)` in `RatePlanHistoryPresentation+Review`.
     struct TeslaRow: Equatable {
         let name: String
         let range: String
     }
 
-    static func teslaRow(history: RatePlanHistoryDTO, teslaPlanName: String?) -> TeslaRow? {
-        guard let teslaPlanName, !teslaPlanName.isEmpty,
-              let fillThrough = history.fillThrough,
-              let last = RatePlanTimelineFormatting.parseYMD(fillThrough) else {
-            return nil
-        }
-        // `parseYMD` is UTC midnight, so one day is exactly 86,400 seconds.
-        let first = RatePlanTimelineFormatting.formatYMD(last.addingTimeInterval(86_400))
-        return TeslaRow(name: teslaPlanName, range: teslaRange(from: first))
-    }
-
-    /// `Residential Rg 2 · Peak 8 AM – 8 PM` (the window when the span has one).
-    static func spanTitle(_ span: RatePlanHistoryFlow.Span) -> String {
-        let name = displayName(span.plan.name)
-        guard let label = span.windowLabel,
-              let window = span.plan.peakWindows.first(where: { $0.label == label }) else { return name }
-        return "\(name) · Peak \(windowRow(window))"
-    }
-
-    static func spanRange(_ span: RatePlanHistoryFlow.Span) -> String {
-        RatePlanTimelineFormatting.displayRange(from: span.from, to: span.endDate)
-    }
-
     // MARK: Errors
 
-    static let loadFailureMessage = "Couldn’t load your utility’s rate plans. Check your connection and try again."
-    static let saveFailureMessage = "Couldn’t save your rate plans. Check your connection and try again."
+    static var loadFailureMessage: String {
+        String(localized: "bill.ratePlan.history.loadFailureMessage",
+               defaultValue: "Couldn’t load your utility’s rate plans. Check your connection and try again.")
+    }
+
+    static var saveFailureMessage: String {
+        String(localized: "bill.ratePlan.history.saveFailureMessage",
+               defaultValue: "Couldn’t save your rate plans. Check your connection and try again.")
+    }
 
     /// A server 400/409 message is shown as-is; anything else gets the generic save failure.
     static func saveErrorMessage(for error: any Error) -> String {
@@ -259,26 +375,5 @@ enum RatePlanHistoryPresentation {
         guard case .requestRejected(let status, let message?) = error as? PWUsageAPIError,
               status == 400 || status == 409, !message.isEmpty else { return nil }
         return message
-    }
-
-    // MARK: Dates
-
-    private static let monthNames = [
-        "January", "February", "March", "April", "May", "June",
-        "July", "August", "September", "October", "November", "December"
-    ]
-
-    /// `Nov 2023` from a `YYYY-MM-DD` day.
-    static func monthYear(_ day: String) -> String {
-        guard let (year, index) = yearAndMonth(day) else { return day }
-        return "\(monthNames[index - 1].prefix(3)) \(year)"
-    }
-
-    private static func yearAndMonth(_ text: String) -> (Int, Int)? {
-        let parts = text.split(separator: "-")
-        guard parts.count >= 2, let year = Int(parts[0]), let month = Int(parts[1]), (1 ... 12).contains(month) else {
-            return nil
-        }
-        return (year, month)
     }
 }
