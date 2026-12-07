@@ -124,6 +124,21 @@ Sub-daily jobs run from Supabase `pg_cron` + `pg_net` (created by migrations, au
 - **Utility rate estimates** (`/api/cron/urdb-estimates`): every 10 minutes, called only while a site needs an estimate; at most five sites a run.
 - **Run-history prune**: nightly at 03:41 UTC, deletes `cron.job_run_details` rows older than 7 days (SQL only, no route).
 
+## Weekly egress check
+
+`scripts/check-pg-stat-statements.ts` prints the top `pg_stat_statements` statements by
+rows/total time from the dev database and is scheduled weekly (Sunday 07:00 UTC) by
+`.github/workflows/egress-check.yml`. It is read-only and dev-only: it refuses production,
+requires `DEV_DATABASE_URL`, and verifies the positive dev marker
+(`pwusage_env.environment = 'dev'`) before reading anything. Run it by hand with:
+
+```bash
+DEV_DATABASE_URL=... npx tsx scripts/check-pg-stat-statements.ts [--top <n>] [--order rows|total_time|calls]
+```
+
+The signal covers the dev copy; there is no production pg_stat_statements guarantee. A
+Supabase egress alert at ~50% of tier is the remaining (infra) half of the signal.
+
 ## Getting Started
 
 First, run the development server:

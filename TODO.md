@@ -317,17 +317,13 @@ Candidates that remain, in rough value order:
   **Sized 2026-10-01:** `showEnergyChart` defaults to **true**, so the gate only
   fires for users who explicitly disabled the chart. Check how many TRMNL
   installs have it off before sizing this.
-- **No egress signal exists (re-added 2026-10-01).** The postmortem called this
-  its highest-leverage prevention action and nothing was done. There is no
-  `EXPLAIN` harness in the repo, and both sanctioned harnesses are dead:
-  `scripts/measure-mobile-egress.ts` requires `DEV_DATABASE_URL` *and*
-  `EGRESS_SITE_ID` (neither is set) and refuses production, and
-  `scripts/mobile-route-egress-trace.test.ts` shares that guard and only traces
-  `/power`, `/days/today/refresh` and `/bill-summary` — **not** the TRMNL markup route,
-  which is the hot path. This is how a 10× regression ran for a month before
-  Supabase's free-tier notice surfaced it. A weekly `pg_stat_statements` check
-  ordered by rows, and/or a Supabase egress alert at ~50% of tier, would catch
-  the next one in days.
+- **Egress signal: partially landed (2026-12-07).** `scripts/check-pg-stat-statements.ts`
+  reports the top statements by rows/total time from the dev database (guarded like the
+  other egress scripts: DEV_DATABASE_URL required, refuses production, dev marker verified),
+  and a weekly GitHub Actions job (`.github/workflows/egress-check.yml`) runs it Sundays
+  07:00 UTC. Remaining: the signal only covers the dev copy (production has no
+  pg_stat_statements guarantee and must not be queried by this script), and there is no
+  Supabase egress alert at ~50% of tier — infra config, not in the repo.
 
 ## Live Activity delivery (battery hold Tasks 5–6)
 
