@@ -2,23 +2,34 @@ import PWUsageCore
 import SwiftUI
 
 enum TodayEnergyPresentation {
-    static func energy(_ kWh: Double) -> String { String(format: "%.1f kWh", kWh) }
+    static func energy(_ kWh: Double) -> String {
+        String(localized: "shared.todayEnergy.energyValue",
+               defaultValue: "\(kWh, format: .number.precision(.fractionLength(1))) kWh")
+    }
+
     static func signedEnergy(_ kWh: Double) -> String {
         let direction = kWh > 0 ? "↓ " : (kWh < 0 ? "↑ " : "")
         return direction + energy(abs(kWh))
     }
 
     static func money(_ amount: Double, currency: String, locale: Locale = .current) -> String {
-        let formatter = NumberFormatter()
-        formatter.locale = locale
-        formatter.numberStyle = .currency
-        formatter.currencyCode = currency
-        return formatter.string(for: amount == 0 ? 0 : amount) ?? "—"
+        (amount == 0 ? 0 : amount).formatted(.currency(code: currency).locale(locale))
     }
 
     static func todayCostDetail(_ cost: TodayEnergyCost, locale: Locale = .current) -> String {
-        "Import \(money(cost.importCharges, currency: cost.currency, locale: locale)) · "
-            + "Export \(money(cost.exportCredits, currency: cost.currency, locale: locale))"
+        let importCharges = money(cost.importCharges, currency: cost.currency, locale: locale)
+        let exportCredits = money(cost.exportCredits, currency: cost.currency, locale: locale)
+        return String(localized: "shared.todayEnergy.todayCostDetail",
+                      defaultValue: "Import \(importCharges) · Export \(exportCredits)",
+                      locale: locale)
+    }
+
+    static func todayCostAccessibilityDetail(_ cost: TodayEnergyCost, locale: Locale = .current) -> String {
+        let charges = money(cost.importCharges, currency: cost.currency, locale: locale)
+        let credits = money(cost.exportCredits, currency: cost.currency, locale: locale)
+        return String(localized: "shared.todayEnergy.todayCostAccessibilityDetail",
+                      defaultValue: "Import charges \(charges). Export credits \(credits). Netted by rate period.",
+                      locale: locale)
     }
 
     static func tile(for metric: TodayEnergyMetric, snapshot: TodayEnergySnapshot?, at date: Date,
@@ -51,21 +62,41 @@ enum TodayEnergyPresentation {
                       compact: Bool = false, showsStateOfCharge: Bool = false,
                       stateOfCharge: Double? = nil) -> [MetricTile] {
         let chargeDescription = showsStateOfCharge
-            ? stateOfCharge.map { "Battery charge \(Int($0.rounded())) percent" } ?? "Battery charge unknown"
+            ? (stateOfCharge.map { charge in
+                let percent = Int(charge.rounded())
+                return String(localized: "shared.todayEnergy.batteryCharge",
+                              defaultValue: "Battery charge \(percent, format: .number) percent")
+            } ?? String(localized: "shared.todayEnergy.batteryChargeUnknown",
+                        defaultValue: "Battery charge unknown"))
             : nil
         return [
-            MetricTile(title: "Home", value: energy(homeKwh), symbol: "house.fill",
+            MetricTile(title: String(localized: "shared.todayEnergy.tile.home", defaultValue: "Home"),
+                       value: energy(homeKwh), symbol: "house.fill",
                        tint: TodayEnergyMetric.home.tint, compact: compact),
-            MetricTile(title: "Solar", value: energy(solarKwh), symbol: "sun.max.fill",
+            MetricTile(title: String(localized: "shared.todayEnergy.tile.solar", defaultValue: "Solar"),
+                       value: energy(solarKwh), symbol: "sun.max.fill",
                        tint: TodayEnergyMetric.solar.tint, compact: compact),
-            MetricTile(title: "Grid", value: signedEnergy(gridNetKwh),
-                       detail: gridNetKwh > 0 ? "Net import" : (gridNetKwh < 0 ? "Net export" : "Even"),
+            MetricTile(title: String(localized: "shared.todayEnergy.tile.grid", defaultValue: "Grid"),
+                       value: signedEnergy(gridNetKwh),
+                       detail: gridNetKwh > 0
+                           ? String(localized: "shared.todayEnergy.tile.netImport", defaultValue: "Net import")
+                           : (gridNetKwh < 0
+                               ? String(localized: "shared.todayEnergy.tile.netExport", defaultValue: "Net export")
+                               : String(localized: "shared.todayEnergy.tile.even", defaultValue: "Even")),
                        symbol: "powerplug", tint: TodayEnergyMetric.grid.tint, compact: compact),
-            MetricTile(title: "Battery", value: signedEnergy(batteryNetKwh),
-                       detail: batteryNetKwh > 0 ? "Net discharge" : (batteryNetKwh < 0 ? "Net charge" : "Even"),
+            MetricTile(title: String(localized: "shared.todayEnergy.tile.battery", defaultValue: "Battery"),
+                       value: signedEnergy(batteryNetKwh),
+                       detail: batteryNetKwh > 0
+                           ? String(localized: "shared.todayEnergy.tile.netDischarge", defaultValue: "Net discharge")
+                           : (batteryNetKwh < 0
+                               ? String(localized: "shared.todayEnergy.tile.netCharge", defaultValue: "Net charge")
+                               : String(localized: "shared.todayEnergy.tile.even", defaultValue: "Even")),
                        symbol: showsStateOfCharge ? batterySymbol(stateOfCharge) : "battery.100percent",
                        tint: TodayEnergyMetric.battery.tint, compact: compact,
-                       symbolPrefix: showsStateOfCharge ? stateOfCharge.map { "\(Int($0.rounded()))%" } : nil,
+                       symbolPrefix: showsStateOfCharge ? stateOfCharge.map {
+                           String(localized: "shared.todayEnergy.batteryPercent",
+                                  defaultValue: "\(Int($0.rounded()), format: .number.precision(.fractionLength(0)))%")
+                       } : nil,
                        spokenRole: chargeDescription)
         ]
     }
@@ -159,13 +190,12 @@ struct TodayEnergyWidgetContent: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if let cost = snapshot.todayCost, cost.isValid {
-                    Text(TodayEnergyPresentation.money(cost.netCost, currency: cost.currency))
+                    let netCost = TodayEnergyPresentation.money(cost.netCost, currency: cost.currency)
+                    Text(netCost)
                         .font(.title2.weight(.bold)).monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(0.6)
-                        .accessibilityLabel(
-                            "Estimated net cost "
-                                + "\(TodayEnergyPresentation.money(cost.netCost, currency: cost.currency))"
-                        )
+                        .accessibilityLabel(String(localized: "shared.todayEnergy.estimatedNetCost",
+                                                   defaultValue: "Estimated net cost \(netCost)"))
                 } else {
                     Text("—").font(.title2.weight(.bold))
                         .accessibilityLabel("Cost unavailable")
@@ -175,13 +205,7 @@ struct TodayEnergyWidgetContent: View {
                 Text(TodayEnergyPresentation.todayCostDetail(cost))
                     .font(.caption).foregroundStyle(.secondary).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.65)
-                    .accessibilityLabel(
-                        "Import charges "
-                            + "\(TodayEnergyPresentation.money(cost.importCharges, currency: cost.currency)). "
-                            + "Export credits "
-                            + "\(TodayEnergyPresentation.money(cost.exportCredits, currency: cost.currency)). "
-                            + "Netted by rate period."
-                    )
+                    .accessibilityLabel(TodayEnergyPresentation.todayCostAccessibilityDetail(cost))
             }
             Text("Estimated").font(.caption2).foregroundStyle(.secondary)
         }
@@ -196,12 +220,13 @@ struct TodayEnergyWidgetContent: View {
         if let source = snapshot.energy.energyDataThrough {
             let stale = snapshot.availability(at: date) == .stale
             let time = updatedTime(source, timezone: snapshot.timezone, includesTimezone: false)
-            Label(stale ? "Stale · \(time)" : time,
+            let zonedTime = updatedTime(source, timezone: snapshot.timezone)
+            Label(stale ? String(localized: "shared.todayEnergy.staleTime", defaultValue: "Stale · \(time)") : time,
                   systemImage: stale ? "clock.badge.exclamationmark" : "clock")
                 .foregroundStyle(stale ? .orange : .secondary)
-                .accessibilityLabel(
-                    "\(stale ? "Stale. " : "")Updated \(updatedTime(source, timezone: snapshot.timezone))"
-                )
+                .accessibilityLabel(stale
+                    ? String(localized: "shared.todayEnergy.updatedStale", defaultValue: "Stale. Updated \(zonedTime)")
+                    : String(localized: "shared.todayEnergy.updated", defaultValue: "Updated \(zonedTime)"))
         }
     }
 

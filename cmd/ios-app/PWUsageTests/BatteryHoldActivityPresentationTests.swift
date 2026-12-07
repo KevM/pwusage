@@ -34,6 +34,15 @@ struct BatteryHoldActivityPresentationTests {
         Presentation.status(attributes(startedAt: startedAt ?? start), state, isStale: stale, now: now ?? start)
     }
 
+    private func statusText(_ state: Presentation.State, stale: Bool = false,
+                            now: Date? = nil, startedAt: Date? = nil) -> String? {
+        status(state, stale: stale, now: now, startedAt: startedAt).map { String(localized: $0.text) }
+    }
+
+    private func headlineText(_ state: Presentation.State) -> String {
+        String(localized: Presentation.headline(state))
+    }
+
     @Test("The figures line: charge as a whole number, the current home load, and a peak only when it adds something")
     func figures() {
         var watching = state(phase: .watching)
@@ -69,26 +78,34 @@ struct BatteryHoldActivityPresentationTests {
 
     @Test("Problems get a short warning, and an overdue update wins over everything")
     func warnings() {
-        #expect(status(state(phase: .waitingForData)) == .init(text: "Usage data delayed", isWarning: true))
-        #expect(status(state(phase: .checkFailed)) == .init(text: "Last check failed", isWarning: true))
-        #expect(status(state(phase: .confirmingEnd), stale: true) == .init(text: "Update overdue", isWarning: true))
-        #expect(status(state(mode: .timer, phase: .timer), stale: true)?.text == "Update overdue")
+        let delayed = status(state(phase: .waitingForData))
+        #expect(delayed.map { String(localized: $0.text) } == "Usage data delayed"
+            && delayed?.isWarning == true)
+        let failed = status(state(phase: .checkFailed))
+        #expect(failed.map { String(localized: $0.text) } == "Last check failed"
+            && failed?.isWarning == true)
+        let overdue = status(state(phase: .confirmingEnd), stale: true)
+        #expect(overdue.map { String(localized: $0.text) } == "Update overdue"
+            && overdue?.isWarning == true)
+        #expect(statusText(state(mode: .timer, phase: .timer), stale: true) == "Update overdue")
     }
 
     @Test("Transitions are said in a few words")
     func transitions() {
-        #expect(status(state(phase: .confirmingEnd)) == .init(text: "Home use dropped, confirming", isWarning: false))
-        #expect(status(state(phase: .restoring))?.text == "Confirming with Tesla")
-        #expect(Presentation.headline(state(phase: .loadRunning)) == "Saving your Powerwall at 100%")
+        let confirming = status(state(phase: .confirmingEnd))
+        #expect(confirming.map { String(localized: $0.text) } == "Home use dropped, confirming"
+            && confirming?.isWarning == false)
+        #expect(statusText(state(phase: .restoring)) == "Confirming with Tesla")
+        #expect(headlineText(state(phase: .loadRunning)) == "Saving your Powerwall at 100%")
         var reason = state(phase: .loadRunning)
         reason.restoreReason = .loadEnded
         #expect(Presentation.isRestoring(reason))
-        #expect(Presentation.headline(reason) == "Restoring 20% backup reserve")
-        #expect(status(reason)?.text == "Confirming with Tesla")
-        #expect(status(state())?.text == "Waiting for first check")
+        #expect(headlineText(reason) == "Restoring 20% backup reserve")
+        #expect(statusText(reason) == "Confirming with Tesla")
+        #expect(statusText(state()) == "Waiting for first check")
         for phase: Presentation.State.Phase in [.watching, .loadRunning, .confirmingEnd, .waitingForData,
                                                 .checkFailed, .timer, .restoring, .unknown] {
-            let text = (status(state(phase: phase))?.text ?? "").lowercased()
+            let text = (statusText(state(phase: phase)) ?? "").lowercased()
             #expect(!text.contains("car") && !text.contains("vehicle") && !text.contains("charging"))
         }
     }
@@ -96,43 +113,45 @@ struct BatteryHoldActivityPresentationTests {
     @Test("Fixed holds show their stop time; Auto shows its safety stop only in the last hour")
     func deadlines() {
         let timer = state(mode: .timer, phase: .timer, hours: 4)
-        #expect(status(timer) == .init(
-            text: "Stops \(Presentation.clock(timer.safetyExpiresAt, timeZone: utc, now: start))",
-            isWarning: false
-        ))
+        let timerStatus = status(timer)
+        #expect(timerStatus.map { String(localized: $0.text) }
+            == "Stops \(Presentation.clock(timer.safetyExpiresAt, timeZone: utc, now: start))"
+            && timerStatus?.isWarning == false)
         let auto = state(phase: .watching)
         #expect(status(auto) == nil)
         #expect(status(auto, now: start.addingTimeInterval(6.9 * 3600)) == nil)
         let lastHour = start.addingTimeInterval(7 * 3600 + 60)
-        #expect(status(auto, now: lastHour)?.text ==
+        #expect(statusText(auto, now: lastHour) ==
             "Safety stop \(Presentation.clock(auto.safetyExpiresAt, timeZone: utc, now: lastHour))")
         // A warning outranks the deadline.
-        #expect(status(state(mode: .timer, phase: .checkFailed, hours: 4))?.text == "Last check failed")
+        #expect(statusText(state(mode: .timer, phase: .checkFailed, hours: 4)) == "Last check failed")
     }
 
     @Test("Final states say how the hold ended, briefly, and only what is known")
     func finalStates() {
         var restored = state(status: .restored)
         restored.restoreReason = .manual
-        #expect(Presentation.headline(restored) == "Backup reserve restored to 20%")
-        #expect(status(restored)?.text == "Stopped in pwusage")
+        #expect(headlineText(restored) == "Backup reserve restored to 20%")
+        #expect(statusText(restored) == "Stopped in pwusage")
         restored.restoreReason = .loadEnded
-        #expect(status(restored)?.text == "Home use dropped")
+        #expect(statusText(restored) == "Home use dropped")
         restored.restoreReason = .noLoadDetected
-        #expect(status(restored)?.text == "No job detected")
+        #expect(statusText(restored) == "No job detected")
         restored.restoreReason = .safetyTimeout
-        #expect(status(restored)?.text == "8-hour safety limit")
+        #expect(statusText(restored) == "8-hour safety limit")
         restored.restoreReason = .timerElapsed
-        #expect(status(restored)?.text == "Stop time reached")
+        #expect(statusText(restored) == "Stop time reached")
         var cancelled = state(status: .cancelled)
-        #expect(Presentation.headline(cancelled) == "Battery Saver stopped")
+        #expect(headlineText(cancelled) == "Battery Saver stopped")
         cancelled.cancelledObservedReserve = 45
-        #expect(status(cancelled)?.text == "Backup reserve set to 45% outside pwusage")
+        #expect(statusText(cancelled) == "Backup reserve set to 45% outside pwusage")
         cancelled.cancelledObservedReserve = nil
-        #expect(status(cancelled)?.text == "Backup reserve changed outside pwusage")
+        #expect(statusText(cancelled) == "Backup reserve changed outside pwusage")
         let ended = state(status: .ended)
-        #expect(Presentation.headline(ended) == "Battery Saver ended")
-        #expect(status(ended) == .init(text: "Open pwusage for details", isWarning: false))
+        #expect(headlineText(ended) == "Battery Saver ended")
+        let endedStatus = status(ended)
+        #expect(endedStatus.map { String(localized: $0.text) } == "Open pwusage for details"
+            && endedStatus?.isWarning == false)
     }
 
     @Test("Copy follows the voice guide: Powerwall named first, backup reserve in full, no bare job")
@@ -141,9 +160,9 @@ struct BatteryHoldActivityPresentationTests {
         restored.restoreReason = .loadEnded
         var restoring = state(phase: .restoring)
         restoring.restoreReason = .loadEnded
-        let texts = [Presentation.headline(state(phase: .watching)),
-                     Presentation.headline(restoring),
-                     Presentation.headline(restored), status(restored)?.text ?? ""]
+        let texts = [headlineText(state(phase: .watching)),
+                     headlineText(restoring),
+                     headlineText(restored), statusText(restored) ?? ""]
         #expect(texts[0].contains("Powerwall"))
         for text in texts {
             #expect(!text.lowercased().contains("job"))
@@ -187,13 +206,13 @@ struct BatteryHoldActivityPresentationTests {
     @Test("Holds longer than Apple's eight-hour display limit say the display ends first")
     func displayLimit() {
         let long = state(mode: .timer, phase: .timer, hours: 24)
-        let text = status(long)?.text ?? ""
+        let text = statusText(long) ?? ""
         let displayEnd = Presentation.clock(start.addingTimeInterval(8 * 3600), timeZone: utc, now: start)
         #expect(text.hasPrefix("Stops ") && text.hasSuffix(" · display ends \(displayEnd)"))
-        #expect(status(state(mode: .timer, phase: .timer, hours: 8))?.text.contains("display") == false)
+        #expect(statusText(state(mode: .timer, phase: .timer, hours: 8))?.contains("display") == false)
         // Started late in an Auto hold, the activity still ends after its safety deadline.
-        #expect(status(state(phase: .watching), now: start.addingTimeInterval(7.5 * 3600),
-                       startedAt: start.addingTimeInterval(3600))?.text.contains("display") == false)
+        #expect(statusText(state(phase: .watching), now: start.addingTimeInterval(7.5 * 3600),
+                           startedAt: start.addingTimeInterval(3600))?.contains("display") == false)
     }
 
     @Test("The sheet explains the eight-hour display limit only for holds that outlast it")

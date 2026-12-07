@@ -34,8 +34,10 @@ struct BatteryHoldGauge: View {
 
 enum BatteryHoldActivityAccessibility {
     static func summary(_ state: BatteryHoldActivityAttributes.ContentState) -> String {
-        [BatteryHoldActivityPresentation.headline(state),
-         BatteryHoldActivityPresentation.batteryText(state).map { "battery \($0)" }].compactMap(\.self)
+        [String(localized: BatteryHoldActivityPresentation.headline(state)),
+         BatteryHoldActivityPresentation.batteryText(state).map {
+             String(localized: "shared.batteryHold.summaryBattery", defaultValue: "battery \($0)")
+         }].compactMap(\.self)
             .joined(separator: ", ")
     }
 }
@@ -160,11 +162,13 @@ struct BatteryHoldActivitySummary: View {
             HStack(spacing: 12) {
                 if let battery = BatteryHoldActivityPresentation.batteryText(state) {
                     figure(battery, symbol: "bolt.fill", tint: isStale ? .secondary : .green)
-                        .accessibilityLabel("Battery \(battery)")
+                        .accessibilityLabel(String(localized: "shared.batteryHold.batteryAccessibility",
+                                                   defaultValue: "Battery \(battery)"))
                 }
                 if let home = BatteryHoldActivityPresentation.homeLoadText(state) {
                     figure(home, symbol: "house.fill", tint: .secondary)
-                        .accessibilityLabel("Home use \(home)")
+                        .accessibilityLabel(String(localized: "shared.batteryHold.homeUseAccessibility",
+                                                   defaultValue: "Home use \(home)"))
                 }
                 if let peak = BatteryHoldActivityPresentation.peakText(state) {
                     Text(peak).foregroundStyle(.secondary)

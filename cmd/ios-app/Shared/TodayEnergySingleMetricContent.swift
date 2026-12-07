@@ -16,13 +16,17 @@ struct TodayEnergySingleMetricContent: View {
                 if let snapshot, availability != .missing,
                    let source = snapshot.energy.energyDataThrough {
                     let stale = availability == .stale
-                    Label(stale ? "Stale" : time(source, timezone: snapshot.timezone),
-                          systemImage: stale ? "clock.badge.exclamationmark" : "clock")
+                    Label(stale
+                        ? String(localized: "shared.todayEnergy.stale", defaultValue: "Stale")
+                        : time(source, timezone: snapshot.timezone),
+                        systemImage: stale ? "clock.badge.exclamationmark" : "clock")
                         .font(.system(size: 9)).foregroundStyle(.white.opacity(stale ? 1 : secondaryOpacity))
                         .lineLimit(1).minimumScaleFactor(0.8)
-                        .accessibilityLabel(
-                            "\(stale ? "Stale. " : "")Updated \(time(source, timezone: snapshot.timezone))"
-                        )
+                        .accessibilityLabel(stale
+                            ? String(localized: "shared.todayEnergy.updatedStale",
+                                     defaultValue: "Stale. Updated \(time(source, timezone: snapshot.timezone))")
+                            : String(localized: "shared.todayEnergy.updated",
+                                     defaultValue: "Updated \(time(source, timezone: snapshot.timezone))"))
                 }
             }
             if let tile = selectedTile(availability: availability) {
@@ -32,7 +36,9 @@ struct TodayEnergySingleMetricContent: View {
                                                              compact: true, showsStateOfCharge: true)[metric.index]
                 MetricTile(title: identity.title, value: "—", symbol: identity.symbol, tint: identity.tint,
                            compact: true, prominentValue: true,
-                           spokenRole: "Energy unavailable. Open pwusage to refresh.", surface: .onFill)
+                           spokenRole: String(localized: "shared.todayEnergy.energyUnavailable",
+                                              defaultValue: "Energy unavailable. Open pwusage to refresh."),
+                           surface: .onFill)
             }
             if availability == .missing {
                 Text("Open pwusage").font(.caption2).foregroundStyle(.white.opacity(secondaryOpacity))
