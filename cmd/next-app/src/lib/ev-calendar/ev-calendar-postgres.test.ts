@@ -24,7 +24,7 @@ async function applyMigration(pool: Pool, suffix: string): Promise<void> {
 function planned(eventUidHash: string, overrides: Partial<PlannedTrip> = {}): PlannedTrip {
     const start = Temporal.ZonedDateTime.from('2026-12-08T09:00:00-08:00[America/Los_Angeles]');
     return {
-        vehicleJobId: 'ioniq', eventUidHash, localDate: '2026-12-08', start, end: start.add({ hours: 1 }),
+        subscriptionId: 'from-sync', vehicleJobId: 'ioniq', eventUidHash, localDate: '2026-12-08', start, end: start.add({ hours: 1 }),
         displayTitle: 'Soccer', locationHash: 'loc-hash', distanceMiles: 12.5, estimatedWallKwh: 3.97,
         chainedFromPrevious: false, excluded: false, skipReason: null, ...overrides,
     };
@@ -90,15 +90,15 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         expect(raw.rows[0].encrypted_url).toMatch(/^enc:v1:k1:/);
         expect(raw.rows[0].encrypted_url).not.toContain('private-abc123');
 
-        const forSync = await repo.getSubscriptionForSync('s1', created.id);
-        expect(forSync?.url).toBe('https://calendar.example.com/private-abc123/basic.ics');
-        expect(await repo.getSubscriptionForSync('s2', created.id)).toBeNull();
+        const forSync = await repo.listSubscriptionsForSync('s1');
+        expect(forSync.map(s => s.url)).toEqual(['https://calendar.example.com/private-abc123/basic.ics']);
+        expect(await repo.listSubscriptionsForSync('s2')).toEqual([]);
         expect(JSON.stringify(await repo.listSubscriptions('s1'))).not.toContain('private-abc123');
 
         // A ciphertext moved onto another row no longer decrypts.
         const other = await repo.createSubscription('s1', { url: 'https://b.example/x.ics', label: 'Work', createdByUserId: 'u1' });
         await pool.query('UPDATE "SiteCalendarSubscription" SET encrypted_url = $1 WHERE id = $2', [raw.rows[0].encrypted_url, other.id]);
-        await expect(repo.getSubscriptionForSync('s1', other.id)).rejects.toThrow();
+        await expect(repo.listSubscriptionsForSync('s1')).rejects.toThrow();
     });
 
     it('rejects unusable links and labels before storing anything', async () => {
@@ -120,7 +120,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         const fetchedAt = new Date('2026-12-07T18:00:00Z');
         await repo.recordFetch(id, { status: 'ok', fetchedAt, parsedAt: fetchedAt, etag: '"v1"', lastModified: 'Mon' });
         await repo.recordFetch(id, { status: 'not_modified', fetchedAt: new Date('2026-12-07T19:00:00Z') });
-        const sync = await repo.getSubscriptionForSync('s1', id);
+        const [sync] = await repo.listSubscriptionsForSync('s1');
         expect(sync).toMatchObject({
             etag: '"v1"', lastModified: 'Mon', lastStatus: 'not_modified',
             lastParsedAt: '2026-12-07T18:00:00.000Z', lastFetchedAt: '2026-12-07T19:00:00.000Z',

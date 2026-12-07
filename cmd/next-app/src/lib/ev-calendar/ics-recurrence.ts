@@ -103,6 +103,7 @@ function zonedFrom(value: Extract<IcsDateValue, { kind: 'datetime' }>, zone: str
 
 type Frequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
 const WEEKDAYS: Readonly<Record<string, number>> = { MO: 1, TU: 2, WE: 3, TH: 4, FR: 5, SA: 6, SU: 7 };
+const ALL_MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 const SUPPORTED_PARTS = new Set(['FREQ', 'INTERVAL', 'COUNT', 'UNTIL', 'BYDAY', 'BYMONTHDAY', 'BYMONTH', 'WKST']);
 
 interface ByDay {
@@ -169,6 +170,8 @@ export function parseRule(raw: string): Rule | null {
     const byMonthDay = parts.has('BYMONTHDAY') ? parseIntList(parts.get('BYMONTHDAY')!, 1, 31) : [];
     const byMonth = parts.has('BYMONTH') ? parseIntList(parts.get('BYMONTH')!, 1, 12) : [];
     if (!byMonthDay || !byMonth || byMonth.some(m => m < 0)) return null;
+    // A yearly ordinal without BYMONTH counts weeks of the year ("20MO"); only month ordinals are supported.
+    if (freq === 'YEARLY' && byMonth.length === 0 && byDay.some(d => d.ordinal !== null)) return null;
     const weekStart = WEEKDAYS[parts.get('WKST') ?? 'MO'];
     if (!weekStart) return null;
 
@@ -277,7 +280,12 @@ function periodDates(rule: Rule, anchor: Temporal.PlainDate, periodIndex: number
         }
         case 'YEARLY': {
             const year = anchor.year + step;
-            const months = rule.byMonth.length > 0 ? [...rule.byMonth].sort((a, b) => a - b) : [anchor.month];
+            // Without BYMONTH, BYDAY or BYMONTHDAY apply to every month of the year (RFC 5545 §3.3.10);
+            // with neither, the rule repeats on DTSTART's month and day.
+            const everyMonth = rule.byDay.length > 0 || rule.byMonthDay.length > 0;
+            const months = rule.byMonth.length > 0
+                ? [...rule.byMonth].sort((a, b) => a - b)
+                : everyMonth ? ALL_MONTHS : [anchor.month];
             return months.flatMap(month => monthDays(year, month, rule, anchor.day));
         }
     }

@@ -148,6 +148,7 @@ does not exist.
 | `TrmnlInstallation` | `refresh_token` set to NULL | Stored but never used by the app |
 | `ArchiveObjectTombstone` | All rows deleted | Prod's R2 deletion queue; nothing on Dev may name a prod object for deletion |
 | `BatteryHoldActivity` | All rows deleted | Live Activity push tokens; beta must never push to copied prod registrations |
+| `SiteCalendarSubscription` | All rows deleted (cascades `SiteCalendarTripForecast`) | The encrypted `.ics` URL is a bearer secret for a prod user's calendar |
 | `User` | `access_token`, `refresh_token` set to NULL; `auth_status = 'revoked'` | Tesla refresh tokens are single-use. A copied token is prod's live grant: whichever environment rotates it second presents a consumed token, failing with `invalid_grant` and risking Tesla's reuse detection revoking prod's grant. Beta logs are not sent to Axiom, so this looked like unexplained prod failures |
 | `SiteUtility` | Every site except Harrison gets `next_check_at = 'infinity'` (and `ready` if it was `pending` or `running`); sites without a row get a parked one | Keeps the dev OpenEI estimate cron to Harrison, so a copy does not rerun prod's estimates and queue re-attribution across every site |
 

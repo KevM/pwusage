@@ -30,6 +30,8 @@ export interface TripRouter {
 export type TripSkipReason = 'over_driving_limit' | 'location_not_found';
 
 export interface PlannedTrip {
+    /** The calendar the event came from; a car's day is chained across all of them. */
+    subscriptionId: string;
     vehicleJobId: string;
     eventUidHash: string;
     localDate: string;
@@ -49,7 +51,8 @@ export interface PlannedTrip {
 export interface ChainOptions {
     home: LatLng;
     router: TripRouter;
-    maxRoundTripMiles: number;
+    /** Home round-trip limit; a function when trips come from calendars with different limits. */
+    maxRoundTripMiles: number | ((trip: CalendarTrip) => number);
     drivingByJob: ReadonlyMap<string, ResolvedCarDrivingSettings>;
     /** `${eventUidHash}:${vehicleJobId}` keys the user excluded; they are kept but not driven. */
     excludedKeys?: ReadonlySet<string>;
@@ -72,6 +75,7 @@ interface Stop {
 
 function plan(trip: CalendarTrip, fields: Partial<PlannedTrip>): PlannedTrip {
     return {
+        subscriptionId: trip.subscriptionId,
         vehicleJobId: trip.vehicleJobId,
         eventUidHash: trip.eventUidHash,
         localDate: trip.localDate,
@@ -90,6 +94,8 @@ function plan(trip: CalendarTrip, fields: Partial<PlannedTrip>): PlannedTrip {
 
 /** Plans every car's day; returns one PlannedTrip per input trip, sorted by car, then start. */
 export async function chainDailyTrips(trips: readonly CalendarTrip[], options: ChainOptions): Promise<PlannedTrip[]> {
+    const limitMiles = (trip: CalendarTrip) =>
+        (typeof options.maxRoundTripMiles === 'number' ? options.maxRoundTripMiles : options.maxRoundTripMiles(trip));
     const leg = async (from: LatLng, to: LatLng) => (sameSpot(from, to) ? ZERO_LEG : options.router.leg(from, to));
     const groups = new Map<string, CalendarTrip[]>();
     for (const trip of trips) {
@@ -115,7 +121,7 @@ export async function chainDailyTrips(trips: readonly CalendarTrip[], options: C
                 planned.push(plan(trip, { skipReason: 'location_not_found' }));
                 continue;
             }
-            if ((out.distanceMeters + back.distanceMeters) / METERS_PER_MILE > options.maxRoundTripMiles) {
+            if ((out.distanceMeters + back.distanceMeters) / METERS_PER_MILE > limitMiles(trip)) {
                 planned.push(plan(trip, { skipReason: 'over_driving_limit' }));
                 continue;
             }

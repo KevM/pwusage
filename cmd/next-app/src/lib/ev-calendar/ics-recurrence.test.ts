@@ -188,6 +188,21 @@ describe('expandEvents', () => {
         expect(parseRule('FREQ=DAILY;INTERVAL=0')).toBeNull();
     });
 
+    it('expands yearly BYDAY and BYMONTHDAY across the whole year when BYMONTH is absent', () => {
+        const result = expand(calendar(
+            vevent(['UID:mondays', 'DTSTART;TZID=America/Los_Angeles:20250106T090000', 'RRULE:FREQ=YEARLY;BYDAY=MO']),
+            vevent(['UID:tenth', 'DTSTART;TZID=America/Los_Angeles:20250110T090000', 'RRULE:FREQ=YEARLY;BYMONTHDAY=10']),
+            // A year-relative ordinal ("the 20th Monday of the year") is not supported.
+            vevent(['UID:ordinal', 'DTSTART;TZID=America/Los_Angeles:20250106T090000', 'RRULE:FREQ=YEARLY;BYDAY=1MO']),
+        ));
+        expect(result.instances.map(i => [i.event.uid, i.start.toPlainDate().toString()])).toEqual([
+            ['mondays', '2026-12-07'],
+            ['tenth', '2026-12-10'],
+            ['mondays', '2026-12-14'],
+        ]);
+        expect(result.stats.unsupportedRecurrence).toBe(1);
+    });
+
     it('counts a rule with an impossible UNTIL date as unsupported instead of failing the calendar', () => {
         const result = expand(calendar(
             vevent(['UID:bad-until', 'DTSTART;TZID=America/Los_Angeles:20261201T070000', 'RRULE:FREQ=DAILY;UNTIL=20260230']),

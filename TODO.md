@@ -17,7 +17,7 @@ Phase 1 (server storage, `.ics` fetch/parse, `#tag` attribution, trip chaining, 
 - [ ] **Schedule 6 check:** confirm storing only derived trip distance/kWh per event is allowed (spec open question).
 - [ ] **Declined events:** pass the calendar owner's emails to `attributeTrips` so a meeting the owner declined
   is dropped even when others accepted.
-- [ ] **Phase 2:** estimated charge + Next-2-Charges planner on `syncCalendarSubscription` and `VehicleSocRepo`.
+- [ ] **Phase 2:** estimated charge + Next-2-Charges planner on `syncSiteCalendars` and `VehicleSocRepo`.
 
 ## Day records follow-ups (2026-11-30, branch `feat/day-records`)
 

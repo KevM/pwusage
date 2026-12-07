@@ -2,14 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { Temporal } from '@js-temporal/polyfill';
 import type { SiteLoadProfile } from '../smart-shift-jobs';
 import { AppleMapsError } from './apple-maps-client';
-import { syncCalendarSubscription, type CalendarSyncDeps } from './calendar-sync-service';
+import { syncSiteCalendars, type CalendarSyncDeps } from './calendar-sync-service';
 import type { CalendarFetchRecord, CalendarSubscriptionForSync, TripForecast } from './ev-calendar-repo';
-import { IcsFetchError } from './ics-fetch';
+import { IcsFetchError, type IcsFetchResult } from './ics-fetch';
 import { METERS_PER_MILE, type PlannedTrip, type TripRouter } from './trip-chainer';
 
 const NOW = Temporal.Instant.from('2026-12-07T18:00:00Z');
 
-const ICS = [
+const FAMILY_ICS = [
     'BEGIN:VCALENDAR',
     'BEGIN:VEVENT', 'UID:soccer', 'SUMMARY:Soccer #ioniq5', 'LOCATION:Field',
     'DTSTART;TZID=America/Los_Angeles:20261208T160000', 'DTEND;TZID=America/Los_Angeles:20261208T173000',
@@ -21,12 +21,23 @@ const ICS = [
     'END:VCALENDAR',
 ].join('\r\n');
 
-const SUBSCRIPTION: CalendarSubscriptionForSync = {
-    id: 'sub-1', siteId: 's1', label: 'Family', urlHost: 'calendar.example.com', taggedOnly: false,
-    maxRoundTripMiles: 300, lastFetchedAt: null, lastParsedAt: null, lastStatus: null,
-    createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z',
-    url: 'https://calendar.example.com/secret.ics', etag: '"old"', lastModified: null,
-};
+// Dec 8, an hour after soccer ends, one mile further out.
+const WORK_ICS = [
+    'BEGIN:VCALENDAR',
+    'BEGIN:VEVENT', 'UID:dinner', 'SUMMARY:Team dinner', 'LOCATION:Diner',
+    'DTSTART;TZID=America/Los_Angeles:20261208T183000', 'DTEND;TZID=America/Los_Angeles:20261208T200000', 'END:VEVENT',
+    'END:VCALENDAR',
+].join('\r\n');
+
+function subscription(id: string, overrides: Partial<CalendarSubscriptionForSync> = {}): CalendarSubscriptionForSync {
+    return {
+        id, siteId: 's1', label: id, urlHost: 'calendar.example.com', taggedOnly: false,
+        maxRoundTripMiles: 300, lastFetchedAt: null, lastParsedAt: null, lastStatus: null,
+        createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z',
+        url: `https://calendar.example.com/${id}.ics`, etag: '"old"', lastModified: null,
+        ...overrides,
+    };
+}
 
 const JOBS: SiteLoadProfile[] = [{
     id: 'ioniq', name: 'Ioniq 5', kind: 'car', energyKwh: 30, durationHours: 4, sortOrder: 0, isSelected: true, isLastEv: true,
@@ -36,25 +47,37 @@ const JOBS: SiteLoadProfile[] = [{
     },
 }];
 
+// Places on one road east of home, `longitude` miles out.
+const PLACES: Record<string, { latitude: number; longitude: number }> = {
+    Field: { latitude: 0, longitude: 10 }, Diner: { latitude: 0, longitude: 11 }, Market: { latitude: 0, longitude: 2 },
+};
 const ROUTER: TripRouter = {
-    locate: async location => ({ Field: { latitude: 0, longitude: 5 }, Market: { latitude: 0, longitude: 2 } })[location] ?? null,
+    locate: async location => PLACES[location] ?? null,
     leg: async (from, to) => {
         const miles = Math.abs(to.longitude - from.longitude);
         return { distanceMeters: miles * METERS_PER_MILE, durationSeconds: miles * 120 };
     },
 };
 
-function setup(overrides: Partial<CalendarSyncDeps> = {}, subscription: Partial<CalendarSubscriptionForSync> = {}) {
-    const records: CalendarFetchRecord[] = [];
-    const saved: PlannedTrip[][] = [];
-    const fetchIcs = vi.fn<CalendarSyncDeps['fetchIcs']>(async () => ({ status: 'ok', body: ICS, etag: '"new"', lastModified: null }));
+const ok = (body: string): IcsFetchResult => ({ status: 'ok', body, etag: '"new"', lastModified: null });
+const notModified: IcsFetchResult = { status: 'not_modified', etag: '"old"', lastModified: null };
+
+function setup(
+    subscriptions: CalendarSubscriptionForSync[],
+    respond: (url: string, validators: boolean) => IcsFetchResult | Promise<IcsFetchResult>,
+    overrides: Partial<CalendarSyncDeps> = {},
+) {
+    const records: Array<{ id: string } & CalendarFetchRecord> = [];
+    const saved = new Map<string, PlannedTrip[]>();
+    const fetchIcs = vi.fn<CalendarSyncDeps['fetchIcs']>(async (url, options) =>
+        respond(String(url), options?.etag !== undefined || options?.lastModified !== undefined));
     const deps: CalendarSyncDeps = {
         repo: {
-            getSubscriptionForSync: async () => ({ ...SUBSCRIPTION, ...subscription }),
-            recordFetch: async (_id, record) => { records.push(record); },
+            listSubscriptionsForSync: async () => subscriptions,
+            recordFetch: async (id, record) => { records.push({ id, ...record }); },
             getSiteContext: async () => ({ timeZone: 'America/Los_Angeles', home: { latitude: 0, longitude: 0 } }),
-            replaceTripForecasts: async (_site, _sub, trips) => {
-                saved.push([...trips]);
+            replaceTripForecasts: async (_site, subscriptionId, trips) => {
+                saved.set(subscriptionId, [...trips]);
                 return trips.map((t, id) => ({ id, displayTitle: t.displayTitle, distanceMiles: t.distanceMiles }) as TripForecast);
             },
             excludedTripKeys: async () => new Set(),
@@ -69,40 +92,77 @@ function setup(overrides: Partial<CalendarSyncDeps> = {}, subscription: Partial<
     return { deps, records, saved, fetchIcs };
 }
 
-describe('syncCalendarSubscription', () => {
+const tripsOf = (trips: PlannedTrip[] | undefined) => (trips ?? []).map(t => [t.localDate, t.displayTitle, t.distanceMiles, t.chainedFromPrevious]);
+
+describe('syncSiteCalendars', () => {
     it('turns a calendar into stored trips and records the new validators', async () => {
-        const { deps, records, saved, fetchIcs } = setup();
-        const result = await syncCalendarSubscription('s1', 'sub-1', deps);
+        const { deps, records, saved, fetchIcs } = setup([subscription('family')], () => ok(FAMILY_ICS));
+        const result = await syncSiteCalendars('s1', deps);
         expect(result.status).toBe('ok');
-        // Weekly soccer on Dec 8 and 15 (10 mi round trip each), groceries Dec 9 via the default car.
-        expect(saved[0].map(t => [t.localDate, t.displayTitle, t.distanceMiles])).toEqual([
-            ['2026-12-08', 'Soccer', 10],
-            ['2026-12-09', 'Groceries', 4],
-            ['2026-12-15', 'Soccer', 10],
+        // Weekly soccer on Dec 8 and 15 (20 mi round trip each), groceries Dec 9 via the default car.
+        expect(tripsOf(saved.get('family'))).toEqual([
+            ['2026-12-08', 'Soccer', 20, false],
+            ['2026-12-09', 'Groceries', 4, false],
+            ['2026-12-15', 'Soccer', 20, false],
         ]);
-        expect(result.stats?.excluded.virtual).toBe(1);
+        expect(result.subscriptions[0].stats?.excluded.virtual).toBe(1);
         // First parse of the day: fetched without validators.
         expect(fetchIcs.mock.calls[0][1]).toEqual({});
-        expect(records).toEqual([{ status: 'ok', fetchedAt: new Date(NOW.epochMilliseconds), parsedAt: new Date(NOW.epochMilliseconds), etag: '"new"', lastModified: null }]);
+        expect(records).toEqual([{
+            id: 'family', status: 'ok', fetchedAt: new Date(NOW.epochMilliseconds), parsedAt: new Date(NOW.epochMilliseconds),
+            etag: '"new"', lastModified: null,
+        }]);
     });
 
-    it('uses validators later the same day and stops at 304 without routing', async () => {
-        const createRouter = vi.fn(() => ROUTER);
-        const { deps, records, saved } = setup(
-            { fetchIcs: vi.fn(async () => ({ status: 'not_modified' as const, etag: '"old"', lastModified: null })), createRouter },
-            { lastParsedAt: '2026-12-07T16:00:00.000Z' },
+    it("chains one car's day across calendars instead of driving home between them", async () => {
+        const { deps, saved } = setup(
+            [subscription('family'), subscription('work', { maxRoundTripMiles: 100 })],
+            url => ok(url.includes('work') ? WORK_ICS : FAMILY_ICS),
         );
-        expect((await syncCalendarSubscription('s1', 'sub-1', deps)).status).toBe('not_modified');
+        expect((await syncSiteCalendars('s1', deps)).status).toBe('ok');
+        // Home→Field 10; Field→Diner 1 and home 11: 22 miles, not 20 + 22.
+        expect(tripsOf(saved.get('family'))?.[0]).toEqual(['2026-12-08', 'Soccer', 10, false]);
+        expect(tripsOf(saved.get('work'))).toEqual([['2026-12-08', 'Team dinner', 12, true]]);
+    });
+
+    it('re-reads an unchanged calendar when another one changed, so the day is chained with both', async () => {
+        const parsedToday = '2026-12-07T16:00:00.000Z';
+        const { deps, saved, fetchIcs, records } = setup(
+            [subscription('family', { lastParsedAt: parsedToday }), subscription('work', { lastParsedAt: parsedToday })],
+            (url, validators) => (url.includes('work') ? ok(WORK_ICS) : validators ? notModified : ok(FAMILY_ICS)),
+        );
+        expect((await syncSiteCalendars('s1', deps)).status).toBe('ok');
+        const familyCalls = fetchIcs.mock.calls.filter(([url]) => String(url).includes('family')).map(([, options]) => options);
+        expect(familyCalls).toEqual([{ etag: '"old"', lastModified: null }, {}]);
+        expect(tripsOf(saved.get('work'))).toEqual([['2026-12-08', 'Team dinner', 12, true]]);
+        expect(records.map(r => [r.id, r.status])).toEqual([['family', 'ok'], ['work', 'ok']]);
+    });
+
+    it('uses validators later the same day and stops when every calendar is unchanged', async () => {
+        const createRouter = vi.fn(() => ROUTER);
+        const parsedToday = '2026-12-07T16:00:00.000Z';
+        const { deps, records, saved } = setup(
+            [subscription('family', { lastParsedAt: parsedToday })],
+            () => notModified,
+            { createRouter },
+        );
+        expect((await syncSiteCalendars('s1', deps)).status).toBe('not_modified');
         expect(vi.mocked(deps.fetchIcs).mock.calls[0][1]).toEqual({ etag: '"old"', lastModified: null });
-        expect(saved).toEqual([]);
+        expect(saved.size).toBe(0);
         expect(records[0].status).toBe('not_modified');
         expect(records[0].etag).toBeUndefined();
     });
 
     it('re-reads an unchanged calendar on a new site-local day', async () => {
-        const { deps, fetchIcs } = setup({}, { lastParsedAt: '2026-12-07T07:00:00.000Z' }); // Dec 6, 11 PM PST
-        await syncCalendarSubscription('s1', 'sub-1', deps);
+        const { deps, fetchIcs } = setup([subscription('family', { lastParsedAt: '2026-12-07T07:00:00.000Z' })], () => ok(FAMILY_ICS)); // Dec 6, 11 PM PST
+        await syncSiteCalendars('s1', deps);
         expect(fetchIcs.mock.calls[0][1]).toEqual({});
+    });
+
+    it('reports a site with no calendars', async () => {
+        const { deps, fetchIcs } = setup([], () => ok(FAMILY_ICS));
+        expect(await syncSiteCalendars('s1', deps)).toEqual({ status: 'no_subscriptions', subscriptions: [] });
+        expect(fetchIcs).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -111,33 +171,44 @@ describe('syncCalendarSubscription', () => {
         }],
         ['no_cars', (deps: CalendarSyncDeps) => { deps.listJobs = async () => []; }],
         ['maps_unavailable', (deps: CalendarSyncDeps) => { deps.createRouter = () => null; }],
-    ] as const)('records %s without fetching', async (status, adjust) => {
-        const { deps, records, fetchIcs } = setup();
+    ] as const)('records %s on every calendar without fetching', async (status, adjust) => {
+        const { deps, records, fetchIcs } = setup([subscription('family'), subscription('work')], () => ok(FAMILY_ICS));
         adjust(deps);
-        expect((await syncCalendarSubscription('s1', 'sub-1', deps)).status).toBe(status);
-        expect(records.map(r => r.status)).toEqual([status]);
+        expect((await syncSiteCalendars('s1', deps)).status).toBe(status);
+        expect(records.map(r => [r.id, r.status])).toEqual([['family', status], ['work', status]]);
         expect(fetchIcs).not.toHaveBeenCalled();
     });
 
-    it('records fetch, content and routing failures as statuses', async () => {
-        const blocked = setup({ fetchIcs: async () => { throw new IcsFetchError('blocked_address', 'x'); } });
-        expect((await syncCalendarSubscription('s1', 'sub-1', blocked.deps)).status).toBe('blocked_address');
-
-        const html = setup({ fetchIcs: async () => ({ status: 'ok', body: '<html>', etag: null, lastModified: null }) });
-        expect((await syncCalendarSubscription('s1', 'sub-1', html.deps)).status).toBe('not_calendar');
-
-        const limited = setup({
-            createRouter: () => ({ ...ROUTER, locate: async () => { throw new AppleMapsError('rate_limited', 'x', 429); } }),
-        });
-        expect((await syncCalendarSubscription('s1', 'sub-1', limited.deps)).status).toBe('maps_rate_limited');
-        // Validators are not advanced, so the next run re-reads and retries.
-        expect(limited.records[0].etag).toBeUndefined();
-        expect(limited.saved).toEqual([]);
+    it('plans the calendars that loaded and records the failures on the rest', async () => {
+        const { deps, records, saved } = setup(
+            [subscription('family'), subscription('work'), subscription('broken')],
+            url => {
+                if (url.includes('work')) throw new IcsFetchError('blocked_address', 'x');
+                if (url.includes('broken')) return ok('<html>');
+                return ok(FAMILY_ICS);
+            },
+        );
+        const result = await syncSiteCalendars('s1', deps);
+        expect(result.status).toBe('ok');
+        expect(result.subscriptions.map(s => [s.subscriptionId, s.status])).toEqual([
+            ['family', 'ok'], ['work', 'blocked_address'], ['broken', 'not_calendar'],
+        ]);
+        expect([...saved.keys()]).toEqual(['family']);
+        expect(records.map(r => [r.id, r.status])).toEqual([['family', 'ok'], ['work', 'blocked_address'], ['broken', 'not_calendar']]);
     });
 
-    it('reports a missing subscription', async () => {
-        const { deps } = setup();
-        deps.repo.getSubscriptionForSync = async () => null;
-        expect(await syncCalendarSubscription('s1', 'nope', deps)).toEqual({ status: 'not_found' });
+    it('reports fetch_failed when no calendar loaded', async () => {
+        const { deps } = setup([subscription('work')], () => { throw new IcsFetchError('timeout', 'x'); });
+        expect((await syncSiteCalendars('s1', deps)).status).toBe('fetch_failed');
+    });
+
+    it('keeps validators on a routing failure so the next run retries', async () => {
+        const { deps, records, saved } = setup([subscription('family')], () => ok(FAMILY_ICS), {
+            createRouter: () => ({ ...ROUTER, locate: async () => { throw new AppleMapsError('rate_limited', 'x', 429); } }),
+        });
+        expect((await syncSiteCalendars('s1', deps)).status).toBe('maps_rate_limited');
+        expect(records[0]).toMatchObject({ id: 'family', status: 'maps_rate_limited' });
+        expect(records[0].etag).toBeUndefined();
+        expect(saved.size).toBe(0);
     });
 });

@@ -24,6 +24,7 @@ export interface CalendarCar {
 }
 
 export interface CalendarTrip {
+    subscriptionId: string;
     vehicleJobId: string;
     eventUidHash: string;
     /** Site-local `YYYY-MM-DD`. */
@@ -153,6 +154,7 @@ export function attributeTrips(instances: readonly EventInstance[], options: Att
         const uidHash = eventUidHash(options.subscriptionId, event.uid, instance.recurrenceKey);
         for (const car of cars) {
             trips.push({
+                subscriptionId: options.subscriptionId,
                 vehicleJobId: car.jobId,
                 eventUidHash: uidHash,
                 localDate: instance.start.toPlainDate().toString(),

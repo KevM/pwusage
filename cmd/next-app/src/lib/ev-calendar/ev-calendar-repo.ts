@@ -8,7 +8,7 @@ import type { LatLng, PlannedTrip, TripSkipReason } from './trip-chainer';
 
 // Storage for calendar subscriptions, the short-lived trip forecast and the ignore list.
 // The .ics URL is a bearer secret: it is encrypted with its row id as AAD and only
-// `getSubscriptionForSync` ever decrypts it. Nothing here stores Apple Maps data.
+// `listSubscriptionsForSync` ever decrypts it. Nothing here stores Apple Maps data.
 
 export const MAXIMUM_CALENDAR_LABEL_LENGTH = 80;
 export const MAXIMUM_IGNORED_LOCATION_LABEL_LENGTH = 60;
@@ -217,20 +217,21 @@ export class EvCalendarRepo {
         return res.rows.map(mapSubscription);
     }
 
-    /** The only read that decrypts the URL; for the server-side sync, never for a response. */
-    async getSubscriptionForSync(siteId: string, subscriptionId: string): Promise<CalendarSubscriptionForSync | null> {
+    /**
+     * The site's subscriptions with decrypted URLs and validators: the only read that decrypts,
+     * for the server-side sync and never for a response. Throws if a row's ciphertext was tampered with.
+     */
+    async listSubscriptionsForSync(siteId: string): Promise<CalendarSubscriptionForSync[]> {
         const res = await this.db.query<RawSubscriptionRow>(
-            `SELECT ${SUBSCRIPTION_COLUMNS} FROM "SiteCalendarSubscription" WHERE site_id = $1 AND id = $2`,
-            [siteId, subscriptionId],
+            `SELECT ${SUBSCRIPTION_COLUMNS} FROM "SiteCalendarSubscription" WHERE site_id = $1 ORDER BY created_at, id`,
+            [siteId],
         );
-        const row = res.rows[0];
-        if (!row) return null;
-        return {
+        return res.rows.map(row => ({
             ...mapSubscription(row),
             url: decryptSecret(row.encrypted_url, urlContext(row.id)),
             etag: row.etag,
             lastModified: row.last_modified,
-        };
+        }));
     }
 
     async updateSubscription(

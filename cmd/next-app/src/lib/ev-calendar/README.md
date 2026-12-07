@@ -2,11 +2,12 @@
 
 Server side of the calendar EV charging forecast, Phase 1 (storage, ingestion, routing). Design:
 [`docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md`](../../../../../docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md).
-No route or UI calls this yet; Phase 2 (planner) and later phases build on `syncCalendarSubscription`.
+No route or UI calls this yet; Phase 2 (planner) and later phases build on `syncSiteCalendars`.
 
 ## Pipeline
 
-`calendar-sync-service.ts` runs one sync with injected dependencies:
+`calendar-sync-service.ts` syncs all of a site's calendars together (`syncSiteCalendars`), with
+injected dependencies:
 
 1. **Fetch** (`ics-fetch.ts`): `webcal://` → `https://`, HTTPS only, no embedded credentials, every
    resolved address must be public (checked in the socket `lookup` hook, so DNS rebinding cannot
@@ -16,12 +17,14 @@ No route or UI calls this yet; Phase 2 (planner) and later phases build on `sync
 3. **Expand** (`ics-recurrence.ts`): yesterday through today + 10 days in the site zone. Supports
    `FREQ=DAILY|WEEKLY|MONTHLY|YEARLY` with `INTERVAL`, `COUNT`, `UNTIL`, `BYDAY` (with ordinals for
    monthly/yearly), `BYMONTHDAY`, `BYMONTH`, `WKST`, plus `RDATE`, `EXDATE` and `RECURRENCE-ID`
-   overrides. Anything else (`BYSETPOS`, `HOURLY`, …) is counted as unsupported, not guessed.
+   overrides. Yearly `BYDAY`/`BYMONTHDAY` without `BYMONTH` cover every month. Anything else
+   (`BYSETPOS`, `HOURLY`, year-relative ordinals like `FREQ=YEARLY;BYDAY=20MO`, …) is counted as
+   unsupported, not guessed.
    Rules without `COUNT` jump straight to the window; each rule stops after 1,000 periods and the
-   calendar after 2,000 instances. Zoned and floating times keep their wall clock across DST; a UTC (`Z`)
-   `DTSTART` repeats at the same UTC time. A rule with an impossible `UNTIL` date counts as unsupported. TZIDs may be IANA,
-   vendor-prefixed (`/mozilla.org/…/America/New_York`) or common Windows names; unknown ones use
-   the site zone.
+   calendar after 2,000 instances. Zoned and floating times keep their wall clock across DST; a
+   UTC (`Z`) `DTSTART` repeats at the same UTC time. A rule with an impossible `UNTIL` date counts
+   as unsupported. TZIDs may be IANA, vendor-prefixed (`/mozilla.org/…/America/New_York`) or
+   common Windows names; unknown ones use the site zone.
 4. **Filter and attribute** (`calendar-trips.ts`): drops events with no location, virtual
    locations (meeting links, phone numbers, "Online", "WFH", …), `TRANSP:TRANSPARENT`, declined
    events, all-day and cancelled events, and ignored places. `#tags` in `SUMMARY`/`DESCRIPTION`
@@ -29,21 +32,23 @@ No route or UI calls this yet; Phase 2 (planner) and later phases build on `sync
    only EV job) unless the calendar is tagged-only.
    Declined: with the owner's emails, the owner's `ATTENDEE` line decides; without them (Phase 1),
    only an event every attendee declined counts as declined.
-5. **Chain** (`trip-chainer.ts`): per car and site-local day, Home → events → Home. Two events chain
-   (A → B) when the gap is under 90 minutes or shorter than driving home and back; otherwise
-   A → Home → B. Events whose home round trip exceeds the calendar's driving limit are kept with
+5. **Chain** (`trip-chainer.ts`): per car and site-local day, across all of the site's calendars,
+   Home → events → Home. Two events chain (A → B) when the gap is under 90 minutes or shorter than driving home and back; otherwise
+   A → Home → B. Events whose home round trip exceeds their calendar's driving limit are kept with
    `over_driving_limit`; unresolvable places with `location_not_found`. Wall kWh =
    `(miles / efficiencyMiPerKwh) / chargingEfficiency` (null until the car has an efficiency).
-6. **Store** (`ev-calendar-repo.ts`): replaces the subscription's forecast in one transaction,
+6. **Store** (`ev-calendar-repo.ts`): replaces each calendar's forecast in one transaction,
    keeping user exclusions by (event, car).
 
 The first sync of each site-local day ignores the validators (the window moved); later syncs that
-day get a 304 and cost no parsing or Maps calls.
+day get a 304 and cost no parsing or Maps calls. When any calendar changed, the unchanged ones are
+re-read too, since chaining needs every calendar's events. A calendar that fails to load keeps its
+stored trips and is left out of that run's chaining.
 
 ## Privacy and Apple Maps terms
 
 - The `.ics` URL is a bearer secret: AES-GCM encrypted via `encryptSecret` in `../token-crypto.ts`
-  with its row id as AAD. Only `getSubscriptionForSync` decrypts it; responses show `urlHost`.
+  with its row id as AAD. Only `listSubscriptionsForSync` decrypts it; responses show `urlHost`.
   Never log it.
 - **Apple Schedule 6:** never persist geocoded coordinates, place payloads, addresses or route
   geometry. `apple-maps-client.ts` and its `TripRouter` keep them in memory for one sync. Stored

@@ -26,9 +26,10 @@ function fakeRouter() {
 }
 
 let counter = 0;
-function trip(vehicleJobId: string, location: string, start: string, end: string, date = '2026-12-08'): CalendarTrip {
+function trip(vehicleJobId: string, location: string, start: string, end: string, date = '2026-12-08', subscriptionId = 'sub-1'): CalendarTrip {
     counter += 1;
     return {
+        subscriptionId,
         vehicleJobId,
         eventUidHash: `h${counter}`,
         localDate: date,
@@ -127,5 +128,23 @@ describe('chainDailyTrips', () => {
         ]);
         // Same-spot legs never reach the router.
         expect(calls.leg).toBe(4);
+    });
+
+    it("chains one car's day across calendars, applying each calendar's own driving limit", async () => {
+        const { router } = fakeRouter();
+        const planned = await chainDailyTrips([
+            trip('ioniq', 'A', '09:00', '10:00', '2026-12-08', 'family'),
+            trip('ioniq', 'B', '10:30', '11:00', '2026-12-08', 'work'),
+            trip('ioniq', 'D', '15:00', '16:00', '2026-12-08', 'work'),
+        ], {
+            home: HOME, router, drivingByJob: driving,
+            maxRoundTripMiles: t => (t.subscriptionId === 'work' ? 100 : 300),
+        });
+        // Home→A 10, A→B 5 and home 15: 30 miles, not 20 + 30 from chaining each calendar alone.
+        expect(planned.map(p => [p.subscriptionId, p.displayTitle, p.distanceMiles, p.chainedFromPrevious, p.skipReason])).toEqual([
+            ['family', 'At A', 10, false, null],
+            ['work', 'At B', 20, true, null],
+            ['work', 'At D', null, false, 'over_driving_limit'],
+        ]);
     });
 });
