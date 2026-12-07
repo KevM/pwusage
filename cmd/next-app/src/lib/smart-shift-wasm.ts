@@ -56,6 +56,23 @@ export interface SmartShiftCarSettingsDTO {
     initialStateOfCharge: number;
     targetStateOfCharge: number;
     chargingLevel: 'level1' | 'level2';
+    /**
+     * Optional driving-forecast settings for calendar trips. Absent on jobs saved before the
+     * calendar feature; read them through `resolveCarDrivingSettings` for defaults. PWUsageCore
+     * ignores these keys.
+     */
+    /** Driving efficiency in mi/kWh; null or absent means not set yet. */
+    efficiencyMiPerKwh?: number | null;
+    /** Wall-to-battery efficiency (0.5–1); default 0.90. */
+    chargingEfficiency?: number;
+    /** Lowercase calendar `#tag`s without the `#`. */
+    calendarTags?: string[];
+    /** Receives untagged calendar trips unless the calendar is tagged-only. */
+    isDefaultCalendarCar?: boolean;
+    /** Plan a charge before the estimated charge dips below this (5% steps); default 20. */
+    comfortFloorPct?: number;
+    /** Unscheduled errand miles per day; default 0. */
+    dailyBaselineMiles?: number;
 }
 
 export interface SmartShiftLoadProfileDTO {
