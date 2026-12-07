@@ -18,15 +18,19 @@ struct AppTabView: View {
     private let historyOfferDismissals = RateEstimatesAccessoryDismissals.sharedHistoryOffer
 
     var body: some View {
-        Group {
+        let reconnectTitle = String(localized: "auth.signIn.reconnectTesla", defaultValue: "Reconnect Tesla")
+        let reconnectSubtitle = String(
+            localized: "auth.signIn.reconnectSubtitle",
+            defaultValue: "Reconnect your Tesla account to update your energy data.")
+        return Group {
             if coordinator.requiresTeslaReconnect {
                 SignInView(
                     isWorking: model.isSigningIn,
                     message: model.signInMessage,
                     onSignIn: { Task { await model.reconnectTesla() } },
-                    title: "Reconnect Tesla",
-                    subtitle: "Reconnect your Tesla account to update your energy data.",
-                    buttonTitle: "Reconnect Tesla"
+                    title: reconnectTitle,
+                    subtitle: reconnectSubtitle,
+                    buttonTitle: reconnectTitle
                 )
             } else if model.isDemo {
                 // Stacked rather than a safe-area inset: the floating tab bar ignores

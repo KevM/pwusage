@@ -50,7 +50,7 @@ struct SolarSystemBannerModel: Equatable {
         case .found:
             let foundSentence = String(localized: "solar.system.banner.foundSentence",
                                        defaultValue: "Found your solar system.")
-            if let summary = found.map(SiteHistoryPresentation.describe) {
+            if let summary = found.map({ SiteHistoryPresentation.describe($0) }) {
                 accessibilityLabel = String(localized: "solar.system.banner.sentenceJoin",
                                             defaultValue: "\(foundSentence) \(summary)")
             } else {

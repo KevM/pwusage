@@ -172,7 +172,8 @@ struct SolarSystemView: View {
                             status: status, layout: layout, isWaiting: presentation.phase == .waiting,
                             manualLayout: record?.manualLayout, healthOverlay: overlay, now: .now),
                         summary: status == nil && layout != nil
-                            ? layout.map(SiteHistoryPresentation.describe) ?? "" : presentation.accessibilitySummary,
+                            ? layout.map { SiteHistoryPresentation.describe($0) } ?? ""
+                            : presentation.accessibilitySummary,
                         onRevealSeen: onRevealSeen)
                         .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 12, trailing: 0))
                         .id(Self.visualID)

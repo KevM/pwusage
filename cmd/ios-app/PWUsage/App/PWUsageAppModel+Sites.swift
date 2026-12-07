@@ -105,7 +105,8 @@ extension PWUsageAppModel {
             solarCleanupPending = false
         } catch {
             guard generation == siteInstallGeneration else { return }
-            signInMessage = "Could not clear local solar forecast data. Try again."
+            signInMessage = String(localized: "auth.signIn.cleanupFailed",
+                                   defaultValue: "Could not clear local solar forecast data. Try again.")
         }
     }
 

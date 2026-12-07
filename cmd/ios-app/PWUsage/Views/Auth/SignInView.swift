@@ -2,12 +2,15 @@ import SwiftUI
 
 struct SignInView: View {
     let isWorking: Bool
-    var workingTitle: String = "Connecting…"
+    var workingTitle = String(localized: "auth.signIn.workingTitle.connecting",
+                              defaultValue: "Connecting…")
     let message: String?
     let onSignIn: () -> Void
-    var title: String = "Your energy, at a glance"
-    var subtitle: String = "Sign in to view live home power and your current bill."
-    var buttonTitle: String = "Sign in"
+    var title = String(localized: "auth.signIn.title",
+                       defaultValue: "Your energy, at a glance")
+    var subtitle = String(localized: "auth.signIn.subtitle",
+                          defaultValue: "Sign in to view live home power and your current bill.")
+    var buttonTitle = String(localized: "auth.signIn.buttonTitle", defaultValue: "Sign in")
     /// Offered only on the signed-out screen, for anyone without a Tesla
     /// account to look around (App Review among them).
     var onTryDemo: (() -> Void)?

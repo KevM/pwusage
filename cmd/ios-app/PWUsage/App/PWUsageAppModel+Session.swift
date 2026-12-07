@@ -21,7 +21,8 @@ extension PWUsageAppModel {
             requireAppUpdate(requirement)
         } catch let error as PWUsageAPIError where error == .signInRequired {
             requiredUpdate = nil
-            await invalidateSession(message: "Your session expired. Sign in to continue.")
+            await invalidateSession(message: String(localized: "auth.signIn.sessionExpired",
+                                                    defaultValue: "Your session expired. Sign in to continue."))
         } catch {
             // Keep the update gate active until a server response confirms compatibility.
         }
@@ -62,12 +63,16 @@ extension PWUsageAppModel {
         await clearAccountScopeID()
         screenState = .signedOut
         solarCleanupPending = cleanupFailed
-        signInMessage = cleanupFailed ? "Could not clear local solar forecast data. Try again." : nil
+        signInMessage = cleanupFailed
+            ? String(localized: "auth.signIn.cleanupFailed",
+                     defaultValue: "Could not clear local solar forecast data. Try again.")
+            : nil
     }
 
     func sessionExpired() async {
         guard !isSigningOut else { return }
-        await invalidateSession(message: "Your session expired. Sign in to continue.")
+        await invalidateSession(message: String(localized: "auth.signIn.sessionExpired",
+                                                defaultValue: "Your session expired. Sign in to continue."))
     }
 
     func invalidateSession(message: String?) async {
@@ -91,7 +96,8 @@ extension PWUsageAppModel {
         screenState = .signedOut
         solarCleanupPending = cleanupFailed
         signInMessage = cleanupFailed
-            ? "Could not clear local solar forecast data. Try again."
+            ? String(localized: "auth.signIn.cleanupFailed",
+                     defaultValue: "Could not clear local solar forecast data. Try again.")
             : message
     }
 
