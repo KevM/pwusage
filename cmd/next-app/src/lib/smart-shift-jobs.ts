@@ -334,6 +334,151 @@ export function isValidCarChargingLevel(value: unknown): value is CarChargingLev
     return value === 'level1' || value === 'level2';
 }
 
+// --- Driving-forecast settings on EV jobs (calendar trips) ---
+
+export const DEFAULT_CHARGING_EFFICIENCY = 0.9;
+export const DEFAULT_COMFORT_FLOOR_PCT = 20;
+export const DEFAULT_DAILY_BASELINE_MILES = 0;
+export const MAXIMUM_CALENDAR_TAGS = 10;
+export const MAXIMUM_CALENDAR_TAG_LENGTH = 32;
+/** Matches the tags the calendar parser extracts (`#ioniq5`, `#my_car-2`), lowercased. */
+export const CALENDAR_TAG_PATTERN = /^[a-z0-9_-]+$/;
+
+type CarDrivingFields = Pick<
+    SmartShiftCarSettingsDTO,
+    | 'efficiencyMiPerKwh'
+    | 'chargingEfficiency'
+    | 'calendarTags'
+    | 'isDefaultCalendarCar'
+    | 'comfortFloorPct'
+    | 'dailyBaselineMiles'
+>;
+
+const CAR_DRIVING_KEYS: readonly (keyof CarDrivingFields)[] = [
+    'efficiencyMiPerKwh',
+    'chargingEfficiency',
+    'calendarTags',
+    'isDefaultCalendarCar',
+    'comfortFloorPct',
+    'dailyBaselineMiles',
+];
+
+export interface ResolvedCarDrivingSettings {
+    efficiencyMiPerKwh: number | null;
+    chargingEfficiency: number;
+    calendarTags: string[];
+    isDefaultCalendarCar: boolean;
+    comfortFloorPct: number;
+    dailyBaselineMiles: number;
+}
+
+/** Lowercases and strips a leading `#`; returns null when the result is not a usable tag. */
+export function normalizeCalendarTag(value: string): string | null {
+    const tag = value.trim().replace(/^#/, '').toLowerCase();
+    if (tag.length === 0 || tag.length > MAXIMUM_CALENDAR_TAG_LENGTH || !CALENDAR_TAG_PATTERN.test(tag)) return null;
+    return tag;
+}
+
+const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+
+/**
+ * Validates the optional driving fields. Absent keys stay absent so EV jobs saved before the
+ * calendar feature serialize exactly as before.
+ */
+function validateCarDrivingFields(
+    raw: Record<string, unknown>,
+): { ok: true; value: CarDrivingFields } | { ok: false; error: string } {
+    const value: CarDrivingFields = {};
+    if (raw.efficiencyMiPerKwh !== undefined) {
+        const efficiency = raw.efficiencyMiPerKwh;
+        if (efficiency !== null && (!isFiniteNumber(efficiency) || efficiency <= 0.5 || efficiency > 10)) {
+            return { ok: false, error: 'Efficiency must be between 0.5 and 10 mi/kWh.' };
+        }
+        value.efficiencyMiPerKwh = efficiency;
+    }
+    if (raw.chargingEfficiency !== undefined) {
+        const efficiency = raw.chargingEfficiency;
+        if (!isFiniteNumber(efficiency) || efficiency < 0.5 || efficiency > 1) {
+            return { ok: false, error: 'Charging efficiency must be between 50% and 100%.' };
+        }
+        value.chargingEfficiency = efficiency;
+    }
+    if (raw.calendarTags !== undefined) {
+        if (!Array.isArray(raw.calendarTags) || raw.calendarTags.length > MAXIMUM_CALENDAR_TAGS) {
+            return { ok: false, error: `Calendar tags must be a list of at most ${MAXIMUM_CALENDAR_TAGS} tags.` };
+        }
+        const tags: string[] = [];
+        for (const entry of raw.calendarTags) {
+            const tag = typeof entry === 'string' ? normalizeCalendarTag(entry) : null;
+            if (!tag) {
+                return { ok: false, error: 'Calendar tags may use only letters, numbers, - and _.' };
+            }
+            if (!tags.includes(tag)) tags.push(tag);
+        }
+        value.calendarTags = tags;
+    }
+    if (raw.isDefaultCalendarCar !== undefined) {
+        if (typeof raw.isDefaultCalendarCar !== 'boolean') {
+            return { ok: false, error: 'The default car setting must be on or off.' };
+        }
+        value.isDefaultCalendarCar = raw.isDefaultCalendarCar;
+    }
+    if (raw.comfortFloorPct !== undefined) {
+        const floor = raw.comfortFloorPct;
+        if (!isFiniteNumber(floor) || floor < 0 || floor > 90 || floor % CAR_CHARGE_STEP !== 0) {
+            return { ok: false, error: 'Comfort floor must be 0% to 90% in 5% steps.' };
+        }
+        value.comfortFloorPct = floor;
+    }
+    if (raw.dailyBaselineMiles !== undefined) {
+        const miles = raw.dailyBaselineMiles;
+        if (!isFiniteNumber(miles) || miles < 0 || miles > 500) {
+            return { ok: false, error: 'Daily miles must be between 0 and 500.' };
+        }
+        value.dailyBaselineMiles = miles;
+    }
+    return { ok: true, value };
+}
+
+/** Driving settings with defaults filled in, for the calendar forecast. */
+export function resolveCarDrivingSettings(settings: SmartShiftCarSettingsDTO): ResolvedCarDrivingSettings {
+    return {
+        efficiencyMiPerKwh: settings.efficiencyMiPerKwh ?? null,
+        chargingEfficiency: settings.chargingEfficiency ?? DEFAULT_CHARGING_EFFICIENCY,
+        calendarTags: settings.calendarTags ?? [],
+        isDefaultCalendarCar: settings.isDefaultCalendarCar ?? false,
+        comfortFloorPct: settings.comfortFloorPct ?? DEFAULT_COMFORT_FLOOR_PCT,
+        dailyBaselineMiles: settings.dailyBaselineMiles ?? DEFAULT_DAILY_BASELINE_MILES,
+    };
+}
+
+/**
+ * Applies an incoming `carSettings` over the saved one. Driving keys the client did not send
+ * keep their saved values, so a client that only knows the charge fields (older iOS builds
+ * decode and re-send just those four) cannot wipe them. An explicit value, including null,
+ * replaces the saved one.
+ */
+export function mergeCarDrivingSettings(
+    saved: SmartShiftCarSettingsDTO | null,
+    incoming: SmartShiftCarSettingsDTO,
+): SmartShiftCarSettingsDTO {
+    if (!saved) return incoming;
+    const kept: CarDrivingFields = {};
+    for (const key of CAR_DRIVING_KEYS) {
+        if (incoming[key] === undefined && saved[key] !== undefined) Object.assign(kept, { [key]: saved[key] });
+    }
+    return { ...incoming, ...kept };
+}
+
+/** Grid/wall kWh to replace a drive: `(miles / mi-per-kWh) / charging efficiency`; null without an efficiency. */
+export function drivingWallKwh(
+    distanceMiles: number,
+    settings: Pick<ResolvedCarDrivingSettings, 'efficiencyMiPerKwh' | 'chargingEfficiency'>,
+): number | null {
+    if (!settings.efficiencyMiPerKwh || settings.efficiencyMiPerKwh <= 0) return null;
+    return distanceMiles / settings.efficiencyMiPerKwh / settings.chargingEfficiency;
+}
+
 export interface ValidatedJobFields {
     name: string;
     kind: JobKind;
@@ -428,11 +573,14 @@ export function validateJobFields(candidate: {
         if (!isValidCarChargingLevel(chargingLevel)) {
             return { ok: false, error: 'Charging level must be Level 1 or Level 2.' };
         }
+        const driving = validateCarDrivingFields(raw);
+        if (!driving.ok) return driving;
         carSettings = {
             capacityKwh,
             initialStateOfCharge,
             targetStateOfCharge,
             chargingLevel,
+            ...driving.value,
         };
     } else if (candidate.carSettings !== undefined && candidate.carSettings !== null) {
         return { ok: false, error: 'Car charge settings are only allowed on electric car jobs.' };
