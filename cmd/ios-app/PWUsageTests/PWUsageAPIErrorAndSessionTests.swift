@@ -41,8 +41,8 @@ extension PWUsageAPITests {
         }
         await #expect(throws: MobileLivePowerResponse.ContractError.siteMismatch(
             expected: "site-1", actual: "other-site")) {
-                _ = try await api.fetchLivePower(siteID: "site-1")
-            }
+            _ = try await api.fetchLivePower(siteID: "site-1")
+        }
         StubURLProtocol.requestHandler = { request in
             (try Self.response(request, status: 200), Data(Self.livePowerFixture(siteID: "site-1").utf8))
         }
