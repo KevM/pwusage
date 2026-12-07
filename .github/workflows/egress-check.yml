@@ -1,0 +1,76 @@
+name: Weekly Egress Check
+
+# Weekly pg_stat_statements signal on the dev database (read-only). The script refuses
+# production and requires the dev marker, so this can never touch prod. Runs Sunday
+# 07:00 UTC, clear of the 06:00 prune-overrides job. Reports the top-N report to the
+# #egress Discord channel (secret DISCORD_EGRESS_WEBHOOK_URL); if that secret is unset,
+# the post is skipped with a warning and the log still carries the report.
+on:
+  schedule:
+    - cron: '0 7 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  egress-check:
+    name: Top queries by rows
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./cmd/next-app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Use Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check pg_stat_statements
+        id: check
+        env:
+          DEV_DATABASE_URL: ${{ secrets.DEV_DATABASE_URL }}
+        run: |
+          set +e
+          npx tsx scripts/check-pg-stat-statements.ts --top 15 > egress-report.txt 2>&1
+          code=$?
+          set -e
+          cat egress-report.txt
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Report to Discord
+        if: always()
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_EGRESS_WEBHOOK_URL }}
+          EXIT_CODE: ${{ steps.check.outputs.exit_code }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$DISCORD_WEBHOOK" ]; then
+            echo "::warning::DISCORD_EGRESS_WEBHOOK_URL is not set; skipping Discord notification. The report above is the only output."
+            exit 0
+          fi
+          if [ "$EXIT_CODE" = "0" ]; then
+            title="📊 Weekly Egress Check — OK"
+            color=3066993
+          else
+            title="⚠️ Weekly Egress Check — FAILED"
+            color=15158332
+          fi
+          report=$(tail -c 3900 egress-report.txt)
+          jq -n \
+            --arg title "$title" \
+            --arg description "$report" \
+            --arg repo "$REPO" \
+            --argjson color $color \
+            '{embeds: [{title: $title, description: $description, color: $color, footer: {text: $repo}}]}' > payload.json
+          curl -sf -H "Content-Type: application/json" -d @payload.json "$DISCORD_WEBHOOK"
+
+      - name: Fail the job if the check failed
+        if: steps.check.outputs.exit_code != '0'
+        run: exit 1
