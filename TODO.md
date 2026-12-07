@@ -108,6 +108,10 @@ The old conditional timeline and unchanged flow reads used 21,925 and 2,558 byte
   2026-11-30 20:12 UTC, so the scheduled refresh stops after 2026-12-07 20:12 UTC unless the web Bill page
   or the iOS app reads it again. That is the intended demand window. Time a warm read and check that a
   read past the window queues a refresh.
+  In flight 2026-12-07 on `chore/solar-health-warm-read`: design
+  [docs/plans/2026-12-07-solar-health-warm-read-design.md](docs/plans/2026-12-07-solar-health-warm-read-design.md).
+  Harrison's stamp confirmed unchanged (2026-11-30 20:12:30 UTC); one natural read after
+  2026-12-07 20:12:30 UTC times the warm read from Axiom and should queue the next refresh.
 - [ ] Verify the web panels and System Costs editing on deployed Harrison Dev (needs a signed-in browser).
   Prod and Dev each hold Harrison's two System Costs rows (last saved 2026-11-19); nothing was edited.
 - [ ] Verify the server-backed iOS screens on a signed-in device after the snapshot worker deploys. Check first-open
