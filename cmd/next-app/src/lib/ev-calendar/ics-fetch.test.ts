@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Readable } from 'node:stream';
 import { gzipSync } from 'node:zlib';
 import {
     CalendarUrlError,
@@ -168,9 +169,19 @@ describe('defaultIcsTransport', () => {
     it('decompresses gzip bodies', async () => {
         const { decodeBody } = await import('./ics-fetch');
         const chunks: Buffer[] = [];
-        for await (const chunk of decodeBody((async function* () { yield gzipSync('BEGIN:VCALENDAR'); })(), 'gzip')) {
+        for await (const chunk of decodeBody(Readable.from([gzipSync('BEGIN:VCALENDAR')]), 'gzip')) {
             chunks.push(Buffer.from(chunk));
         }
         expect(Buffer.concat(chunks).toString()).toBe('BEGIN:VCALENDAR');
+    });
+
+    it('destroys the raw response when the decoded stream is cancelled', async () => {
+        const { decodeBody } = await import('./ics-fetch');
+        const source = new Readable({ read() { /* never ends */ } });
+        source.push(gzipSync('BEGIN:VCALENDAR'));
+        const decoded = decodeBody(source, 'gzip');
+        decoded.destroy();
+        await new Promise(resolve => setImmediate(resolve));
+        expect(source.destroyed).toBe(true);
     });
 });

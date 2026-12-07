@@ -18,7 +18,8 @@ No route or UI calls this yet; Phase 2 (planner) and later phases build on `sync
    monthly/yearly), `BYMONTHDAY`, `BYMONTH`, `WKST`, plus `RDATE`, `EXDATE` and `RECURRENCE-ID`
    overrides. Anything else (`BYSETPOS`, `HOURLY`, …) is counted as unsupported, not guessed.
    Rules without `COUNT` jump straight to the window; each rule stops after 1,000 periods and the
-   calendar after 2,000 instances. Times keep their wall clock across DST. TZIDs may be IANA,
+   calendar after 2,000 instances. Zoned and floating times keep their wall clock across DST; a UTC (`Z`)
+   `DTSTART` repeats at the same UTC time. A rule with an impossible `UNTIL` date counts as unsupported. TZIDs may be IANA,
    vendor-prefixed (`/mozilla.org/…/America/New_York`) or common Windows names; unknown ones use
    the site zone.
 4. **Filter and attribute** (`calendar-trips.ts`): drops events with no location, virtual

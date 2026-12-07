@@ -153,10 +153,11 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         expect(await repo.setTripExcluded('s2', e1.id, true)).toBe(false);
         expect(await repo.excludedTripKeys('s1', id)).toEqual(new Set(['e1:ioniq']));
 
-        const second = await repo.replaceTripForecasts('s1', id, [planned('e1', { distanceMiles: 14 }), planned('e5')]);
-        expect(second.map(t => [t.eventUidHash, t.excluded, t.distanceMiles])).toEqual([
-            ['e1', true, 14],
-            ['e5', false, 12.5],
+        const second = await repo.replaceTripForecasts('s1', id, [planned('e1', { distanceMiles: 14, chainedFromPrevious: true }), planned('e5')]);
+        // A trip excluded while the sync ran is stored like one the chainer excluded: no miles or kWh.
+        expect(second.map(t => [t.eventUidHash, t.excluded, t.distanceMiles, t.estimatedWallKwh === null, t.chainedFromPrevious])).toEqual([
+            ['e1', true, null, true, false],
+            ['e5', false, 12.5, false, false],
         ]);
         expect((await repo.listTripForecasts('s1', '2026-12-09'))).toEqual([]);
         expect(await repo.listTripForecasts('s1')).toHaveLength(2);

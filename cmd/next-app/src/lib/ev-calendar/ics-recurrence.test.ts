@@ -188,6 +188,25 @@ describe('expandEvents', () => {
         expect(parseRule('FREQ=DAILY;INTERVAL=0')).toBeNull();
     });
 
+    it('counts a rule with an impossible UNTIL date as unsupported instead of failing the calendar', () => {
+        const result = expand(calendar(
+            vevent(['UID:bad-until', 'DTSTART;TZID=America/Los_Angeles:20261201T070000', 'RRULE:FREQ=DAILY;UNTIL=20260230']),
+            vevent(['UID:ok', 'DTSTART;TZID=America/Los_Angeles:20261208T070000']),
+        ));
+        expect(result.instances.map(i => i.event.uid)).toEqual(['ok']);
+        expect(result.stats.unsupportedRecurrence).toBe(1);
+    });
+
+    it('repeats a UTC DTSTART at the same UTC time across a DST change', () => {
+        // Window Oct 30 – Nov 10 (PDT → PST on Nov 1).
+        const result = expand(calendar(vevent([
+            'UID:utc-daily', 'DTSTART:20261001T160000Z', 'DTEND:20261001T170000Z', 'RRULE:FREQ=DAILY',
+        ])), Temporal.Instant.from('2026-10-31T18:00:00Z'));
+        expect(result.instances.length).toBeGreaterThan(5);
+        expect(new Set(result.instances.map(i => i.start.toInstant().toString().slice(11)))).toEqual(new Set(['16:00:00Z']));
+        expect(result.instances.every(i => i.end.toInstant().toString().endsWith('T17:00:00Z'))).toBe(true);
+    });
+
     it('jumps a decades-old open-ended rule straight to the window', () => {
         const result = expand(calendar(vevent([
             'UID:ancient', 'DTSTART;TZID=America/Los_Angeles:19900101T060000', 'RRULE:FREQ=DAILY',

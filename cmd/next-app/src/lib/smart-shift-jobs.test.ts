@@ -151,6 +151,13 @@ describe('EV job driving settings (calendar forecast)', () => {
         });
     });
 
+    it('accepts the efficiency bounds the error message names', () => {
+        for (const efficiencyMiPerKwh of [0.5, 10]) {
+            const result = validateJobFields(candidate({ ...baseCar, efficiencyMiPerKwh }));
+            expect(result.ok).toBe(true);
+        }
+    });
+
     it('treats null efficiency as unset', () => {
         const result = validateJobFields(candidate({ ...baseCar, efficiencyMiPerKwh: null }));
         expect(result.ok && result.value.carSettings).toEqual({ ...baseCar, efficiencyMiPerKwh: null });

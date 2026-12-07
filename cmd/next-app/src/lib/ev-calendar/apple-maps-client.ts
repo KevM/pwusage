@@ -166,12 +166,14 @@ export function createAppleMapsClient(options: AppleMapsClientOptions): AppleMap
                 });
                 const body = await getJson(`/v1/etas?${params}`) as { etas?: unknown };
                 const etas = Array.isArray(body.etas) ? body.etas as Record<string, unknown>[] : [];
+                // Position is only trustworthy when every destination came back: Apple may snap the
+                // echoed point to a road, and drops unroutable destinations from the list.
+                const positional = etas.length === batch.length;
                 for (const [index, destination] of batch.entries()) {
-                    // Match by echoed destination; fall back to position.
                     const match = etas.find(eta => {
                         const echoed = readLatLng(eta.destination);
                         return echoed !== null && coordinate(echoed) === coordinate(destination);
-                    }) ?? etas[index];
+                    }) ?? (positional ? etas[index] : undefined);
                     legs.push(match && isFiniteNumber(match.distanceMeters)
                         ? {
                             distanceMeters: match.distanceMeters,

@@ -2,7 +2,7 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import https from 'node:https';
 import type { IncomingMessage } from 'node:http';
 import { BlockList, isIP } from 'node:net';
-import { Readable } from 'node:stream';
+import { pipeline, type Readable } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 
 // Safe fetch of a subscribed `.ics` calendar. The URL is user-supplied and fetched from our
@@ -129,15 +129,21 @@ export interface IcsTransportResponse {
 /** One HTTPS GET without following redirects. Injectable so the fetch rules can be tested offline. */
 export type IcsTransport = (url: URL, headers: Record<string, string>, signal: AbortSignal) => Promise<IcsTransportResponse>;
 
-/** Wraps a raw body in the decompressor its Content-Encoding names; unknown encodings pass through. */
-export function decodeBody(body: AsyncIterable<Uint8Array>, encoding: string | undefined): AsyncIterable<Uint8Array> {
+/**
+ * Wraps a raw body in the decompressor its Content-Encoding names; unknown encodings pass through.
+ * The two are joined with `pipeline`, so destroying the decoded stream also destroys the source.
+ * No cumulative cap here: zlib's `maxOutputLength` does not bound stream output, so `readCapped`
+ * counts decoded bytes as they arrive and stops at the limit.
+ */
+export function decodeBody(body: Readable, encoding: string | undefined): Readable {
     const name = encoding?.trim().toLowerCase();
     const decoder = name === 'gzip' || name === 'x-gzip' ? createGunzip()
         : name === 'deflate' ? createInflate()
             : name === 'br' ? createBrotliDecompress()
                 : null;
     if (!decoder) return body;
-    return Readable.from(body).pipe(decoder);
+    // Errors surface to the reader through the destroyed decoder.
+    return pipeline(body, decoder, () => undefined);
 }
 
 const guardedLookup = createGuardedLookup();
@@ -156,11 +162,15 @@ export const defaultIcsTransport: IcsTransport = (url, headers, signal) =>
             for (const [name, value] of Object.entries(res.headers)) {
                 responseHeaders[name.toLowerCase()] = Array.isArray(value) ? value.join(', ') : value;
             }
+            const decoded = decodeBody(res, responseHeaders['content-encoding']);
             resolve({
                 status: res.statusCode ?? 0,
                 headers: responseHeaders,
-                body: decodeBody(res, responseHeaders['content-encoding']),
-                cancel: () => res.destroy(),
+                body: decoded,
+                cancel: () => {
+                    decoded.destroy();
+                    res.destroy();
+                },
             });
         });
         request.on('error', error => reject(error));

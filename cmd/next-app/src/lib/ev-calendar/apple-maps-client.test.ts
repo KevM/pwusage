@@ -134,6 +134,36 @@ describe('createAppleMapsClient', () => {
         expect(etaCalls).toHaveLength(2);
         expect(etaCalls[0].url.searchParams.get('transportType')).toBe('Automobile');
     });
+    it('leaves a leg unknown when Apple drops a destination and the echoed points do not match exactly', async () => {
+        const destinations = [0, 1, 2].map(n => ({ latitude: 37 + n / 10, longitude: -122 }));
+        const { fetchImpl } = fakeFetch(url => {
+            if (url.pathname === '/v1/token') return tokenResponse();
+            // The middle destination is unroutable; the others come back snapped to a nearby road.
+            return json({
+                etas: [
+                    { destination: { latitude: 37.00001, longitude: -122 }, distanceMeters: 1000, expectedTravelTimeSeconds: 60 },
+                    { destination: { latitude: 37.20001, longitude: -122 }, distanceMeters: 3000, expectedTravelTimeSeconds: 180 },
+                ],
+            });
+        });
+        const legs = await createAppleMapsClient({ credentials: CREDENTIALS, fetchImpl }).etas(HOME, destinations);
+        expect(legs).toEqual([null, null, null]);
+    });
+
+    it('falls back to position when every destination comes back, snapped', async () => {
+        const destinations = [0, 1].map(n => ({ latitude: 37 + n / 10, longitude: -122 }));
+        const { fetchImpl } = fakeFetch(url => {
+            if (url.pathname === '/v1/token') return tokenResponse();
+            return json({
+                etas: [
+                    { destination: { latitude: 37.00001, longitude: -122 }, distanceMeters: 1000, expectedTravelTimeSeconds: 60 },
+                    { destination: { latitude: 37.10001, longitude: -122 }, distanceMeters: 2000, expectedTravelTimeSeconds: 120 },
+                ],
+            });
+        });
+        const legs = await createAppleMapsClient({ credentials: CREDENTIALS, fetchImpl }).etas(HOME, destinations);
+        expect(legs).toEqual([{ distanceMeters: 1000, durationSeconds: 60 }, { distanceMeters: 2000, durationSeconds: 120 }]);
+    });
 });
 
 describe('createAppleMapsTripRouter', () => {
@@ -150,4 +180,5 @@ describe('createAppleMapsTripRouter', () => {
         expect(await router.leg(HOME, place!)).toEqual({ distanceMeters: 5000, durationSeconds: 420 });
         expect(calls.map(c => c.url.pathname)).toEqual(['/v1/token', '/v1/geocode', '/v1/etas']);
     });
+
 });

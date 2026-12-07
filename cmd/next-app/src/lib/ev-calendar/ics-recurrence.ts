@@ -152,9 +152,7 @@ export function parseRule(raw: string): Rule | null {
     if (parts.has('UNTIL')) {
         // UNTIL never carries a TZID; a non-Z time is floating in the event's zone.
         const raw = parts.get('UNTIL')!;
-        until = /^\d{8}$/.test(raw)
-            ? { kind: 'date', date: Temporal.PlainDate.from(`${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}`) }
-            : parseUntilDateTime(raw);
+        until = /^\d{8}$/.test(raw) ? parseUntilDate(raw) : parseUntilDateTime(raw);
         if (!until) return null;
     }
 
@@ -181,6 +179,21 @@ export function parseRule(raw: string): Rule | null {
     if (byMonthDay.length > 0 && freq === 'WEEKLY') return null;
 
     return { freq, interval, count, until, byDay, byMonthDay, byMonth, weekStart };
+}
+
+/** An impossible date (`20260230`) makes the rule unsupported rather than failing the calendar. */
+function parseUntilDate(raw: string): IcsDateValue | null {
+    try {
+        return {
+            kind: 'date',
+            date: Temporal.PlainDate.from(
+                { year: Number(raw.slice(0, 4)), month: Number(raw.slice(4, 6)), day: Number(raw.slice(6, 8)) },
+                { overflow: 'reject' },
+            ),
+        };
+    } catch {
+        return null;
+    }
 }
 
 function parseUntilDateTime(raw: string): IcsDateValue | null {
@@ -421,7 +434,8 @@ export function expandEvents(events: readonly IcsEvent[], window: CalendarWindow
             continue;
         }
 
-        const zone = resolveTimeZone(master.dtstart.tzid, window.timeZone);
+        // A UTC DTSTART repeats at the same UTC time (RFC 5545), so it expands in UTC, not the site zone.
+        const zone = master.dtstart.utc ? 'UTC' : resolveTimeZone(master.dtstart.tzid, window.timeZone);
         const dtstart = zonedFrom(master.dtstart, zone);
         let starts: Temporal.ZonedDateTime[] = [];
         if (master.rrule) {

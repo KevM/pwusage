@@ -319,20 +319,25 @@ export class EvCalendarRepo {
             const excluded = new Set(kept.rows.map(r => `${r.event_uid_hash}:${r.vehicle_job_id}`));
             await client.query('DELETE FROM "SiteCalendarTripForecast" WHERE subscription_id = $1', [subscriptionId]);
             if (trips.length > 0) {
-                const json = trips.map(trip => ({
-                    vehicle_job_id: trip.vehicleJobId,
-                    event_uid_hash: trip.eventUidHash,
-                    trip_date: trip.localDate,
-                    start_at: trip.start.toInstant().toString(),
-                    end_at: trip.end.toInstant().toString(),
-                    display_title: trip.displayTitle,
-                    location_hash: trip.locationHash,
-                    distance_miles: trip.distanceMiles,
-                    estimated_wall_kwh: trip.estimatedWallKwh,
-                    chained_from_previous: trip.chainedFromPrevious,
-                    excluded: trip.excluded || excluded.has(`${trip.eventUidHash}:${trip.vehicleJobId}`),
-                    skip_reason: trip.skipReason,
-                }));
+                const json = trips.map(trip => {
+                    // A trip the user excluded mid-sync is stored the way the chainer stores one: no
+                    // miles, kWh, chaining or skip reason, so Phase 2 never counts it.
+                    const isExcluded = trip.excluded || excluded.has(`${trip.eventUidHash}:${trip.vehicleJobId}`);
+                    return {
+                        vehicle_job_id: trip.vehicleJobId,
+                        event_uid_hash: trip.eventUidHash,
+                        trip_date: trip.localDate,
+                        start_at: trip.start.toInstant().toString(),
+                        end_at: trip.end.toInstant().toString(),
+                        display_title: trip.displayTitle,
+                        location_hash: trip.locationHash,
+                        distance_miles: isExcluded ? null : trip.distanceMiles,
+                        estimated_wall_kwh: isExcluded ? null : trip.estimatedWallKwh,
+                        chained_from_previous: isExcluded ? false : trip.chainedFromPrevious,
+                        excluded: isExcluded,
+                        skip_reason: isExcluded ? null : trip.skipReason,
+                    };
+                });
                 // Trips for a car job deleted mid-sync are dropped rather than failing the batch.
                 await client.query(
                     `INSERT INTO "SiteCalendarTripForecast" (

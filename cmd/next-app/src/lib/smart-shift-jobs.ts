@@ -391,7 +391,7 @@ function validateCarDrivingFields(
     const value: CarDrivingFields = {};
     if (raw.efficiencyMiPerKwh !== undefined) {
         const efficiency = raw.efficiencyMiPerKwh;
-        if (efficiency !== null && (!isFiniteNumber(efficiency) || efficiency <= 0.5 || efficiency > 10)) {
+        if (efficiency !== null && (!isFiniteNumber(efficiency) || efficiency < 0.5 || efficiency > 10)) {
             return { ok: false, error: 'Efficiency must be between 0.5 and 10 mi/kWh.' };
         }
         value.efficiencyMiPerKwh = efficiency;
