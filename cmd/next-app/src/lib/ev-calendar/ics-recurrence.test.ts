@@ -266,6 +266,14 @@ describe('expandEvents', () => {
         expect(result.stats.unsupportedRecurrence).toBe(1);
     });
 
+    it('treats an RDATE naming an existing occurrence in another zone as the same instance', () => {
+        const result = expand(calendar(vevent([
+            'UID:dup', 'DTSTART;TZID=America/Los_Angeles:20261208T090000', 'RRULE:FREQ=DAILY;COUNT=2',
+            'RDATE;TZID=Europe/London:20261208T170000',
+        ])));
+        expect(result.instances.map(i => i.start.toInstant().toString())).toEqual(['2026-12-08T17:00:00Z', '2026-12-09T17:00:00Z']);
+    });
+
     it('counts a rule with an impossible UNTIL date as unsupported instead of failing the calendar', () => {
         const result = expand(calendar(
             vevent(['UID:bad-until', 'DTSTART;TZID=America/Los_Angeles:20261201T070000', 'RRULE:FREQ=DAILY;UNTIL=20260230']),

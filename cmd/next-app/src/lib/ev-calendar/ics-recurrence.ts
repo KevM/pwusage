@@ -495,8 +495,11 @@ export function expandEvents(events: readonly IcsEvent[], window: CalendarWindow
         }
         for (const rdate of master.rdates) {
             if (rdate.kind !== 'datetime') continue;
-            const extra = zonedFrom(rdate, resolveTimeZone(rdate.tzid, zone));
-            if (inWindow(extra, window) && !starts.some(s => s.equals(extra))) starts.push(extra);
+            // Same moment, whatever zone the RDATE names: compare instants (ZonedDateTime.equals also
+            // compares zones), and keep the series zone so wall-clock math stays consistent.
+            const extra = zonedFrom(rdate, resolveTimeZone(rdate.tzid, zone)).withTimeZone(zone);
+            const instant = extra.toInstant();
+            if (inWindow(extra, window) && !starts.some(s => s.toInstant().equals(instant))) starts.push(extra);
         }
         starts = starts
             .filter(start => !master.exdates.some(exdate => sameStart(start, exdate, zone)))
