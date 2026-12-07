@@ -226,6 +226,23 @@ export class TeslaAuthError extends Error {
     }
 }
 
+/**
+ * Any other non-OK Tesla answer (404, 412, 5xx...). `status` lets logs record the HTTP code via
+ * errorFields without the message, which can echo Tesla's response body. Not an auth error.
+ */
+export class TeslaApiError extends Error {
+    readonly status: number;
+
+    constructor(message: string, status: number) {
+        super(message);
+        this.name = 'TeslaApiError';
+        this.status = status;
+        if (Error.captureStackTrace) {
+            Error.captureStackTrace(this, TeslaApiError);
+        }
+    }
+}
+
 function regionErrorMessage(kind: Tesla421Kind, host: string): string {
     if (kind === 'partner-not-registered') {
         return `Tesla API Error: 421 Tesla partner account is not registered in ${host}`;
@@ -493,7 +510,7 @@ export class TeslaClient {
             if (response.status === 401 || response.status === 403) {
                 throw new TeslaAuthError(`Tesla API Error: ${response.status} ${shortBody}`, response.status);
             }
-            throw new Error(`Tesla API Error: ${response.status} ${shortBody}`);
+            throw new TeslaApiError(`Tesla API Error: ${response.status} ${shortBody}`, response.status);
         }
 
         return abortable(response.json());

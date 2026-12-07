@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { pool } from './db';
 import { Importer } from './importer';
-import { logEvent } from './observability';
+import { accountFingerprint, errorFields, logEvent } from './observability';
 import { siteMembershipEnabled } from './site-membership-flag';
 import { SiteMembershipService } from './site-membership-service';
 import { createTeslaClientForUser } from './tesla-client-factory';
@@ -27,17 +27,21 @@ export async function reconcileDueMemberships(deadlineMs: number): Promise<{ che
         if (Date.now() >= deadlineMs - 5_000) break;
         // Stamp every attempt, so accounts that keep failing rotate behind the rest of the queue.
         await pool.query('UPDATE "User" SET memberships_attempted_at = now() WHERE id = $1', [row.id]);
+        // Which step failed: the Tesla client, Tesla's product list, or the membership writes.
+        let phase: 'client' | 'products' | 'sync' = 'client';
         try {
             const client = await createTeslaClientForUser(row.id);
             if (!client) continue;
             const fetchedAt = new Date();
+            phase = 'products';
             const products = await client.getProducts();
+            phase = 'sync';
             await new SiteMembershipService(client, new Importer(client)).syncLogin(row.id, products, fetchedAt);
             checked++;
         } catch (error) {
             failed++;
             logEvent('warn', 'site.member.reconcile-failed', {
-                accountId: createHash('sha256').update(row.id).digest('hex').slice(0, 16), error,
+                accountId: accountFingerprint(row.id), phase, ...errorFields(error),
             });
         }
     }

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { TeslaClient, TeslaAuthError, TeslaRateLimitError, TeslaRegionError, isTeslaAuthError } from './tesla-client';
+import { TeslaClient, TeslaApiError, TeslaAuthError, TeslaRateLimitError, TeslaRegionError, isTeslaAuthError } from './tesla-client';
+import { errorFields } from './observability';
 
 function makeJsonResponse<T>(payload: T): Response {
     return {
@@ -477,6 +478,25 @@ describe('TeslaClient authentication errors', () => {
         expect(thrownError).toBeInstanceOf(TeslaAuthError);
         expect((thrownError as TeslaAuthError).status).toBe(403);
         expect(isTeslaAuthError(thrownError)).toBe(true);
+    });
+
+    it('throws TeslaApiError carrying the HTTP status for other failures', async () => {
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+            ok: false,
+            status: 404,
+            headers: new Headers(),
+            json: async () => ({}),
+            text: async () => 'not found',
+        } as unknown as Response);
+        const client = new TeslaClient({ accessToken: 'tok' });
+
+        const thrownError = await client.getProducts().catch((err: unknown) => err);
+
+        expect(thrownError).toBeInstanceOf(TeslaApiError);
+        expect((thrownError as TeslaApiError).message).toBe('Tesla API Error: 404 not found');
+        expect(isTeslaAuthError(thrownError)).toBe(false);
+        // Logs get the status but never the message, which can echo Tesla's body.
+        expect(errorFields(thrownError)).toEqual({ errorName: 'TeslaApiError', errorStatus: 404 });
     });
 
     it('does not classify arbitrary response text as credential rejection', () => {
