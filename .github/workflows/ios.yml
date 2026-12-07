@@ -33,7 +33,7 @@ jobs:
   core-tests:
     name: Run Core Package Tests (macOS)
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 30
 
     defaults:
@@ -47,7 +47,12 @@ jobs:
           fetch-depth: 0
 
       - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_26.3.app
+        run: |
+          if [[ -d /Applications/Xcode_26.3.app ]]; then
+            sudo xcode-select -s /Applications/Xcode_26.3.app
+          fi
+          echo "CPU: $(sysctl -n machdep.cpu.brand_string 2>/dev/null || uname -m) ($(sysctl -n hw.ncpu) cores)"
+          xcodebuild -version
 
       - name: Restore source file times
         working-directory: .
@@ -57,9 +62,9 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: cmd/ios-app/Packages/PWUsageCore/.build
-          key: ios-core-build-${{ runner.os }}-${{ hashFiles('cmd/ios-app/Packages/PWUsageCore/Package.swift') }}-${{ github.sha }}
+          key: ios-core-build-macos-26-${{ hashFiles('cmd/ios-app/Packages/PWUsageCore/Package.swift') }}-${{ github.sha }}
           restore-keys: |
-            ios-core-build-${{ runner.os }}-${{ hashFiles('cmd/ios-app/Packages/PWUsageCore/Package.swift') }}-
+            ios-core-build-macos-26-${{ hashFiles('cmd/ios-app/Packages/PWUsageCore/Package.swift') }}-
 
       - name: Run PWUsageCore Tests
         env:
@@ -91,7 +96,7 @@ jobs:
     # The macos-26 arm64 pool is failing hosted-runner acquisition (community
     # discussion #211885); macos-15 has a separate pool and Xcode 26.3.
     # TODO: return to macos-latest once the arm64 pool recovers.
-    runs-on: macos-15
+    runs-on: macos-26
     # The hosted macOS pool can queue longer than the tests themselves; keep the job
     # alive for that wait. run-tests.sh still enforces its own limits: 15 minutes to boot the
     # simulator (in parallel with the build) and 30 for the build and tests together.
@@ -109,7 +114,12 @@ jobs:
           fetch-depth: 0
 
       - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_26.3.app
+        run: |
+          if [[ -d /Applications/Xcode_26.3.app ]]; then
+            sudo xcode-select -s /Applications/Xcode_26.3.app
+          fi
+          echo "CPU: $(sysctl -n machdep.cpu.brand_string 2>/dev/null || uname -m) ($(sysctl -n hw.ncpu) cores)"
+          xcodebuild -version
 
       # Start booting the simulator immediately so it warms up while brew, lint,
       # test-runner checks and cache restore run (~70-90s head start on 3-core macos-15).
@@ -170,9 +180,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /tmp/pwusage-derived-data
-          key: ios-derived-data-${{ runner.os }}-debug-${{ hashFiles('cmd/ios-app/project.yml') }}-${{ github.sha }}
+          key: ios-derived-data-macos-26-debug-${{ hashFiles('cmd/ios-app/project.yml') }}-${{ github.sha }}
           restore-keys: |
-            ios-derived-data-${{ runner.os }}-debug-${{ hashFiles('cmd/ios-app/project.yml') }}-
+            ios-derived-data-macos-26-debug-${{ hashFiles('cmd/ios-app/project.yml') }}-
 
       - name: Run iOS Tests
         env:
