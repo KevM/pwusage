@@ -7,7 +7,7 @@ import { getAppBaseUrl } from '@/lib/url-utils';
 //   /help     — has no page; /help/trmnl redirects to /trmnl
 // Auth-gated areas (/site, /admin, /profile, /account-delete) and /api are also excluded and
 // disallowed in robots.ts.
-const PUBLIC_PATHS = ['', '/about', '/ios', '/news', '/trmnl', '/privacy', '/support', '/mcp'];
+const PUBLIC_PATHS = ['', '/about', '/ios', '/news', '/trmnl', '/privacy', '/terms', '/support', '/mcp'];
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = getAppBaseUrl();

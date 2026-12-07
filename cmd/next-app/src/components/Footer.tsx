@@ -32,6 +32,9 @@ export function Footer() {
                         <Link tabIndex={0} href="/privacy" className="hover:text-white transition-colors">
                             Privacy Policy
                         </Link>
+                        <Link tabIndex={0} href="/terms" className="hover:text-white transition-colors">
+                            Terms of Use
+                        </Link>
                         <a tabIndex={0} href="https://discord.gg/KCweVtVNAB" target="_blank" rel="noopener noreferrer" className="hover:text-white transition-colors">
                             Discord
                         </a>
