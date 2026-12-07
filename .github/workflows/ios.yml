@@ -111,8 +111,19 @@ jobs:
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.3.app
 
-      # Start booting the simulator immediately so it warms up while brew, lint,
-      # test-runner checks and cache restore run (~70-90s head start on 3-core macos-15).
+      - name: Install iOS tools
+        run: |
+          missing=()
+          for tool in xcodegen swiftformat swiftlint; do
+            command -v "$tool" &> /dev/null || missing+=("$tool")
+          done
+          if ((${#missing[@]} > 0)); then
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install "${missing[@]}"
+          fi
+
+      # Start booting the simulator after Homebrew finishes (a cold simulator boot can starve
+      # Homebrew's sandbox check on 3-core macos-15) so it warms up while lint, runner checks
+      # and cache restore run.
       - name: Start simulator boot
         run: |
           deployment_target="$(sed -n 's/^ *iOS: *"\{0,1\}\([0-9][0-9.]*\)"\{0,1\} *$/\1/p' project.yml | head -n 1)"
@@ -138,16 +149,6 @@ jobs:
           if [[ -n "$simulator_id" ]]; then
             echo "PWUSAGE_SIMULATOR_ID=$simulator_id" >> "$GITHUB_ENV"
             xcrun simctl boot "$simulator_id" 2>/dev/null || true
-          fi
-
-      - name: Install iOS tools
-        run: |
-          missing=()
-          for tool in xcodegen swiftformat swiftlint; do
-            command -v "$tool" &> /dev/null || missing+=("$tool")
-          done
-          if ((${#missing[@]} > 0)); then
-            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install "${missing[@]}"
           fi
 
       - name: Lint (SwiftFormat + SwiftLint)
