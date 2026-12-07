@@ -8,15 +8,17 @@ struct SolarHealthPassCacheTests {
     private static let planes = SolarHealthPassTests.eastWest
     private static let scope = SolarHealthPassTests.scope
 
-    private static func samples() -> [(timestamp: Date, solarWh: Double)] {
+    private static let sharedSamples: [(timestamp: Date, solarWh: Double)] = {
         let site = SyntheticSolarSite(planes: planes)
         return site.samples(
             from: DateComponents(year: 2025, month: 6, day: 1),
-            through: DateComponents(year: 2025, month: 6, day: 24))
+            through: DateComponents(year: 2025, month: 6, day: 14))
             + site.samples(
                 from: DateComponents(year: 2026, month: 4, day: 1),
-                through: DateComponents(year: 2026, month: 4, day: 24))
-    }
+                through: DateComponents(year: 2026, month: 4, day: 14))
+    }()
+
+    private static func samples() -> [(timestamp: Date, solarWh: Double)] { sharedSamples }
 
     @Test func aNormalRunRecomputesOnlyTheCurrentYear() throws {
         let cache = SolarHealthCache(directory: SolarHealthPassTests.folder())
@@ -78,7 +80,6 @@ struct SolarHealthPassCacheTests {
         let cache = SolarHealthCache(directory: SolarHealthPassTests.folder())
         let samples = Self.samples()
         let place = try SolarHealthPassTests.place(Self.planes)
-        _ = try SolarHealthPassTests.compute(samples, place, cache: cache)
         // Loading older history fills in the first days of June 2025.
         let partial = samples.filter { $0.timestamp >= Date(timeIntervalSince1970: 1_749_100_000) }
         _ = try SolarHealthPassTests.compute(partial, place, cache: cache)

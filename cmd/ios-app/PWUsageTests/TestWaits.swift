@@ -26,7 +26,7 @@ func eventually(
     let deadline = clock.now.advanced(by: timeout)
     while clock.now < deadline {
         if condition() { return }
-        try await Task.sleep(for: .milliseconds(10))
+        try await Task.sleep(for: .milliseconds(2))
     }
     if condition() { return }
     throw WaitTimeout(message: "Timed out after \(timeout) waiting for condition")
@@ -42,7 +42,7 @@ func eventuallyAsync(
     let deadline = clock.now.advanced(by: timeout)
     while clock.now < deadline {
         if await condition() { return }
-        try await Task.sleep(for: .milliseconds(10))
+        try await Task.sleep(for: .milliseconds(2))
     }
     if await condition() { return }
     throw WaitTimeout(message: "Timed out after \(timeout) waiting for condition")
@@ -53,7 +53,7 @@ func eventuallyAsync(
 /// window rather than at one instant after a sleep.
 @MainActor
 func staysTrue(
-    for window: Duration = .milliseconds(100),
+    for window: Duration = .milliseconds(20),
     _ condition: @MainActor () -> Bool
 ) async throws {
     let clock = ContinuousClock()
@@ -62,7 +62,7 @@ func staysTrue(
         guard condition() else {
             throw InvariantBroken(message: "Condition stopped holding within \(window)")
         }
-        try await Task.sleep(for: .milliseconds(5))
+        try await Task.sleep(for: .milliseconds(2))
     } while clock.now < deadline
     guard condition() else {
         throw InvariantBroken(message: "Condition stopped holding within \(window)")

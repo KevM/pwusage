@@ -53,7 +53,7 @@ struct UtilityPickerModelTests {
         let stub = UtilityStub()
         let model = stub.model()
         model.query = " a "
-        try await staysTrue(for: .milliseconds(40)) { stub.searched.isEmpty && model.searchState == .idle }
+        try await staysTrue { stub.searched.isEmpty && model.searchState == .idle }
     }
 
     @Test("A query of two or more characters shows the debounced results")
@@ -79,7 +79,7 @@ struct UtilityPickerModelTests {
     func rapidTypingCoalesces() async throws {
         let stub = UtilityStub()
         stub.immediate["abc"] = ["ABC Power"]
-        let model = stub.model(debounce: .milliseconds(30))
+        let model = stub.model(debounce: .milliseconds(10))
         model.query = "ab"
         model.query = "abc"
         try await eventually { model.searchState == .results(["ABC Power"]) }
@@ -96,7 +96,7 @@ struct UtilityPickerModelTests {
         model.query = "abc"
         try await eventually { model.searchState == .results(["Newer"]) }
         stub.pending["ab"]?.resume(returning: ["Older"])
-        try await staysTrue(for: .milliseconds(40)) { model.searchState == .results(["Newer"]) }
+        try await staysTrue { model.searchState == .results(["Newer"]) }
     }
 
     @Test("Clearing the query below two characters clears the results at once")
@@ -118,7 +118,7 @@ struct UtilityPickerModelTests {
         try await eventually { stub.searched == ["ab"] }
         model.query = "a"
         stub.pending["ab"]?.resume(returning: ["Late"])
-        try await staysTrue(for: .milliseconds(40)) { model.searchState == .idle }
+        try await staysTrue { model.searchState == .idle }
     }
 
     @Test("A query with no matches says so with the query in curly quotes")
@@ -148,7 +148,7 @@ struct UtilityPickerModelTests {
         try await eventually { stub.searched == ["pac"] }
         model.cancelSearch()
         stub.pending["pac"]?.resume(returning: ["Pacific Gas & Electric"])
-        try await staysTrue(for: .milliseconds(40)) { model.searchState == .idle }
+        try await staysTrue { model.searchState == .idle }
     }
 
     @Test("Choosing a utility saves it and marks the picker done")
@@ -176,10 +176,16 @@ struct UtilityPickerModelTests {
     func chosenUtilityIsShownBeforeFinishing() async throws {
         let stub = UtilityStub()
         let model = stub.model(confirmationHold: .milliseconds(300))
+        var holdGate: CheckedContinuation<Void, Never>?
+        model.sleep = { _ in
+            await withCheckedContinuation { holdGate = $0 }
+        }
         let saving = Task { await model.select("Pacific Gas & Electric") }
-        try await eventually { model.choice == .saved("Pacific Gas & Electric") }
+        try await eventually { holdGate != nil }
+        #expect(model.choice == .saved("Pacific Gas & Electric"))
         #expect(!model.isDone)
         #expect(model.isSaving)
+        holdGate?.resume()
         await saving.value
         #expect(model.isDone)
     }

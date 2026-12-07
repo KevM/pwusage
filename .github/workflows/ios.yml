@@ -111,22 +111,49 @@ jobs:
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.3.app
 
-      - name: Install XcodeGen
+      - name: Install iOS tools
         run: |
-          if ! command -v xcodegen &> /dev/null; then
-            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
+          missing=()
+          for tool in xcodegen swiftformat swiftlint; do
+            command -v "$tool" &> /dev/null || missing+=("$tool")
+          done
+          if ((${#missing[@]} > 0)); then
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install "${missing[@]}"
+          fi
+
+      # Start booting the simulator after Homebrew finishes (a cold simulator boot can starve
+      # Homebrew's sandbox check on 3-core macos-15) so it warms up while lint, runner checks
+      # and cache restore run.
+      - name: Start simulator boot
+        run: |
+          deployment_target="$(sed -n 's/^ *iOS: *"\{0,1\}\([0-9][0-9.]*\)"\{0,1\} *$/\1/p' project.yml | head -n 1)"
+          simulator_id="$(xcrun simctl list -j devices available | python3 -c '
+          import json, re, sys
+          version = lambda s: tuple(int(p) for p in s.split("."))
+          minimum = version(sys.argv[1])
+          candidates = []
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              match = re.search(r"\.iOS-(\d+(?:-\d+)*)$", runtime)
+              if not match:
+                  continue
+              rv = version(match.group(1).replace("-", "."))
+              if rv < minimum:
+                  continue
+              for device in devices:
+                  if device.get("isAvailable") and device.get("name", "").startswith("iPhone"):
+                      candidates.append((rv, device.get("state") == "Booted", device["udid"]))
+          candidates.sort(reverse=True)
+          if candidates:
+              print(candidates[0][2])
+          ' "$deployment_target")"
+          if [[ -n "$simulator_id" ]]; then
+            echo "PWUSAGE_SIMULATOR_ID=$simulator_id" >> "$GITHUB_ENV"
+            xcrun simctl boot "$simulator_id" 2>/dev/null || true
           fi
 
       - name: Lint (SwiftFormat + SwiftLint)
         working-directory: .
-        run: |
-          for tool in swiftformat swiftlint; do
-            if ! command -v "$tool" &> /dev/null; then
-              HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install "$tool"
-            fi
-          done
-          # Same command agents run locally; it switches to the GitHub reporter under Actions.
-          ./cmd/ios-app/lint.sh
+        run: ./cmd/ios-app/lint.sh
 
       - name: Test runner checks
         run: ./test-run-tests.sh

@@ -34,6 +34,7 @@ final class UtilityPickerModel {
 
     @ObservationIgnored private let debounce: Duration
     @ObservationIgnored private let confirmationHold: Duration
+    @ObservationIgnored var sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     @ObservationIgnored private let searchUtilities: (String) async throws -> [String]
     @ObservationIgnored private let setUtility: (String) async throws -> Void
     @ObservationIgnored private let skipUtility: () async throws -> Void
@@ -106,7 +107,7 @@ final class UtilityPickerModel {
             try await save()
             if let name {
                 choice = .saved(name)
-                try? await Task.sleep(for: confirmationHold)
+                try? await sleep(confirmationHold)
             }
             isDone = true
         } catch {

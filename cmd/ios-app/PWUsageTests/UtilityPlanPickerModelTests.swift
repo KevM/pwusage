@@ -91,9 +91,15 @@ struct UtilityPlanPickerModelTests {
     func chosenPlanIsShownBeforeFinishing() async throws {
         let stub = PlanStub()
         let model = stub.model(confirmationHold: .milliseconds(300))
+        var holdGate: CheckedContinuation<Void, Never>?
+        model.sleep = { _ in
+            await withCheckedContinuation { holdGate = $0 }
+        }
         let saving = Task { await model.select(residential) }
-        try await eventually { model.choice == .saved("rs-plan-2026") }
+        try await eventually { holdGate != nil }
+        #expect(model.choice == .saved("rs-plan-2026"))
         #expect(!model.isDone)
+        holdGate?.resume()
         await saving.value
         #expect(model.isDone)
     }

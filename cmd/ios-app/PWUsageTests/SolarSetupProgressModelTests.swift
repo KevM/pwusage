@@ -9,16 +9,39 @@ final class ProgressTicker {
     let clock: SolarTestClock
     private(set) var sleeps: [TimeInterval] = []
     private var released = 0
+    private var waiters: [CheckedContinuation<Void, any Error>] = []
 
     init(clock: SolarTestClock) { self.clock = clock }
 
-    func tick() { released += 1 }
+    func tick() {
+        if let next = waiters.first {
+            waiters.removeFirst()
+            next.resume()
+        } else {
+            released += 1
+        }
+    }
 
     func sleep(_ interval: TimeInterval) async throws {
         sleeps.append(interval)
-        while released == 0 { try await Task.sleep(for: .milliseconds(5)) }
-        released -= 1
+        if released > 0 {
+            released -= 1
+        } else {
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { continuation in
+                    waiters.append(continuation)
+                }
+            } onCancel: {
+                Task { @MainActor in self.cancelAll() }
+            }
+        }
         clock.advance(interval)
+    }
+
+    private func cancelAll() {
+        let pending = waiters
+        waiters.removeAll()
+        for waiter in pending { waiter.resume(throwing: CancellationError()) }
     }
 }
 
@@ -103,12 +126,12 @@ struct SolarSetupProgressModelTests {
         let (model, ticker) = make(api)
         model.activate(scope: scope)
         try await eventually { model.status != nil }
-        try await staysTrue(for: .milliseconds(150)) { ticker.sleeps.isEmpty }
+        try await staysTrue { ticker.sleeps.isEmpty }
         #expect(await api.count("fetch") == 1)
         #expect(await api.count("nudge") == 0)
         // A fresh copy is not read again within five minutes.
         model.activate(scope: scope)
-        try await staysTrue(for: .milliseconds(100)) { ticker.sleeps.isEmpty }
+        try await staysTrue { ticker.sleeps.isEmpty }
         #expect(await api.count("fetch") == 1)
         model.stop()
     }
@@ -119,7 +142,7 @@ struct SolarSetupProgressModelTests {
         try await watch(model, ticker, api: api)
         model.setWatching(false)
         ticker.tick()
-        try await staysTrue(for: .milliseconds(150)) { ticker.sleeps.count == 1 }
+        try await staysTrue { ticker.sleeps.count == 1 }
         #expect(await api.count("fetch") == 1)
         model.stop()
     }
@@ -258,7 +281,7 @@ struct SolarSetupProgressModelTests {
             #expect(model.status?.isRevealOwed == true)
             model.acknowledgeReveal()
             #expect(model.status?.isRevealOwed == false)
-            try await staysTrue(for: .milliseconds(100)) { model.status?.isRevealOwed == false }
+            try await staysTrue { model.status?.isRevealOwed == false }
             #expect(await api.calls == ["fetch"])
             #expect(await api.acknowledgements == 0)
             model.stop()

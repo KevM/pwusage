@@ -184,6 +184,7 @@ xcodebuild_args=(
   -derivedDataPath "$derived_data"
   CODE_SIGNING_ALLOWED=NO
   COMPILER_INDEX_STORE_ENABLE=NO
+  ENABLE_PREVIEWS=NO
   "PWUSAGE_FUZZ_STRESS=${PWUSAGE_FUZZ_STRESS:-0}"
   "PWUSAGE_FUZZ_SEED=${PWUSAGE_FUZZ_SEED:-}"
   ${mode_build_settings[@]+"${mode_build_settings[@]}"}

@@ -72,6 +72,7 @@ chmod +x "$fixture_dir/bin/"*
 export PATH="$fixture_dir/bin:$PATH"
 export PWUSAGE_TEST_CALLS="$fixture_dir/calls"
 export PWUSAGE_TEST_ARGS="$fixture_dir/args"
+unset PWUSAGE_SIMULATOR_ID PWUSAGE_DERIVED_DATA PWUSAGE_TEST_TIMEOUT_SECONDS PWUSAGE_SIMULATOR_BOOT_TIMEOUT_SECONDS
 
 "$script_dir/run-tests.sh"
 grep -qE '^generated$' "$PWUSAGE_TEST_CALLS"
@@ -84,6 +85,7 @@ grep -qE '^-parallel-testing-enabled$' "$PWUSAGE_TEST_ARGS"
 grep -qE '^-collect-test-diagnostics$' "$PWUSAGE_TEST_ARGS"
 grep -qE '^on-failure$' "$PWUSAGE_TEST_ARGS"
 grep -qE '^COMPILER_INDEX_STORE_ENABLE=NO$' "$PWUSAGE_TEST_ARGS"
+grep -qE '^ENABLE_PREVIEWS=NO$' "$PWUSAGE_TEST_ARGS"
 # The simulator boots alongside the build, with its own limit for a slow boot.
 grep -qxF 'boot:TEST-UDID -b' "$PWUSAGE_TEST_CALLS"
 

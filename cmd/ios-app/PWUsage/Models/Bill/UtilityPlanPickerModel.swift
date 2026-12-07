@@ -22,6 +22,7 @@ final class UtilityPlanPickerModel {
     private(set) var isDone = false
 
     @ObservationIgnored private let confirmationHold: Duration
+    @ObservationIgnored var sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     @ObservationIgnored private let loadPlans: () async throws -> [UtilityPlanDTO]
     @ObservationIgnored private let selectPlan: (String) async throws -> Void
 
@@ -58,7 +59,7 @@ final class UtilityPlanPickerModel {
         do {
             try await selectPlan(plan.label)
             choice = .saved(plan.label)
-            try? await Task.sleep(for: confirmationHold)
+            try? await sleep(confirmationHold)
             isDone = true
         } catch {
             choice = nil
