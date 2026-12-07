@@ -321,9 +321,10 @@ Candidates that remain, in rough value order:
   reports the top statements by rows/total time from the dev database (guarded like the
   other egress scripts: DEV_DATABASE_URL required, refuses production, dev marker verified),
   and a weekly GitHub Actions job (`.github/workflows/egress-check.yml`) runs it Sundays
-  07:00 UTC. Remaining: the signal only covers the dev copy (production has no
-  pg_stat_statements guarantee and must not be queried by this script), and there is no
-  Supabase egress alert at ~50% of tier — infra config, not in the repo.
+  07:00 UTC, posting the report to the #egress Discord channel via `DISCORD_EGRESS_WEBHOOK_URL`
+  (skipped with a warning if the secret is unset). Remaining: the signal only covers the dev
+  copy (production has no pg_stat_statements guarantee and must not be queried by this
+  script), and there is no Supabase egress alert at ~50% of tier — infra config, not in the repo.
 
 ## Live Activity delivery (battery hold Tasks 5–6)
 

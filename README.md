@@ -101,3 +101,4 @@ To configure CI/CD, set the following secrets in your GitHub repository (**Setti
 | `VERCEL_ORG_ID` | Vercel Deployment | Vercel Organization ID. |
 | `VERCEL_PROJECT_ID` | Vercel Deployment | Vercel Project ID. |
 | `DISCORD_WEBHOOK` | Notifications | Discord webhook URL used to send deployment status notifications. |
+| `DISCORD_EGRESS_WEBHOOK_URL` | Notifications | Discord webhook URL for the weekly egress check report (#egress channel). |

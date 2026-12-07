@@ -136,6 +136,12 @@ requires `DEV_DATABASE_URL`, and verifies the positive dev marker
 DEV_DATABASE_URL=... npx tsx scripts/check-pg-stat-statements.ts [--top <n>] [--order rows|total_time|calls]
 ```
 
+The weekly job also posts the report to the **#egress** Discord channel via the
+`DISCORD_EGRESS_WEBHOOK_URL` repo secret (embed: OK/FAILED title, report as description,
+truncated to Discord's embed limit). If the secret is unset the post is skipped with a
+warning and the report only appears in the workflow log. The job fails (and GitHub emails
+the failure) when the check exits non-zero, but the Discord post still runs.
+
 The signal covers the dev copy; there is no production pg_stat_statements guarantee. A
 Supabase egress alert at ~50% of tier is the remaining (infra) half of the signal.
 
