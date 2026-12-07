@@ -104,7 +104,7 @@ function zonedFrom(value: Extract<IcsDateValue, { kind: 'datetime' }>, zone: str
 type Frequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
 const WEEKDAYS: Readonly<Record<string, number>> = { MO: 1, TU: 2, WE: 3, TH: 4, FR: 5, SA: 6, SU: 7 };
 const ALL_MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-const SUPPORTED_PARTS = new Set(['FREQ', 'INTERVAL', 'COUNT', 'UNTIL', 'BYDAY', 'BYMONTHDAY', 'BYMONTH', 'WKST']);
+const SUPPORTED_PARTS = new Set(['FREQ', 'INTERVAL', 'COUNT', 'UNTIL', 'BYDAY', 'BYMONTHDAY', 'BYMONTH', 'BYSETPOS', 'WKST']);
 
 interface ByDay {
     weekday: number;
@@ -120,6 +120,8 @@ interface Rule {
     byDay: ByDay[];
     byMonthDay: number[];
     byMonth: number[];
+    /** 1-based positions (negative from the end) picked from each period's dates; empty = all. */
+    bySetPos: number[];
     weekStart: number;
 }
 
@@ -169,19 +171,30 @@ export function parseRule(raw: string): Rule | null {
     }
     const byMonthDay = parts.has('BYMONTHDAY') ? parseIntList(parts.get('BYMONTHDAY')!, 1, 31) : [];
     const byMonth = parts.has('BYMONTH') ? parseIntList(parts.get('BYMONTH')!, 1, 12) : [];
-    if (!byMonthDay || !byMonth || byMonth.some(m => m < 0)) return null;
-    // A yearly ordinal without BYMONTH counts weeks of the year ("20MO"); only month ordinals are supported.
-    if (freq === 'YEARLY' && byMonth.length === 0 && byDay.some(d => d.ordinal !== null)) return null;
+    // Outlook writes "first Tuesday" as BYDAY=TU;BYSETPOS=1 rather than BYDAY=1TU.
+    const bySetPos = parts.has('BYSETPOS') ? parseIntList(parts.get('BYSETPOS')!, 1, 366) : [];
+    if (!byMonthDay || !byMonth || !bySetPos || byMonth.some(m => m < 0)) return null;
     const weekStart = WEEKDAYS[parts.get('WKST') ?? 'MO'];
     if (!weekStart) return null;
 
-    // Combinations RFC 5545 forbids or that only make sense with BYSETPOS/BYYEARDAY.
+    // Combinations RFC 5545 forbids, or that only make sense with BYYEARDAY.
     const hasOrdinal = byDay.some(d => d.ordinal !== null);
     if (hasOrdinal && (freq === 'DAILY' || freq === 'WEEKLY')) return null;
     if (hasOrdinal && freq === 'YEARLY' && byMonth.length === 0) return null;
     if (byMonthDay.length > 0 && freq === 'WEEKLY') return null;
 
-    return { freq, interval, count, until, byDay, byMonthDay, byMonth, weekStart };
+    return { freq, interval, count, until, byDay, byMonthDay, byMonth, bySetPos, weekStart };
+}
+
+/** Whether a rule's UNTIL (read even when the rest of the rule is unsupported) is before `start`. */
+function ruleEndedBefore(raw: string, start: Temporal.Instant, zone: string): boolean {
+    const value = /(?:^|;)\s*UNTIL=([^;]+)/i.exec(raw)?.[1].trim().toUpperCase();
+    if (!value) return false;
+    const until = /^\d{8}$/.test(value) ? parseUntilDate(value) : parseUntilDateTime(value);
+    if (!until) return false;
+    if (until.kind === 'date') return Temporal.PlainDate.compare(until.date, start.toZonedDateTimeISO(zone).toPlainDate()) < 0;
+    const end = until.utc ? until.local.toZonedDateTime('UTC') : until.local.toZonedDateTime(zone, { disambiguation: 'compatible' });
+    return Temporal.Instant.compare(end.toInstant(), start) < 0;
 }
 
 /** An impossible date (`20260230`) makes the rule unsupported rather than failing the calendar. */
@@ -253,8 +266,18 @@ function monthDays(year: number, month: number, rule: Rule, fallbackDay: number)
         .map(day => first.with({ day }));
 }
 
-/** Candidate dates for the period starting at `periodIndex` intervals after the first period. */
+/** Dates for the period starting at `periodIndex` intervals after the first, after BYSETPOS. */
 function periodDates(rule: Rule, anchor: Temporal.PlainDate, periodIndex: number): Temporal.PlainDate[] {
+    const dates = periodCandidates(rule, anchor, periodIndex);
+    if (rule.bySetPos.length === 0) return dates;
+    const picked = rule.bySetPos
+        .map(position => dates[position > 0 ? position - 1 : dates.length + position])
+        .filter((date): date is Temporal.PlainDate => date !== undefined);
+    return [...new Map(picked.map(date => [date.toString(), date])).values()].sort(Temporal.PlainDate.compare);
+}
+
+/** Candidate dates (sorted) for one period, before BYSETPOS. */
+function periodCandidates(rule: Rule, anchor: Temporal.PlainDate, periodIndex: number): Temporal.PlainDate[] {
     const step = periodIndex * rule.interval;
     const monthAllowed = (date: Temporal.PlainDate) => rule.byMonth.length === 0 || rule.byMonth.includes(date.month);
     switch (rule.freq) {
@@ -460,7 +483,8 @@ export function expandEvents(events: readonly IcsEvent[], window: CalendarWindow
         if (master.rrule) {
             const rule = parseRule(master.rrule);
             if (!rule) {
-                stats.unsupportedRecurrence += 1;
+                // A rule that ended before the window cannot produce trips, supported or not.
+                if (!ruleEndedBefore(master.rrule, window.start, zone)) stats.unsupportedRecurrence += 1;
                 continue;
             }
             const result = ruleStarts(rule, dtstart, window, zone, master.dtstart.local.toPlainTime());

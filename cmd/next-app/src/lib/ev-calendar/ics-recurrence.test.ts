@@ -177,9 +177,43 @@ describe('expandEvents', () => {
         expect(january.instances.map(i => i.start.toPlainDate().toString())).toEqual(['2027-01-12']);
     });
 
+    it('picks positions from each period with BYSETPOS, as Outlook writes "first" and "last"', () => {
+        const now = Temporal.Instant.from('2026-12-28T18:00:00Z'); // window Dec 27, 2026 – Jan 7, 2027
+        const result = expand(calendar(
+            // First Tuesday of the month.
+            vevent(['UID:first-tue', 'DTSTART;TZID=America/Los_Angeles:20250107T090000', 'RRULE:FREQ=MONTHLY;BYDAY=TU;BYSETPOS=1']),
+            // Last weekday of the month.
+            vevent(['UID:last-weekday', 'DTSTART;TZID=America/Los_Angeles:20250131T090000',
+                'RRULE:FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1']),
+            // Second weekday of each week.
+            vevent(['UID:second-weekday', 'DTSTART;TZID=America/Los_Angeles:20250107T120000',
+                'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=2']),
+            // First Sunday of January.
+            vevent(['UID:yearly', 'DTSTART;TZID=America/Los_Angeles:20250105T080000', 'RRULE:FREQ=YEARLY;BYMONTH=1;BYDAY=SU;BYSETPOS=1']),
+        ), now);
+        expect(result.instances.map(i => [i.event.uid, i.start.toPlainDate().toString()])).toEqual([
+            ['second-weekday', '2026-12-29'],
+            ['last-weekday', '2026-12-31'],
+            ['yearly', '2027-01-03'],
+            ['first-tue', '2027-01-05'],
+            ['second-weekday', '2027-01-05'],
+        ]);
+        expect(result.stats.unsupportedRecurrence).toBe(0);
+        expect(parseRule('FREQ=MONTHLY;BYDAY=TU;BYSETPOS=0')).toBeNull();
+        expect(parseRule('FREQ=MONTHLY;BYDAY=TU;BYSETPOS=400')).toBeNull();
+    });
+
+    it('does not count an unsupported rule that ended before the window', () => {
+        const result = expand(calendar(
+            vevent(['UID:old-hourly', 'DTSTART:20230101T170000Z', 'RRULE:FREQ=HOURLY;UNTIL=20230404T220000Z']),
+            vevent(['UID:live-hourly', 'DTSTART:20261201T170000Z', 'RRULE:FREQ=HOURLY']),
+        ));
+        expect(result.stats.unsupportedRecurrence).toBe(1);
+    });
+
     it('marks rules it cannot expand as unsupported rather than guessing', () => {
         const result = expand(calendar(
-            vevent(['UID:setpos', 'DTSTART:20261201T170000Z', 'RRULE:FREQ=MONTHLY;BYDAY=MO,TU;BYSETPOS=-1']),
+            vevent(['UID:yearday', 'DTSTART:20261201T170000Z', 'RRULE:FREQ=YEARLY;BYYEARDAY=100']),
             vevent(['UID:hourly', 'DTSTART:20261201T170000Z', 'RRULE:FREQ=HOURLY']),
         ));
         expect(result.instances).toEqual([]);

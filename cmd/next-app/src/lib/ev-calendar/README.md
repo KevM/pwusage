@@ -16,10 +16,11 @@ injected dependencies:
 2. **Parse** (`ics-parse.ts`): top-level VEVENTs only (VALARM ignored), at most 5,000 events.
 3. **Expand** (`ics-recurrence.ts`): yesterday through today + 10 days in the site zone. Supports
    `FREQ=DAILY|WEEKLY|MONTHLY|YEARLY` with `INTERVAL`, `COUNT`, `UNTIL`, `BYDAY` (with ordinals for
-   monthly/yearly), `BYMONTHDAY`, `BYMONTH`, `WKST`, plus `RDATE`, `EXDATE` and `RECURRENCE-ID`
-   overrides. Yearly `BYDAY`/`BYMONTHDAY` without `BYMONTH` cover every month. Anything else
-   (`BYSETPOS`, `HOURLY`, year-relative ordinals like `FREQ=YEARLY;BYDAY=20MO`, …) is counted as
-   unsupported, not guessed.
+   monthly/yearly), `BYMONTHDAY`, `BYMONTH`, `BYSETPOS` (how Outlook writes "first Tuesday"),
+   `WKST`, plus `RDATE`, `EXDATE` and `RECURRENCE-ID` overrides. Yearly `BYDAY`/`BYMONTHDAY` without
+   `BYMONTH` cover every month. Anything else (`HOURLY`, `BYYEARDAY`, year-relative ordinals like
+   `FREQ=YEARLY;BYDAY=20MO`, …) is counted as unsupported, not guessed, unless its `UNTIL` is
+   before the window.
    Rules without `COUNT` jump straight to the window; each rule stops after 1,000 periods and the
    calendar after 2,000 instances. Zoned and floating times keep their wall clock across DST; a
    UTC (`Z`) `DTSTART` repeats at the same UTC time. Instances in a spring-forward gap are skipped
