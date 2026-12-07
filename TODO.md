@@ -103,15 +103,14 @@ The old conditional timeline and unchanged flow reads used 21,925 and 2,558 byte
   history 2023-11-14 to 2026-12-04, coverage complete, 8.4 KB result, no weather requests on the recent runs.
   Recent `solar-analysis.refresh` runs took 16–29 s (`healthMs` 12–24 s, 1 of 37 Savings cycles recomputed).
   The 21 `IO_DEADLINE_EXCEEDED` failures were all on 2026-11-30, before the checkpoint release (#526).
-- [ ] Cached reads in Prod: `/api/site/[id]/solar-analysis` has served only two reads (2026-11-30, ~1 s), so
-  the warm read is untimed in Prod. Harrison is the only snapshot row. Its demand stamp is
-  2026-11-30 20:12 UTC, so the scheduled refresh stops after 2026-12-07 20:12 UTC unless the web Bill page
-  or the iOS app reads it again. That is the intended demand window. Time a warm read and check that a
-  read past the window queues a refresh.
-  In flight 2026-12-07 on `chore/solar-health-warm-read`: design
-  [docs/plans/2026-12-07-solar-health-warm-read-design.md](docs/plans/2026-12-07-solar-health-warm-read-design.md).
-  Harrison's stamp confirmed unchanged (2026-11-30 20:12:30 UTC); one natural read after
-  2026-12-07 20:12:30 UTC times the warm read from Axiom and should queue the next refresh.
+- [x] Cached reads in Prod (checked 2026-12-07): Harrison's demand stamp expired 2026-12-07 20:12:30 UTC
+  with no reads since 2026-11-30, and no scheduled refresh ran after the 19:53 UTC one — the expiry gate
+  held. A read at 21:51:06 UTC returned 200 in 961 ms server-side (Axiom `request.completed`); a second
+  panel read 5 s later took 542 ms, well under the 2026-11-30 reads' ~1 s. The DB showed the queue
+  signature (`requested_at` = `next_check_at` = 21:51:06 UTC), the 21:53 cron tick claimed it, and the
+  refresh published at 21:53:30 UTC in 28.1 s (`saved: true`, 1 Savings cycle recomputed, no weather
+  requests; `computedAt` 21:53:01 UTC, 8,408-byte result). Hourly scheduled refreshes resume from the
+  new stamp.
 - [ ] Verify the web panels and System Costs editing on deployed Harrison Dev (needs a signed-in browser).
   Prod and Dev each hold Harrison's two System Costs rows (last saved 2026-11-19); nothing was edited.
 - [ ] Verify the server-backed iOS screens on a signed-in device after the snapshot worker deploys. Check first-open
