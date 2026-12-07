@@ -51,7 +51,7 @@ async function startCheck(args: Extract<StatStatementsArgsResult, { ok: true }>)
         let rows: Array<Record<string, unknown>>;
         try {
             const result = await pool.query<Record<string, unknown>>(
-                `SELECT query, calls, rows, total_time, mean_time, max_time, stddev_time FROM pg_stat_statements ORDER BY ${orderColumn(args.order)} DESC LIMIT $1`,
+                `SELECT query, calls, rows, total_exec_time AS total_time, mean_exec_time AS mean_time, max_exec_time AS max_time, stddev_exec_time AS stddev_time FROM pg_stat_statements ORDER BY ${orderColumn(args.order)} DESC LIMIT $1`,
                 [args.top]
             );
             rows = result.rows;

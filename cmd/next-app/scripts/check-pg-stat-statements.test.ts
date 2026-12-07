@@ -135,7 +135,7 @@ describe('formatStatReport', () => {
 describe('orderColumn', () => {
     it('whitelists the SQL order column', () => {
         expect(orderColumn('rows')).toBe('rows');
-        expect(orderColumn('total_time')).toBe('total_time');
+        expect(orderColumn('total_time')).toBe('total_exec_time');
         expect(orderColumn('calls')).toBe('calls');
     });
 });

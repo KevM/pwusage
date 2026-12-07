@@ -149,7 +149,7 @@ export function formatStatReport(rows: StatStatementRow[], order: PgStatOrder): 
 
 /** Whitelisted column for the SQL ORDER BY; never interpolate user input. */
 export function orderColumn(order: PgStatOrder): string {
-    if (order === 'total_time') return 'total_time';
+    if (order === 'total_time') return 'total_exec_time';
     if (order === 'calls') return 'calls';
     return 'rows';
 }
