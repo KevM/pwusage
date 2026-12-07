@@ -7,7 +7,9 @@ struct BatteryHoldAccessoryModel: Equatable {
 
     init?(state: BatteryHoldState, now: Date) {
         guard state.statusIsCurrent(at: now), let hold = state.response?.hold else { return nil }
-        title = "Battery holding at \(hold.targetReserve)%"
-        accessibilityLabel = title + ". Open Battery Saver."
+        title = String(localized: "batterySaver.accessory.title",
+                       defaultValue: "Battery holding at \(hold.targetReserve, format: .number.grouping(.never))%")
+        accessibilityLabel = String(localized: "batterySaver.accessory.accessibility",
+                                    defaultValue: "\(title). Open Battery Saver.")
     }
 }
