@@ -28,7 +28,7 @@ function instance(overrides: Partial<IcsEvent> = {}, startIso = '2026-12-08T09:0
             uid: 'uid-1', summary: 'Dentist', description: '', location: '500 Oak Ave, Palo Alto',
             status: null, transp: null,
             dtstart: { kind: 'datetime', local: start.toPlainDateTime(), utc: false, tzid: 'America/Los_Angeles' },
-            dtend: null, duration: null, rrule: null, exdates: [], rdates: [], recurrenceId: null, attendees: [],
+            dtend: null, duration: null, rrule: null, exdates: [], rdates: [], recurrenceId: null, thisAndFuture: false, attendees: [],
             ...overrides,
         },
         start,

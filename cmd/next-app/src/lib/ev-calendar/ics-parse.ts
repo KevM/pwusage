@@ -41,6 +41,8 @@ export interface IcsEvent {
     exdates: IcsDateValue[];
     rdates: IcsDateValue[];
     recurrenceId: IcsDateValue | null;
+    /** `RECURRENCE-ID;RANGE=THISANDFUTURE`: the override applies to this and every later instance. */
+    thisAndFuture: boolean;
     attendees: IcsAttendee[];
 }
 
@@ -185,6 +187,7 @@ function buildEvent(properties: IcsProperty[]): IcsEvent | null {
         exdates: properties.filter(p => p.name === 'EXDATE').flatMap(parseDateList),
         rdates: properties.filter(p => p.name === 'RDATE' && p.params.VALUE?.toUpperCase() !== 'PERIOD').flatMap(parseDateList),
         recurrenceId: recurrenceProperty ? parseDateValue(recurrenceProperty.value, recurrenceProperty.params) : null,
+        thisAndFuture: recurrenceProperty?.params.RANGE?.toUpperCase() === 'THISANDFUTURE',
         attendees: properties.filter(p => p.name === 'ATTENDEE').map(attendeeFrom),
     };
 }

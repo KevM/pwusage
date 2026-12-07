@@ -22,8 +22,9 @@ injected dependencies:
    unsupported, not guessed.
    Rules without `COUNT` jump straight to the window; each rule stops after 1,000 periods and the
    calendar after 2,000 instances. Zoned and floating times keep their wall clock across DST; a
-   UTC (`Z`) `DTSTART` repeats at the same UTC time. A rule with an impossible `UNTIL` date counts
-   as unsupported. TZIDs may be IANA, vendor-prefixed (`/mozilla.org/…/America/New_York`) or
+   UTC (`Z`) `DTSTART` repeats at the same UTC time. Instances in a spring-forward gap are skipped
+   and not counted toward `COUNT` (RFC 5545). A rule with an impossible `UNTIL` date, or a series
+   with a `RANGE=THISANDFUTURE` override, counts as unsupported. TZIDs may be IANA, vendor-prefixed (`/mozilla.org/…/America/New_York`) or
    common Windows names; unknown ones use the site zone.
 4. **Filter and attribute** (`calendar-trips.ts`): drops events with no location, virtual
    locations (meeting links, phone numbers, "Online", "WFH", …), `TRANSP:TRANSPARENT`, declined

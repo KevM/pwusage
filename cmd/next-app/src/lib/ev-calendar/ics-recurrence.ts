@@ -328,9 +328,10 @@ function ruleStarts(
     dtstart: Temporal.ZonedDateTime,
     window: CalendarWindow,
     zone: string,
+    /** DTSTART's written time; differs from `dtstart` when DTSTART itself falls in a DST gap. */
+    time: Temporal.PlainTime = dtstart.toPlainTime(),
 ): { starts: Temporal.ZonedDateTime[]; capped: boolean } {
     const anchor = dtstart.toPlainDate();
-    const time = dtstart.toPlainTime();
     const windowStartDate = window.start.toZonedDateTimeISO(zone).toPlainDate();
     const windowEndDate = window.end.toZonedDateTimeISO(zone).toPlainDate();
     const starts: Temporal.ZonedDateTime[] = [];
@@ -347,7 +348,11 @@ function ruleStarts(
         const dates = periodDates(rule, anchor, period);
         for (const date of dates) {
             if (Temporal.PlainDate.compare(date, windowEndDate) > 0) return { starts, capped: false };
-            const start = date.toPlainDateTime(time).toZonedDateTime(zone, { disambiguation: 'compatible' });
+            const wallClock = date.toPlainDateTime(time);
+            const start = wallClock.toZonedDateTime(zone, { disambiguation: 'compatible' });
+            // A time skipped by a spring-forward change does not exist: RFC 5545 ignores the instance
+            // and does not count it toward COUNT.
+            if (!start.toPlainDateTime().equals(wallClock)) continue;
             if (Temporal.ZonedDateTime.compare(start, dtstart) <= 0) continue;
             if (isAfterUntil(start, rule.until)) return { starts, capped: false };
             if (rule.count !== null && emitted >= rule.count) return { starts, capped: false };
@@ -441,6 +446,12 @@ export function expandEvents(events: readonly IcsEvent[], window: CalendarWindow
             if (!emitSingle(master, null)) return { instances, stats };
             continue;
         }
+        // Ranged overrides (this and future) rewrite the rest of the series; not supported, so the
+        // series is reported rather than forecast from the unedited rule.
+        if (overrides.some(override => override.thisAndFuture)) {
+            stats.unsupportedRecurrence += 1;
+            continue;
+        }
 
         // A UTC DTSTART repeats at the same UTC time (RFC 5545), so it expands in UTC, not the site zone.
         const zone = master.dtstart.utc ? 'UTC' : resolveTimeZone(master.dtstart.tzid, window.timeZone);
@@ -452,7 +463,7 @@ export function expandEvents(events: readonly IcsEvent[], window: CalendarWindow
                 stats.unsupportedRecurrence += 1;
                 continue;
             }
-            const result = ruleStarts(rule, dtstart, window, zone);
+            const result = ruleStarts(rule, dtstart, window, zone, master.dtstart.local.toPlainTime());
             if (result.capped) stats.capped = true;
             starts = result.starts;
         } else if (inWindow(dtstart, window)) {

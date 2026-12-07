@@ -203,6 +203,35 @@ describe('expandEvents', () => {
         expect(result.stats.unsupportedRecurrence).toBe(1);
     });
 
+    it('skips recurrences in a spring-forward gap without counting them toward COUNT', () => {
+        // 2:30 AM does not exist on Mar 14, 2027 in New York; COUNT=3 is Mar 7, 21 and 28.
+        const result = expand(calendar(vevent([
+            'UID:gap', 'DTSTART;TZID=America/New_York:20270307T023000', 'RRULE:FREQ=WEEKLY;COUNT=3',
+        ])), Temporal.Instant.from('2027-03-20T18:00:00Z'), 'America/New_York');
+        expect(result.instances.map(i => i.start.toPlainDateTime().toString().slice(0, 16))).toEqual([
+            '2027-03-21T02:30', '2027-03-28T02:30',
+        ]);
+    });
+
+    it('keeps the requested wall-clock time when DTSTART itself falls in a spring-forward gap', () => {
+        const result = expand(calendar(vevent([
+            'UID:gap-start', 'DTSTART;TZID=America/New_York:20270314T023000', 'RRULE:FREQ=WEEKLY',
+        ])), Temporal.Instant.from('2027-03-20T18:00:00Z'), 'America/New_York');
+        expect(result.instances.map(i => i.start.toPlainDateTime().toString().slice(0, 16))).toEqual([
+            '2027-03-21T02:30', '2027-03-28T02:30',
+        ]);
+    });
+
+    it('reports a series with a this-and-future override as unsupported instead of ignoring the range', () => {
+        const result = expand(calendar(
+            vevent(['UID:daily', 'DTSTART;TZID=America/Los_Angeles:20261201T080000', 'RRULE:FREQ=DAILY', 'LOCATION:Office']),
+            vevent(['UID:daily', 'RECURRENCE-ID;RANGE=THISANDFUTURE;TZID=America/Los_Angeles:20261207T080000',
+                'DTSTART;TZID=America/Los_Angeles:20261207T080000', 'STATUS:CANCELLED']),
+        ));
+        expect(result.instances).toEqual([]);
+        expect(result.stats.unsupportedRecurrence).toBe(1);
+    });
+
     it('counts a rule with an impossible UNTIL date as unsupported instead of failing the calendar', () => {
         const result = expand(calendar(
             vevent(['UID:bad-until', 'DTSTART;TZID=America/Los_Angeles:20261201T070000', 'RRULE:FREQ=DAILY;UNTIL=20260230']),
