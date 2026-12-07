@@ -33,6 +33,9 @@ function planned(eventUidHash: string, overrides: Partial<PlannedTrip> = {}): Pl
 describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => {
     let pool: Pool;
     let repo: EvCalendarRepo;
+    /** Replaces one calendar's trips against the site's current basis, as a sync would. */
+    const replace = async (siteId: string, subscriptionId: string, trips: PlannedTrip[] | null) =>
+        (await repo.replaceSiteTripForecasts(siteId, await repo.forecastBasis(siteId), [{ subscriptionId, trips }]))?.get(subscriptionId) ?? [];
     let soc: VehicleSocRepo;
     const savedKeys = process.env.TOKEN_ENCRYPTION_KEYS;
 
@@ -136,7 +139,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
 
     it('replaces a forecast, keeps user exclusions, and drops trips for non-car or missing jobs', async () => {
         const { id } = await repo.createSubscription('s1', { url: 'https://x.example/a.ics', label: 'Family', createdByUserId: 'u1' });
-        const first = await repo.replaceTripForecasts('s1', id, [
+        const first = await replace('s1', id, [
             planned('e1'),
             planned('e2', { vehicleJobId: 'm3', distanceMiles: null, estimatedWallKwh: null, skipReason: 'over_driving_limit' }),
             planned('e3', { vehicleJobId: 'dishes' }),
@@ -148,26 +151,64 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         ]);
         expect(first[0].startAt).toBe('2026-12-08T17:00:00.000Z');
 
+        const before = await repo.forecastBasis('s1');
         const e1 = first.find(t => t.eventUidHash === 'e1')!;
         expect(await repo.setTripExcluded('s1', e1.id, true)).toBe(true);
         expect(await repo.setTripExcluded('s2', e1.id, true)).toBe(false);
-        expect(await repo.excludedTripKeys('s1', id)).toEqual(new Set(['e1:ioniq']));
+        expect((await repo.forecastBasis('s1')).excludedKeys).toEqual(new Set(['e1:ioniq']));
 
-        const second = await repo.replaceTripForecasts('s1', id, [planned('e1', { distanceMiles: 14, chainedFromPrevious: true }), planned('e5')]);
-        // A trip excluded while the sync ran is stored like one the chainer excluded: no miles or kWh.
-        expect(second.map(t => [t.eventUidHash, t.excluded, t.distanceMiles, t.estimatedWallKwh === null, t.chainedFromPrevious])).toEqual([
-            ['e1', true, null, true, false],
-            ['e5', false, 12.5, false, false],
+        // A plan made before the exclusion is refused, and nothing changes.
+        expect(await repo.replaceSiteTripForecasts('s1', before, [{ subscriptionId: id, trips: [planned('e5')] }])).toBeNull();
+        expect((await repo.listTripForecasts('s1')).map(t => t.eventUidHash)).toEqual(['e1', 'e2']);
+
+        const second = await replace('s1', id, [
+            planned('e1', { excluded: true, distanceMiles: null, estimatedWallKwh: null }),
+            planned('e5'),
+        ]);
+        expect(second.map(t => [t.eventUidHash, t.excluded, t.distanceMiles])).toEqual([
+            ['e1', true, null],
+            ['e5', false, 12.5],
         ]);
         expect((await repo.listTripForecasts('s1', '2026-12-09'))).toEqual([]);
-        expect(await repo.listTripForecasts('s1')).toHaveLength(2);
+
+        // A calendar that failed to load loses its planned trips but keeps its exclusions.
+        expect((await replace('s1', id, null)).map(t => [t.eventUidHash, t.excluded])).toEqual([['e1', true]]);
         // Another site's subscription id is never written through.
-        expect(await repo.replaceTripForecasts('s2', id, [planned('x')])).toEqual([]);
+        expect(await repo.replaceSiteTripForecasts('s2', await repo.forecastBasis('s2'), [{ subscriptionId: id, trips: [planned('x')] }]))
+            .toEqual(new Map());
+    });
+
+    it('refuses a plan made before a place was ignored or un-ignored', async () => {
+        const { id } = await repo.createSubscription('s1', { url: 'https://x.example/a.ics', label: 'Family', createdByUserId: 'u1' });
+        const before = await repo.forecastBasis('s1');
+        const gym = await repo.addIgnoredLocation('s1', 'Gym', 'Gym');
+        expect(await repo.replaceSiteTripForecasts('s1', before, [{ subscriptionId: id, trips: [planned('e1')] }])).toBeNull();
+        const withGym = await repo.forecastBasis('s1');
+        await repo.removeIgnoredLocation('s1', gym.id);
+        expect(await repo.replaceSiteTripForecasts('s1', withGym, [{ subscriptionId: id, trips: [planned('e1')] }])).toBeNull();
+    });
+
+    it('makes exclusions wait for an in-flight forecast replacement', async () => {
+        const { id } = await repo.createSubscription('s1', { url: 'https://x.example/a.ics', label: 'Family', createdByUserId: 'u1' });
+        const [trip] = await replace('s1', id, [planned('e1')]);
+        const sync = await pool.connect();
+        try {
+            await sync.query('BEGIN');
+            await sync.query('SELECT id FROM "SiteCalendarSubscription" WHERE site_id = $1 FOR UPDATE', ['s1']);
+            let done = false;
+            const exclusion = repo.setTripExcluded('s1', trip.id, true).then(result => { done = true; return result; });
+            await new Promise(resolve => setTimeout(resolve, 150));
+            expect(done).toBe(false);
+            await sync.query('COMMIT');
+            expect(await exclusion).toBe(true);
+        } finally {
+            sync.release();
+        }
     });
 
     it('caps display titles at 60 characters in the schema', async () => {
         const { id } = await repo.createSubscription('s1', { url: 'https://x.example/a.ics', label: 'Family', createdByUserId: 'u1' });
-        await expect(repo.replaceTripForecasts('s1', id, [planned('long', { displayTitle: 'x'.repeat(61) })])).rejects.toThrow();
+        await expect(replace('s1', id, [planned('long', { displayTitle: 'x'.repeat(61) })])).rejects.toThrow();
     });
 
     it('ignores places by salted hash, from raw text or from a trip', async () => {
@@ -175,14 +216,14 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         const office = await repo.addIgnoredLocation('s1', '1 Office Park, Suite 2', 'Office');
         await repo.addIgnoredLocation('s1', '1 office park suite 2', 'Work');
         expect(await repo.listIgnoredLocations('s1')).toEqual([{ id: office.id, label: 'Work', createdAt: office.createdAt }]);
-        expect(await repo.ignoredLocationHashes('s1')).toEqual(new Set([locationHash('s1', '1 Office Park, Suite 2')]));
+        expect((await repo.forecastBasis('s1')).ignoredLocationHashes).toEqual(new Set([locationHash('s1', '1 Office Park, Suite 2')]));
         const stored = await pool.query('SELECT * FROM "SiteIgnoredLocation"');
         expect(JSON.stringify(stored.rows)).not.toMatch(/office park/i);
 
-        const [trip] = await repo.replaceTripForecasts('s1', id, [planned('e1', { locationHash: 'trip-loc' })]);
+        const [trip] = await replace('s1', id, [planned('e1', { locationHash: 'trip-loc' })]);
         expect(await repo.ignoreTripLocation('s1', trip.id, 'Gym')).toMatchObject({ label: 'Gym' });
         expect(await repo.ignoreTripLocation('s2', trip.id, 'Gym')).toBeNull();
-        expect((await repo.ignoredLocationHashes('s1')).has('trip-loc')).toBe(true);
+        expect((await repo.forecastBasis('s1')).ignoredLocationHashes.has('trip-loc')).toBe(true);
         expect(await repo.removeIgnoredLocation('s1', office.id)).toBe(true);
         expect(await repo.listIgnoredLocations('s1')).toHaveLength(1);
     });
@@ -190,8 +231,8 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
     it('cascades: deleting a subscription drops its trips, deleting a car job drops its trips and charge history', async () => {
         const a = await repo.createSubscription('s1', { url: 'https://x.example/a.ics', label: 'A', createdByUserId: 'u1' });
         const b = await repo.createSubscription('s1', { url: 'https://x.example/b.ics', label: 'B', createdByUserId: 'u1' });
-        await repo.replaceTripForecasts('s1', a.id, [planned('a1'), planned('a2', { vehicleJobId: 'm3' })]);
-        await repo.replaceTripForecasts('s1', b.id, [planned('b1')]);
+        await replace('s1', a.id, [planned('a1'), planned('a2', { vehicleJobId: 'm3' })]);
+        await replace('s1', b.id, [planned('b1')]);
         await soc.record('s1', 'm3', { socPct: 55, source: 'manual', confidence: 'anchored', recordedAt: new Date() });
 
         expect(await repo.deleteSubscription('s2', a.id)).toBe(false);

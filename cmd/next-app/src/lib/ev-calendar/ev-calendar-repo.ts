@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { pool as defaultPool } from '../db';
 import { decryptSecret, encryptSecret } from '../token-crypto';
 import { calendarUrlContext } from './calendar-secret-backfill';
@@ -189,6 +189,69 @@ const SUBSCRIPTION_COLUMNS = `id, site_id, label, url_host, encrypted_url, tagge
 const TRIP_COLUMNS = `id, subscription_id, vehicle_job_id, event_uid_hash, to_char(trip_date, 'YYYY-MM-DD') AS trip_date,
     start_at, end_at, display_title, distance_miles, estimated_wall_kwh, chained_from_previous, excluded, skip_reason`;
 
+export interface SiteForecastBasis {
+    /** `${eventUidHash}:${vehicleJobId}` of every trip the user excluded on the site. */
+    excludedKeys: ReadonlySet<string>;
+    ignoredLocationHashes: ReadonlySet<string>;
+}
+
+type Queryable = Pick<Pool, 'query'> | PoolClient;
+
+async function readForecastBasis(db: Queryable, siteId: string): Promise<SiteForecastBasis> {
+    const excluded = await db.query<{ event_uid_hash: string; vehicle_job_id: string }>(
+        'SELECT event_uid_hash, vehicle_job_id FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND excluded',
+        [siteId],
+    );
+    const ignored = await db.query<{ normalized_location_hash: string }>(
+        'SELECT normalized_location_hash FROM "SiteIgnoredLocation" WHERE site_id = $1',
+        [siteId],
+    );
+    return {
+        excludedKeys: new Set(excluded.rows.map(r => `${r.event_uid_hash}:${r.vehicle_job_id}`)),
+        ignoredLocationHashes: new Set(ignored.rows.map(r => r.normalized_location_hash)),
+    };
+}
+
+const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every(value => b.has(value));
+
+/** Inserts planned trips; trips for a non-car or deleted job are dropped rather than failing the batch. */
+async function insertTrips(client: PoolClient, siteId: string, subscriptionId: string, trips: readonly PlannedTrip[]): Promise<void> {
+    if (trips.length === 0) return;
+    const json = trips.map(trip => ({
+        vehicle_job_id: trip.vehicleJobId,
+        event_uid_hash: trip.eventUidHash,
+        trip_date: trip.localDate,
+        start_at: trip.start.toInstant().toString(),
+        end_at: trip.end.toInstant().toString(),
+        display_title: trip.displayTitle,
+        location_hash: trip.locationHash,
+        distance_miles: trip.distanceMiles,
+        estimated_wall_kwh: trip.estimatedWallKwh,
+        chained_from_previous: trip.chainedFromPrevious,
+        excluded: trip.excluded,
+        skip_reason: trip.skipReason,
+    }));
+    await client.query(
+        `INSERT INTO "SiteCalendarTripForecast" (
+           site_id, subscription_id, vehicle_job_id, event_uid_hash, trip_date, start_at, end_at,
+           display_title, location_hash, distance_miles, estimated_wall_kwh, chained_from_previous,
+           excluded, skip_reason)
+         SELECT $1, $2, t.vehicle_job_id, t.event_uid_hash, t.trip_date, t.start_at, t.end_at,
+           t.display_title, t.location_hash, t.distance_miles, t.estimated_wall_kwh,
+           t.chained_from_previous, t.excluded, t.skip_reason
+         FROM jsonb_to_recordset($3::jsonb) AS t(
+           vehicle_job_id text, event_uid_hash text, trip_date date, start_at timestamptz,
+           end_at timestamptz, display_title text, location_hash text, distance_miles double precision,
+           estimated_wall_kwh double precision, chained_from_previous boolean, excluded boolean,
+           skip_reason text)
+         WHERE EXISTS (
+           SELECT 1 FROM "SiteLoadProfile" p
+           WHERE p.site_id = $1 AND p.id = t.vehicle_job_id AND p.kind = 'car')
+         ON CONFLICT (site_id, event_uid_hash, vehicle_job_id) DO NOTHING`,
+        [siteId, subscriptionId, JSON.stringify(json)],
+    );
+}
+
 export class EvCalendarRepo {
     constructor(private readonly db: Pool = defaultPool) {}
 
@@ -297,76 +360,62 @@ export class EvCalendarRepo {
     }
 
     /**
-     * Replaces one subscription's forecast in a single transaction. A trip the user excluded
-     * stays excluded by (event, car), including one toggled while this sync was running.
+     * What a plan depends on besides the calendars: the trips the user excluded and the places they
+     * ignored. Pass it back to `replaceSiteTripForecasts`, which refuses to store a stale plan.
      */
-    async replaceTripForecasts(siteId: string, subscriptionId: string, trips: readonly PlannedTrip[]): Promise<TripForecast[]> {
+    async forecastBasis(siteId: string): Promise<SiteForecastBasis> {
+        return readForecastBasis(this.db, siteId);
+    }
+
+    /**
+     * Replaces the forecasts of the given calendars in one transaction, if `basis` is still current;
+     * otherwise stores nothing and returns null, so the caller re-plans. Trips chain across calendars,
+     * so a stale exclusion or ignored place would leave other trips routed through it.
+     *
+     * `trips: null` drops a calendar's planned trips but keeps its exclusions (it failed to load).
+     * Calendars no longer on the site, and trips for non-car or deleted jobs, are skipped.
+     */
+    async replaceSiteTripForecasts(
+        siteId: string,
+        basis: SiteForecastBasis,
+        forecasts: ReadonlyArray<{ subscriptionId: string; trips: readonly PlannedTrip[] | null }>,
+    ): Promise<Map<string, TripForecast[]> | null> {
         const client = await this.db.connect();
         try {
             await client.query('BEGIN');
-            const owner = await client.query(
-                'SELECT 1 FROM "SiteCalendarSubscription" WHERE site_id = $1 AND id = $2 FOR UPDATE',
-                [siteId, subscriptionId],
+            // Exclusion and ignore changes hold these rows FOR SHARE (lockSiteForEdit), so the basis
+            // read below cannot change before commit.
+            const owned = await client.query<{ id: string }>(
+                'SELECT id FROM "SiteCalendarSubscription" WHERE site_id = $1 ORDER BY id FOR UPDATE',
+                [siteId],
             );
-            if (owner.rowCount === 0) {
+            const current = await readForecastBasis(client, siteId);
+            if (!sameSet(current.excludedKeys, basis.excludedKeys) || !sameSet(current.ignoredLocationHashes, basis.ignoredLocationHashes)) {
                 await client.query('ROLLBACK');
-                return [];
+                return null;
             }
-            const kept = await client.query<{ event_uid_hash: string; vehicle_job_id: string }>(
-                `SELECT event_uid_hash, vehicle_job_id FROM "SiteCalendarTripForecast"
-                 WHERE subscription_id = $1 AND excluded`,
-                [subscriptionId],
-            );
-            const excluded = new Set(kept.rows.map(r => `${r.event_uid_hash}:${r.vehicle_job_id}`));
-            await client.query('DELETE FROM "SiteCalendarTripForecast" WHERE subscription_id = $1', [subscriptionId]);
-            if (trips.length > 0) {
-                const json = trips.map(trip => {
-                    // A trip the user excluded mid-sync is stored the way the chainer stores one: no
-                    // miles, kWh, chaining or skip reason, so Phase 2 never counts it.
-                    const isExcluded = trip.excluded || excluded.has(`${trip.eventUidHash}:${trip.vehicleJobId}`);
-                    return {
-                        vehicle_job_id: trip.vehicleJobId,
-                        event_uid_hash: trip.eventUidHash,
-                        trip_date: trip.localDate,
-                        start_at: trip.start.toInstant().toString(),
-                        end_at: trip.end.toInstant().toString(),
-                        display_title: trip.displayTitle,
-                        location_hash: trip.locationHash,
-                        distance_miles: isExcluded ? null : trip.distanceMiles,
-                        estimated_wall_kwh: isExcluded ? null : trip.estimatedWallKwh,
-                        chained_from_previous: isExcluded ? false : trip.chainedFromPrevious,
-                        excluded: isExcluded,
-                        skip_reason: isExcluded ? null : trip.skipReason,
-                    };
-                });
-                // Trips for a car job deleted mid-sync are dropped rather than failing the batch.
-                await client.query(
-                    `INSERT INTO "SiteCalendarTripForecast" (
-                       site_id, subscription_id, vehicle_job_id, event_uid_hash, trip_date, start_at, end_at,
-                       display_title, location_hash, distance_miles, estimated_wall_kwh, chained_from_previous,
-                       excluded, skip_reason)
-                     SELECT $1, $2, t.vehicle_job_id, t.event_uid_hash, t.trip_date, t.start_at, t.end_at,
-                       t.display_title, t.location_hash, t.distance_miles, t.estimated_wall_kwh,
-                       t.chained_from_previous, t.excluded, t.skip_reason
-                     FROM jsonb_to_recordset($3::jsonb) AS t(
-                       vehicle_job_id text, event_uid_hash text, trip_date date, start_at timestamptz,
-                       end_at timestamptz, display_title text, location_hash text, distance_miles double precision,
-                       estimated_wall_kwh double precision, chained_from_previous boolean, excluded boolean,
-                       skip_reason text)
-                     WHERE EXISTS (
-                       SELECT 1 FROM "SiteLoadProfile" p
-                       WHERE p.site_id = $1 AND p.id = t.vehicle_job_id AND p.kind = 'car')
-                     ON CONFLICT (site_id, event_uid_hash, vehicle_job_id) DO NOTHING`,
-                    [siteId, subscriptionId, JSON.stringify(json)],
+            const ownedIds = new Set(owned.rows.map(row => row.id));
+            const stored = new Map<string, TripForecast[]>();
+            for (const { subscriptionId, trips } of forecasts) {
+                if (!ownedIds.has(subscriptionId)) continue;
+                if (trips === null) {
+                    await client.query(
+                        'DELETE FROM "SiteCalendarTripForecast" WHERE subscription_id = $1 AND NOT excluded',
+                        [subscriptionId],
+                    );
+                } else {
+                    await client.query('DELETE FROM "SiteCalendarTripForecast" WHERE subscription_id = $1', [subscriptionId]);
+                    await insertTrips(client, siteId, subscriptionId, trips);
+                }
+                const res = await client.query<RawTripRow>(
+                    `SELECT ${TRIP_COLUMNS} FROM "SiteCalendarTripForecast"
+                     WHERE subscription_id = $1 ORDER BY start_at, vehicle_job_id`,
+                    [subscriptionId],
                 );
+                stored.set(subscriptionId, res.rows.map(mapTrip));
             }
-            const res = await client.query<RawTripRow>(
-                `SELECT ${TRIP_COLUMNS} FROM "SiteCalendarTripForecast"
-                 WHERE subscription_id = $1 ORDER BY start_at, vehicle_job_id`,
-                [subscriptionId],
-            );
             await client.query('COMMIT');
-            return res.rows.map(mapTrip);
+            return stored;
         } catch (error) {
             await client.query('ROLLBACK').catch(() => undefined);
             throw error;
@@ -386,22 +435,25 @@ export class EvCalendarRepo {
         return res.rows.map(mapTrip);
     }
 
-    /** `${eventUidHash}:${vehicleJobId}` keys the user excluded, to leave out of chaining. */
-    async excludedTripKeys(siteId: string, subscriptionId: string): Promise<Set<string>> {
-        const res = await this.db.query<{ event_uid_hash: string; vehicle_job_id: string }>(
-            `SELECT event_uid_hash, vehicle_job_id FROM "SiteCalendarTripForecast"
-             WHERE site_id = $1 AND subscription_id = $2 AND excluded`,
-            [siteId, subscriptionId],
-        );
-        return new Set(res.rows.map(r => `${r.event_uid_hash}:${r.vehicle_job_id}`));
-    }
-
+    /**
+     * Excludes or restores a trip. Applied by (event, car), so it still lands when a sync replaced the
+     * row (and its id) after the caller read it; returns false when the trip is gone.
+     */
     async setTripExcluded(siteId: string, tripId: number, excluded: boolean): Promise<boolean> {
-        const res = await this.db.query(
-            `UPDATE "SiteCalendarTripForecast" SET excluded = $3, updated_at = now() WHERE site_id = $1 AND id = $2`,
-            [siteId, tripId, excluded],
+        const trip = await this.db.query<{ subscription_id: string; event_uid_hash: string; vehicle_job_id: string }>(
+            'SELECT subscription_id, event_uid_hash, vehicle_job_id FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND id = $2',
+            [siteId, tripId],
         );
-        return (res.rowCount ?? 0) > 0;
+        const key = trip.rows[0];
+        if (!key) return false;
+        return this.withSiteEditLock(siteId, async client => {
+            const res = await client.query(
+                `UPDATE "SiteCalendarTripForecast" SET excluded = $5, updated_at = now()
+                 WHERE site_id = $1 AND subscription_id = $2 AND event_uid_hash = $3 AND vehicle_job_id = $4`,
+                [siteId, key.subscription_id, key.event_uid_hash, key.vehicle_job_id, excluded],
+            );
+            return (res.rowCount ?? 0) > 0;
+        });
     }
 
     /** Ignores a place by raw LOCATION text (hashed here; the text is not stored). */
@@ -422,13 +474,13 @@ export class EvCalendarRepo {
 
     private async insertIgnored(siteId: string, hash: string, rawLabel: string): Promise<IgnoredLocation> {
         const label = validateLabel(rawLabel, MAXIMUM_IGNORED_LOCATION_LABEL_LENGTH, 'place name');
-        const res = await this.db.query<{ id: string | number; label: string; created_at: Date }>(
+        const res = await this.withSiteEditLock(siteId, client => client.query<{ id: string | number; label: string; created_at: Date }>(
             `INSERT INTO "SiteIgnoredLocation" (site_id, normalized_location_hash, label)
              VALUES ($1, $2, $3)
              ON CONFLICT (site_id, normalized_location_hash) DO UPDATE SET label = EXCLUDED.label
              RETURNING id, label, created_at`,
             [siteId, hash, label],
-        );
+        ));
         const row = res.rows[0];
         return { id: Number(row.id), label: row.label, createdAt: row.created_at.toISOString() };
     }
@@ -442,15 +494,28 @@ export class EvCalendarRepo {
     }
 
     async removeIgnoredLocation(siteId: string, id: number): Promise<boolean> {
-        const res = await this.db.query('DELETE FROM "SiteIgnoredLocation" WHERE site_id = $1 AND id = $2', [siteId, id]);
+        const res = await this.withSiteEditLock(siteId, client =>
+            client.query('DELETE FROM "SiteIgnoredLocation" WHERE site_id = $1 AND id = $2', [siteId, id]));
         return (res.rowCount ?? 0) > 0;
     }
 
-    async ignoredLocationHashes(siteId: string): Promise<Set<string>> {
-        const res = await this.db.query<{ normalized_location_hash: string }>(
-            'SELECT normalized_location_hash FROM "SiteIgnoredLocation" WHERE site_id = $1',
-            [siteId],
-        );
-        return new Set(res.rows.map(r => r.normalized_location_hash));
+    /**
+     * Runs a change to the forecast basis (an exclusion or ignored place) holding the site's calendar
+     * rows FOR SHARE, so it serializes with `replaceSiteTripForecasts` (FOR UPDATE).
+     */
+    private async withSiteEditLock<T>(siteId: string, edit: (client: PoolClient) => Promise<T>): Promise<T> {
+        const client = await this.db.connect();
+        try {
+            await client.query('BEGIN');
+            await client.query('SELECT 1 FROM "SiteCalendarSubscription" WHERE site_id = $1 ORDER BY id FOR SHARE', [siteId]);
+            const result = await edit(client);
+            await client.query('COMMIT');
+            return result;
+        } catch (error) {
+            await client.query('ROLLBACK').catch(() => undefined);
+            throw error;
+        } finally {
+            client.release();
+        }
     }
 }

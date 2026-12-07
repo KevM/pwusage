@@ -39,8 +39,11 @@ injected dependencies:
    A → Home → B. Events whose home round trip exceeds their calendar's driving limit are kept with
    `over_driving_limit`; unresolvable places with `location_not_found`. Wall kWh =
    `(miles / efficiencyMiPerKwh) / chargingEfficiency` (null until the car has an efficiency).
-6. **Store** (`ev-calendar-repo.ts`): replaces each calendar's forecast in one transaction,
-   keeping user exclusions by (event, car).
+6. **Store** (`ev-calendar-repo.ts`): replaces every calendar's forecast in one transaction, but
+   only if the user's exclusions and ignored places are unchanged since planning
+   (`forecastBasis`); otherwise the sync re-plans (Maps results are cached in memory), up to 3
+   times, then records `conflict`. Exclusion and ignore edits hold the site's calendar rows
+   `FOR SHARE`, so they serialize with the replacement.
 
 The first sync of each site-local day ignores the validators (the window moved); later syncs that
 day get a 304 and cost no parsing or Maps calls. When any calendar changed, the unchanged ones are
@@ -53,7 +56,8 @@ trips are cleared.
 
 - The `.ics` URL is a bearer secret: AES-GCM encrypted via `encryptSecret` in `../token-crypto.ts`
   with its row id as AAD. Only `listSubscriptionsForSync` decrypts it; responses show `urlHost`.
-  Never log it.
+  Never log it. Key rotation re-encrypts it (`calendar-secret-backfill.ts`, run by
+  `scripts/encrypt-tesla-tokens.ts`; see `Authentication.md`).
 - **Apple Schedule 6:** never persist geocoded coordinates, place payloads, addresses or route
   geometry. `apple-maps-client.ts` and its `TripRouter` keep them in memory for one sync. Stored
   trips hold only a hashed UID (`eventUidHash`), a title of at most 60 characters with tags removed,

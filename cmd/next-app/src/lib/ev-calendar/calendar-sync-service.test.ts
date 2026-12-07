@@ -68,7 +68,7 @@ function setup(
     overrides: Partial<CalendarSyncDeps> = {},
 ) {
     const records: Array<{ id: string } & CalendarFetchRecord> = [];
-    const saved = new Map<string, PlannedTrip[]>();
+    const saved = new Map<string, PlannedTrip[] | null>();
     const fetchIcs = vi.fn<CalendarSyncDeps['fetchIcs']>(async (url, options) =>
         respond(String(url), options?.etag !== undefined || options?.lastModified !== undefined));
     const deps: CalendarSyncDeps = {
@@ -76,12 +76,15 @@ function setup(
             listSubscriptionsForSync: async () => subscriptions,
             recordFetch: async (id, record) => { records.push({ id, ...record }); },
             getSiteContext: async () => ({ timeZone: 'America/Los_Angeles', home: { latitude: 0, longitude: 0 } }),
-            replaceTripForecasts: async (_site, subscriptionId, trips) => {
-                saved.set(subscriptionId, [...trips]);
-                return trips.map((t, id) => ({ id, displayTitle: t.displayTitle, distanceMiles: t.distanceMiles }) as TripForecast);
+            forecastBasis: async () => ({ excludedKeys: new Set(), ignoredLocationHashes: new Set() }),
+            replaceSiteTripForecasts: async (_site, _basis, forecasts) => {
+                const stored = new Map<string, TripForecast[]>();
+                for (const { subscriptionId, trips } of forecasts) {
+                    saved.set(subscriptionId, trips === null ? null : [...trips]);
+                    stored.set(subscriptionId, (trips ?? []).map((t, id) => ({ id, displayTitle: t.displayTitle, distanceMiles: t.distanceMiles }) as TripForecast));
+                }
+                return stored;
             },
-            excludedTripKeys: async () => new Set(),
-            ignoredLocationHashes: async () => new Set(),
         },
         listJobs: async () => JOBS,
         fetchIcs,
@@ -92,7 +95,7 @@ function setup(
     return { deps, records, saved, fetchIcs };
 }
 
-const tripsOf = (trips: PlannedTrip[] | undefined) => (trips ?? []).map(t => [t.localDate, t.displayTitle, t.distanceMiles, t.chainedFromPrevious]);
+const tripsOf = (trips: PlannedTrip[] | null | undefined) => (trips ?? []).map(t => [t.localDate, t.displayTitle, t.distanceMiles, t.chainedFromPrevious]);
 
 describe('syncSiteCalendars', () => {
     it('turns a calendar into stored trips and records the new validators', async () => {
@@ -193,10 +196,10 @@ describe('syncSiteCalendars', () => {
         expect(result.subscriptions.map(s => [s.subscriptionId, s.status])).toEqual([
             ['family', 'ok'], ['work', 'blocked_address'], ['broken', 'not_calendar'],
         ]);
-        // Not read today, so their stored trips are from an older window: cleared, not mixed in.
+        // Not read today, so their planned trips are from an older window: cleared (exclusions kept), not mixed in.
         expect([...saved.keys()]).toEqual(['family', 'work', 'broken']);
-        expect(saved.get('work')).toEqual([]);
-        expect(saved.get('broken')).toEqual([]);
+        expect(saved.get('work')).toBeNull();
+        expect(saved.get('broken')).toBeNull();
         expect(records.map(r => [r.id, r.status])).toEqual([['family', 'ok'], ['work', 'blocked_address'], ['broken', 'not_calendar']]);
     });
 
@@ -232,5 +235,43 @@ describe('syncSiteCalendars', () => {
         expect(records[0]).toMatchObject({ id: 'family', status: 'maps_rate_limited' });
         expect(records[0].etag).toBeUndefined();
         expect(saved.size).toBe(0);
+    });
+
+    it('re-plans when the user excludes a trip mid-sync, so no trip is routed through it', async () => {
+        const { deps, saved } = setup(
+            [subscription('family'), subscription('work')],
+            url => ok(url.includes('work') ? WORK_ICS : FAMILY_ICS),
+        );
+        const createRouter = vi.fn(() => ROUTER);
+        deps.createRouter = createRouter;
+        let soccerKey = '';
+        let attempts = 0;
+        deps.repo.forecastBasis = async () => ({ excludedKeys: new Set(attempts > 0 ? [soccerKey] : []), ignoredLocationHashes: new Set() });
+        const replace = deps.repo.replaceSiteTripForecasts;
+        deps.repo.replaceSiteTripForecasts = async (site, basis, forecasts) => {
+            attempts += 1;
+            if (attempts === 1) {
+                // The user excluded Dec 8 soccer after the plan read its basis: refuse the stale plan.
+                soccerKey = forecasts.flatMap(f => f.trips ?? []).filter(t => t.displayTitle === 'Soccer')
+                    .map(t => `${t.eventUidHash}:${t.vehicleJobId}`)[0];
+                return null;
+            }
+            return replace(site, basis, forecasts);
+        };
+        expect((await syncSiteCalendars('s1', deps)).status).toBe('ok');
+        expect(attempts).toBe(2);
+        // Soccer excluded, so dinner is a plain round trip: 11 out and 11 back.
+        expect(tripsOf(saved.get('family'))?.[0]).toEqual(['2026-12-08', 'Soccer', null, false]);
+        expect(tripsOf(saved.get('work'))).toEqual([['2026-12-08', 'Team dinner', 22, false]]);
+        // One router (and its in-memory Maps cache) serves every attempt.
+        expect(createRouter).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives up after repeated mid-sync edits without storing or advancing validators', async () => {
+        const { deps, records, saved } = setup([subscription('family')], () => ok(FAMILY_ICS));
+        deps.repo.replaceSiteTripForecasts = async () => null;
+        expect((await syncSiteCalendars('s1', deps)).status).toBe('conflict');
+        expect(saved.size).toBe(0);
+        expect(records).toEqual([{ id: 'family', status: 'conflict', fetchedAt: new Date(NOW.epochMilliseconds) }]);
     });
 });
