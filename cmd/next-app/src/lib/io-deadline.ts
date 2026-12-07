@@ -1,5 +1,4 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { setTimeout as delay } from 'node:timers/promises';
 
 // Request-local context reaches nested repositories, token refresh and importers.
 // A race alone cannot cancel a write: callers must persist uncertain outcomes.
@@ -42,6 +41,17 @@ export async function withIoDeadline<T>(ms: number, work: () => Promise<T>, pare
   finally { clearTimeout(timer); }
 }
 export async function ioDelay(ms: number): Promise<void> {
-  checkIoDeadline();
-  await delay(ms, undefined, { signal: ioSignal() });
+  const signal = ioSignal();
+  signal?.throwIfAborted();
+  await new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal!.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }

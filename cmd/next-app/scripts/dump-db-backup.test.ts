@@ -10,8 +10,7 @@ const pooler = 'postgresql://postgres.project:p%3A6543%2Fword@aws-1-us-west-2.po
 const local = 'postgresql://postgres:pw@localhost:6543/postgres';
 const direct = 'postgresql://postgres:pw@db.project.supabase.co:5432/postgres';
 
-it.each([
-    {kind: 'daily', source: pooler, expected: pooler.replace('.com:6543/', '.com:5432/')},
+it.concurrent.each([
     {kind: 'daily', source: pooler, expected: pooler.replace('.com:6543/', '.com:5432/')},
     {kind: 'pre-migration', source: pooler, expected: pooler.replace('.com:6543/', '.com:5432/')},
     {kind: 'daily', source: local, expected: local},

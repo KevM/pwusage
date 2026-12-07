@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const helper = resolve('scripts/dev-history-common.sh');
 
@@ -10,13 +10,13 @@ describe('dev history snapshot path safety', () => {
     let work: string;
     let repo: string;
 
-    beforeEach(async () => {
+    beforeAll(async () => {
         work = await mkdtemp(join(tmpdir(), 'dev-history-path-'));
         repo = join(work, 'repo');
         execFileSync('git', ['init', '--quiet', repo]);
         await writeFile(join(repo, '.gitignore'), 'snapshots/\n');
     });
-    afterEach(async () => { await rm(work, { recursive: true, force: true }); });
+    afterAll(async () => { await rm(work, { recursive: true, force: true }); });
 
     function check(path: string) {
         return spawnSync('bash', ['-c', 'source "$1"; dev_history_refuse_tracked_path "$2"',
