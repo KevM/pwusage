@@ -82,9 +82,17 @@ struct EvChargeNotificationSchedulerTests {
         let req = try #require(center.addedRequests.first)
         #expect(req.content.userInfo["deepLink"] as? String == "pwusage://smart-shift?siteId=site-1&jobId=car-1")
 
-        // Second sync for same cycle skips scheduling a duplicate notification.
+        // Second sync before the notification fires preserves the pending notification without adding a duplicate.
         _ = await scheduler.sync(siteID: "site-1", forecast: forecast, now: now)
         #expect(center.addedRequests.count == 1)
+        #expect(center.pendingIDs == ["ev-charge-site-1-car-1"])
+        #expect(center.removedIDs == ["ev-charge-site-1-stale-car"])
+
+        // Once delivered (no longer pending), a subsequent sync does not reschedule the same cycle.
+        center.pendingIDs.removeAll()
+        _ = await scheduler.sync(siteID: "site-1", forecast: forecast, now: now)
+        #expect(center.addedRequests.count == 1)
+        #expect(center.pendingIDs.isEmpty)
     }
 
     @Test("Clears pending site notifications when authorization is denied")

@@ -171,7 +171,7 @@ public enum EvChargeNotificationPlanner {
     ) -> String {
         let drivingKwh = max(charge.wallKwh, vehicle.total10DayWallKwh)
         let roundedKwh = Int(drivingKwh.rounded())
-        let timeStr = formatClock(startAt, timeZone: context.calendar.timeZone)
+        let timeStr = formatClock(startAt, calendar: context.calendar)
         let sameDay = context.calendar.isDate(startAt, inSameDayAs: context.now)
         let whenPhrase = sameDay ? "at \(timeStr) tonight" : "at \(timeStr)"
 
@@ -189,28 +189,49 @@ public enum EvChargeNotificationPlanner {
         let year = comps.year ?? 0
         let month = comps.month ?? 0
         let day = comps.day ?? 0
-        return String(format: "%04d-%02d-%02d", year, month, day)
+        return "\(pad4(year))-\(pad2(month))-\(pad2(day))"
     }
 
-    private static func formatClock(_ date: Date, timeZone: TimeZone) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "h:mm a"
-        return formatter.string(from: date)
+    private static func formatClock(_ date: Date, calendar: Calendar) -> String {
+        let comps = calendar.dateComponents([.hour, .minute], from: date)
+        let hour24 = comps.hour ?? 0
+        let minute = comps.minute ?? 0
+        let period = hour24 >= 12 ? "PM" : "AM"
+        let hour12 = hour24 % 12 == 0 ? 12 : hour24 % 12
+        return "\(hour12):\(pad2(minute)) \(period)"
     }
 
     private static func formatMoney(_ amount: Double, currencyCode: String) -> String {
-        let style = Decimal.FormatStyle.Currency(code: currencyCode, locale: Locale(identifier: "en_US"))
-        return Decimal(amount).formatted(style)
+        let cents = Int((abs(amount) * 100).rounded())
+        let whole = cents / 100
+        let rem = cents % 100
+        let sign = amount < 0 ? "-" : ""
+        let code = currencyCode.uppercased()
+        let symbol: String = switch code {
+        case "USD": "$"
+        case "EUR": "€"
+        case "GBP": "£"
+        case "CAD": "CA$"
+        case "AUD": "A$"
+        default: "\(code) "
+        }
+        return "\(sign)\(symbol)\(whole).\(pad2(rem))"
     }
 
     private static func parseISO(_ value: String) -> Date? {
-        let withFractional = ISO8601DateFormatter()
-        withFractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let parsed = withFractional.date(from: value) { return parsed }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        return plain.date(from: value)
+        let withFractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        if let parsed = try? withFractional.parse(value) { return parsed }
+        return try? Date.ISO8601FormatStyle(includingFractionalSeconds: false).parse(value)
+    }
+
+    private static func pad2(_ value: Int) -> String {
+        value < 10 ? "0\(value)" : "\(value)"
+    }
+
+    private static func pad4(_ value: Int) -> String {
+        if value >= 1000 { return "\(value)" }
+        if value >= 100 { return "0\(value)" }
+        if value >= 10 { return "00\(value)" }
+        return "000\(value)"
     }
 }

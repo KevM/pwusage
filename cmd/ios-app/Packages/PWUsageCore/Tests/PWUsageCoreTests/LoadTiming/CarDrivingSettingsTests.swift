@@ -38,6 +38,22 @@ struct CarDrivingSettingsTests {
         #expect(object["comfortFloorPct"] as? Double == 20)
     }
 
+    @Test("Encodes explicit null when clearing efficiency alone")
+    func encodesExplicitNullWhenClearingEfficiencyAlone() throws {
+        let settings = CarLoadSettings(
+            capacityKwh: 75,
+            initialStateOfCharge: 20,
+            targetStateOfCharge: 80,
+            chargingLevel: .level2,
+            efficiencyMiPerKwh: nil,
+            clearEfficiencyOnEncode: true
+        )
+        let data = try JSONEncoder().encode(settings)
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(object.keys.contains("efficiencyMiPerKwh"))
+        #expect(object["efficiencyMiPerKwh"] is NSNull)
+    }
+
     @Test("Validates driving bounds on car drafts")
     func validatesDrivingBoundsOnDraft() {
         var draft = ProfileDraft.newCar()

@@ -52,6 +52,8 @@ export function detectCompletedEvCharge(params: {
     rows: readonly { timestamp: Date | string; load_power: number }[];
     cars: readonly SiteLoadProfile[];
     socByJob: ReadonlyMap<string, VehicleCurrentSoc>;
+    /** Confirmed anchors (`source !== 'estimated_drift'`) per car job; falls back to `socByJob`. */
+    confirmedAnchorByJob?: ReadonlyMap<string, { recordedAt: string }>;
     dismissedEndedAt: Date | null;
     now: Date;
 }): DetectedEvChargePrompt | null {
@@ -75,8 +77,9 @@ export function detectCompletedEvCharge(params: {
 
     const sortedWatts = slots.map(s => s.watts).sort((a, b) => a - b);
     const baselineW = sortedWatts[Math.floor(sortedWatts.length * QUIET_PERCENTILE)];
-    const hasLevel2 = carJobs.some(c => c.carSettings?.chargingLevel === 'level2');
-    const minDeltaW = hasLevel2 ? EV_LEVEL2_DELTA_W : EV_LEVEL1_DELTA_W;
+    // If any car uses Level 1, keep the Level 1 threshold so a Level 2 car doesn't hide its charges.
+    const hasLevel1 = carJobs.some(c => c.carSettings?.chargingLevel === 'level1');
+    const minDeltaW = hasLevel1 ? EV_LEVEL1_DELTA_W : EV_LEVEL2_DELTA_W;
     const activeThresholdW = baselineW + minDeltaW;
     const quietThresholdW = baselineW + RETURN_TO_BASELINE_MARGIN_W;
 
@@ -131,20 +134,29 @@ export function detectCompletedEvCharge(params: {
         return null;
     }
 
-    const primaryCar =
-        carJobs.find(c => c.isSelected)
-        ?? carJobs.find(c => c.isLastEv)
-        ?? carJobs[0];
-
-    const primarySoc = params.socByJob.get(primaryCar.id);
-    if (primarySoc) {
-        const anchorMs = Date.parse(primarySoc.recordedAt);
-        if (Number.isFinite(anchorMs) && latestRun.endMs <= anchorMs) {
-            return null;
+    // Only confirmed anchors (manual, detected_charge, or measured telemetry) suppress a charge;
+    // `estimated_drift` snapshots only deducted driving and never accounted for charging.
+    const eligibleCars = carJobs.filter(car => {
+        const confirmed = params.confirmedAnchorByJob?.get(car.id);
+        if (confirmed) {
+            const anchorMs = Date.parse(confirmed.recordedAt);
+            return !Number.isFinite(anchorMs) || latestRun.endMs > anchorMs;
         }
-    }
+        const current = params.socByJob.get(car.id);
+        if (current && current.source !== 'estimated_drift') {
+            const anchorMs = Date.parse(current.recordedAt);
+            return !Number.isFinite(anchorMs) || latestRun.endMs > anchorMs;
+        }
+        return true;
+    });
+    if (eligibleCars.length === 0) return null;
 
-    const candidates: DetectedEvChargeCandidate[] = carJobs.map(car => {
+    const primaryCar =
+        eligibleCars.find(c => c.isSelected)
+        ?? eligibleCars.find(c => c.isLastEv)
+        ?? eligibleCars[0];
+
+    const candidates: DetectedEvChargeCandidate[] = eligibleCars.map(car => {
         const settings = car.carSettings!;
         const driving = resolveCarDrivingSettings(settings);
         const currentSoc = params.socByJob.get(car.id)?.socPct ?? settings.initialStateOfCharge;

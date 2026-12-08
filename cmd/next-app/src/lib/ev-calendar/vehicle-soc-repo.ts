@@ -187,6 +187,21 @@ export class VehicleSocRepo {
         return new Map(res.rows.map(row => [row.vehicle_job_id, mapRow(row)]));
     }
 
+    /**
+     * Latest confirmed anchor per car job (manual, detected charge, or measured telemetry —
+     * never `estimated_drift`, which only deducts driving and must not suppress charge detection).
+     */
+    async latestConfirmedAnchorsBySite(siteId: string): Promise<Map<string, VehicleSocSnapshot>> {
+        const res = await this.db.query<RawSnapshotRow>(
+            `SELECT DISTINCT ON (vehicle_job_id) id, vehicle_job_id, soc_pct, source, confidence, recorded_at
+             FROM "VehicleSocSnapshot"
+             WHERE site_id = $1 AND source <> 'estimated_drift'
+             ORDER BY vehicle_job_id, recorded_at DESC, id DESC`,
+            [siteId],
+        );
+        return new Map(res.rows.map(row => [row.vehicle_job_id, mapRow(row)]));
+    }
+
     /** Unified current-SoC getter used by planner and UI (v1 estimated + v2 measured seam). */
     async getVehicleCurrentSoc(
         siteId: string,

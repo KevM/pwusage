@@ -76,24 +76,28 @@ final class EvChargeNotificationScheduler {
             return status
         }
 
-        let delivered = storedCycleKeys()
-        let planned = EvChargeNotificationPlanner.planNotifications(
+        let tracked = storedCycleKeys()
+        let pendingIDs = Set(await center.pendingNotificationIdentifiers())
+        let activePlans = EvChargeNotificationPlanner.planNotifications(
             siteID: siteID,
             forecast: forecast,
             now: now,
-            deliveredCycleKeys: delivered
+            deliveredCycleKeys: []
         )
         let prefix = "ev-charge-\(siteID)-"
-        let wantedIDs = Set(planned.map(\.identifier))
-        let pendingIDs = await center.pendingNotificationIdentifiers()
+        let wantedIDs = Set(activePlans.map(\.identifier))
         let staleIDs = pendingIDs.filter { $0.hasPrefix(prefix) && !wantedIDs.contains($0) }
         if !staleIDs.isEmpty {
-            center.removePendingNotificationRequests(withIdentifiers: staleIDs)
+            center.removePendingNotificationRequests(withIdentifiers: Array(staleIDs))
         }
 
+        // Cycles we already recorded that are still pending stay untouched (no duplicate add and no
+        // accidental cancellation); cycles already recorded that are no longer pending have fired
+        // and must not be rescheduled.
         let timeZone = TimeZone(identifier: forecast.timeZone) ?? .gmt
-        var updatedKeys = delivered
-        for plan in planned {
+        var updatedKeys = tracked
+        for plan in activePlans {
+            if tracked.contains(plan.cycleKey) { continue }
             guard let request = Self.makeNotificationRequest(for: plan, timeZone: timeZone) else { continue }
             do {
                 try await center.addNotificationRequest(request)

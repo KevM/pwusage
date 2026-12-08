@@ -30,6 +30,8 @@ public struct CarLoadSettings: Codable, Equatable, Sendable {
     public var isDefaultCalendarCar: Bool?
     public var comfortFloorPct: Double?
     public var dailyBaselineMiles: Double?
+    /// Transient flag so clearing `efficiencyMiPerKwh` alone still encodes `null` for the server merge.
+    public var clearEfficiencyOnEncode: Bool
 
     public init(
         capacityKwh: Double,
@@ -41,7 +43,8 @@ public struct CarLoadSettings: Codable, Equatable, Sendable {
         calendarTags: [String]? = nil,
         isDefaultCalendarCar: Bool? = nil,
         comfortFloorPct: Double? = nil,
-        dailyBaselineMiles: Double? = nil
+        dailyBaselineMiles: Double? = nil,
+        clearEfficiencyOnEncode: Bool = false
     ) {
         self.capacityKwh = capacityKwh
         self.initialStateOfCharge = initialStateOfCharge
@@ -53,6 +56,22 @@ public struct CarLoadSettings: Codable, Equatable, Sendable {
         self.isDefaultCalendarCar = isDefaultCalendarCar
         self.comfortFloorPct = comfortFloorPct
         self.dailyBaselineMiles = dailyBaselineMiles
+        self.clearEfficiencyOnEncode = clearEfficiencyOnEncode
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        capacityKwh = try container.decode(Double.self, forKey: .capacityKwh)
+        initialStateOfCharge = try container.decode(Double.self, forKey: .initialStateOfCharge)
+        targetStateOfCharge = try container.decode(Double.self, forKey: .targetStateOfCharge)
+        chargingLevel = try container.decode(CarChargingLevel.self, forKey: .chargingLevel)
+        efficiencyMiPerKwh = try container.decodeIfPresent(Double.self, forKey: .efficiencyMiPerKwh)
+        chargingEfficiency = try container.decodeIfPresent(Double.self, forKey: .chargingEfficiency)
+        calendarTags = try container.decodeIfPresent([String].self, forKey: .calendarTags)
+        isDefaultCalendarCar = try container.decodeIfPresent(Bool.self, forKey: .isDefaultCalendarCar)
+        comfortFloorPct = try container.decodeIfPresent(Double.self, forKey: .comfortFloorPct)
+        dailyBaselineMiles = try container.decodeIfPresent(Double.self, forKey: .dailyBaselineMiles)
+        clearEfficiencyOnEncode = false
     }
 
     public var hasDrivingSettings: Bool {
@@ -81,7 +100,7 @@ public struct CarLoadSettings: Codable, Equatable, Sendable {
         try container.encode(initialStateOfCharge, forKey: .initialStateOfCharge)
         try container.encode(targetStateOfCharge, forKey: .targetStateOfCharge)
         try container.encode(chargingLevel, forKey: .chargingLevel)
-        guard hasDrivingSettings else { return }
+        guard hasDrivingSettings || clearEfficiencyOnEncode else { return }
         // Send explicit null for cleared efficiency when driving settings are present
         // so server merge preserves clearing instead of keeping the prior value.
         if let efficiencyMiPerKwh {

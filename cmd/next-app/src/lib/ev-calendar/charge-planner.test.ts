@@ -261,4 +261,82 @@ describe('planVehicleCharges', () => {
         expect(plan.status).toBe('missing_efficiency');
         expect(plan.charge1).toBeNull();
     });
+
+    it('waits for intervening driving headroom before scheduling Charge 2 under flat rates', () => {
+        const now = new Date('2026-12-06T16:00:00Z'); // Sunday 10 AM CST
+        const flatTiming: SmartShiftLoadTimingDTO = {
+            hasTariff: true,
+            hasCycleData: true,
+            activeIsCheapest: true,
+            periods: [],
+            pricingPeriods: [],
+            tariffTimeline: [
+                {
+                    start: Math.floor(now.getTime() / 1000) - 3600,
+                    end: Math.floor(now.getTime() / 1000) + 12 * 86_400,
+                    periodKey: 'FLAT',
+                    tariffName: 'Flat',
+                    name: 'Flat',
+                    buyRate: 0.15,
+                    sellRate: 0.04,
+                },
+            ],
+            nextCheaper: null,
+            nextCheaperPhrase: null,
+            nextStartPhraseByKey: {},
+        };
+        const soc: VehicleCurrentSoc = {
+            socPct: 40, // 30.8 kWh on 77 kWh battery; target 80% = 61.6 kWh (+30.8)
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const plan = planVehicleCharges({
+            car: makeCar({ capacityKwh: 77, initialStateOfCharge: 40, targetStateOfCharge: 80 }),
+            estimatedSoc: soc,
+            trips: [
+                makeTrip(1, '2026-12-07', 8, 30), // Monday 8 AM CST: 27 kWh battery
+                makeTrip(2, '2026-12-09', 8, 35), // Wednesday 8 AM CST: 31.5 kWh battery -> D2
+            ],
+            timing: flatTiming,
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
+            timeZone: TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.charge1).not.toBeNull();
+        expect(plan.charge2).not.toBeNull();
+        // Charge 2 must not start back-to-back on Sunday before Monday's trip creates battery headroom.
+        expect(Date.parse(plan.charge2!.startAt)).toBeGreaterThanOrEqual(Date.parse('2026-12-08T00:00:00Z'));
+        expect(Date.parse(plan.charge2!.endAt)).toBeLessThanOrEqual(Date.parse(plan.charge2!.deadlineAt));
+    });
+
+    it('returns insufficient_time when a Level 1 charge cannot finish before departure', () => {
+        const now = new Date('2026-12-07T13:00:00Z');
+        const soc: VehicleCurrentSoc = {
+            socPct: 25,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const plan = planVehicleCharges({
+            car: makeCar({ chargingLevel: 'level1', capacityKwh: 77, initialStateOfCharge: 25, targetStateOfCharge: 80 }),
+            estimatedSoc: soc,
+            trips: [
+                makeTrip(1, '2026-12-07', 8, 30), // 8 AM CST = 14:00Z, 1 hour away; Level 1 adds at most 1.5 kWh
+            ],
+            timing: makeTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
+            timeZone: TZ,
+        });
+
+        expect(plan.status).toBe('insufficient_time');
+        expect(plan.charge1).toBeNull();
+    });
 });

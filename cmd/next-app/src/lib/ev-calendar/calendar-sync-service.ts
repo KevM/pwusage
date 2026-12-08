@@ -71,7 +71,7 @@ export interface SiteCalendarSyncResult {
 export interface CalendarSyncDeps {
     repo: Pick<EvCalendarRepo,
         'listSubscriptionsForSync' | 'recordFetch' | 'getSiteContext' | 'forecastBasis' | 'replaceSiteTripForecasts'>
-        & Partial<Pick<EvCalendarRepo, 'pruneFinishedTrips'>>;
+        & Partial<Pick<EvCalendarRepo, 'pruneFinishedTrips' | 'listTripForecasts'>>;
     listJobs(siteId: string): Promise<SiteLoadProfile[]>;
     fetchIcs: typeof fetchIcs;
     /** A router for one sync, or null when Apple Maps is not configured. */
@@ -397,6 +397,18 @@ export async function syncSiteCalendars(
  * Returns transient geocoded stop coordinates for the active MapKit / MapKit JS map (never stored
  * in Postgres). Uses the in-memory cache from the last sync if warm, or re-resolves in memory.
  */
+function haversineMiles(a: LatLng, b: LatLng): number {
+    const toRad = (deg: number) => (deg * Math.PI) / 180;
+    const dLat = toRad(b.latitude - a.latitude);
+    const dLon = toRad(b.longitude - a.longitude);
+    const lat1 = toRad(a.latitude);
+    const lat2 = toRad(b.latitude);
+    const sinLat = Math.sin(dLat / 2);
+    const sinLon = Math.sin(dLon / 2);
+    const h = sinLat * sinLat + Math.cos(lat1) * Math.cos(lat2) * sinLon * sinLon;
+    return 2 * 3958.7613 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
 export async function getTransientMapStops(
     siteId: string,
     date: string | null,
@@ -421,6 +433,12 @@ export async function getTransientMapStops(
     if (!router) return { home: context.home, stops: [] };
 
     const basis = await deps.repo.forecastBasis(siteId);
+    const persisted = deps.repo.listTripForecasts ? await deps.repo.listTripForecasts(siteId) : [];
+    const skippedKeys = new Set(
+        persisted
+            .filter(t => t.excluded || t.skipReason !== null)
+            .map(t => tripKey(t)),
+    );
     const window = forecastWindow(deps.now(), context.timeZone);
     const stops: TransientMapStop[] = [];
     for (const subscription of subscriptions) {
@@ -440,10 +458,12 @@ export async function getTransientMapStops(
             ownerEmails,
         });
         for (const trip of attribution.trips) {
-            if (basis.excludedKeys.has(tripKey(trip))) continue;
+            const key = tripKey(trip);
+            if (basis.excludedKeys.has(key) || skippedKeys.has(key)) continue;
             if (trip.end.epochMilliseconds <= nowMs) continue;
             const coords = await router.locate(trip.location).catch(() => null);
             if (!coords) continue;
+            if (2 * haversineMiles(context.home, coords) > subscription.maxRoundTripMiles) continue;
             stops.push({
                 eventUidHash: trip.eventUidHash,
                 vehicleJobId: trip.vehicleJobId,

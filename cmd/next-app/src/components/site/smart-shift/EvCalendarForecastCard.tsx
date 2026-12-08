@@ -325,6 +325,10 @@ export function EvCalendarForecastCard({
                             <p className="text-sm text-slate-700 dark:text-slate-200">
                                 Add a rate plan to see the cheapest charge windows for your upcoming drives.
                             </p>
+                        ) : vehiclePlan.status === 'insufficient_time' ? (
+                            <p className="text-sm text-amber-800 dark:text-amber-300">
+                                Not enough time to charge before your next trip at this charging level. Start charging now if you can.
+                            </p>
                         ) : (
                             <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-900/60">
                                 {vehiclePlan.charge1 ? (

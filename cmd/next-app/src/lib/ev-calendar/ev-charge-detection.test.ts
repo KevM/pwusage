@@ -119,4 +119,56 @@ describe('detectCompletedEvCharge', () => {
         });
         expect(detected).toBeNull();
     });
+
+    it('does not suppress charge detection when only an estimated_drift snapshot is newer', () => {
+        const watts = [
+            ...Array(12).fill(500),
+            ...Array(24).fill(8500),
+            ...Array(6).fill(500),
+        ];
+        const rows = makeSeries('2026-12-07T00:00:00Z', watts); // ends 03:00Z
+        const detected = detectCompletedEvCharge({
+            rows,
+            cars: [makeCar()],
+            socByJob: new Map([
+                ['ioniq5', { socPct: 38, source: 'estimated_drift', confidence: 'estimated', recordedAt: '2026-12-07T03:30:00Z' }],
+            ]),
+            confirmedAnchorByJob: new Map([
+                ['ioniq5', { recordedAt: '2026-12-06T12:00:00Z' }],
+            ]),
+            dismissedEndedAt: null,
+            now: new Date('2026-12-07T04:00:00Z'),
+        });
+        expect(detected).not.toBeNull();
+        expect(detected?.vehicleJobId).toBe('ioniq5');
+    });
+
+    it('still prompts for a second car when only the primary car was anchored after the charge', () => {
+        const watts = [
+            ...Array(12).fill(500),
+            ...Array(24).fill(8500),
+            ...Array(6).fill(500),
+        ];
+        const rows = makeSeries('2026-12-07T00:00:00Z', watts);
+        const carA = makeCar();
+        const carB: SiteLoadProfile = {
+            ...makeCar(),
+            id: 'model-y',
+            name: 'Model Y',
+            isSelected: false,
+            isLastEv: false,
+        };
+        const detected = detectCompletedEvCharge({
+            rows,
+            cars: [carA, carB],
+            socByJob: new Map([
+                ['ioniq5', { socPct: 80, source: 'manual', confidence: 'anchored', recordedAt: '2026-12-07T03:05:00Z' }],
+                ['model-y', { socPct: 40, source: 'manual', confidence: 'anchored', recordedAt: '2026-12-06T12:00:00Z' }],
+            ]),
+            dismissedEndedAt: null,
+            now: new Date('2026-12-07T04:00:00Z'),
+        });
+        expect(detected?.vehicleJobId).toBe('model-y');
+        expect(detected?.candidates.map(c => c.vehicleJobId)).toEqual(['model-y']);
+    });
 });

@@ -48,7 +48,8 @@ export interface EvCalendarForecastOptions {
         siteRepo?: Pick<SiteRepo, 'getSite'>;
         jobsRepo?: Pick<SmartShiftJobsRepo, 'listOrSeed'>;
         calendarRepo?: Pick<EvCalendarRepo, 'listSubscriptions' | 'listTripForecasts'>;
-        socRepo?: Pick<VehicleSocRepo, 'latestBySite' | 'getDismissedChargeEndedAt'>;
+        socRepo?: Pick<VehicleSocRepo, 'latestBySite' | 'getDismissedChargeEndedAt'>
+            & Partial<Pick<VehicleSocRepo, 'latestConfirmedAnchorsBySite'>>;
         syncCalendars?: (siteId: string, deps?: CalendarSyncDeps, options?: { force?: boolean }) => Promise<unknown>;
         readBilling?: typeof readCurrentBilling;
         loadPattern?: typeof loadHouseholdPatternForSite;
@@ -138,10 +139,23 @@ export async function getEvCalendarForecastForSite(
         .toPlainDate()
         .toString();
 
-    const [jobs, snapshotsByJob, trips, dismissedEndedAt, billingResult, patternEntry, forecastResult, recentRows] =
+    const [
+        jobs,
+        snapshotsByJob,
+        confirmedAnchorsByJob,
+        trips,
+        dismissedEndedAt,
+        billingResult,
+        patternEntry,
+        forecastResult,
+        recentRows,
+    ] =
         await Promise.all([
             jobsRepo.listOrSeed(siteId),
             socRepo.latestBySite(siteId),
+            socRepo.latestConfirmedAnchorsBySite
+                ? socRepo.latestConfirmedAnchorsBySite(siteId)
+                : Promise.resolve(new Map()),
             subscriptions.length > 0 ? calendarRepo.listTripForecasts(siteId, todayStr) : Promise.resolve<TripForecast[]>([]),
             socRepo.getDismissedChargeEndedAt(siteId),
             readBilling(siteId, { includeOutlook: false, includeLoadTimingTimeline: true, refreshStale: false }),
@@ -163,6 +177,7 @@ export async function getEvCalendarForecastForSite(
         rows: recentRows,
         cars: carJobs,
         socByJob,
+        confirmedAnchorByJob: confirmedAnchorsByJob,
         dismissedEndedAt,
         now,
     });

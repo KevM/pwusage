@@ -234,12 +234,14 @@ struct EvCalendarForecastSection: View {
 
     private func statusMessage(for plan: EvVehicleChargePlan) -> String {
         switch plan.status {
-        case "no_charge_needed":
+        case "covered":
             "Enough charge for your next 10 days of planned driving."
-        case "no_driving_planned":
+        case "no_driving":
             "No calendar trips or daily baseline miles planned over the next 10 days."
-        case "needs_efficiency":
+        case "missing_efficiency":
             "Set this car's driving efficiency in Manage Jobs to estimate trip energy."
+        case "insufficient_time":
+            "Not enough time to charge before your next trip at this charging level. Start charging now if you can."
         default:
             "Calendar trips synced. Add a rate plan to schedule cheap charging windows."
         }
