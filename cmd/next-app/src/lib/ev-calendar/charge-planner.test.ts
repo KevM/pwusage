@@ -550,4 +550,103 @@ describe('planVehicleCharges', () => {
         expect(Date.parse(plan.charge1!.startAt)).toBeGreaterThanOrEqual(cycleEndSec * 1000);
         expect(plan.charge1!.exportCushionKwh).toBe(0);
     });
+
+    it('plans a feasible recovery charge when SoC is already below floor after 08:00 with no trips today', () => {
+        const now = new Date('2026-12-06T18:00:00Z'); // noon CST
+        const soc: VehicleCurrentSoc = {
+            socPct: 15,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const plan = planVehicleCharges({
+            car: makeCar({ capacityKwh: 60, initialStateOfCharge: 15, targetStateOfCharge: 80, comfortFloorPct: 20 }),
+            estimatedSoc: soc,
+            trips: [makeTrip(1, '2026-12-07', 8, 15)],
+            timing: makeTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
+            timeZone: TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.charge1).not.toBeNull();
+    });
+
+    it('excludes charging windows that overlap a known calendar trip', () => {
+        const now = new Date('2026-12-07T12:00:00Z'); // Monday 6 AM CST
+        const tripStart = new Date('2026-12-07T15:00:00Z'); // Monday 9 AM CST
+        const tripEnd = new Date('2026-12-07T23:00:00Z'); // Monday 5 PM CST
+        const cheapDuringTrip: SmartShiftLoadTimingDTO = {
+            hasTariff: true,
+            hasCycleData: true,
+            activeIsCheapest: false,
+            periods: [],
+            pricingPeriods: [],
+            tariffTimeline: [
+                {
+                    start: Math.floor(now.getTime() / 1000) - 3600,
+                    end: Math.floor(tripStart.getTime() / 1000) + 3600,
+                    periodKey: 'REGULAR',
+                    tariffName: 'Plan',
+                    name: 'Regular',
+                    buyRate: 0.25,
+                    sellRate: 0.04,
+                },
+                {
+                    // Cheapest window is strictly inside the Monday 9–5 trip.
+                    start: Math.floor(tripStart.getTime() / 1000) + 3600,
+                    end: Math.floor(tripEnd.getTime() / 1000) - 3600,
+                    periodKey: 'CHEAP',
+                    tariffName: 'Plan',
+                    name: 'Super Off-Peak',
+                    buyRate: 0.05,
+                    sellRate: 0.04,
+                },
+                {
+                    start: Math.floor(tripEnd.getTime() / 1000) - 3600,
+                    end: Math.floor(now.getTime() / 1000) + 10 * 86_400,
+                    periodKey: 'REGULAR',
+                    tariffName: 'Plan',
+                    name: 'Regular',
+                    buyRate: 0.25,
+                    sellRate: 0.04,
+                },
+            ],
+            nextCheaper: null,
+            nextCheaperPhrase: null,
+            nextStartPhraseByKey: {},
+        };
+        const soc: VehicleCurrentSoc = {
+            socPct: 50,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const mondayTrip: TripForecast = {
+            ...makeTrip(1, '2026-12-07', 9, 10),
+            startAt: tripStart.toISOString(),
+            endAt: tripEnd.toISOString(),
+        };
+        const plan = planVehicleCharges({
+            car: makeCar({ capacityKwh: 60, initialStateOfCharge: 50, targetStateOfCharge: 80 }),
+            estimatedSoc: soc,
+            trips: [mondayTrip, makeTrip(2, '2026-12-09', 8, 30)],
+            timing: cheapDuringTrip,
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
+            timeZone: TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.charge1).not.toBeNull();
+        const cStart = Date.parse(plan.charge1!.startAt);
+        const cEnd = Date.parse(plan.charge1!.endAt);
+        // Charge window must not overlap [tripStart, tripEnd].
+        expect(cEnd <= tripStart.getTime() || cStart >= tripEnd.getTime()).toBe(true);
+    });
 });

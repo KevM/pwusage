@@ -348,6 +348,15 @@ function scoreWindow(params: {
     };
 }
 
+interface AwayInterval {
+    startSec: number;
+    endSec: number;
+}
+
+function overlapsAway(startSec: number, endSec: number, awayIntervals: readonly AwayInterval[]): boolean {
+    return awayIntervals.some(away => away.startSec < endSec && away.endSec > startSec);
+}
+
 function findBestWindow(params: {
     earliestStartSec: number;
     deadlineSec: number;
@@ -357,12 +366,35 @@ function findBestWindow(params: {
     initialBanks: ReadonlyMap<string, number>;
     ratesByKey: ReadonlyMap<string, { buyRate: number; sellRate: number; name: string }>;
     billingCycleEndSec: number;
+    awayIntervals?: readonly AwayInterval[];
 }): { best: ScoredWindow; baseline: ScoredWindow } | null {
     const durationSec = Math.max(300, Math.round((params.wallKwh / params.powerKw) * 3600));
     const latestStartSec = params.deadlineSec - durationSec;
     if (latestStartSec < params.earliestStartSec) return null;
+
+    const away = params.awayIntervals ?? [];
+    const firstGrid = Math.ceil(params.earliestStartSec / HALF_HOUR_SECONDS) * HALF_HOUR_SECONDS;
+    const candidateSet = new Set<number>([params.earliestStartSec, latestStartSec]);
+    for (let t = firstGrid; t <= latestStartSec; t += HALF_HOUR_SECONDS) {
+        candidateSet.add(t);
+    }
+    for (const trip of away) {
+        if (trip.endSec >= params.earliestStartSec && trip.endSec <= latestStartSec) {
+            candidateSet.add(trip.endSec);
+        }
+        const beforeTrip = trip.startSec - durationSec;
+        if (beforeTrip >= params.earliestStartSec && beforeTrip <= latestStartSec) {
+            candidateSet.add(beforeTrip);
+        }
+    }
+    const candidates = [...candidateSet]
+        .filter(startSec => !overlapsAway(startSec, startSec + durationSec, away))
+        .sort((a, b) => a - b);
+    if (candidates.length === 0) return null;
+
+    const baselineStartSec = candidates[candidates.length - 1];
     const baseline = scoreWindow({
-        startSec: latestStartSec,
+        startSec: baselineStartSec,
         wallKwh: params.wallKwh,
         durationSec,
         timeline: params.timeline,
@@ -373,15 +405,6 @@ function findBestWindow(params: {
     if (!baseline) return null;
 
     let best = baseline;
-    const firstGrid = Math.ceil(params.earliestStartSec / HALF_HOUR_SECONDS) * HALF_HOUR_SECONDS;
-    const candidates = [params.earliestStartSec];
-    for (let t = firstGrid; t <= latestStartSec; t += HALF_HOUR_SECONDS) {
-        if (t !== params.earliestStartSec) candidates.push(t);
-    }
-    if (latestStartSec !== params.earliestStartSec && !candidates.includes(latestStartSec)) {
-        candidates.push(latestStartSec);
-    }
-
     for (const startSec of candidates) {
         const scored = scoreWindow({
             startSec,
@@ -614,9 +637,22 @@ export function planVehicleCharges(params: {
         }
     };
     const powerKw = settings.chargingLevel === 'level1' ? LEVEL1_POWER_KW : LEVEL2_POWER_KW;
+    const awayIntervals: AwayInterval[] = params.trips
+        .filter(t => t.vehicleJobId === params.car.id && !t.excluded && t.skipReason === null)
+        .map(t => ({
+            startSec: Math.floor(Date.parse(t.startAt) / 1000),
+            endSec: Math.floor(Date.parse(t.endAt) / 1000),
+        }))
+        .filter(interval => Number.isFinite(interval.startSec) && Number.isFinite(interval.endSec) && interval.endSec > interval.startSec);
 
     // 1. Evaluate a full top-up up to targetStateOfCharge before D1.
-    const d1DeadlineSec = demands[d1Index].firstDepartureSec;
+    // If SoC is already below the comfort floor and today's default departure time has passed with
+    // no remaining trips today, plan a recovery charge before the next trip day (or tomorrow morning).
+    let d1DeadlineSec = demands[d1Index].firstDepartureSec;
+    if (d1Index === 0 && params.estimatedSoc.socPct < driving.comfortFloorPct && d1DeadlineSec <= nowSec) {
+        const nextTripDay = demands.find((d, idx) => idx > 0 && d.tripCount > 0);
+        d1DeadlineSec = nextTripDay ? nextTripDay.firstDepartureSec : demands[0].dayEndSec + 8 * 3600;
+    }
     const batteryBeforeD1 = currentBatteryKwh - demands.slice(0, d1Index).reduce((s, d) => s + d.totalBatteryKwh, 0);
     const minNeededForD1Battery = Math.max(0, floorKwh - (batteryBeforeD1 - demands[d1Index].totalBatteryKwh));
     const maxAddToFullBeforeD1 = Math.max(0, settings.capacityKwh - Math.max(0, batteryBeforeD1));
@@ -682,6 +718,7 @@ export function planVehicleCharges(params: {
         initialBanks,
         ratesByKey,
         billingCycleEndSec: params.billingCycleEndSec,
+        awayIntervals,
     });
     if (!bigWindow) {
         return {
@@ -716,6 +753,7 @@ export function planVehicleCharges(params: {
                 initialBanks,
                 ratesByKey,
                 billingCycleEndSec: params.billingCycleEndSec,
+                awayIntervals,
             });
             if (resized) {
                 bigWindow = resized;
@@ -766,6 +804,7 @@ export function planVehicleCharges(params: {
                 initialBanks: bigWindow.best.remainingBanks,
                 ratesByKey,
                 billingCycleEndSec: params.billingCycleEndSec,
+                awayIntervals,
             })
             : null;
 
@@ -835,6 +874,7 @@ export function planVehicleCharges(params: {
             initialBanks,
             ratesByKey,
             billingCycleEndSec: params.billingCycleEndSec,
+            awayIntervals,
         });
         const batteryAtD2Small = (currentBatteryKwh + smallAddBatteryKwh)
             - demands.slice(0, d2SmallIndex).reduce((s, d) => s + d.totalBatteryKwh, 0);
@@ -859,6 +899,7 @@ export function planVehicleCharges(params: {
                 initialBanks: small1Window.best.remainingBanks,
                 ratesByKey,
                 billingCycleEndSec: params.billingCycleEndSec,
+                awayIntervals,
             })
             : null;
 
