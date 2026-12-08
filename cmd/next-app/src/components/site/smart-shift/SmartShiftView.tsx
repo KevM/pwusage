@@ -151,6 +151,7 @@ export function SmartShiftView({
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
     const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const pendingQuickEditRef = useRef<{ jobId: string; patch: { current?: number; target?: number } } | null>(null);
     const activeAbortRef = useRef<AbortController | null>(null);
     const requestSeqRef = useRef(0);
     // Read by async server updates, which must not act on the selection their closure captured.
@@ -162,6 +163,7 @@ export function SmartShiftView({
     useEffect(() => {
         return () => {
             if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+            pendingQuickEditRef.current = null;
             activeAbortRef.current?.abort();
         };
     }, []);
@@ -255,6 +257,11 @@ export function SmartShiftView({
         setIsUpdating(true);
         setHasPendingCarEdit(true);
 
+        const mergedPatch = pendingQuickEditRef.current?.jobId === jobId
+            ? { ...pendingQuickEditRef.current.patch, ...patch }
+            : { ...patch };
+        pendingQuickEditRef.current = { jobId, patch: mergedPatch };
+
         if (debounceTimerRef.current) {
             clearTimeout(debounceTimerRef.current);
         }
@@ -262,6 +269,8 @@ export function SmartShiftView({
         const seq = ++requestSeqRef.current;
         debounceTimerRef.current = setTimeout(() => {
             debounceTimerRef.current = null;
+            const patchToSend = pendingQuickEditRef.current?.patch ?? mergedPatch;
+            pendingQuickEditRef.current = null;
             setHasPendingCarEdit(false);
             activeAbortRef.current?.abort();
             const controller = new AbortController();
@@ -274,7 +283,7 @@ export function SmartShiftView({
                         {
                             method: 'PATCH',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ quickEditCarCharge: patch }),
+                            body: JSON.stringify({ quickEditCarCharge: patchToSend }),
                             signal: controller.signal,
                         },
                     );

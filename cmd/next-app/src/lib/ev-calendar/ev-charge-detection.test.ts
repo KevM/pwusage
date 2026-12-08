@@ -271,4 +271,68 @@ describe('detectCompletedEvCharge', () => {
         expect(detected?.addedWallKwh).toBe(6);
         expect(detected?.estimatedSocPct).toBe(60); // 50% + (6 * 0.9 / 60 * 100 = 9%) -> snapped 60%
     });
+
+    it('attributes charging runs one at a time when multiple cars are eligible', () => {
+        const watts = [
+            ...Array(6).fill(500),
+            ...Array(12).fill(10500), // Run 1: 10 wall kWh -> +15% on 60 kWh
+            ...Array(12).fill(500),
+            ...Array(12).fill(10500), // Run 2: 10 wall kWh -> +15% on 60 kWh
+            ...Array(6).fill(500),
+        ];
+        const rows = makeSeries('2026-12-07T00:00:00Z', watts);
+        const car1: SiteLoadProfile = {
+            ...makeCar(),
+            id: 'car-1',
+            name: 'Car 1',
+            isSelected: true,
+            carSettings: {
+                capacityKwh: 60,
+                initialStateOfCharge: 20,
+                targetStateOfCharge: 80,
+                chargingLevel: 'level2',
+                efficiencyMiPerKwh: 3,
+                chargingEfficiency: 0.9,
+                dailyBaselineMiles: 0,
+            },
+        };
+        const car2: SiteLoadProfile = {
+            ...makeCar(),
+            id: 'car-2',
+            name: 'Car 2',
+            isSelected: false,
+            carSettings: { ...car1.carSettings! },
+        };
+        const firstPrompt = detectCompletedEvCharge({
+            rows,
+            cars: [car1, car2],
+            socByJob: new Map([
+                ['car-1', { socPct: 20, source: 'manual', confidence: 'anchored', recordedAt: '2026-12-06T23:00:00Z' }],
+                ['car-2', { socPct: 20, source: 'manual', confidence: 'anchored', recordedAt: '2026-12-06T23:00:00Z' }],
+            ]),
+            dismissedEndedAt: null,
+            now: new Date('2026-12-07T06:00:00Z'),
+        });
+        expect(firstPrompt?.addedWallKwh).toBe(10);
+        expect(firstPrompt?.candidates).toEqual([
+            { vehicleJobId: 'car-1', vehicleName: 'Car 1', estimatedSocPct: 35 },
+            { vehicleJobId: 'car-2', vehicleName: 'Car 2', estimatedSocPct: 35 },
+        ]);
+
+        // After confirming Run 1 for Car 1, Run 2 remains available for Car 2.
+        const secondPrompt = detectCompletedEvCharge({
+            rows,
+            cars: [car1, car2],
+            socByJob: new Map([
+                ['car-1', { socPct: 35, source: 'detected_charge', confidence: 'anchored', recordedAt: '2026-12-07T06:00:00Z' }],
+                ['car-2', { socPct: 20, source: 'manual', confidence: 'anchored', recordedAt: '2026-12-06T23:00:00Z' }],
+            ]),
+            dismissedEndedAt: new Date(firstPrompt!.chargeEndedAt),
+            now: new Date('2026-12-07T06:00:00Z'),
+        });
+        expect(secondPrompt?.addedWallKwh).toBe(10);
+        expect(secondPrompt?.candidates).toEqual([
+            { vehicleJobId: 'car-2', vehicleName: 'Car 2', estimatedSocPct: 35 },
+        ]);
+    });
 });

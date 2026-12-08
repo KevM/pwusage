@@ -145,7 +145,6 @@ export function detectCompletedEvCharge(params: {
         ? runs.filter(r => r.endMs > params.dismissedEndedAt!.getTime())
         : runs;
     if (unconsumedRuns.length === 0) return null;
-    const latestRun = unconsumedRuns[unconsumedRuns.length - 1];
 
     const runEnergyAfter = (run: (typeof unconsumedRuns)[number], cutoffMs: number): number => {
         if (!Number.isFinite(cutoffMs) || run.startMs >= cutoffMs) return run.addedWallKwh;
@@ -164,7 +163,7 @@ export function detectCompletedEvCharge(params: {
 
     // Only confirmed anchors (manual, detected_charge, or measured telemetry) suppress a charge;
     // `estimated_drift` snapshots only deducted driving and never accounted for charging.
-    const addedWallByCar = new Map<string, number>();
+    const anchorMsByCar = new Map<string, number>();
     const eligibleCars = carJobs.filter(car => {
         const confirmed = params.confirmedAnchorByJob?.get(car.id);
         let anchorMs = Number.NaN;
@@ -178,17 +177,32 @@ export function detectCompletedEvCharge(params: {
         }
         const totalPostAnchorKwh = unconsumedRuns.reduce((sum, run) => sum + runEnergyAfter(run, anchorMs), 0);
         if (totalPostAnchorKwh < MIN_ADDED_WALL_KWH) return false;
-        addedWallByCar.set(car.id, totalPostAnchorKwh);
+        anchorMsByCar.set(car.id, anchorMs);
         return true;
     });
     if (eligibleCars.length === 0) return null;
 
-    const primaryCar =
-        eligibleCars.find(c => c.isSelected)
-        ?? eligibleCars.find(c => c.isLastEv)
-        ?? eligibleCars[0];
+    // With a single eligible car, every unconfirmed run belongs to it, so sum them in one prompt.
+    // With multiple eligible cars, attribute one run at a time (earliest first) so confirming one
+    // car only consumes that session and leaves later sessions assignable to another car.
+    const runsForPrompt = eligibleCars.length === 1 ? unconsumedRuns : [unconsumedRuns[0]];
+    const promptEndedAtMs = runsForPrompt[runsForPrompt.length - 1].endMs;
+    const addedWallByCar = new Map<string, number>();
+    const promptCars = eligibleCars.filter(car => {
+        const anchorMs = anchorMsByCar.get(car.id) ?? Number.NaN;
+        const addedKwh = runsForPrompt.reduce((sum, run) => sum + runEnergyAfter(run, anchorMs), 0);
+        if (addedKwh < MIN_ADDED_WALL_KWH) return false;
+        addedWallByCar.set(car.id, addedKwh);
+        return true;
+    });
+    if (promptCars.length === 0) return null;
 
-    const candidates: DetectedEvChargeCandidate[] = eligibleCars.map(car => {
+    const primaryCar =
+        promptCars.find(c => c.isSelected)
+        ?? promptCars.find(c => c.isLastEv)
+        ?? promptCars[0];
+
+    const candidates: DetectedEvChargeCandidate[] = promptCars.map(car => {
         const settings = car.carSettings!;
         const driving = resolveCarDrivingSettings(settings);
         const rawSnapshot = params.rawSnapshotsByJob?.get(car.id) ?? null;
@@ -209,7 +223,7 @@ export function detectCompletedEvCharge(params: {
                 unclampedCurrentSoc = rawSnapshot.socPct - baselineDropPct;
             }
         }
-        const totalAddedWallKwh = addedWallByCar.get(car.id) ?? latestRun.addedWallKwh;
+        const totalAddedWallKwh = addedWallByCar.get(car.id) ?? runsForPrompt[0].addedWallKwh;
         const addedBatteryKwh = totalAddedWallKwh * driving.chargingEfficiency;
         const deltaPct = settings.capacityKwh > 0 ? (addedBatteryKwh / settings.capacityKwh) * 100 : 0;
         return {
@@ -220,13 +234,13 @@ export function detectCompletedEvCharge(params: {
     });
 
     const primaryCandidate = candidates.find(c => c.vehicleJobId === primaryCar.id) ?? candidates[0];
-    const primaryAddedWallKwh = addedWallByCar.get(primaryCandidate.vehicleJobId) ?? latestRun.addedWallKwh;
+    const primaryAddedWallKwh = addedWallByCar.get(primaryCandidate.vehicleJobId) ?? runsForPrompt[0].addedWallKwh;
     return {
         vehicleJobId: primaryCandidate.vehicleJobId,
         vehicleName: primaryCandidate.vehicleName,
         addedWallKwh: roundOne(primaryAddedWallKwh),
         estimatedSocPct: primaryCandidate.estimatedSocPct,
-        chargeEndedAt: new Date(latestRun.endMs).toISOString(),
+        chargeEndedAt: new Date(promptEndedAtMs).toISOString(),
         candidates,
     };
 }
