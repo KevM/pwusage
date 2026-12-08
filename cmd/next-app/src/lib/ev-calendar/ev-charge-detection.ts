@@ -89,21 +89,25 @@ export function detectCompletedEvCharge(params: {
     const tail = slots.slice(-MIN_QUIET_TAIL_SAMPLES);
     if (tail.some(s => s.watts > quietThresholdW)) return null;
 
-    const runs: Array<{ startMs: number; endMs: number; addedWallKwh: number }> = [];
-    let currentRun: { startMs: number; lastMs: number; addedWallKwh: number } | null = null;
+    type RunSlot = { startMs: number; endMs: number; addedWallKwh: number };
+    const runs: Array<{ startMs: number; endMs: number; addedWallKwh: number; slots: RunSlot[] }> = [];
+    let currentRun: { startMs: number; lastMs: number; addedWallKwh: number; slots: RunSlot[] } | null = null;
 
     for (let i = 0; i < slots.length; i += 1) {
         const slot = slots[i];
         const prev = i > 0 ? slots[i - 1] : null;
         const contiguous = prev !== null && slot.ms - prev.ms <= MAX_GAP_SLOT_MS;
+        const slotEndMs = slot.ms + Math.round(slot.durationHours * 3_600_000);
 
         if (!currentRun) {
             if (slot.watts >= activeThresholdW) {
                 const excessKw = Math.max(0, (slot.watts - baselineW) / 1000);
+                const slotKwh = excessKw * slot.durationHours;
                 currentRun = {
                     startMs: slot.ms,
                     lastMs: slot.ms,
-                    addedWallKwh: excessKw * slot.durationHours,
+                    addedWallKwh: slotKwh,
+                    slots: [{ startMs: slot.ms, endMs: slotEndMs, addedWallKwh: slotKwh }],
                 };
             }
             continue;
@@ -111,8 +115,10 @@ export function detectCompletedEvCharge(params: {
 
         if (contiguous && slot.watts > quietThresholdW) {
             const excessKw = Math.max(0, (slot.watts - baselineW) / 1000);
+            const slotKwh = excessKw * slot.durationHours;
             currentRun.lastMs = slot.ms;
-            currentRun.addedWallKwh += excessKw * slot.durationHours;
+            currentRun.addedWallKwh += slotKwh;
+            currentRun.slots.push({ startMs: slot.ms, endMs: slotEndMs, addedWallKwh: slotKwh });
             continue;
         }
 
@@ -125,7 +131,12 @@ export function detectCompletedEvCharge(params: {
 
         const endMs = currentRun.lastMs + 5 * 60 * 1000;
         if (endMs - currentRun.startMs >= MIN_DURATION_MS && currentRun.addedWallKwh >= MIN_ADDED_WALL_KWH) {
-            runs.push({ startMs: currentRun.startMs, endMs, addedWallKwh: currentRun.addedWallKwh });
+            runs.push({
+                startMs: currentRun.startMs,
+                endMs,
+                addedWallKwh: currentRun.addedWallKwh,
+                slots: currentRun.slots,
+            });
         }
         currentRun = null;
     }
@@ -136,9 +147,24 @@ export function detectCompletedEvCharge(params: {
     if (unconsumedRuns.length === 0) return null;
     const latestRun = unconsumedRuns[unconsumedRuns.length - 1];
 
+    const runEnergyAfter = (run: (typeof unconsumedRuns)[number], cutoffMs: number): number => {
+        if (!Number.isFinite(cutoffMs) || run.startMs >= cutoffMs) return run.addedWallKwh;
+        if (run.endMs <= cutoffMs) return 0;
+        let total = 0;
+        for (const s of run.slots) {
+            if (s.endMs <= cutoffMs) continue;
+            if (s.startMs >= cutoffMs) {
+                total += s.addedWallKwh;
+            } else if (s.endMs > s.startMs) {
+                total += s.addedWallKwh * ((s.endMs - cutoffMs) / (s.endMs - s.startMs));
+            }
+        }
+        return total;
+    };
+
     // Only confirmed anchors (manual, detected_charge, or measured telemetry) suppress a charge;
     // `estimated_drift` snapshots only deducted driving and never accounted for charging.
-    const runsByCar = new Map<string, typeof unconsumedRuns>();
+    const addedWallByCar = new Map<string, number>();
     const eligibleCars = carJobs.filter(car => {
         const confirmed = params.confirmedAnchorByJob?.get(car.id);
         let anchorMs = Number.NaN;
@@ -150,11 +176,9 @@ export function detectCompletedEvCharge(params: {
                 anchorMs = Date.parse(current.recordedAt);
             }
         }
-        const carRuns = Number.isFinite(anchorMs)
-            ? unconsumedRuns.filter(r => r.endMs > anchorMs)
-            : unconsumedRuns;
-        if (carRuns.length === 0) return false;
-        runsByCar.set(car.id, carRuns);
+        const totalPostAnchorKwh = unconsumedRuns.reduce((sum, run) => sum + runEnergyAfter(run, anchorMs), 0);
+        if (totalPostAnchorKwh < MIN_ADDED_WALL_KWH) return false;
+        addedWallByCar.set(car.id, totalPostAnchorKwh);
         return true;
     });
     if (eligibleCars.length === 0) return null;
@@ -185,7 +209,7 @@ export function detectCompletedEvCharge(params: {
                 unclampedCurrentSoc = rawSnapshot.socPct - baselineDropPct;
             }
         }
-        const totalAddedWallKwh = (runsByCar.get(car.id) ?? [latestRun]).reduce((sum, r) => sum + r.addedWallKwh, 0);
+        const totalAddedWallKwh = addedWallByCar.get(car.id) ?? latestRun.addedWallKwh;
         const addedBatteryKwh = totalAddedWallKwh * driving.chargingEfficiency;
         const deltaPct = settings.capacityKwh > 0 ? (addedBatteryKwh / settings.capacityKwh) * 100 : 0;
         return {
@@ -196,8 +220,7 @@ export function detectCompletedEvCharge(params: {
     });
 
     const primaryCandidate = candidates.find(c => c.vehicleJobId === primaryCar.id) ?? candidates[0];
-    const primaryAddedWallKwh = (runsByCar.get(primaryCandidate.vehicleJobId) ?? [latestRun])
-        .reduce((sum, r) => sum + r.addedWallKwh, 0);
+    const primaryAddedWallKwh = addedWallByCar.get(primaryCandidate.vehicleJobId) ?? latestRun.addedWallKwh;
     return {
         vehicleJobId: primaryCandidate.vehicleJobId,
         vehicleName: primaryCandidate.vehicleName,
