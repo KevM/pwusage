@@ -216,7 +216,7 @@ struct EvCalendarSettingsView: View {
         do {
             let result = try await api.addEvIgnoredLocation(siteID: siteID, location: place, label: place)
             if let list = result.ignoredLocations { ignoredLocations = list }
-            if let forecast = result.forecast { coordinator.applyEvCalendarForecast(forecast) }
+            if let forecast = result.forecast { await coordinator.applyEvCalendarForecast(forecast) }
             newIgnoredPlace = ""
         } catch {
             errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not add ignored place."
@@ -228,7 +228,7 @@ struct EvCalendarSettingsView: View {
         do {
             let result = try await api.removeEvIgnoredLocation(siteID: siteID, ignoredID: id)
             if let list = result.ignoredLocations { ignoredLocations = list }
-            if let forecast = result.forecast { coordinator.applyEvCalendarForecast(forecast) }
+            if let forecast = result.forecast { await coordinator.applyEvCalendarForecast(forecast) }
         } catch {
             errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not remove ignored place."
         }

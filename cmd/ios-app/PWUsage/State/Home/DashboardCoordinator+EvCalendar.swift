@@ -27,8 +27,7 @@ extension DashboardCoordinator {
         do {
             guard let forecast = try await task.value else { return }
             guard generation == siteGeneration, siteID == selectedSiteID, canRequestAccountData else { return }
-            applyEvCalendarForecast(forecast)
-            await syncEvNotificationsIfNeeded()
+            await applyEvCalendarForecast(forecast)
         } catch is CancellationError {
             return
         } catch {
@@ -37,10 +36,11 @@ extension DashboardCoordinator {
         }
     }
 
-    func applyEvCalendarForecast(_ forecast: EvCalendarForecast) {
+    func applyEvCalendarForecast(_ forecast: EvCalendarForecast) async {
         evCalendarForecast = forecast
         evCalendarLastLoadedAt = now()
         evCalendarError = nil
+        await syncEvNotificationsIfNeeded()
     }
 
     func syncEvNotificationsIfNeeded() async {
@@ -72,8 +72,7 @@ extension DashboardCoordinator {
                 chargeEndedAt: chargeEndedAt
             )
             guard generation == siteGeneration, siteID == selectedSiteID else { return }
-            applyEvCalendarForecast(forecast)
-            await syncEvNotificationsIfNeeded()
+            await applyEvCalendarForecast(forecast)
         } catch {
             guard generation == siteGeneration, siteID == selectedSiteID else { return }
             evCalendarError = (error as? PWUsageAPIError)?.errorDescription ?? "Could not confirm charge."
@@ -90,8 +89,7 @@ extension DashboardCoordinator {
                 chargeEndedAt: chargeEndedAt
             )
             guard generation == siteGeneration, siteID == selectedSiteID else { return }
-            applyEvCalendarForecast(forecast)
-            await syncEvNotificationsIfNeeded()
+            await applyEvCalendarForecast(forecast)
         } catch {
             guard generation == siteGeneration, siteID == selectedSiteID else { return }
             evCalendarError = (error as? PWUsageAPIError)?.errorDescription ?? "Could not dismiss prompt."

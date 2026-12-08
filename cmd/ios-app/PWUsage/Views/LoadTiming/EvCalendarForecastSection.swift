@@ -225,7 +225,7 @@ struct EvCalendarForecastSection: View {
                 siteID: siteID,
                 focusedVehicleJobID: activeVehiclePlan?.vehicleJobId
             ) { updated in
-                coordinator.applyEvCalendarForecast(updated)
+                Task { await coordinator.applyEvCalendarForecast(updated) }
             }
             .padding(.top, 8)
         }

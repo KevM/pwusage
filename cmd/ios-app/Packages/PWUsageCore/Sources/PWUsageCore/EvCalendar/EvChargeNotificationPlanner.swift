@@ -54,7 +54,8 @@ public enum EvChargeNotificationPlanner {
         now: Date,
         deliveredCycleKeys: Set<String>,
         quietStartHour: Int = defaultQuietStartHour,
-        quietEndHour: Int = defaultQuietEndHour
+        quietEndHour: Int = defaultQuietEndHour,
+        locale: Locale = .current
     ) -> [EvChargeNotificationRequest] {
         guard forecast.hasCalendars else { return [] }
         let timeZone = TimeZone(identifier: forecast.timeZone) ?? .gmt
@@ -68,6 +69,8 @@ public enum EvChargeNotificationPlanner {
                 forecast: forecast,
                 now: now,
                 calendar: calendar,
+                timeZone: timeZone,
+                locale: locale,
                 deliveredCycleKeys: deliveredCycleKeys,
                 quietHours: (quietStartHour, quietEndHour)
             )
@@ -82,6 +85,8 @@ public enum EvChargeNotificationPlanner {
         let forecast: EvCalendarForecast
         let now: Date
         let calendar: Calendar
+        let timeZone: TimeZone
+        let locale: Locale
         let deliveredCycleKeys: Set<String>
         let quietHours: (start: Int, end: Int)
     }
@@ -177,12 +182,16 @@ public enum EvChargeNotificationPlanner {
     ) -> String {
         let drivingKwh = max(charge.wallKwh, vehicle.total10DayWallKwh)
         let roundedKwh = Int(drivingKwh.rounded())
-        let timeStr = formatClock(startAt, calendar: context.calendar)
+        let timeStr = formatClock(startAt, timeZone: context.timeZone, locale: context.locale)
         let sameDay = context.calendar.isDate(startAt, inSameDayAs: context.now)
         let whenPhrase = fireDate >= startAt ? "now" : (sameDay ? "at \(timeStr) tonight" : "at \(timeStr)")
 
         if charge.estimatedSavings >= 0.25 {
-            let savingsText = formatMoney(charge.estimatedSavings, currencyCode: context.forecast.currencyCode)
+            let savingsText = formatMoney(
+                charge.estimatedSavings,
+                currencyCode: context.forecast.currencyCode,
+                locale: context.locale
+            )
             return "About \(roundedKwh) kWh of planned driving ahead. "
                 + "Start charging \(whenPhrase) to save about \(savingsText)."
         }
@@ -198,30 +207,14 @@ public enum EvChargeNotificationPlanner {
         return "\(pad4(year))-\(pad2(month))-\(pad2(day))"
     }
 
-    private static func formatClock(_ date: Date, calendar: Calendar) -> String {
-        let comps = calendar.dateComponents([.hour, .minute], from: date)
-        let hour24 = comps.hour ?? 0
-        let minute = comps.minute ?? 0
-        let period = hour24 >= 12 ? "PM" : "AM"
-        let hour12 = hour24 % 12 == 0 ? 12 : hour24 % 12
-        return "\(hour12):\(pad2(minute)) \(period)"
+    private static func formatClock(_ date: Date, timeZone: TimeZone, locale: Locale) -> String {
+        var style = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale)
+        style.timeZone = timeZone
+        return style.format(date)
     }
 
-    private static func formatMoney(_ amount: Double, currencyCode: String) -> String {
-        let cents = Int((abs(amount) * 100).rounded())
-        let whole = cents / 100
-        let rem = cents % 100
-        let sign = amount < 0 ? "-" : ""
-        let code = currencyCode.uppercased()
-        let symbol: String = switch code {
-        case "USD": "$"
-        case "EUR": "€"
-        case "GBP": "£"
-        case "CAD": "CA$"
-        case "AUD": "A$"
-        default: "\(code) "
-        }
-        return "\(sign)\(symbol)\(whole).\(pad2(rem))"
+    private static func formatMoney(_ amount: Double, currencyCode: String, locale: Locale) -> String {
+        amount.formatted(.currency(code: currencyCode.uppercased()).locale(locale))
     }
 
     private static func parseISO(_ value: String) -> Date? {

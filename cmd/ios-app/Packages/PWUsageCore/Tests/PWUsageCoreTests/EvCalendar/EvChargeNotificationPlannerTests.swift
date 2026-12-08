@@ -121,4 +121,29 @@ struct EvChargeNotificationPlannerTests {
         )
         #expect(planned.isEmpty)
     }
+
+    @Test("Formats notification currency and clock time using the user's locale")
+    func formatsCurrencyAndTimeWithLocale() throws {
+        let base = makeForecast(
+            startAt: "2026-12-07T23:30:00Z",
+            deadlineAt: "2026-12-08T08:00:00Z",
+            savings: 12.34
+        )
+        let eurForecast = EvCalendarForecast(
+            siteId: base.siteId, timeZone: "UTC", currencyCode: "EUR", hasCalendars: true,
+            subscriptions: [], vehicles: base.vehicles, billSummary: base.billSummary, generatedAt: base.generatedAt
+        )
+        let now = try #require(formatter.date(from: "2026-12-07T18:00:00Z"))
+        let german = Locale(identifier: "de_DE")
+        let planned = EvChargeNotificationPlanner.planNotifications(
+            siteID: "site-1",
+            forecast: eurForecast,
+            now: now,
+            deliveredCycleKeys: [],
+            locale: german
+        )
+        let req = try #require(planned.first)
+        #expect(req.body.contains("23:30"))
+        #expect(req.body.contains("12,34"))
+    }
 }
