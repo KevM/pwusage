@@ -183,9 +183,15 @@ export function detectCompletedEvCharge(params: {
     if (eligibleCars.length === 0) return null;
 
     // With a single eligible car, every unconfirmed run belongs to it, so sum them in one prompt.
-    // With multiple eligible cars, attribute one run at a time (earliest first) so confirming one
-    // car only consumes that session and leaves later sessions assignable to another car.
-    const runsForPrompt = eligibleCars.length === 1 ? unconsumedRuns : [unconsumedRuns[0]];
+    // With multiple eligible cars, attribute one run at a time (earliest unanchored run first) so
+    // confirming one car only consumes that session and leaves later sessions assignable to another car.
+    const nextMultiCarRun = unconsumedRuns.find(run =>
+        eligibleCars.some(car => runEnergyAfter(run, anchorMsByCar.get(car.id) ?? Number.NaN) >= MIN_ADDED_WALL_KWH),
+    );
+    const runsForPrompt = eligibleCars.length === 1
+        ? unconsumedRuns
+        : (nextMultiCarRun ? [nextMultiCarRun] : []);
+    if (runsForPrompt.length === 0) return null;
     const promptEndedAtMs = runsForPrompt[runsForPrompt.length - 1].endMs;
     const addedWallByCar = new Map<string, number>();
     const promptCars = eligibleCars.filter(car => {
