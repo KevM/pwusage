@@ -11,6 +11,7 @@ struct TrmnlFullScreenPreview: View {
     /// and the preview fades in once it has settled.
     @State private var isSettled = false
     @State private var isClosing = false
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         // The outer reader respects the safe area, so it is the one that knows where the island and the home
@@ -34,7 +35,8 @@ struct TrmnlFullScreenPreview: View {
             let layout = TrmnlFullScreenLayout(
                 container: proxy.size,
                 safe: .init(
-                    leading: insets.leading, top: insets.top, trailing: insets.trailing, bottom: insets.bottom))
+                    leading: insets.leading, top: insets.top, trailing: insets.trailing, bottom: insets.bottom),
+                rightToLeft: layoutDirection == .rightToLeft)
             ZStack {
                 Color.black
                 ZStack {

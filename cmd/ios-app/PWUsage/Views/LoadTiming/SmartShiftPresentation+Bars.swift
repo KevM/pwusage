@@ -43,34 +43,29 @@ extension SmartShiftPresentation.Context {
                           defaultValue: "\(period): \(total). This job adds nothing here.")
         }
         let without = SmartShiftPresentation.endLabel(lane.projectedKwh)
+        let opening = String(localized: "smartShift.bar.explanation.opening",
+                             defaultValue: "\(period): \(without) without this job, \(total) with it.")
         let draws = id == .now ? nowDraws : laterDraws
         guard let draw = draws.first(where: { $0.key == lane.periodKey }) else {
-            return String(localized: "smartShift.bar.explanation.withJob",
-                          defaultValue: "\(period): \(without) without this job, \(total) with it.")
+            return opening
         }
         let usesBank = draw.fromBank >= 0.05
         let buys = draw.kwh - draw.fromBank >= 0.05
         if usesBank, buys {
             let buyRate = rate(draw.key, sell: false)
-            return String(localized: "smartShift.bar.explanation.usesBankBuysRest",
-                          defaultValue: """
-                          \(period): \(without) without this job, \(total) with it. \
-                          It uses the bank, then buys the rest at \(buyRate).
-                          """)
+            let detail = String(localized: "smartShift.bar.explanation.usesBankBuysRest.detail",
+                                defaultValue: "It uses the bank, then buys the rest at \(buyRate).")
+            return "\(opening) \(detail)"
         }
         if usesBank {
             let sellRate = rate(draw.key, sell: true)
-            return String(localized: "smartShift.bar.explanation.usesBank",
-                          defaultValue: """
-                          \(period): \(without) without this job, \(total) with it. \
-                          It uses the bank, which costs only the \(sellRate) credit.
-                          """)
+            let detail = String(localized: "smartShift.bar.explanation.usesBank.detail",
+                                defaultValue: "It uses the bank, which costs only the \(sellRate) credit.")
+            return "\(opening) \(detail)"
         }
         let buyRate = rate(draw.key, sell: false)
-        return String(localized: "smartShift.bar.explanation.bought",
-                      defaultValue: """
-                      \(period): \(without) without this job, \(total) with it. \
-                      It's bought at \(buyRate).
-                      """)
+        let detail = String(localized: "smartShift.bar.explanation.bought.detail",
+                            defaultValue: "It's bought at \(buyRate).")
+        return "\(opening) \(detail)"
     }
 }

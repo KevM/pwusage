@@ -9,7 +9,7 @@ struct TeslaDivergenceCopy: Equatable, Sendable {
 
     init(sync: TeslaSyncDTO) {
         let saved = Self.parse(sync.latestUpdatedAt)
-        let planName = sync.latestTariffName.flatMap { $0.isEmpty ? nil : "\"\($0)\"" }
+        let planName = sync.latestTariffName.flatMap { $0.isEmpty ? nil : $0 }
         title = String(localized: "bill.divergence.title",
                        defaultValue: "PWUsage’s rate plan differs from Tesla’s")
         if let saved {
@@ -18,7 +18,7 @@ struct TeslaDivergenceCopy: Equatable, Sendable {
             detail = planName.map { name in
                 String(localized: "bill.divergence.detail.datedNamed",
                        defaultValue: """
-                       PWUsage last saved \(name) from Tesla on \(day). \
+                       PWUsage last saved "\(name)" from Tesla on \(day). \
                        Your Powerwall uses the plan in Tesla; PWUsage uses yours for bills and savings.
                        """)
             } ?? String(localized: "bill.divergence.detail.datedUnnamed",
@@ -30,7 +30,7 @@ struct TeslaDivergenceCopy: Equatable, Sendable {
             detail = planName.map { name in
                 String(localized: "bill.divergence.detail.undatedNamed",
                        defaultValue: """
-                       \(name) is the plan PWUsage last saved from Tesla. \
+                       "\(name)" is the plan PWUsage last saved from Tesla. \
                        Your Powerwall uses the plan in Tesla; PWUsage uses yours for bills and savings.
                        """)
             } ?? String(localized: "bill.divergence.detail.undatedUnnamed",

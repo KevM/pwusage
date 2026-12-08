@@ -15,6 +15,7 @@ struct BillSavingsRow: View {
                     .font(.subheadline)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right")
+                    .flipsForRightToLeftLayoutDirection(true)
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Color.emphasis)
                     .accessibilityHidden(true)
@@ -166,13 +167,16 @@ struct BillSavingsFlow: View {
 /// Dots running toward the arrowhead. Reduce Motion gets a still arrow.
 private struct BillFlowDots: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
     private static let period = 1.8
     private static let count = 3
 
     var body: some View {
         Group {
             if reduceMotion {
-                Image(systemName: "arrow.right").font(.caption.weight(.semibold)).foregroundStyle(Color.emphasis)
+                Image(systemName: "arrow.right")
+                    .flipsForRightToLeftLayoutDirection(true)
+                    .font(.caption.weight(.semibold)).foregroundStyle(Color.emphasis)
             } else {
                 TimelineView(.animation) { timeline in
                     Canvas { context, size in draw(in: &context, size: size, at: timeline.date) }
@@ -184,6 +188,9 @@ private struct BillFlowDots: View {
     }
 
     private func draw(in context: inout GraphicsContext, size: CGSize, at date: Date) {
+        if layoutDirection == .rightToLeft {
+            context.transform = CGAffineTransform(translationX: size.width, y: 0).scaledBy(x: -1, y: 1)
+        }
         let track = size.width - 8
         let phase = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.period) / Self.period
         for index in 0 ..< Self.count {

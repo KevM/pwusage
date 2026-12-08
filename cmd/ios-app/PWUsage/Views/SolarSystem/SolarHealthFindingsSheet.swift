@@ -109,6 +109,9 @@ struct SolarHealthFindingsSheet: View {
 }
 
 private struct SolarHealthFindingRowContent: View {
+    // finding.title/detail are composed in PWUsageCore (season, direction and degree
+    // ranges interpolated per instance), so they have no stable keys to localize here;
+    // app-side mapping would need structured fields from Core. Deferred deliberately.
     let finding: SolarHealthFinding
 
     private var category: SolarHealthFindingCategory {

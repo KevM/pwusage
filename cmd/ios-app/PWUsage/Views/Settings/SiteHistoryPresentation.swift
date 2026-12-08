@@ -314,16 +314,34 @@ struct SiteHistoryPresentation: Equatable {
 
 /// Compass names for a direction in degrees.
 enum SolarSystemCompass {
-    private static let abbreviations = [
-        "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
-
     private static func index(_ azimuth: Double) -> Int {
         let normalized = (azimuth.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
         return Int((normalized / 22.5).rounded()) % 16
     }
 
     /// "SSW".
-    static func abbreviation(_ azimuth: Double) -> String { abbreviations[index(azimuth)] }
+    static func abbreviation(_ azimuth: Double) -> String { localizedAbbreviations[index(azimuth)] }
+
+    private static var localizedAbbreviations: [String] {
+        [
+            String(localized: "settings.compass.abbreviation.north", defaultValue: "N"),
+            String(localized: "settings.compass.abbreviation.northNortheast", defaultValue: "NNE"),
+            String(localized: "settings.compass.abbreviation.northeast", defaultValue: "NE"),
+            String(localized: "settings.compass.abbreviation.eastNortheast", defaultValue: "ENE"),
+            String(localized: "settings.compass.abbreviation.east", defaultValue: "E"),
+            String(localized: "settings.compass.abbreviation.eastSoutheast", defaultValue: "ESE"),
+            String(localized: "settings.compass.abbreviation.southeast", defaultValue: "SE"),
+            String(localized: "settings.compass.abbreviation.southSoutheast", defaultValue: "SSE"),
+            String(localized: "settings.compass.abbreviation.south", defaultValue: "S"),
+            String(localized: "settings.compass.abbreviation.southSouthwest", defaultValue: "SSW"),
+            String(localized: "settings.compass.abbreviation.southwest", defaultValue: "SW"),
+            String(localized: "settings.compass.abbreviation.westSouthwest", defaultValue: "WSW"),
+            String(localized: "settings.compass.abbreviation.west", defaultValue: "W"),
+            String(localized: "settings.compass.abbreviation.westNorthwest", defaultValue: "WNW"),
+            String(localized: "settings.compass.abbreviation.northwest", defaultValue: "NW"),
+            String(localized: "settings.compass.abbreviation.northNorthwest", defaultValue: "NNW")
+        ]
+    }
 
     /// "south-southwest", for VoiceOver.
     static func name(_ azimuth: Double) -> String {

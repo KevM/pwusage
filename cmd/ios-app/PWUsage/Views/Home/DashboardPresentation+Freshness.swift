@@ -78,6 +78,78 @@ extension DashboardPresentation {
                      defaultValue: "Updated \(days, format: .number.precision(.fractionLength(0))) days ago")
     }
 
+    /// The `freshness` phrases as lowercase sentence fragments, with their own keys, for callers
+    /// that embed the phrase mid-sentence instead of lowercasing a resolved string.
+    static func freshnessLowercaseFragment(
+        _ date: Date?, now: Date = .now, staleAfter: TimeInterval = 15 * 60
+    ) -> String {
+        guard let date else {
+            return String(localized: "home.dashboard.freshness.lower.unavailable",
+                          defaultValue: "source time unavailable")
+        }
+        let age = now.timeIntervalSince(date)
+        guard age >= 0 else {
+            return String(localized: "home.dashboard.freshness.lower.future",
+                          defaultValue: "source time is in the future")
+        }
+        let isStale = age > staleAfter
+        let minutes = Int(age / 60)
+        if minutes < 1 {
+            return isStale
+                ? String(localized: "home.dashboard.freshness.lower.staleJustNow",
+                         defaultValue: "stale · updated just now")
+                : String(localized: "home.dashboard.freshness.lower.updatedJustNow",
+                         defaultValue: "updated just now")
+        }
+        if minutes < 60 {
+            return lowerMinutesAgo(minutes, isStale: isStale)
+        }
+        let hours = minutes / 60
+        if hours < 24 {
+            return lowerHoursAgo(hours, isStale: isStale)
+        }
+        return lowerDaysAgo(hours / 24, isStale: isStale)
+    }
+
+    private static func lowerMinutesAgo(_ minutes: Int, isStale: Bool) -> String {
+        let value = minutes
+        return isStale
+            ? String(localized: "home.dashboard.freshness.lower.staleMinutesAgo",
+                     defaultValue: """
+                     stale · updated \(value, format: .number.precision(.fractionLength(0))) min ago
+                     """)
+            : String(localized: "home.dashboard.freshness.lower.updatedMinutesAgo",
+                     defaultValue: """
+                     updated \(value, format: .number.precision(.fractionLength(0))) min ago
+                     """)
+    }
+
+    private static func lowerHoursAgo(_ hours: Int, isStale: Bool) -> String {
+        let value = hours
+        return isStale
+            ? String(localized: "home.dashboard.freshness.lower.staleHoursAgo",
+                     defaultValue: """
+                     stale · updated \(value, format: .number.precision(.fractionLength(0))) hr ago
+                     """)
+            : String(localized: "home.dashboard.freshness.lower.updatedHoursAgo",
+                     defaultValue: """
+                     updated \(value, format: .number.precision(.fractionLength(0))) hr ago
+                     """)
+    }
+
+    private static func lowerDaysAgo(_ days: Int, isStale: Bool) -> String {
+        let value = days
+        return isStale
+            ? String(localized: "home.dashboard.freshness.lower.staleDaysAgo",
+                     defaultValue: """
+                     stale · updated \(value, format: .number.precision(.fractionLength(0))) days ago
+                     """)
+            : String(localized: "home.dashboard.freshness.lower.updatedDaysAgo",
+                     defaultValue: """
+                     updated \(value, format: .number.precision(.fractionLength(0))) days ago
+                     """)
+    }
+
     static func liveFreshnessNotice(_ date: Date?, now: Date = .now) -> String? {
         guard let date else { return freshness(nil, now: now) }
         let age = now.timeIntervalSince(date)

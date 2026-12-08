@@ -273,6 +273,7 @@ struct LoadTimingView: View {
             Text(title)
             Spacer()
             Image(systemName: "chevron.right")
+                .flipsForRightToLeftLayoutDirection(true)
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.tertiary)
         }

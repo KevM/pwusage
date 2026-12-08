@@ -219,6 +219,7 @@ struct SolarHealthSection: View {
                     .background(Color.emphasis, in: Capsule())
                     .fixedSize()
                 Image(systemName: "chevron.right")
+                    .flipsForRightToLeftLayoutDirection(true)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.tertiary)
             }

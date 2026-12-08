@@ -9,8 +9,10 @@ struct BillSavingsMove: Equatable {
 
         var caption: String {
             switch self {
-            case .pay: "you pay"
-            case .onlyEarn: "you'd only earn"
+            case .pay:
+                String(localized: "bill.savingsMove.caption.pay", defaultValue: "you pay")
+            case .onlyEarn:
+                String(localized: "bill.savingsMove.caption.onlyEarn", defaultValue: "you'd only earn")
             }
         }
     }
@@ -28,24 +30,44 @@ struct BillSavingsMove: Equatable {
     let energyKwh: Double
     let savings: Double
 
-    var headline: String { "Run heavy energy use in \(destination.title)" }
+    var headline: String {
+        let destinationTitle = destination.title
+        return String(localized: "bill.savingsMove.headline",
+                      defaultValue: "Run heavy energy use in \(destinationTitle)")
+    }
+
     var energyText: String { DashboardPresentation.energy(energyKwh) }
 
     func amount(currency: String, locale: Locale = .current) -> String {
-        "about \(DashboardPresentation.currency(savings, code: currency, locale: locale))"
+        let value = DashboardPresentation.currency(savings, code: currency, locale: locale)
+        return String(localized: "bill.savingsMove.amount", defaultValue: "about \(value)", locale: locale)
     }
+
     func rowHeadline(currency: String, locale: Locale = .current) -> String {
-        "Could save \(amount(currency: currency, locale: locale))"
+        let value = amount(currency: currency, locale: locale)
+        return String(localized: "bill.savingsMove.rowHeadline",
+                      defaultValue: "Could save \(value)", locale: locale)
     }
+
     func rateText(for side: Side, currency: String, locale: Locale = .current) -> String {
-        DashboardPresentation.loadRate(side.rate, code: currency, locale: locale)
-            .replacingOccurrences(of: "/kWh", with: "")
+        DashboardPresentation.loadRateValue(side.rate, code: currency, locale: locale)
     }
+
     func accessibilityLabel(currency: String, locale: Locale = .current) -> String {
         let sourceRate = DashboardPresentation.loadRate(source.rate, code: currency, locale: locale)
         let destinationRate = DashboardPresentation.loadRate(destination.rate, code: currency, locale: locale)
-        return "Moving about \(energyText) of use from \(source.title), where \(source.role.caption) \(sourceRate), "
-            + "to \(destination.title), where \(destination.role.caption) \(destinationRate)."
+        let energy = energyText
+        let sourceTitle = source.title
+        let sourceCaption = source.role.caption
+        let destinationTitle = destination.title
+        let destinationCaption = destination.role.caption
+        return String(
+            localized: "bill.savingsMove.accessibilityLabel",
+            defaultValue: """
+            Moving about \(energy) of use from \(sourceTitle), where \(sourceCaption) \(sourceRate), \
+            to \(destinationTitle), where \(destinationCaption) \(destinationRate).
+            """,
+            locale: locale)
     }
 
     /// A gap's imports cost its buy rate; a cushion's spare kWh only earn its sell rate.

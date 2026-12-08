@@ -153,11 +153,11 @@ enum PaybackPresentation {
         ]
         if hasPowerwall {
             let fade = assumptions.batteryFadePerYear ?? PaybackCalculator.batteryFadePerYear
-            let percentText = percent(fade)
             lines.append(
                 String(localized: "bill.payback.assumption.powerwallCapacityFalls",
                        defaultValue: """
-                       Powerwall capacity falls about \(percentText) a year, \
+                       Powerwall capacity falls about \
+                       \(fade, format: .percent.precision(.fractionLength(0 ... 1))) a year, \
                        in line with Tesla’s warranty (70% after 10 years)
                        """))
         }
@@ -206,26 +206,35 @@ enum PaybackPresentation {
     }
 
     private static func rateLine(_ growth: RateGrowth) -> String {
-        let rate = percent(growth.annualRate)
+        let annualRate = growth.annualRate
         guard growth.isMeasured, let since = growth.measuredSince else {
-            return rate == "0%"
+            return isZeroPercent(annualRate)
                 ? String(localized: "bill.payback.assumption.ratesStayFlat",
                          defaultValue: "Rates stay flat")
-                : String(localized: "bill.payback.assumption.ratesRiseTypical",
-                         defaultValue: "Rates rise about \(rate) a year, a typical pace")
+                : String(
+                    localized: "bill.payback.assumption.ratesRiseTypical",
+                    defaultValue: """
+                    Rates rise about \
+                    \(annualRate, format: .percent.precision(.fractionLength(0 ... 1))) \
+                    a year, a typical pace
+                    """)
         }
         let year = String(since.prefix(4))
-        if rate == "0%" {
+        if isZeroPercent(annualRate) {
             return String(localized: "bill.payback.assumption.ratesStayFlatMeasured",
                           defaultValue: "Rates stay flat, in line with your rate plans since \(year)")
         }
-        return String(localized: "bill.payback.assumption.ratesRiseMeasured",
-                      defaultValue: "Rates rise about \(rate) a year, the pace of your rate plans since \(year)")
+        return String(
+            localized: "bill.payback.assumption.ratesRiseMeasured",
+            defaultValue: """
+            Rates rise about \
+            \(annualRate, format: .percent.precision(.fractionLength(0 ... 1))) \
+            a year, the pace of your rate plans since \(year)
+            """)
     }
 
     private static func solarLine(_ decline: Double, measured: Bool) -> String {
-        let rate = percent(decline)
-        if rate == "0%" {
+        if isZeroPercent(decline) {
             return measured
                 ? String(localized: "bill.payback.assumption.solarOutputSteadyMeasured",
                          defaultValue: "Solar output stays steady, as Panel Health measured")
@@ -233,17 +242,28 @@ enum PaybackPresentation {
                          defaultValue: "Solar output stays steady")
         }
         guard measured else {
-            return String(localized: "bill.payback.assumption.solarOutputFallsTypical",
-                          defaultValue: "Solar output falls about \(rate) a year, a typical rate")
+            return String(
+                localized: "bill.payback.assumption.solarOutputFallsTypical",
+                defaultValue: """
+                Solar output falls about \
+                \(decline, format: .percent.precision(.fractionLength(0 ... 1))) \
+                a year, a typical rate
+                """)
         }
-        return String(localized: "bill.payback.assumption.solarOutputFallsMeasured",
-                      defaultValue: "Solar output falls about \(rate) a year, as Panel Health measured")
+        return String(
+            localized: "bill.payback.assumption.solarOutputFallsMeasured",
+            defaultValue: """
+            Solar output falls about \
+            \(decline, format: .percent.precision(.fractionLength(0 ... 1))) \
+            a year, as Panel Health measured
+            """)
     }
 
-    /// A fraction as a percent with one decimal when it is not whole, e.g. `0.041` gives `"4.1%"`, `0.03` gives `"3%"`.
-    private static func percent(_ fraction: Double) -> String {
-        let value = (fraction * 100).formatted(.number.precision(.fractionLength(0 ... 1)))
-        return "\(value)%"
+    /// Whether a fraction's displayed percent (one decimal at most) is zero, e.g. `0` and `0.0004`
+    /// both read "0%"; a negative fraction never does — including `-0.0`, which the sign check
+    /// excludes, matching the former formatted-string check (`"-0%"` was not `"0%"`).
+    private static func isZeroPercent(_ fraction: Double) -> Bool {
+        fraction.sign == .plus && (fraction * 1_000).rounded(.toNearestOrEven) == 0
     }
 
     private static func plainCurrency(_ value: Double, currency: String, locale: Locale) -> String {

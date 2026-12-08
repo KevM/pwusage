@@ -247,6 +247,7 @@ struct DashboardView: View {
                     HStack(alignment: .center, spacing: 8) {
                         DayEnergyChart(model: model, timeZone: timeZone, compact: true)
                         Image(systemName: "chevron.right")
+                            .flipsForRightToLeftLayoutDirection(true)
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(.tertiary)
                             .accessibilityHidden(true)

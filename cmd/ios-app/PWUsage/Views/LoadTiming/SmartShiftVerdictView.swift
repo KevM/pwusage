@@ -99,7 +99,9 @@ struct SmartShiftVerdictView: View {
             Button { onOpenDetails(selection.selected) } label: {
                 HStack(spacing: 4) {
                     Text(SmartShiftPresentation.detailsTitle)
-                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+                    Image(systemName: "chevron.right")
+                        .flipsForRightToLeftLayoutDirection(true)
+                        .font(.caption2.weight(.semibold))
                 }
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(Color.emphasis)

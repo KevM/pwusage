@@ -193,6 +193,7 @@ private struct ManualFaceFields: View {
     let onRemove: (() -> Void)?
 
     @State private var isExpanded = true
+    @Environment(\.layoutDirection) private var layoutDirection
 
     /// The face is a group: a title row that collapses it and swipes it away, and its fields inset
     /// beneath. The title is its own row and the fields are separate rows (not a DisclosureGroup,
@@ -217,9 +218,10 @@ private struct ManualFaceFields: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "chevron.right")
+                    .flipsForRightToLeftLayoutDirection(true)
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .rotationEffect(.degrees(isExpanded ? (layoutDirection == .rightToLeft ? -90 : 90) : 0))
                 Text(face.label ?? "Face \(number)").font(.subheadline.weight(.semibold))
                 Spacer()
                 // Red when a value is out of range, so it shows even with the face collapsed.

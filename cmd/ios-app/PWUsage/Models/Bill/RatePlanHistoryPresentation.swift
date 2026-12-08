@@ -261,12 +261,16 @@ enum RatePlanHistoryPresentation {
 
     static func hourLabel(_ hour: Int) -> String {
         let normalized = ((hour % 24) + 24) % 24
-        let twelve = normalized % 12 == 0 ? 12 : normalized % 12
-        return normalized < 12
-            ? String(localized: "bill.ratePlan.history.hourLabel.am",
-                     defaultValue: "\(twelve, format: .number.grouping(.never).precision(.fractionLength(0))) AM")
-            : String(localized: "bill.ratePlan.history.hourLabel.pm",
-                     defaultValue: "\(twelve, format: .number.grouping(.never).precision(.fractionLength(0))) PM")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        guard let date = calendar.date(
+            from: DateComponents(year: 2000, month: 1, day: 1, hour: normalized)) else {
+            return ""
+        }
+        var format = Date.FormatStyle.dateTime.hour()
+        format.timeZone = .gmt
+        // Match the app's other time labels, which use a plain space before AM/PM.
+        return date.formatted(format).replacingOccurrences(of: "\u{202F}", with: " ")
     }
 
     static var hoursCaption: String {

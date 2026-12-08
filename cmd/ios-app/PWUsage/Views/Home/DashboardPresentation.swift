@@ -372,7 +372,7 @@ enum DashboardPresentation {
     /// precision it displays at: one decimal under 10¢ keeps cheap periods
     /// distinguishable (3.6¢ vs 4.4¢); whole cents from 10¢ up. The tenths decision
     /// uses the tenths-rounded value so 9.96¢ reads "10¢", not "10.0¢".
-    private static func loadRateCents(_ amountPerKwh: Double) -> (value: Double, usesTenths: Bool) {
+    static func loadRateCents(_ amountPerKwh: Double) -> (value: Double, usesTenths: Bool) {
         let cents = (amountPerKwh * 100 * 1_000_000).rounded() / 1_000_000
         let usesTenths = abs((cents * 10).rounded() / 10) < 10
         let value = usesTenths ? (cents * 10).rounded() / 10 : cents.rounded()

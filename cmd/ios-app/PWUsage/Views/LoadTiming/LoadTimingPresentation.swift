@@ -122,9 +122,10 @@ enum LoadTimingPresentation {
     static func sourceStatus(isUnavailable: Bool, energyDataThrough: Date?, now: Date = .now) -> String {
         let freshness = DashboardPresentation.freshness(energyDataThrough, now: now, staleAfter: 60 * 60)
         guard isUnavailable else { return freshness }
-        let lowercasedFreshness = freshness.lowercased()
+        let fragment = DashboardPresentation.freshnessLowercaseFragment(
+            energyDataThrough, now: now, staleAfter: 60 * 60)
         return String(localized: "loadTiming.sourceStatus.refreshUnavailable",
-                      defaultValue: "Refresh unavailable · \(lowercasedFreshness)")
+                      defaultValue: "Refresh unavailable · \(fragment)")
     }
 
     /// A minute timeline's date is the start of the minute, earlier than a source

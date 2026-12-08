@@ -12,8 +12,14 @@ struct LivePowerFlowCards: View {
 
     var body: some View {
         PowerFlowLayout(stacked: dynamicTypeSize.isAccessibilitySize) {
-            heading(flowIsUnknown ? "Last readings" : "Supplying", column: 0)
-            heading(flowIsUnknown ? "Flow unknown" : "Receiving", column: 1)
+            heading(flowIsUnknown
+                ? String(localized: "home.dashboard.livePowerFlow.lastReadings", defaultValue: "Last readings")
+                : String(localized: "home.dashboard.livePowerFlow.supplying", defaultValue: "Supplying"),
+                column: 0)
+            heading(flowIsUnknown
+                ? String(localized: "home.dashboard.powerFlow.flowUnknown", defaultValue: "Flow unknown")
+                : String(localized: "home.dashboard.livePowerFlow.receiving", defaultValue: "Receiving"),
+                column: 1)
             ForEach(DashboardPresentation.PowerSource.allCases) { source in
                 if let card = cards.first(where: { $0.id == source }) {
                     tile(card)
@@ -51,7 +57,14 @@ struct LivePowerFlowCards: View {
         case .battery: symbol = card.role == .receiving ? "battery.100percent.bolt" : "battery.100percent"
             tint = .green
         }
-        let role = card.role == .supplying ? "Supplying power" : (card.role == .receiving ? "Receiving power" : nil)
+        let role: String? = switch card.role {
+        case .supplying:
+            String(localized: "home.dashboard.livePowerFlow.supplyingPower", defaultValue: "Supplying power")
+        case .receiving:
+            String(localized: "home.dashboard.livePowerFlow.receivingPower", defaultValue: "Receiving power")
+        case .idle, .unknown:
+            nil
+        }
         return MetricTile(title: card.id.title, value: card.watts.map(DashboardPresentation.power) ?? "--",
                           detail: card.detail, symbol: symbol, tint: tint,
                           showsDetail: card.role != .unknown,

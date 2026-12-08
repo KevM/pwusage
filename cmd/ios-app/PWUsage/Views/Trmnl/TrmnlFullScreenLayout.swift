@@ -22,6 +22,14 @@ struct TrmnlFullScreenLayout: Equatable {
     /// The whole screen, safe areas included.
     let container: CGSize
     var safe = Insets()
+    /// Mirrors the side buttons when the layout direction is right-to-left, so previous and next
+    /// sit on the sides their flipped chevrons point from. False keeps the physical layout.
+    var rightToLeft = false
+
+    private func mirrored(_ rect: CGRect) -> CGRect {
+        guard rightToLeft else { return rect }
+        return CGRect(x: container.width - rect.maxX, y: rect.minY, width: rect.width, height: rect.height)
+    }
 
     private var gap: CGFloat { Self.gap }
     private var stripGap: CGFloat { 8 }
@@ -47,10 +55,14 @@ struct TrmnlFullScreenLayout: Equatable {
 
     var closeButton: CGRect {
         let left = isLandscape ? leftBarButtonX : safe.leading + gap
-        return CGRect(x: left, y: safe.top + gap, width: button, height: button)
+        return mirrored(CGRect(x: left, y: safe.top + gap, width: button, height: button))
     }
 
     var previousButton: CGRect {
+        mirrored(previousButtonLayout)
+    }
+
+    private var previousButtonLayout: CGRect {
         if isLandscape {
             return CGRect(x: leftBarButtonX, y: preview.midY - button / 2, width: button, height: button)
         }
@@ -58,6 +70,10 @@ struct TrmnlFullScreenLayout: Equatable {
     }
 
     var nextButton: CGRect {
+        mirrored(nextButtonLayout)
+    }
+
+    private var nextButtonLayout: CGRect {
         if isLandscape {
             let bar = preview.maxX ... (container.width - safe.trailing)
             return CGRect(
@@ -74,8 +90,8 @@ struct TrmnlFullScreenLayout: Equatable {
             return CGRect(
                 x: preview.minX, y: preview.maxY + stripGap, width: preview.width, height: Self.positionStripHeight)
         }
-        let left = previousButton.maxX + gap
-        let right = nextButton.minX - gap
+        let left = min(previousButton.maxX, nextButton.maxX) + gap
+        let right = max(previousButton.minX, nextButton.minX) - gap
         return CGRect(
             x: left, y: bottomBarMidY - Self.positionHeight / 2, width: max(0, right - left),
             height: Self.positionHeight)

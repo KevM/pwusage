@@ -47,6 +47,7 @@ struct SettingsView: View {
                         }
                         Spacer(minLength: 4)
                         Image(systemName: "chevron.right")
+                            .flipsForRightToLeftLayoutDirection(true)
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(.tertiary)
                             .accessibilityHidden(true)
