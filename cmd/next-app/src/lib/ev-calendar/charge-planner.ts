@@ -51,7 +51,8 @@ export type VehicleChargePlanStatus =
     | 'no_driving'
     | 'missing_efficiency'
     | 'missing_tariff'
-    | 'insufficient_time';
+    | 'insufficient_time'
+    | 'exceeds_capacity';
 
 export interface VehicleChargePlanDTO {
     vehicleJobId: string;
@@ -596,7 +597,25 @@ export function planVehicleCharges(params: {
     const d1DeadlineSec = demands[d1Index].firstDepartureSec;
     const batteryBeforeD1 = currentBatteryKwh - demands.slice(0, d1Index).reduce((s, d) => s + d.totalBatteryKwh, 0);
     const minNeededForD1Battery = Math.max(0, floorKwh - (batteryBeforeD1 - demands[d1Index].totalBatteryKwh));
-    let bigAddBatteryKwh = Math.max(minNeededForD1Battery, Math.max(0, targetKwh - currentBatteryKwh));
+    const maxAddToFullNow = Math.max(0, settings.capacityKwh - currentBatteryKwh);
+    const maxAddToFullBeforeD1 = Math.max(0, settings.capacityKwh - Math.max(0, batteryBeforeD1));
+    if (minNeededForD1Battery > maxAddToFullBeforeD1 + 1e-6) {
+        return {
+            ...basePlan,
+            status: 'exceeds_capacity',
+            mode: null,
+            avoidedChargeNote: null,
+            total10DayWallKwh,
+            coveredDays,
+            dailyTotals,
+            charge1: null,
+            charge2: null,
+        };
+    }
+    let bigAddBatteryKwh = Math.min(
+        maxAddToFullNow,
+        Math.max(minNeededForD1Battery, Math.max(0, targetKwh - currentBatteryKwh)),
+    );
     let bigWallKwh = bigAddBatteryKwh / driving.chargingEfficiency;
 
     const maxFeasibleWallKwhBeforeD1 = Math.max(0, ((d1DeadlineSec - nowSec) / 3600) * powerKw);
@@ -680,7 +699,12 @@ export function planVehicleCharges(params: {
         const batteryAtD2BeforeCharge = (currentBatteryKwh + bigAddBatteryKwh)
             - demands.slice(0, d2BigIndex).reduce((s, d) => s + d.totalBatteryKwh, 0);
         const minNeededForD2 = Math.max(0, floorKwh - (batteryAtD2BeforeCharge - demands[d2BigIndex].totalBatteryKwh));
-        const charge2BatteryKwh = Math.max(minNeededForD2, Math.max(0, targetKwh - Math.max(0, batteryAtD2BeforeCharge)));
+        const maxAddForD2 = Math.max(0, settings.capacityKwh - Math.max(0, batteryAtD2BeforeCharge));
+        const charge2FeasibleByCapacity = minNeededForD2 <= maxAddForD2 + 1e-6;
+        const charge2BatteryKwh = Math.min(
+            maxAddForD2,
+            Math.max(minNeededForD2, Math.max(0, targetKwh - Math.max(0, batteryAtD2BeforeCharge))),
+        );
         const charge2WallKwh = charge2BatteryKwh / driving.chargingEfficiency;
         const fromSoc2 = Math.max(0, (batteryAtD2BeforeCharge / settings.capacityKwh) * 100);
         const toSoc2 = Math.min(100, fromSoc2 + (charge2BatteryKwh / settings.capacityKwh) * 100);
@@ -696,15 +720,17 @@ export function planVehicleCharges(params: {
             charge2BatteryKwh,
             charge2HeadroomCeiling,
         );
-        const secondWindow = findBestWindow({
-            earliestStartSec: charge2EarliestSec,
-            deadlineSec: d2DeadlineSec,
-            wallKwh: charge2WallKwh,
-            powerKw,
-            timeline,
-            initialBanks: bigWindow.best.remainingBanks,
-            ratesByKey,
-        });
+        const secondWindow = charge2FeasibleByCapacity
+            ? findBestWindow({
+                earliestStartSec: charge2EarliestSec,
+                deadlineSec: d2DeadlineSec,
+                wallKwh: charge2WallKwh,
+                powerKw,
+                timeline,
+                initialBanks: bigWindow.best.remainingBanks,
+                ratesByKey,
+            })
+            : null;
 
         return {
             ...basePlan,

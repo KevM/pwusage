@@ -339,4 +339,37 @@ describe('planVehicleCharges', () => {
         expect(plan.status).toBe('insufficient_time');
         expect(plan.charge1).toBeNull();
     });
+
+    it('returns exceeds_capacity when a single day of driving exceeds a full battery above the comfort floor', () => {
+        const now = new Date('2026-12-06T16:00:00Z');
+        const soc: VehicleCurrentSoc = {
+            socPct: 40,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        // 60 kWh car, 20% floor (12 kWh), 240 mi @ 3 mi/kWh = 80 kWh battery (88.9 wall kWh @ 90%).
+        const plan = planVehicleCharges({
+            car: makeCar({
+                capacityKwh: 60,
+                initialStateOfCharge: 40,
+                targetStateOfCharge: 80,
+                efficiencyMiPerKwh: 3,
+                comfortFloorPct: 20,
+            }),
+            estimatedSoc: soc,
+            trips: [
+                makeTrip(1, '2026-12-07', 8, 88.9),
+            ],
+            timing: makeTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
+            timeZone: TZ,
+        });
+
+        expect(plan.status).toBe('exceeds_capacity');
+        expect(plan.charge1).toBeNull();
+    });
 });

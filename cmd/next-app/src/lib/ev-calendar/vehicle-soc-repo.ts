@@ -234,6 +234,17 @@ export class VehicleSocRepo {
         );
     }
 
+    /** Removes uncorrected `estimated_drift` snapshots at/after a confirmed anchor so the anchor wins. */
+    async supersedeDriftSnapshotsAfter(siteId: string, vehicleJobId: string, atOrAfter: Date): Promise<number> {
+        const res = await this.db.query(
+            `DELETE FROM "VehicleSocSnapshot"
+             WHERE site_id = $1 AND vehicle_job_id = $2
+               AND source = 'estimated_drift' AND recorded_at >= $3`,
+            [siteId, vehicleJobId, atOrAfter],
+        );
+        return res.rowCount ?? 0;
+    }
+
     /** Deletes snapshots recorded before `before`, keeping each car's latest; returns the count removed. */
     async prune(siteId: string, before: Date): Promise<number> {
         const res = await this.db.query(

@@ -329,6 +329,10 @@ export function EvCalendarForecastCard({
                             <p className="text-sm text-amber-800 dark:text-amber-300">
                                 Not enough time to charge before your next trip at this charging level. Start charging now if you can.
                             </p>
+                        ) : vehiclePlan.status === 'exceeds_capacity' ? (
+                            <p className="text-sm text-amber-800 dark:text-amber-300">
+                                Planned driving on your next trip day exceeds a full battery charge above your comfort floor. Plan a public fast charge along the way.
+                            </p>
                         ) : (
                             <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-900/60">
                                 {vehiclePlan.charge1 ? (

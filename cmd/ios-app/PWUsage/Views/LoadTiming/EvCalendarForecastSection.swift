@@ -242,6 +242,9 @@ struct EvCalendarForecastSection: View {
             "Set this car's driving efficiency in Manage Jobs to estimate trip energy."
         case "insufficient_time":
             "Not enough time to charge before your next trip at this charging level. Start charging now if you can."
+        case "exceeds_capacity":
+            "Planned driving exceeds a full battery charge above your comfort floor. "
+                + "Plan a public fast charge along the way."
         default:
             "Calendar trips synced. Add a rate plan to schedule cheap charging windows."
         }

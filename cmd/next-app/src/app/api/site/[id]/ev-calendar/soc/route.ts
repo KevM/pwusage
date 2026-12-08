@@ -80,6 +80,13 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
             });
             if (!snapshot) return json({ error: 'Electric car job not found.' }, 404);
 
+            // Supersede any newer uncorrected drift snapshots so the confirmed anchor wins in latestBySite().
+            await socRepo.supersedeDriftSnapshotsAfter(siteId, vehicleJobId, recordedAt);
+            // Consume a confirmed detected charge site-wide so another car on the site isn't offered the same run.
+            if (body.action === 'confirm_charge') {
+                await socRepo.dismissDetectedCharge(siteId, recordedAt);
+            }
+
             // Sync quick-edit current charge slider to the confirmed/manual percentage.
             await jobsRepo.update(siteId, vehicleJobId, {
                 quickEditCarCharge: { current: snapCarCharge(body.socPct) },

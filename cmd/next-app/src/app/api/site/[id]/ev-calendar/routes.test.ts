@@ -21,6 +21,7 @@ const {
     getForecastMock,
     socRecordMock,
     socDismissMock,
+    socSupersedeDriftMock,
     jobsUpdateMock,
     jobsListOrSeedMock,
 } = vi.hoisted(() => ({
@@ -43,6 +44,7 @@ const {
     getForecastMock: vi.fn(),
     socRecordMock: vi.fn(),
     socDismissMock: vi.fn(),
+    socSupersedeDriftMock: vi.fn(),
     jobsUpdateMock: vi.fn(),
     jobsListOrSeedMock: vi.fn(),
 }));
@@ -89,6 +91,7 @@ vi.mock('@/lib/ev-calendar/vehicle-soc-repo', async () => {
         VehicleSocRepo: class {
             record = socRecordMock;
             dismissDetectedCharge = socDismissMock;
+            supersedeDriftSnapshotsAfter = socSupersedeDriftMock;
         },
     };
 });
@@ -234,6 +237,8 @@ describe('ev-calendar site API routes', () => {
         expect(socRecordMock).toHaveBeenCalledWith('s1', 'car1', expect.objectContaining({
             socPct: 80, source: 'detected_charge', confidence: 'anchored',
         }));
+        expect(socSupersedeDriftMock).toHaveBeenCalledWith('s1', 'car1', new Date('2026-12-07T10:00:00Z'));
+        expect(socDismissMock).toHaveBeenCalledWith('s1', new Date('2026-12-07T10:00:00Z'));
 
         const dismissRes = await POST_SOC(new NextRequest('https://example.test/api/site/s1/ev-calendar/soc', {
             method: 'POST',
@@ -241,7 +246,7 @@ describe('ev-calendar site API routes', () => {
             body: JSON.stringify({ action: 'dismiss_charge', chargeEndedAt: '2026-12-07T10:00:00Z' }),
         }), { params: Promise.resolve({ id: 's1' }) });
         expect(dismissRes.status).toBe(200);
-        expect(socDismissMock).toHaveBeenCalledTimes(1);
+        expect(socDismissMock).toHaveBeenCalledTimes(2);
 
         getTransientMapStopsMock.mockResolvedValue({ home: { latitude: 37.77, longitude: -122.41 }, stops: [] });
         const stopsRes = await GET_MAP_STOPS(new NextRequest('https://example.test/api/site/s1/ev-calendar/map-stops?date=2026-12-08'), {
