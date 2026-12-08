@@ -983,4 +983,55 @@ describe('planVehicleCharges', () => {
         const cEnd = Date.parse(plan.charge1!.endAt);
         expect(cEnd <= leg1Start.getTime() || cStart >= leg2End.getTime()).toBe(true);
     });
+
+    it('plans a same-day second charge between two unchained trips instead of returning exceeds_capacity', () => {
+        const now = new Date('2026-12-07T06:00:00Z'); // Monday midnight CST
+        const morningStart = new Date('2026-12-07T14:00:00Z'); // Monday 8 AM CST
+        const morningEnd = new Date('2026-12-07T15:00:00Z'); // Monday 9 AM CST
+        const eveningStart = new Date('2026-12-08T00:00:00Z'); // Monday 6 PM CST
+        const eveningEnd = new Date('2026-12-08T01:00:00Z'); // Monday 7 PM CST
+        const morningTrip: TripForecast = {
+            ...makeTrip(1, '2026-12-07', 8, 40),
+            startAt: morningStart.toISOString(),
+            endAt: morningEnd.toISOString(),
+            chainedFromPrevious: false,
+        };
+        const eveningTrip: TripForecast = {
+            ...makeTrip(2, '2026-12-07', 18, 20),
+            startAt: eveningStart.toISOString(),
+            endAt: eveningEnd.toISOString(),
+            chainedFromPrevious: false,
+        };
+        const soc: VehicleCurrentSoc = {
+            socPct: 50,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const plan = planVehicleCharges({
+            car: makeCar({
+                capacityKwh: 60,
+                initialStateOfCharge: 50,
+                targetStateOfCharge: 100,
+                comfortFloorPct: 20,
+                chargingLevel: 'level2',
+            }),
+            estimatedSoc: soc,
+            trips: [morningTrip, eveningTrip],
+            timing: makeTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
+            timeZone: TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.mode).toBe('two_charges');
+        expect(plan.charge1).not.toBeNull();
+        expect(plan.charge2).not.toBeNull();
+        expect(Date.parse(plan.charge1!.endAt)).toBeLessThanOrEqual(morningStart.getTime());
+        expect(Date.parse(plan.charge2!.startAt)).toBeGreaterThanOrEqual(morningEnd.getTime());
+        expect(Date.parse(plan.charge2!.endAt)).toBeLessThanOrEqual(eveningStart.getTime());
+    });
 });
