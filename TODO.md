@@ -6,6 +6,25 @@ Cross-session work that didn't fit the current focus. Pull from this list when p
 
 When starting fresh work in this repo, check this file. If a session begins something here, leave a short note (date + branch/PR) under the item so the next session knows it's in flight. Once landed, delete the item.
 
+## Calendar EV charging forecast (2026-12-07, PR #571, branch `feat/calendar-ev-charging-phase-1`)
+
+Spec: [docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md](docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md).
+Phase 1 (server storage, `.ics` fetch/parse, `#tag` attribution, trip chaining, Apple Maps client) is in
+`cmd/next-app/src/lib/ev-calendar/`.
+
+- [ ] **Apple Maps key:** set in Vercel (Preview and Production) on 2026-12-07; still to add the three
+  `APPLE_MAPS_*` names to `example.env` (agents are blocked from editing it).
+- [ ] **Apple Maps terms (Attachment 6, §2.2/§2.4/§2.5), with Phase 2:** keep trip rows strictly temporary.
+  When a trip ends, add its kWh to the car's `VehicleSocSnapshot` estimate, then delete the row in the sync
+  transaction, so rows only hold the rolling 10-day forecast. Show per-trip miles/kWh only next to a
+  MapKit / MapKit JS map; headless surfaces (MCP, notifications, TRMNL, Bill Outlook) get per-charge or
+  per-day totals only. Still confirm the retention reading with Apple or counsel.
+- [ ] **Declined events:** pass the calendar owner's emails to `attributeTrips` so a meeting the owner declined
+  is dropped even when others accepted.
+- [ ] **Phase 2:** estimated charge + Next-2-Charges planner on `syncSiteCalendars` and `VehicleSocRepo`.
+  When a car's driving settings (efficiency, tags, default car) change, call `syncSiteCalendars` with
+  `{ force: true }`: those live on Smart Shift jobs, which do not invalidate the calendar forecast.
+
 ## Day records follow-ups (2026-11-30, branch `feat/day-records`)
 
 Spec: [docs/superpowers/specs/2026-11-29-day-records-route-design.md](docs/superpowers/specs/2026-11-29-day-records-route-design.md).

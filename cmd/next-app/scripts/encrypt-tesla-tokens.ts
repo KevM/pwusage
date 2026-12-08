@@ -1,6 +1,7 @@
 /**
  * One-off, idempotent backfill: encrypt plaintext `User.access_token` /
- * `User.refresh_token` and fill `User.refresh_token_fp`.
+ * `User.refresh_token` and fill `User.refresh_token_fp`, then re-encrypt calendar
+ * subscription URLs (`SiteCalendarSubscription.encrypted_url`) under the active key.
  *
  *   npx tsx scripts/encrypt-tesla-tokens.ts [--dry-run] [--batch-size=100]
  *
@@ -21,6 +22,7 @@ async function main() {
     // Imported after bootstrap-env so DATABASE_URL is loaded before the pool is created.
     const { pool } = await import('../src/lib/db');
     const { backfillTeslaTokens } = await import('../src/lib/tesla-token-backfill');
+    const { reencryptCalendarUrls } = await import('../src/lib/ev-calendar/calendar-secret-backfill');
     try {
         console.log(`${dryRun ? 'Dry run: ' : ''}encrypting Tesla tokens in batches of ${batchSize}...`);
         const result = await backfillTeslaTokens(pool, {
@@ -28,6 +30,18 @@ async function main() {
             onBatch: p => console.log(`  scanned=${p.scanned} updated=${p.updated} raced=${p.raced}`),
         });
         console.log('Done:', result);
+
+        const table = await pool.query<{ present: boolean }>(
+            `SELECT to_regclass('public."SiteCalendarSubscription"') IS NOT NULL AS present`,
+        );
+        if (table.rows[0]?.present) {
+            console.log(`${dryRun ? 'Dry run: ' : ''}re-encrypting calendar URLs in batches of ${batchSize}...`);
+            const calendars = await reencryptCalendarUrls(pool, {
+                batchSize, dryRun,
+                onBatch: p => console.log(`  scanned=${p.scanned} updated=${p.updated} raced=${p.raced}`),
+            });
+            console.log('Calendars done:', calendars);
+        }
     } finally {
         await pool.end();
     }

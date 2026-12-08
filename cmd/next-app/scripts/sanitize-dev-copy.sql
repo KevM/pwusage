@@ -73,6 +73,11 @@ BEGIN
         EXECUTE 'DELETE FROM public."BatteryHoldActivity"';
     END IF;
     -- Reset mid-flight tariff re-attribution jobs so a restored copy never fires background workers on dev/beta.
+    -- Calendar subscriptions: the encrypted .ics URL is a bearer secret for a prod user's
+    -- calendar. Their trip forecasts cascade.
+    IF to_regclass('public."SiteCalendarSubscription"') IS NOT NULL THEN
+        EXECUTE 'DELETE FROM public."SiteCalendarSubscription"';
+    END IF;
     IF to_regclass('public."SiteTariffReattribution"') IS NOT NULL THEN
         EXECUTE 'UPDATE public."SiteTariffReattribution" SET status = ''idle'', cursor_day_start = NULL WHERE status IN (''pending'', ''running'')';
     END IF;

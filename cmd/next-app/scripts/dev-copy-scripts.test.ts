@@ -29,6 +29,11 @@ CREATE TABLE public."User" (id text PRIMARY KEY, email text, access_token text, 
 INSERT INTO public."User" VALUES ('u1', 'owner@example.com', 'prod-access', 'prod-refresh', 'active', 'in_flight', 1, 99, 'prod-attempt', 'prod-fingerprint');
 CREATE TABLE public."BatteryHoldActivity" (id serial PRIMARY KEY, push_token text);
 INSERT INTO public."BatteryHoldActivity" (push_token) VALUES ('device-token');
+CREATE TABLE public."SiteCalendarSubscription" (id text PRIMARY KEY, site_id text NOT NULL, encrypted_url text NOT NULL);
+CREATE TABLE public."SiteCalendarTripForecast" (id serial PRIMARY KEY,
+    subscription_id text NOT NULL REFERENCES public."SiteCalendarSubscription"(id) ON DELETE CASCADE);
+INSERT INTO public."SiteCalendarSubscription" VALUES ('cal-1', 's1', 'prod-encrypted-ics-url');
+INSERT INTO public."SiteCalendarTripForecast" (subscription_id) VALUES ('cal-1');
 CREATE TABLE public."EnergyDayArchive" (
     site_id text NOT NULL REFERENCES public."Site"(id) ON DELETE CASCADE,
     day_start timestamptz NOT NULL,
@@ -139,6 +144,9 @@ describe.skipIf(!safeSocket)('dev-only SQL scripts against isolated PostgreSQL',
             .toEqual([{ access_token: 'inbound-token', refresh_token: null }]);
         expect(await rows(`SELECT count(*)::int AS n FROM public."EnergyDayArchive"`)).toEqual([{ n: 1 }]);
         expect(await rows(`SELECT count(*)::int AS n FROM public."BatteryHoldActivity"`)).toEqual([{ n: 0 }]);
+        // A prod user's secret calendar URL, and the trips derived from it.
+        expect(await rows(`SELECT count(*)::int AS n FROM public."SiteCalendarSubscription"`)).toEqual([{ n: 0 }]);
+        expect(await rows(`SELECT count(*)::int AS n FROM public."SiteCalendarTripForecast"`)).toEqual([{ n: 0 }]);
         // Prod's R2 deletion queue: inert on Dev, and nothing there may ever name a prod object for deletion.
         expect(await rows(`SELECT count(*)::int AS n FROM public."ArchiveObjectTombstone"`)).toEqual([{ n: 0 }]);
         // Prod's single-use Tesla grant must never be refreshable from beta.
@@ -190,7 +198,7 @@ describe.skipIf(!safeSocket)('dev-only SQL scripts against isolated PostgreSQL',
     });
 
     it('skips rules for tables that do not exist yet', async () => {
-        await target!.query(`${MARK_DEV} DROP TABLE public."MobileLoginHandoff"; DROP TABLE public."TrmnlManageHandoff"; DROP TABLE public."TrmnlInstallation"; DROP TABLE public."BatteryHoldActivity"; DROP TABLE public."User"; DROP TABLE public."EnergyDaySummary"; DROP TABLE public."EnergyDayArchive"; DROP TABLE public."ArchiveObjectTombstone";`);
+        await target!.query(`${MARK_DEV} DROP TABLE public."MobileLoginHandoff"; DROP TABLE public."TrmnlManageHandoff"; DROP TABLE public."TrmnlInstallation"; DROP TABLE public."BatteryHoldActivity"; DROP TABLE public."SiteCalendarTripForecast"; DROP TABLE public."SiteCalendarSubscription"; DROP TABLE public."User"; DROP TABLE public."EnergyDaySummary"; DROP TABLE public."EnergyDayArchive"; DROP TABLE public."ArchiveObjectTombstone";`);
         expect((await psql('scripts/sanitize-dev-copy.sql')).code).toBe(0);
     });
 });

@@ -6,6 +6,7 @@ import {
     applyCarChargeQuickEdit,
     DEFAULT_CAR_DURATION_HOURS,
     DEFAULT_CAR_ENERGY_KWH,
+    mergeCarDrivingSettings,
     STARTER_LOAD_PROFILES,
     validateJobFields,
     type CreateJobInput,
@@ -122,6 +123,11 @@ export class SmartShiftJobsRepo {
             [siteId],
         );
         return res.rows.map(mapRow);
+    }
+
+    /** Saved jobs in display order, without seeding (for background readers such as calendar sync). */
+    async list(siteId: string): Promise<SiteLoadProfile[]> {
+        return this.readOrdered(this.db, siteId);
     }
 
     /**
@@ -295,8 +301,11 @@ export class SmartShiftJobsRepo {
             }
             const current = mapRow(existingRes.rows[0]);
 
+            // Driving keys the client left out keep their saved values (see mergeCarDrivingSettings).
             let nextCarSettings =
-                patch.carSettings !== undefined ? patch.carSettings : current.carSettings ?? null;
+                patch.carSettings !== undefined
+                    ? patch.carSettings && mergeCarDrivingSettings(current.carSettings ?? null, patch.carSettings)
+                    : current.carSettings ?? null;
             if (current.kind === 'car' && patch.quickEditCarCharge && nextCarSettings) {
                 nextCarSettings = applyCarChargeQuickEdit(nextCarSettings, patch.quickEditCarCharge);
             }

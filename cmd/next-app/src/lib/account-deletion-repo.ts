@@ -168,6 +168,17 @@ export class AccountDeletionRepo {
             // Everything this user installed, whatever their current memberships: the installation
             // token works without the account, so it must not outlive it.
             await client.query('DELETE FROM "TrmnlInstallation" WHERE installed_by_user_id = $1', [userId]);
+            // Calendars this user subscribed, on every site: the secret .ics URL is theirs, so it goes
+            // with them even when a shared site stays. Their trip forecasts cascade.
+            // Other calendars on those sites may have trips chained through the removed stops: clear their
+            // "parsed today" so the next sync re-reads them and re-plans the site.
+            await client.query(
+                `UPDATE "SiteCalendarSubscription" SET last_parsed_at = NULL
+                 WHERE created_by_user_id IS DISTINCT FROM $1
+                   AND site_id IN (SELECT site_id FROM "SiteCalendarSubscription" WHERE created_by_user_id = $1)`,
+                [userId],
+            );
+            await client.query('DELETE FROM "SiteCalendarSubscription" WHERE created_by_user_id = $1', [userId]);
             await client.query(
                 'DELETE FROM "SiteMember" WHERE user_id = $1 OR site_id = ANY($2::text[])',
                 [userId, [...forcedDelete]],

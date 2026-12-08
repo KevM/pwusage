@@ -1,0 +1,99 @@
+# Calendar-driven EV trips (`src/lib/ev-calendar`)
+
+Server side of the calendar EV charging forecast, Phase 1 (storage, ingestion, routing). Design:
+[`docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md`](../../../../../docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md).
+No route or UI calls this yet; Phase 2 (planner) and later phases build on `syncSiteCalendars`.
+
+## Pipeline
+
+`calendar-sync-service.ts` syncs all of a site's calendars together (`syncSiteCalendars`), with
+injected dependencies:
+
+1. **Fetch** (`ics-fetch.ts`): `webcal://` → `https://`, HTTPS only, no embedded credentials, every
+   resolved address must be public (checked in the socket `lookup` hook, so DNS rebinding cannot
+   slip a private address in), at most 3 redirects (each re-checked), 8 s, 2 MB after
+   decompression. Conditional GET with `ETag` / `Last-Modified`.
+2. **Parse** (`ics-parse.ts`): top-level VEVENTs only (VALARM ignored), at most 5,000 events.
+3. **Expand** (`ics-recurrence.ts`): yesterday through today + 10 days in the site zone. Supports
+   `FREQ=DAILY|WEEKLY|MONTHLY|YEARLY` with `INTERVAL`, `COUNT`, `UNTIL`, `BYDAY` (with ordinals for
+   monthly/yearly), `BYMONTHDAY`, `BYMONTH`, `BYSETPOS` (how Outlook writes "first Tuesday"),
+   `WKST`, plus `RDATE`, `EXDATE` and `RECURRENCE-ID` overrides. Yearly `BYDAY`/`BYMONTHDAY` without
+   `BYMONTH` cover every month. Anything else (`HOURLY`, `BYYEARDAY`, year-relative ordinals like
+   `FREQ=YEARLY;BYDAY=20MO`, …) is counted as unsupported, not guessed, unless its `UNTIL` is
+   before the window.
+   Rules without `COUNT` jump straight to the window; each rule stops after 1,000 periods and the
+   calendar after 2,000 instances. Zoned and floating times keep their wall clock across DST; a
+   UTC (`Z`) `DTSTART` repeats at the same UTC time. Instances in a spring-forward gap are skipped
+   and not counted toward `COUNT` (RFC 5545). A rule with an impossible `UNTIL` date, or a series
+   with a `RANGE=THISANDFUTURE` override, counts as unsupported. TZIDs may be IANA, vendor-prefixed (`/mozilla.org/…/America/New_York`) or
+   common Windows names; unknown ones use the site zone.
+4. **Filter and attribute** (`calendar-trips.ts`): drops events with no location, virtual
+   locations (meeting links, phone numbers, "Online", "WFH", …), `TRANSP:TRANSPARENT`, declined
+   events, all-day and cancelled events, and ignored places. `#tags` in `SUMMARY`/`DESCRIPTION`
+   pick every matching car; untagged events go to the car marked `isDefaultCalendarCar` (or the
+   only EV job) unless the calendar is tagged-only.
+   Declined: with the owner's emails, the owner's `ATTENDEE` line decides; without them (Phase 1),
+   only an event every attendee declined counts as declined.
+5. **Chain** (`trip-chainer.ts`): per car and site-local day, across all of the site's calendars,
+   Home → events → Home. Two events chain (A → B) when the gap is under 90 minutes or shorter than driving home and back; otherwise
+   A → Home → B. Events whose home round trip exceeds their calendar's driving limit are kept with
+   `over_driving_limit`; unresolvable places with `location_not_found`. Wall kWh =
+   `(miles / efficiencyMiPerKwh) / chargingEfficiency` (null until the car has an efficiency).
+6. **Store** (`ev-calendar-repo.ts`): replaces every calendar's forecast, and records each fetch,
+   in one transaction, but only if the site's calendars and their settings, the user's exclusions
+   and ignored places are unchanged since planning (`forecastBasis`); otherwise the sync re-plans
+   (Maps results are cached in memory), up to 3 times, then records `conflict`. The calendars'
+   settings revision is read before their settings, so a settings edit mid-sync always shows as a
+   conflict (re-planning cannot pick it up; the edit already queued a full re-plan).
+
+Plan edits (excluding a trip, ignoring a place, changing or deleting a calendar, and account
+deletion removing a user's calendars from a shared site) lock the site's
+calendar rows, so they serialize with the replacement, and clear every calendar's
+`last_parsed_at`: the next sync re-reads all of them (no 304) and re-chains the site, so no trip
+stays routed around a stop that changed. Car settings live on Smart Shift jobs; after changing a
+car's efficiency or tags, sync with `{ force: true }`.
+
+The first sync of each site-local day ignores the validators (the window moved); later syncs that
+day get a 304 and cost no parsing or Maps calls. When any calendar changed, the unchanged ones are
+re-read too, since chaining needs every calendar's events. Stored trips always come from one
+route calculation: if a calendar read earlier today fails, the site's previous forecast is kept and
+the next run retries; if one not read today fails, the others are planned without it and its stale
+trips are cleared.
+
+## Privacy and Apple Maps terms
+
+- The `.ics` URL is a bearer secret: AES-GCM encrypted via `encryptSecret` in `../token-crypto.ts`
+  with its row id as AAD. Only `listSubscriptionsForSync` decrypts it; responses show `urlHost`.
+  Never log it. Key rotation re-encrypts it (`calendar-secret-backfill.ts`, run by
+  `scripts/encrypt-tesla-tokens.ts`; see `Authentication.md`).
+- **Apple Attachment 6:** never persist geocoded coordinates, place payloads, addresses or route
+  geometry. `apple-maps-client.ts` and its `TripRouter` keep them in memory for one sync. Stored
+  trips hold only a hashed UID (`eventUidHash`), a title of at most 60 characters with tags removed,
+  distance, kWh, and a per-site salted location hash (for "ignore this place").
+- Deleting a subscription removes its trips; deleting a car job removes its trips and charge
+  snapshots; deleting an account removes the calendars that user subscribed, even on a shared site
+  that stays (`account-deletion-repo.ts`).
+
+## Apple Maps
+
+`APPLE_MAPS_TEAM_ID`, `APPLE_MAPS_KEY_ID`, `APPLE_MAPS_PRIVATE_KEY` (`.p8` PEM). The client signs an
+ES256 auth token (`../es256-jwt.ts`, shared with APNs), exchanges it at `/v1/token`, then calls
+`/v1/geocode` (biased to the home with `searchLocation`) and `/v1/etas` (driving, 10 destinations
+per call). A 401 refreshes the access token once; 429 surfaces as `maps_rate_limited`.
+
+## Charge snapshots
+
+`vehicle-soc-repo.ts` stores `VehicleSocSnapshot` rows (manual, estimated or measured). Phase 2's
+estimated charge reads `latest()`; v2 telemetry webhooks write `confidence: 'measured'` rows to the
+same table.
+
+## Tests
+
+Unit and fixture tests sit beside each module (`npm test -- --run src/lib/ev-calendar`). The storage
+test, `ev-calendar-postgres.test.ts`, runs in the isolated PostgreSQL harness:
+`npm run test:hold:postgres`.
+
+To try a real calendar against Apple Maps without writing anything, run
+`npx tsx scripts/ev-calendar-dry-run.ts --site <siteId>` with `EV_CALENDAR_ICS_URL` and the
+`APPLE_MAPS_*` keys set (see the script header for flags). It prints each trip's title, miles and
+kWh, never the URL or event locations.
