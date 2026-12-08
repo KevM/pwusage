@@ -48,6 +48,7 @@ cp "$core_dir"/BillPricing/{BillOutlook,BillOutlookShift,BillPricing,BillingCycl
    "$core_dir"/SolarHealth/{OpenMeteoArrayModel,ManualSolarLayout,ManualSolarLayout+Model,SolarHealthBaseline,SolarHealthBaseline+Score,SolarHealthClassifier,SolarHealthClassifier+Aging,SolarHealthClassifier+Rules,SolarHealthFindings,SolarHealthFit,SolarHealthPass,SolarHealthReference,SolarHealthYear,SolarHealthYearFit,SolarHealthYearFit+Reference}.swift \
    "$core_dir"/SolarForecast/{OpenMeteoClientError,OpenMeteoWeather,SolarForecast,SolarForecastCorrection}.swift \
    "$core_dir"/LoadTiming/{Array+PartitionPoint,CarChargeSource,CarChargeSteps,EnergyFlowProjection,JobGlyphs,JobTemplates,LoadProfile,LoadTimingEstimator,LoadTimingForecastEstimator,LoadTimingForecastEstimator+Evaluate,LoadTimingForecastEstimator+Model,LoadTimingForecastEstimator+Plan,LoadTimingForecastEstimator+Projection,LoadTimingForecastEstimator+Selection,ProfileDraft,SmartShiftEvaluation}.swift \
+   "$core_dir"/EvCalendar/CarDrivingUnits.swift \
    "$build_dir/Sources/PWUsageCoreWasm/"
 
 cat > "$build_dir/Package.swift" <<'SWIFT'
