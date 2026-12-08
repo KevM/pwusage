@@ -58,6 +58,8 @@ export interface VehiclePruneCar {
     capacityKwh: number;
     initialStateOfCharge: number;
     driving: ResolvedCarDrivingSettings;
+    /** Car creation/update ISO timestamp, bounding baseline drift so new cars don't inherit older subscription age. */
+    createdAt?: string | null;
 }
 
 export interface FinishedTripForDeduction {
@@ -240,9 +242,14 @@ export function computeFinishedDriveDeductions(params: {
 
     for (const car of params.cars) {
         const latest = params.latestSnapshots.get(car.jobId) ?? null;
+        const subCreatedMs = params.earliestSubscriptionCreatedAt?.getTime() ?? nowMs;
+        const carCreatedMs = car.createdAt ? Date.parse(car.createdAt) : Number.NaN;
+        const fallbackAnchorMs = Number.isFinite(carCreatedMs)
+            ? Math.max(subCreatedMs, carCreatedMs)
+            : subCreatedMs;
         const anchorMs = latest
             ? Date.parse(latest.recordedAt)
-            : (params.earliestSubscriptionCreatedAt?.getTime() ?? nowMs);
+            : fallbackAnchorMs;
         if (!Number.isFinite(anchorMs)) continue;
 
         const baseSoc = latest?.socPct ?? car.initialStateOfCharge;

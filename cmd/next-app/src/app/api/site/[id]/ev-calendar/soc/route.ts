@@ -65,26 +65,29 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
 
             const vehicleJobId = body.vehicleJobId.trim();
             const source = body.action === 'confirm_charge' ? 'detected_charge' : 'manual';
-            const recordedAt = body.action === 'confirm_charge' && typeof body.chargeEndedAt === 'string'
+            const now = new Date();
+            const chargeEndedAt = body.action === 'confirm_charge' && typeof body.chargeEndedAt === 'string'
                 ? new Date(body.chargeEndedAt)
-                : new Date();
-            if (!Number.isFinite(recordedAt.getTime())) {
+                : null;
+            if (chargeEndedAt && !Number.isFinite(chargeEndedAt.getTime())) {
                 return json({ error: 'Invalid time.' }, 400);
             }
 
+            // `socPct` reflects the car's current-time percentage (already drifted through `now`),
+            // so anchor the snapshot at `now` while consuming the detected charge at `chargeEndedAt`.
             const snapshot = await socRepo.record(siteId, vehicleJobId, {
                 socPct: body.socPct,
                 source,
                 confidence: 'anchored',
-                recordedAt,
+                recordedAt: now,
             });
             if (!snapshot) return json({ error: 'Electric car job not found.' }, 404);
 
-            // Supersede any newer uncorrected drift snapshots so the confirmed anchor wins in latestBySite().
-            await socRepo.supersedeDriftSnapshotsAfter(siteId, vehicleJobId, recordedAt);
+            // Supersede any uncorrected drift snapshots since the charge ended / anchor time.
+            await socRepo.supersedeDriftSnapshotsAfter(siteId, vehicleJobId, chargeEndedAt ?? now);
             // Consume a confirmed detected charge site-wide so another car on the site isn't offered the same run.
             if (body.action === 'confirm_charge') {
-                await socRepo.dismissDetectedCharge(siteId, recordedAt);
+                await socRepo.dismissDetectedCharge(siteId, chargeEndedAt ?? now);
             }
 
             // Sync quick-edit current charge slider to the confirmed/manual percentage.

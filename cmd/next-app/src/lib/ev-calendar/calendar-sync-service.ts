@@ -151,6 +151,7 @@ export function calendarCars(jobs: readonly SiteLoadProfile[]): {
         capacityKwh: job.carSettings!.capacityKwh,
         initialStateOfCharge: job.carSettings!.initialStateOfCharge,
         driving: resolveCarDrivingSettings(job.carSettings!),
+        createdAt: job.createdAt ?? job.updatedAt ?? null,
     }));
     return { cars, drivingByJob: new Map(cars.map(car => [car.jobId, car.driving])), pruneCars };
 }
