@@ -55,6 +55,10 @@ extension PWUsageAppModel {
             selectTab(.home)
             return
         }
+        if let target = SmartShiftLink.target(from: url) {
+            await openSmartShift(target)
+            return
+        }
         guard url.scheme == "pwusage", url.host == "battery-hold" else { return }
         guard let siteID = BatteryHoldLink.siteID(from: url) else {
             pendingBatteryHoldSiteID = nil
@@ -72,6 +76,16 @@ extension PWUsageAppModel {
         // Even a warm launch rechecks the current account's sites. A saved picker
         // entry and the dashboard cache are never evidence of current access.
         await reloadSitesAfterSignIn()
+    }
+
+    func openSmartShift(_ target: SmartShiftLinkTarget) async {
+        pendingSmartShiftRoute = target
+        dismissCompetingPresentations()
+        if sessionVerified, !sites.isEmpty {
+            resolveSmartShiftNavigation()
+        } else {
+            await reloadSitesAfterSignIn()
+        }
     }
 
     /// Shows the In Demo Mode sheet over whatever is presented.
@@ -109,5 +123,37 @@ extension PWUsageAppModel {
         resetNavigation()
         selectedTab = .smartShift
         coordinator?.isBatteryHoldSheetPresented = true
+    }
+
+    func resolveSmartShiftNavigation() {
+        guard let target = pendingSmartShiftRoute else { return }
+        pendingSmartShiftRoute = nil
+        if let siteID = target.siteID {
+            guard let site = sites.first(where: { $0.id == siteID }) else { return }
+            selectSite(site)
+        }
+        resetNavigation()
+        selectTab(.smartShift)
+        coordinator?.focusedEvVehicleJobID = target.jobID
+    }
+}
+
+struct SmartShiftLinkTarget: Equatable, Sendable {
+    let siteID: String?
+    let jobID: String?
+}
+
+enum SmartShiftLink {
+    static func target(from url: URL) -> SmartShiftLinkTarget? {
+        guard url.scheme == "pwusage", url.host == "smart-shift" else { return nil }
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let siteID = items.first(where: { $0.name == "siteId" })?.value?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let jobID = items.first(where: { $0.name == "jobId" })?.value?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return SmartShiftLinkTarget(
+            siteID: siteID?.isEmpty == false ? siteID : nil,
+            jobID: jobID?.isEmpty == false ? jobID : nil
+        )
     }
 }

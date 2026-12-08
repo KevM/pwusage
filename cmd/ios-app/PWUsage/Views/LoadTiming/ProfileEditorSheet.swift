@@ -77,6 +77,7 @@ struct ProfileEditorSheet: View {
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    CarDrivingForecastSection(settings: carDrivingSettingsBinding)
                 }
             }
             .navigationTitle(draft.editorTitle)
@@ -143,6 +144,20 @@ struct ProfileEditorSheet: View {
                 settings[keyPath: keyPath] = newValue
                 draft.carSettings = settings
             }
+        )
+    }
+
+    private var carDrivingSettingsBinding: Binding<CarLoadSettings> {
+        Binding(
+            get: {
+                draft.carSettings ?? CarLoadSettings(
+                    capacityKwh: LoadProfileDefaults.carCapacityKwh,
+                    initialStateOfCharge: LoadProfileDefaults.carInitialSOC,
+                    targetStateOfCharge: LoadProfileDefaults.carTargetSOC,
+                    chargingLevel: LoadProfileDefaults.carLevel
+                )
+            },
+            set: { draft.carSettings = $0 }
         )
     }
 

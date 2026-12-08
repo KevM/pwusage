@@ -106,6 +106,12 @@ struct SettingsView: View {
                     }
                     .accessibilityIdentifier("settings.connections")
                 }
+                if coordinator.evCalendarAPI != nil {
+                    NavigationLink(value: SettingsDestination.evCalendars) {
+                        Label("EV Calendars", systemImage: "calendar.badge.clock")
+                    }
+                    .accessibilityIdentifier("settings.ev-calendars")
+                }
                 NavigationLink(value: SettingsDestination.about) {
                     Label("About", systemImage: "info.circle")
                 }
@@ -150,6 +156,9 @@ struct SettingsView: View {
                     ConnectionsSettingsView(siteID: site.id, access: connections)
                         .id(site.id)
                 }
+            case .evCalendars:
+                EvCalendarSettingsView(coordinator: coordinator, siteID: site.id)
+                    .id(site.id)
             case .about:
                 AboutSheet()
             }
@@ -187,6 +196,7 @@ enum SettingsDestination: Hashable {
     case solarSystem(SolarSystemDestination = .root())
     case trmnl
     case connections
+    case evCalendars
     case about
 }
 

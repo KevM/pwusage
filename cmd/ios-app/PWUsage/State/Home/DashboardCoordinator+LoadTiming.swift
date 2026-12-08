@@ -26,6 +26,12 @@ extension DashboardCoordinator {
     func loadTimingDetailAppeared(manual: Bool = false, surface: SolarForecastSurface? = .smartShift) async {
         guard canRequestAccountData, !Task.isCancelled else { return }
         if let surface { solarSurfaceAppeared(surface) }
+        async let evRefresh: Void = refreshEvCalendarForecast(forceSync: manual)
+        await loadSolarPlanningDetail(manual: manual)
+        await evRefresh
+    }
+
+    private func loadSolarPlanningDetail(manual: Bool) async {
         let operation = beginForecastOperation()
         forecastOperationPending = true
         defer {

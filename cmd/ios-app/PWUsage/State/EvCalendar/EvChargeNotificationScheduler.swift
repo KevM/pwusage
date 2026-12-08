@@ -1,0 +1,153 @@
+import Foundation
+import PWUsageCore
+import UserNotifications
+
+@MainActor
+protocol EvChargeNotificationCenter: AnyObject {
+    func authorizationStatus() async -> UNAuthorizationStatus
+    func requestAuthorization() async throws -> Bool
+    func pendingNotificationIdentifiers() async -> [String]
+    func addNotificationRequest(_ request: UNNotificationRequest) async throws
+    func removePendingNotificationRequests(withIdentifiers identifiers: [String])
+}
+
+@MainActor
+final class SystemEvChargeNotificationCenter: EvChargeNotificationCenter {
+    static let shared = SystemEvChargeNotificationCenter()
+    private var center: UNUserNotificationCenter { .current() }
+
+    func authorizationStatus() async -> UNAuthorizationStatus {
+        let settings = await center.notificationSettings()
+        return settings.authorizationStatus
+    }
+
+    func requestAuthorization() async throws -> Bool {
+        try await center.requestAuthorization(options: [.alert, .sound])
+    }
+
+    func pendingNotificationIdentifiers() async -> [String] {
+        let requests = await center.pendingNotificationRequests()
+        return requests.map(\.identifier)
+    }
+
+    func addNotificationRequest(_ request: UNNotificationRequest) async throws {
+        try await center.add(request)
+    }
+
+    func removePendingNotificationRequests(withIdentifiers identifiers: [String]) {
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+    }
+}
+
+@MainActor
+final class EvChargeNotificationScheduler {
+    private static let deliveredKeysDefaultsKey = "pwusage.evChargeNudges.delivered.v1"
+    private static let maximumStoredKeys = 48
+
+    private let center: any EvChargeNotificationCenter
+    private let userDefaults: UserDefaults
+
+    init(
+        center: any EvChargeNotificationCenter = SystemEvChargeNotificationCenter.shared,
+        userDefaults: UserDefaults = .standard
+    ) {
+        self.center = center
+        self.userDefaults = userDefaults
+    }
+
+    func authorizationStatus() async -> UNAuthorizationStatus {
+        await center.authorizationStatus()
+    }
+
+    func requestAuthorization() async -> UNAuthorizationStatus {
+        _ = try? await center.requestAuthorization()
+        return await center.authorizationStatus()
+    }
+
+    func sync(siteID: String, forecast: EvCalendarForecast, now: Date) async -> UNAuthorizationStatus {
+        let status = await center.authorizationStatus()
+        guard Self.isAuthorized(status) else {
+            await clearPendingNotifications(for: siteID)
+            return status
+        }
+
+        guard forecast.hasCalendars else {
+            await clearPendingNotifications(for: siteID)
+            return status
+        }
+
+        let delivered = storedCycleKeys()
+        let planned = EvChargeNotificationPlanner.planNotifications(
+            siteID: siteID,
+            forecast: forecast,
+            now: now,
+            deliveredCycleKeys: delivered
+        )
+        let prefix = "ev-charge-\(siteID)-"
+        let wantedIDs = Set(planned.map(\.identifier))
+        let pendingIDs = await center.pendingNotificationIdentifiers()
+        let staleIDs = pendingIDs.filter { $0.hasPrefix(prefix) && !wantedIDs.contains($0) }
+        if !staleIDs.isEmpty {
+            center.removePendingNotificationRequests(withIdentifiers: staleIDs)
+        }
+
+        let timeZone = TimeZone(identifier: forecast.timeZone) ?? .gmt
+        var updatedKeys = delivered
+        for plan in planned {
+            guard let request = Self.makeNotificationRequest(for: plan, timeZone: timeZone) else { continue }
+            do {
+                try await center.addNotificationRequest(request)
+                updatedKeys.insert(plan.cycleKey)
+            } catch {
+                // Keep cycle key unmarked so the next refresh retries scheduling.
+                continue
+            }
+        }
+        saveCycleKeys(updatedKeys)
+        return status
+    }
+
+    func clearPendingNotifications(for siteID: String) async {
+        let prefix = "ev-charge-\(siteID)-"
+        let pendingIDs = await center.pendingNotificationIdentifiers()
+        let matching = pendingIDs.filter { $0.hasPrefix(prefix) }
+        if !matching.isEmpty {
+            center.removePendingNotificationRequests(withIdentifiers: matching)
+        }
+    }
+
+    private func storedCycleKeys() -> Set<String> {
+        let saved = userDefaults.stringArray(forKey: Self.deliveredKeysDefaultsKey) ?? []
+        return Set(saved)
+    }
+
+    private func saveCycleKeys(_ keys: Set<String>) {
+        let trimmed = Array(keys.sorted().suffix(Self.maximumStoredKeys))
+        userDefaults.set(trimmed, forKey: Self.deliveredKeysDefaultsKey)
+    }
+
+    private static func isAuthorized(_ status: UNAuthorizationStatus) -> Bool {
+        switch status {
+        case .authorized, .provisional, .ephemeral: true
+        case .notDetermined, .denied: false
+        @unknown default: false
+        }
+    }
+
+    private static func makeNotificationRequest(
+        for plan: EvChargeNotificationRequest,
+        timeZone: TimeZone
+    ) -> UNNotificationRequest? {
+        let content = UNMutableNotificationContent()
+        content.title = plan.title
+        content.body = plan.body
+        content.sound = .default
+        content.userInfo = ["deepLink": plan.deepLinkURL.absoluteString]
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: plan.fireDate)
+        let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
+        return UNNotificationRequest(identifier: plan.identifier, content: content, trigger: trigger)
+    }
+}

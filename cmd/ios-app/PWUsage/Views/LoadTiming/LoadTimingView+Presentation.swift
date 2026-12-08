@@ -71,6 +71,13 @@ extension LoadTimingView {
                                 do { try await Task.sleep(for: .seconds(delay)) } catch { return }
                                 staleRefreshes &+= 1
                         }
+                    EvCalendarForecastSection(
+                        coordinator: coordinator,
+                        siteID: site.id,
+                        selectedProfile: selectedProfile,
+                        onOpenCarEditor: { isCarSheetPresented = true },
+                        onOpenCalendarSettings: { isCalendarSettingsPresented = true }
+                    )
                     SolarLocationInvitationCard(coordinator: coordinator)
                     metadata(response, usesSolar: state.evaluation?.projection == .forecast)
                 }
@@ -208,5 +215,53 @@ extension LoadTimingView {
             capturedAt: state.now,
             diagnostics: diagnostics
         )
+    }
+
+    /// The selected job's glyph and name. A car shows its charge too; one tap opens the quick editor.
+    @ViewBuilder
+    var carSummaryRow: some View {
+        if let profile = selectedProfile {
+            let glyph = JobGlyphs.symbol(for: profile)
+            let vehiclePlan = coordinator.evCalendarForecast?.vehicles.first { $0.vehicleJobId == profile.id }
+            let estSoc = vehiclePlan?.estimatedSoc.socPct
+            let isEstimated = vehiclePlan != nil
+            if let summary = LoadTimingPresentation.carSummary(
+                profile,
+                estimatedSocPct: estSoc,
+                isEstimated: isEstimated
+            ) {
+                Button {
+                    isCarSheetPresented = true
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: glyph).foregroundStyle(.tint)
+                        Text(summary).foregroundStyle(.primary)
+                        Spacer(minLength: 8)
+                        Text("Edit").foregroundStyle(.tint)
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(
+                    LoadTimingPresentation.carSummaryAccessibilityLabel(
+                        profile,
+                        estimatedSocPct: estSoc,
+                        isEstimated: isEstimated
+                    ) ?? summary
+                )
+                .accessibilityHint("Opens the charge editor")
+            } else {
+                HStack(spacing: 10) {
+                    Image(systemName: glyph).foregroundStyle(.tint)
+                    Text(profile.name).foregroundStyle(.primary)
+                    Spacer(minLength: 0)
+                }
+                .font(.subheadline.weight(.medium))
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 }

@@ -49,6 +49,7 @@ state or copy: `SmartShiftPresentation.evaluate` passes its forecast note to `Sm
 | [`BatteryHold`](Packages/PWUsageCore/Sources/PWUsageCore/BatteryHold/README.md) | Battery Saver wire models, commands, reserve plan |
 | [`BillPricing`](Packages/PWUsageCore/Sources/PWUsageCore/BillPricing/README.md) | Bill pricing and outlook, rate plan editing, tariff contracts |
 | [`DayChart`](Packages/PWUsageCore/Sources/PWUsageCore/DayChart/README.md) | Day chart model: kW points, forecast, axis, scrub snapping |
+| [`EvCalendar`](Packages/PWUsageCore/Sources/PWUsageCore/EvCalendar/README.md) | EV calendar contracts, efficiency unit conversion, local charge-nudge planner |
 | [`LoadTiming`](Packages/PWUsageCore/Sources/PWUsageCore/LoadTiming/README.md) | Smart Shift Jobs, estimator, projection choice, diagnostics |
 | [`Savings`](Packages/PWUsageCore/Sources/PWUsageCore/Savings/README.md) | Savings report, scenarios, rate growth, payback |
 | [`SharedModels`](Packages/PWUsageCore/Sources/PWUsageCore/SharedModels/README.md) | Live dashboard and other cross-domain contracts, widget snapshot |

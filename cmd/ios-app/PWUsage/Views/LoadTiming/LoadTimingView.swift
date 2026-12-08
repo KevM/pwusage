@@ -21,6 +21,7 @@ struct LoadTimingView: View {
     @State var isCarSheetPresented = false
     @State var isJobPickerPresented = false
     @State var isSolarForecastSheetPresented = false
+    @State var isCalendarSettingsPresented = false
     /// True while Retry's fetch runs, so the button can't start a second one.
     @State var isRetrying = false
     @State var detailsSnapshot: SmartShiftDetailsSnapshot?
@@ -123,12 +124,28 @@ struct LoadTimingView: View {
         .sheet(isPresented: $isSolarForecastSheetPresented) {
             SolarForecastSettingsSheet(coordinator: coordinator, site: site)
         }
+        .sheet(isPresented: $isCalendarSettingsPresented) { calendarSettingsSheet }
         .sheet(item: $detailsSnapshot) { snapshot in
             SmartShiftDetailsView(snapshot: snapshot, solarForecast: { await coordinator.solarForecastDiagnostics() })
         }
         .task { await coordinator.loadTimingDetailAppeared() }
         .task(id: isSelected) {
             if isSelected { await profileStore.refreshIfStale() }
+        }
+        .onChange(of: coordinator.focusedEvVehicleJobID, initial: true) { _, jobID in
+            guard let jobID else { return }
+            selectJob(jobID)
+            coordinator.focusedEvVehicleJobID = nil
+        }
+        .onChange(of: isCarSheetPresented) { wasPresented, isNowPresented in
+            if wasPresented && !isNowPresented {
+                Task { await coordinator.refreshEvCalendarForecast(forceSync: false, bypassCooldown: true) }
+            }
+        }
+        .onChange(of: isProfileSheetPresented) { wasPresented, isNowPresented in
+            if wasPresented && !isNowPresented {
+                Task { await coordinator.refreshEvCalendarForecast(forceSync: false, bypassCooldown: true) }
+            }
         }
         .jobsErrorAlert(profileStore, isSuppressed: isPresentingSheet)
         .onDisappear { coordinator.solarSurfaceDisappeared() }
@@ -147,7 +164,7 @@ struct LoadTimingView: View {
     /// waits (the store keeps its message) and appears when the last sheet closes.
     var isPresentingSheet: Bool {
         isProfileSheetPresented || isCarSheetPresented || isJobPickerPresented
-            || isSolarForecastSheetPresented || detailsSnapshot != nil
+            || isSolarForecastSheetPresented || isCalendarSettingsPresented || detailsSnapshot != nil
     }
 
     func refreshBatteryHoldWhileVisible() async {
@@ -197,41 +214,6 @@ struct LoadTimingView: View {
                 Text("Add a job to see when it's cheapest to run.").foregroundStyle(.secondary)
                 Button("Add a Job", systemImage: "plus") { isProfileSheetPresented = true }
                     .frame(minHeight: 44)
-            }
-        }
-    }
-
-    /// The selected job's glyph and name. A car shows its charge too; one tap opens the quick editor.
-    @ViewBuilder
-    var carSummaryRow: some View {
-        if let profile = selectedProfile {
-            let glyph = JobGlyphs.symbol(for: profile)
-            if let summary = LoadTimingPresentation.carSummary(profile) {
-                Button {
-                    isCarSheetPresented = true
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: glyph).foregroundStyle(.tint)
-                        Text(summary).foregroundStyle(.primary)
-                        Spacer(minLength: 8)
-                        Text("Edit").foregroundStyle(.tint)
-                    }
-                    .font(.subheadline.weight(.medium))
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(LoadTimingPresentation.carSummaryAccessibilityLabel(profile) ?? summary)
-                .accessibilityHint("Opens the charge editor")
-            } else {
-                HStack(spacing: 10) {
-                    Image(systemName: glyph).foregroundStyle(.tint)
-                    Text(profile.name).foregroundStyle(.primary)
-                    Spacer(minLength: 0)
-                }
-                .font(.subheadline.weight(.medium))
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .accessibilityElement(children: .combine)
             }
         }
     }
@@ -297,6 +279,17 @@ struct LoadTimingView: View {
                 Button("Add a Job", systemImage: "plus") { isProfileSheetPresented = true }
                     .frame(minHeight: 44)
             }
+        }
+    }
+
+    private var calendarSettingsSheet: some View {
+        NavigationStack {
+            EvCalendarSettingsView(coordinator: coordinator, siteID: site.id)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { isCalendarSettingsPresented = false }
+                    }
+                }
         }
     }
 

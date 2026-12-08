@@ -12,15 +12,27 @@ enum LoadTimingPresentation {
         detail: "The latest refresh failed and no saved bill data is available, "
             + "so no recommendation or job estimates can be shown."
     )
-    /// "Model Y · 30% → 80%": the car's name, charge now and charge target, shown exactly as saved.
-    static func carSummary(_ profile: LoadProfile) -> String? {
+    /// "Model Y · 30% → 80%" or "Model Y · est. 30% → 80%": the car's name, charge now and charge target.
+    static func carSummary(
+        _ profile: LoadProfile,
+        estimatedSocPct: Double? = nil,
+        isEstimated: Bool = false
+    ) -> String? {
         guard profile.kind == .car, let settings = profile.carSettings else { return nil }
-        return "\(profile.name) · \(percent(settings.initialStateOfCharge)) → \(percent(settings.targetStateOfCharge))"
+        let nowSoc = estimatedSocPct ?? settings.initialStateOfCharge
+        let nowText = isEstimated ? "est. \(percent(nowSoc))" : percent(nowSoc)
+        return "\(profile.name) · \(nowText) → \(percent(settings.targetStateOfCharge))"
     }
 
-    static func carSummaryAccessibilityLabel(_ profile: LoadProfile) -> String? {
+    static func carSummaryAccessibilityLabel(
+        _ profile: LoadProfile,
+        estimatedSocPct: Double? = nil,
+        isEstimated: Bool = false
+    ) -> String? {
         guard profile.kind == .car, let settings = profile.carSettings else { return nil }
-        return "\(profile.name), charge now \(percent(settings.initialStateOfCharge, word: true)), "
+        let nowSoc = estimatedSocPct ?? settings.initialStateOfCharge
+        let prefix = isEstimated ? "estimated charge now" : "charge now"
+        return "\(profile.name), \(prefix) \(percent(nowSoc, word: true)), "
             + "charging to \(percent(settings.targetStateOfCharge, word: true))"
     }
 

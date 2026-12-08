@@ -1,0 +1,216 @@
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+public struct EvChargeNotificationRequest: Equatable, Sendable {
+    public let identifier: String
+    public let cycleKey: String
+    public let vehicleJobID: String
+    public let fireDate: Date
+    public let title: String
+    public let body: String
+    public let deepLinkURL: URL
+
+    public init(
+        identifier: String, cycleKey: String, vehicleJobID: String,
+        fireDate: Date, title: String, body: String, deepLinkURL: URL
+    ) {
+        self.identifier = identifier
+        self.cycleKey = cycleKey
+        self.vehicleJobID = vehicleJobID
+        self.fireDate = fireDate
+        self.title = title
+        self.body = body
+        self.deepLinkURL = deepLinkURL
+    }
+}
+
+/// Pure Phase 4 local-notification planner. Fires at most once per charge cycle when `D1` is within
+/// 48 hours, respects site-local quiet hours, uses per-charge/day totals only (DPLA Attachment 6
+/// §2.4), and builds a Smart Shift deep link (`pwusage://smart-shift?siteId=...&jobId=...`).
+public enum EvChargeNotificationPlanner {
+    public static let deadlineHorizonSeconds: TimeInterval = 48 * 3600
+    public static let leadTimeSeconds: TimeInterval = 60 * 60
+    public static let minimumLeadFromNowSeconds: TimeInterval = 60
+    public static let defaultQuietStartHour = 22
+    public static let defaultQuietEndHour = 7
+
+    public static func smartShiftDeepLink(siteID: String, vehicleJobID: String) -> URL? {
+        var components = URLComponents()
+        components.scheme = "pwusage"
+        components.host = "smart-shift"
+        components.queryItems = [
+            URLQueryItem(name: "siteId", value: siteID),
+            URLQueryItem(name: "jobId", value: vehicleJobID)
+        ]
+        return components.url
+    }
+
+    public static func planNotifications(
+        siteID: String,
+        forecast: EvCalendarForecast,
+        now: Date,
+        deliveredCycleKeys: Set<String>,
+        quietStartHour: Int = defaultQuietStartHour,
+        quietEndHour: Int = defaultQuietEndHour
+    ) -> [EvChargeNotificationRequest] {
+        guard forecast.hasCalendars else { return [] }
+        let timeZone = TimeZone(identifier: forecast.timeZone) ?? .gmt
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+
+        var requests: [EvChargeNotificationRequest] = []
+        for vehicle in forecast.vehicles {
+            let ctx = PlanningContext(
+                siteID: siteID,
+                forecast: forecast,
+                now: now,
+                calendar: calendar,
+                deliveredCycleKeys: deliveredCycleKeys,
+                quietHours: (quietStartHour, quietEndHour)
+            )
+            guard let request = makeRequest(vehicle: vehicle, context: ctx) else { continue }
+            requests.append(request)
+        }
+        return requests
+    }
+
+    private struct PlanningContext {
+        let siteID: String
+        let forecast: EvCalendarForecast
+        let now: Date
+        let calendar: Calendar
+        let deliveredCycleKeys: Set<String>
+        let quietHours: (start: Int, end: Int)
+    }
+
+    private static func makeRequest(
+        vehicle: EvVehicleChargePlan,
+        context: PlanningContext
+    ) -> EvChargeNotificationRequest? {
+        guard let charge = vehicle.charge1,
+              let startAt = parseISO(charge.startAt),
+              let deadlineAt = parseISO(charge.deadlineAt),
+              let deepLink = smartShiftDeepLink(siteID: context.siteID, vehicleJobID: vehicle.vehicleJobId)
+        else { return nil }
+
+        let timeUntilDeadline = deadlineAt.timeIntervalSince(context.now)
+        guard timeUntilDeadline > 0, timeUntilDeadline <= deadlineHorizonSeconds else { return nil }
+
+        let dayKey = dayKeyString(deadlineAt, calendar: context.calendar)
+        let cycleKey = "\(context.siteID):\(vehicle.vehicleJobId):\(dayKey)"
+        guard !context.deliveredCycleKeys.contains(cycleKey) else { return nil }
+
+        let preferred = max(
+            context.now.addingTimeInterval(minimumLeadFromNowSeconds),
+            startAt.addingTimeInterval(-leadTimeSeconds)
+        )
+        let adjusted = adjustForQuietHours(
+            preferred,
+            deadlineAt: deadlineAt,
+            context: context
+        )
+        guard let fireDate = adjusted, fireDate < deadlineAt else { return nil }
+
+        let body = makeBody(vehicle: vehicle, charge: charge, startAt: startAt, context: context)
+
+        return EvChargeNotificationRequest(
+            identifier: "ev-charge-\(context.siteID)-\(vehicle.vehicleJobId)",
+            cycleKey: cycleKey,
+            vehicleJobID: vehicle.vehicleJobId,
+            fireDate: fireDate,
+            title: "\(vehicle.vehicleName): good time to charge",
+            body: body,
+            deepLinkURL: deepLink
+        )
+    }
+
+    private static func adjustForQuietHours(
+        _ target: Date,
+        deadlineAt: Date,
+        context: PlanningContext
+    ) -> Date? {
+        let calendar = context.calendar
+        let quietHours = context.quietHours
+        let hour = calendar.component(.hour, from: target)
+        let inQuiet = quietHours.start > quietHours.end
+            ? (hour >= quietHours.start || hour < quietHours.end)
+            : (hour >= quietHours.start && hour < quietHours.end)
+        guard inQuiet else { return target }
+
+        let minAllowed = context.now.addingTimeInterval(minimumLeadFromNowSeconds)
+        // Prefer nudging just before quiet hours start on the same evening.
+        let beforeHour = max(0, quietHours.start - 1)
+        if let beforeQuiet = calendar.date(bySettingHour: beforeHour, minute: 0, second: 0, of: target) {
+            let eveningCandidate = hour < quietHours.end
+                ? (calendar.date(byAdding: .day, value: -1, to: beforeQuiet) ?? beforeQuiet)
+                : beforeQuiet
+            if eveningCandidate >= minAllowed, eveningCandidate < deadlineAt {
+                return eveningCandidate
+            }
+        }
+        // Otherwise wait until quiet hours end.
+        if let morning = calendar.date(bySettingHour: quietHours.end, minute: 0, second: 0, of: target) {
+            let wakeCandidate = hour >= quietHours.start
+                ? (calendar.date(byAdding: .day, value: 1, to: morning) ?? morning)
+                : morning
+            if wakeCandidate >= minAllowed, wakeCandidate < deadlineAt {
+                return wakeCandidate
+            }
+        }
+        return nil
+    }
+
+    private static func makeBody(
+        vehicle: EvVehicleChargePlan,
+        charge: EvPlannedChargeSession,
+        startAt: Date,
+        context: PlanningContext
+    ) -> String {
+        let drivingKwh = max(charge.wallKwh, vehicle.total10DayWallKwh)
+        let roundedKwh = Int(drivingKwh.rounded())
+        let timeStr = formatClock(startAt, timeZone: context.calendar.timeZone)
+        let sameDay = context.calendar.isDate(startAt, inSameDayAs: context.now)
+        let whenPhrase = sameDay ? "at \(timeStr) tonight" : "at \(timeStr)"
+
+        if charge.estimatedSavings >= 0.25 {
+            let savingsText = formatMoney(charge.estimatedSavings, currencyCode: context.forecast.currencyCode)
+            return "About \(roundedKwh) kWh of planned driving ahead. "
+                + "Start charging \(whenPhrase) to save about \(savingsText)."
+        }
+        return "About \(roundedKwh) kWh of planned driving ahead. "
+            + "Start charging \(whenPhrase) (\(charge.periodName))."
+    }
+
+    private static func dayKeyString(_ date: Date, calendar: Calendar) -> String {
+        let comps = calendar.dateComponents([.year, .month, .day], from: date)
+        let year = comps.year ?? 0
+        let month = comps.month ?? 0
+        let day = comps.day ?? 0
+        return String(format: "%04d-%02d-%02d", year, month, day)
+    }
+
+    private static func formatClock(_ date: Date, timeZone: TimeZone) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "h:mm a"
+        return formatter.string(from: date)
+    }
+
+    private static func formatMoney(_ amount: Double, currencyCode: String) -> String {
+        let style = Decimal.FormatStyle.Currency(code: currencyCode, locale: Locale(identifier: "en_US"))
+        return Decimal(amount).formatted(style)
+    }
+
+    private static func parseISO(_ value: String) -> Date? {
+        let withFractional = ISO8601DateFormatter()
+        withFractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let parsed = withFractional.date(from: value) { return parsed }
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        return plain.date(from: value)
+    }
+}
