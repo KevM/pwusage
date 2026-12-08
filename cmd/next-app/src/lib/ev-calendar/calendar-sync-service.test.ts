@@ -408,4 +408,51 @@ describe('syncSiteCalendars', () => {
             recordedAt: now,
         }]);
     });
+
+    it('deducts only the return leg when the car was anchored mid-trip', () => {
+        const now = new Date('2026-12-07T18:00:00Z');
+        const deductions = computeFinishedDriveDeductions({
+            cars: [{
+                jobId: 'car-1',
+                capacityKwh: 60,
+                initialStateOfCharge: 50,
+                driving: {
+                    efficiencyMiPerKwh: 3,
+                    chargingEfficiency: 0.9,
+                    comfortFloorPct: 20,
+                    dailyBaselineMiles: 0,
+                    calendarTags: [],
+                    isDefaultCalendarCar: true,
+                },
+            }],
+            latestSnapshots: new Map([
+                ['car-1', {
+                    id: 1,
+                    vehicleJobId: 'car-1',
+                    socPct: 50,
+                    source: 'manual',
+                    confidence: 'anchored',
+                    recordedAt: '2026-12-07T12:00:00Z', // anchored at destination mid-event
+                }],
+            ]),
+            finishedTrips: [{
+                eventUidHash: 'round-trip',
+                vehicleJobId: 'car-1',
+                startAt: new Date('2026-12-07T10:00:00Z'),
+                endAt: new Date('2026-12-07T14:00:00Z'),
+                estimatedWallKwh: 20,
+                excluded: false,
+                skipReason: null,
+            }],
+            earliestSubscriptionCreatedAt: new Date('2026-12-01T00:00:00Z'),
+            now,
+        });
+
+        // 50% - (10 wall kWh * 0.9 / 60 kWh * 100 = 15%) = 35%
+        expect(deductions).toEqual([{
+            vehicleJobId: 'car-1',
+            socPct: 35,
+            recordedAt: now,
+        }]);
+    });
 });

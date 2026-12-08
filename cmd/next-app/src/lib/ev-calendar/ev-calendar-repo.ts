@@ -65,6 +65,7 @@ export interface VehiclePruneCar {
 export interface FinishedTripForDeduction {
     eventUidHash: string;
     vehicleJobId: string;
+    startAt?: Date;
     endAt: Date;
     estimatedWallKwh: number | null;
     excluded: boolean;
@@ -271,7 +272,10 @@ export function computeFinishedDriveDeductions(params: {
             if (trip.skipReason !== null || trip.estimatedWallKwh === null || trip.estimatedWallKwh <= 0) {
                 continue;
             }
-            tripBatteryKwh += trip.estimatedWallKwh * car.driving.chargingEfficiency;
+            // If the latest anchor was recorded while the event was already underway (after startAt),
+            // the outbound leg is already reflected in that anchor; deduct only the remaining return leg.
+            const remainingFraction = trip.startAt && anchorMs > trip.startAt.getTime() ? 0.5 : 1;
+            tripBatteryKwh += trip.estimatedWallKwh * remainingFraction * car.driving.chargingEfficiency;
             countedTrips += 1;
         }
 
@@ -565,6 +569,7 @@ export class EvCalendarRepo {
                             plannedFinished.push({
                                 eventUidHash: trip.eventUidHash,
                                 vehicleJobId: trip.vehicleJobId,
+                                startAt: new Date(trip.start.epochMilliseconds),
                                 endAt: new Date(trip.end.epochMilliseconds),
                                 estimatedWallKwh: trip.estimatedWallKwh,
                                 excluded: trip.excluded,
@@ -654,12 +659,13 @@ export class EvCalendarRepo {
         const finishedRes = await client.query<{
             event_uid_hash: string;
             vehicle_job_id: string;
+            start_at: Date;
             end_at: Date;
             estimated_wall_kwh: number | string | null;
             excluded: boolean;
             skip_reason: TripSkipReason | null;
         }>(
-            `SELECT event_uid_hash, vehicle_job_id, end_at, estimated_wall_kwh, excluded, skip_reason
+            `SELECT event_uid_hash, vehicle_job_id, start_at, end_at, estimated_wall_kwh, excluded, skip_reason
              FROM "SiteCalendarTripForecast"
              WHERE site_id = $1 AND end_at <= $2`,
             [siteId, now],
@@ -705,6 +711,7 @@ export class EvCalendarRepo {
                 merged.set(`${row.event_uid_hash}:${row.vehicle_job_id}`, {
                     eventUidHash: row.event_uid_hash,
                     vehicleJobId: row.vehicle_job_id,
+                    startAt: row.start_at,
                     endAt: row.end_at,
                     estimatedWallKwh: numberOrNull(row.estimated_wall_kwh),
                     excluded: row.excluded,
