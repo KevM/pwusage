@@ -264,6 +264,11 @@ async function backfillSite(deps: BackfillPassDeps, site: BackfillSite, maxMs: n
           // Every window in the slice failed. After a few runs the walk moves past it; its days stay unverified
           // (no record), so they cannot count as empty and a revisit retries them.
           failures++;
+          // A slice failure is the one outcome that would otherwise leave no trace in Axiom, so log it.
+          // A deadline is not a site failure: the pass stops anyway, so it is left unlogged.
+          if (!isDeadline(error)) {
+            logEvent('warn', 'cron.backfill-history.site-failed', { siteId: site.siteId, error });
+          }
           if (failures >= MAX_SLICE_FAILURES) { failures = 0; checkedFrom = from; outcome = 'skipped-stuck'; break; }
           outcome = 'failed';
           nextAttemptAt = new Date(startedAt + FAILURE_BACKOFF_MS * failures);

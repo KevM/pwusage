@@ -10,6 +10,9 @@ import {
   type BackfillProgress, type BackfillSite, type BackfillStore, type BackfillTesla,
 } from './backfill-history';
 
+const mocks = vi.hoisted(() => ({ logEvent: vi.fn() }));
+vi.mock('../observability', () => ({ logEvent: mocks.logEvent }));
+
 const tz = 'America/Chicago';
 const NOW = new Date('2026-12-01T18:00:00Z'); // 2026-12-01 site-local
 const midnight = (day: string) => parseSiteLocalDateToMidnight(day, tz);
@@ -190,6 +193,24 @@ describe('runBackfillPass failures', () => {
     const third = fakeStore([site({ checkedFrom: '2026-08-01', failures: 2 })]);
     await run(third.store, failing);
     expect(third.saved[0]).toMatchObject({ outcome: 'skipped-stuck', failures: 0, checkedFrom: '2026-07-01' });
+  });
+
+  it('logs a slice failure so the failure is visible in Axiom', async () => {
+    mocks.logEvent.mockClear();
+    const failing = fakeTesla({ plan: oneMissing, fill: vi.fn(async () => { throw new Error('Tesla 500'); }) });
+    const { store } = fakeStore([missingSite()]);
+    await run(store, failing);
+    expect(mocks.logEvent).toHaveBeenCalledWith('warn', 'cron.backfill-history.site-failed',
+      expect.objectContaining({ siteId: 'site', error: expect.any(Error) }));
+  });
+
+  it('does not log a slice failure that is actually the I/O deadline', async () => {
+    mocks.logEvent.mockClear();
+    const { IoDeadlineError } = await import('../io-deadline');
+    const { store } = fakeStore([missingSite()]);
+    const failing = fakeTesla({ plan: oneMissing, fill: vi.fn(async () => { throw new IoDeadlineError(); }) });
+    await run(store, failing);
+    expect(mocks.logEvent).not.toHaveBeenCalled();
   });
 
   it('pauses the account on a 429 and skips its other sites this run', async () => {
