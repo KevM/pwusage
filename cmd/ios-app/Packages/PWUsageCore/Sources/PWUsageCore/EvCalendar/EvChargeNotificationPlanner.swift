@@ -92,6 +92,7 @@ public enum EvChargeNotificationPlanner {
     ) -> EvChargeNotificationRequest? {
         guard let charge = vehicle.charge1,
               let startAt = parseISO(charge.startAt),
+              let endAt = parseISO(charge.endAt),
               let deadlineAt = parseISO(charge.deadlineAt),
               let deepLink = smartShiftDeepLink(siteID: context.siteID, vehicleJobID: vehicle.vehicleJobId)
         else { return nil }
@@ -103,18 +104,22 @@ public enum EvChargeNotificationPlanner {
         let cycleKey = "\(context.siteID):\(vehicle.vehicleJobId):\(dayKey)"
         guard !context.deliveredCycleKeys.contains(cycleKey) else { return nil }
 
+        let sessionDuration = max(0, endAt.timeIntervalSince(startAt))
+        let latestFeasibleStart = min(deadlineAt, deadlineAt.addingTimeInterval(-sessionDuration))
         let preferred = max(
             context.now.addingTimeInterval(minimumLeadFromNowSeconds),
             startAt.addingTimeInterval(-leadTimeSeconds)
         )
         let adjusted = adjustForQuietHours(
             preferred,
-            deadlineAt: deadlineAt,
+            latestFireDate: latestFeasibleStart,
             context: context
         )
-        guard let fireDate = adjusted, fireDate < deadlineAt else { return nil }
+        guard let fireDate = adjusted, fireDate <= latestFeasibleStart, fireDate < deadlineAt else { return nil }
 
-        let body = makeBody(vehicle: vehicle, charge: charge, startAt: startAt, context: context)
+        let body = makeBody(
+            vehicle: vehicle, charge: charge, startAt: startAt, fireDate: fireDate, context: context
+        )
 
         return EvChargeNotificationRequest(
             identifier: "ev-charge-\(context.siteID)-\(vehicle.vehicleJobId)",
@@ -129,7 +134,7 @@ public enum EvChargeNotificationPlanner {
 
     private static func adjustForQuietHours(
         _ target: Date,
-        deadlineAt: Date,
+        latestFireDate: Date,
         context: PlanningContext
     ) -> Date? {
         let calendar = context.calendar
@@ -147,16 +152,16 @@ public enum EvChargeNotificationPlanner {
             let eveningCandidate = hour < quietHours.end
                 ? (calendar.date(byAdding: .day, value: -1, to: beforeQuiet) ?? beforeQuiet)
                 : beforeQuiet
-            if eveningCandidate >= minAllowed, eveningCandidate < deadlineAt {
+            if eveningCandidate >= minAllowed, eveningCandidate <= latestFireDate {
                 return eveningCandidate
             }
         }
-        // Otherwise wait until quiet hours end.
+        // Otherwise wait until quiet hours end, only if enough charging time still remains.
         if let morning = calendar.date(bySettingHour: quietHours.end, minute: 0, second: 0, of: target) {
             let wakeCandidate = hour >= quietHours.start
                 ? (calendar.date(byAdding: .day, value: 1, to: morning) ?? morning)
                 : morning
-            if wakeCandidate >= minAllowed, wakeCandidate < deadlineAt {
+            if wakeCandidate >= minAllowed, wakeCandidate <= latestFireDate {
                 return wakeCandidate
             }
         }
@@ -167,13 +172,14 @@ public enum EvChargeNotificationPlanner {
         vehicle: EvVehicleChargePlan,
         charge: EvPlannedChargeSession,
         startAt: Date,
+        fireDate: Date,
         context: PlanningContext
     ) -> String {
         let drivingKwh = max(charge.wallKwh, vehicle.total10DayWallKwh)
         let roundedKwh = Int(drivingKwh.rounded())
         let timeStr = formatClock(startAt, calendar: context.calendar)
         let sameDay = context.calendar.isDate(startAt, inSameDayAs: context.now)
-        let whenPhrase = sameDay ? "at \(timeStr) tonight" : "at \(timeStr)"
+        let whenPhrase = fireDate >= startAt ? "now" : (sameDay ? "at \(timeStr) tonight" : "at \(timeStr)")
 
         if charge.estimatedSavings >= 0.25 {
             let savingsText = formatMoney(charge.estimatedSavings, currencyCode: context.forecast.currencyCode)

@@ -89,4 +89,36 @@ struct EvChargeNotificationPlannerTests {
         )
         #expect(planned.isEmpty)
     }
+
+    @Test("Skips unactionable reminder when quiet-hours deferral passes latest feasible start")
+    func skipsQuietHoursDeferralPastLatestFeasibleStart() throws {
+        // 4-hour charge (01:00..05:00) before 08:00 departure -> latest feasible start is 04:00.
+        // At 23:00 (inside quiet hours), evening 21:00 has passed and morning 07:00 is past 04:00.
+        let charge1 = EvPlannedChargeSession(
+            startAt: "2026-12-08T01:00:00Z", endAt: "2026-12-08T05:00:00Z", deadlineAt: "2026-12-08T08:00:00Z",
+            wallKwh: 28, fromSocPct: 40, toSocPct: 80, periodName: "Super Off-Peak",
+            estimatedCost: 2.50, baselineCost: 5.90, estimatedSavings: 3.40,
+            usesExportCushion: false, exportCushionKwh: 0, gridKwh: 28, coveredThroughDate: "2026-12-09"
+        )
+        let base = makeForecast(startAt: "2026-12-08T01:00:00Z", deadlineAt: "2026-12-08T08:00:00Z")
+        let vehicle = EvVehicleChargePlan(
+            vehicleJobId: "car-1", vehicleName: "Model Y", capacityKwh: 75,
+            targetStateOfCharge: 80, comfortFloorPct: 20,
+            estimatedSoc: base.vehicles[0].estimatedSoc,
+            status: "planned", total10DayWallKwh: 31, coveredDays: 10,
+            dailyTotals: base.vehicles[0].dailyTotals, charge1: charge1
+        )
+        let forecast = EvCalendarForecast(
+            siteId: base.siteId, timeZone: "UTC", currencyCode: "USD", hasCalendars: true,
+            subscriptions: [], vehicles: [vehicle], billSummary: base.billSummary, generatedAt: base.generatedAt
+        )
+        let now = try #require(formatter.date(from: "2026-12-07T23:00:00Z"))
+        let planned = EvChargeNotificationPlanner.planNotifications(
+            siteID: "site-1",
+            forecast: forecast,
+            now: now,
+            deliveredCycleKeys: []
+        )
+        #expect(planned.isEmpty)
+    }
 }
