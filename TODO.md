@@ -14,7 +14,11 @@ Phase 1 (server storage, `.ics` fetch/parse, `#tag` attribution, trip chaining, 
 
 - [ ] **Apple Maps key:** set in Vercel (Preview and Production) on 2026-12-07; still to add the three
   `APPLE_MAPS_*` names to `example.env` (agents are blocked from editing it).
-- [ ] **Schedule 6 check:** confirm storing only derived trip distance/kWh per event is allowed (spec open question).
+- [ ] **Apple Maps terms (Attachment 6, §2.2/§2.4/§2.5), with Phase 2:** keep trip rows strictly temporary.
+  When a trip ends, add its kWh to the car's `VehicleSocSnapshot` estimate, then delete the row in the sync
+  transaction, so rows only hold the rolling 10-day forecast. Show per-trip miles/kWh only next to a
+  MapKit / MapKit JS map; headless surfaces (MCP, notifications, TRMNL, Bill Outlook) get per-charge or
+  per-day totals only. Still confirm the retention reading with Apple or counsel.
 - [ ] **Declined events:** pass the calendar owner's emails to `attributeTrips` so a meeting the owner declined
   is dropped even when others accepted.
 - [ ] **Phase 2:** estimated charge + Next-2-Charges planner on `syncSiteCalendars` and `VehicleSocRepo`.

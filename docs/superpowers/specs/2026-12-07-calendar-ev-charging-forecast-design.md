@@ -175,7 +175,7 @@ for sites with push notifications enabled.
      like "Costco" or "YMCA" resolve locally).
    - Compute road distance via `/v1/directions` (or `/v1/etas` for single-leg distance/duration).
    - **No persistent map-data cache:** Do **not** store geocoded coordinates, place payloads, or
-     route geometries in the database (to stay compliant with Apple's Schedule 6 terms). Keep them
+     route geometries in the database (to stay compliant with Apple's Attachment 6 terms). Keep them
      strictly transient in memory during calendar sync; rely on `.ics` `ETag` / `If-Modified-Since`
      so unchanged calendars make 0 Apple Maps calls.
    - Convert total distance to grid/wall kWh:
@@ -297,7 +297,7 @@ measured inputs (`confidence: 'measured'`):
 
 ## Open questions to verify before Phase 1
 
-1. **Apple Maps Server API Schedule 6 check:** Do a quick pass on Schedule 6 in the Apple Developer
+1. **Apple Maps Server API Attachment 6 check:** Do a quick pass on Attachment 6 in the Apple Developer
    portal to confirm that storing only the *derived* trip kWh/distance per calendar event (with no
    coordinates, addresses, or route geometry) is fully compliant, or if distances should be computed
    on the fly per request.

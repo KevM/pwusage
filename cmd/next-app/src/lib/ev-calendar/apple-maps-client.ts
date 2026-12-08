@@ -5,7 +5,7 @@ import type { DrivingLeg, LatLng, TripRouter } from './trip-chainer';
 // Server-only Apple Maps Server API client (geocode + driving ETAs). A signed ES256 auth token is
 // exchanged at /v1/token for a short-lived access token, cached per instance.
 //
-// Apple Schedule 6: nothing this client returns may be persisted. Coordinates, place payloads and
+// Apple Attachment 6: nothing this client returns may be persisted. Coordinates, place payloads and
 // routes stay in memory for one calendar sync; callers store only derived trip distance and kWh.
 // Never log queries or coordinates: a calendar location can be a home address.
 

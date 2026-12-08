@@ -4,7 +4,7 @@
 -- Calendar-driven EV charging forecast, Phase 1 storage.
 -- See docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md.
 --
--- Apple Maps Schedule 6: no table here holds geocoded coordinates, raw addresses or route
+-- Apple Maps Attachment 6: no table here holds geocoded coordinates, raw addresses or route
 -- geometry. Trips keep only the derived distance and kWh; locations are kept only as a salted
 -- hash for the ignore list.
 
