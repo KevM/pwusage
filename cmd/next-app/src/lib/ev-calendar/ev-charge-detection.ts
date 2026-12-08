@@ -130,25 +130,31 @@ export function detectCompletedEvCharge(params: {
         currentRun = null;
     }
 
-    if (runs.length === 0) return null;
-    const latestRun = runs[runs.length - 1];
-    if (params.dismissedEndedAt && latestRun.endMs <= params.dismissedEndedAt.getTime()) {
-        return null;
-    }
+    const unconsumedRuns = params.dismissedEndedAt
+        ? runs.filter(r => r.endMs > params.dismissedEndedAt!.getTime())
+        : runs;
+    if (unconsumedRuns.length === 0) return null;
+    const latestRun = unconsumedRuns[unconsumedRuns.length - 1];
 
     // Only confirmed anchors (manual, detected_charge, or measured telemetry) suppress a charge;
     // `estimated_drift` snapshots only deducted driving and never accounted for charging.
+    const runsByCar = new Map<string, typeof unconsumedRuns>();
     const eligibleCars = carJobs.filter(car => {
         const confirmed = params.confirmedAnchorByJob?.get(car.id);
+        let anchorMs = Number.NaN;
         if (confirmed) {
-            const anchorMs = Date.parse(confirmed.recordedAt);
-            return !Number.isFinite(anchorMs) || latestRun.endMs > anchorMs;
+            anchorMs = Date.parse(confirmed.recordedAt);
+        } else {
+            const current = params.socByJob.get(car.id);
+            if (current && current.source !== 'estimated_drift') {
+                anchorMs = Date.parse(current.recordedAt);
+            }
         }
-        const current = params.socByJob.get(car.id);
-        if (current && current.source !== 'estimated_drift') {
-            const anchorMs = Date.parse(current.recordedAt);
-            return !Number.isFinite(anchorMs) || latestRun.endMs > anchorMs;
-        }
+        const carRuns = Number.isFinite(anchorMs)
+            ? unconsumedRuns.filter(r => r.endMs > anchorMs)
+            : unconsumedRuns;
+        if (carRuns.length === 0) return false;
+        runsByCar.set(car.id, carRuns);
         return true;
     });
     if (eligibleCars.length === 0) return null;
@@ -179,7 +185,8 @@ export function detectCompletedEvCharge(params: {
                 unclampedCurrentSoc = rawSnapshot.socPct - baselineDropPct;
             }
         }
-        const addedBatteryKwh = latestRun.addedWallKwh * driving.chargingEfficiency;
+        const totalAddedWallKwh = (runsByCar.get(car.id) ?? [latestRun]).reduce((sum, r) => sum + r.addedWallKwh, 0);
+        const addedBatteryKwh = totalAddedWallKwh * driving.chargingEfficiency;
         const deltaPct = settings.capacityKwh > 0 ? (addedBatteryKwh / settings.capacityKwh) * 100 : 0;
         return {
             vehicleJobId: car.id,
@@ -189,10 +196,12 @@ export function detectCompletedEvCharge(params: {
     });
 
     const primaryCandidate = candidates.find(c => c.vehicleJobId === primaryCar.id) ?? candidates[0];
+    const primaryAddedWallKwh = (runsByCar.get(primaryCandidate.vehicleJobId) ?? [latestRun])
+        .reduce((sum, r) => sum + r.addedWallKwh, 0);
     return {
         vehicleJobId: primaryCandidate.vehicleJobId,
         vehicleName: primaryCandidate.vehicleName,
-        addedWallKwh: roundOne(latestRun.addedWallKwh),
+        addedWallKwh: roundOne(primaryAddedWallKwh),
         estimatedSocPct: primaryCandidate.estimatedSocPct,
         chargeEndedAt: new Date(latestRun.endMs).toISOString(),
         candidates,

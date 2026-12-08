@@ -860,25 +860,65 @@ export function planVehicleCharges(params: {
         const minNeededForD2 = Math.max(0, floorKwh - (batteryAtD2BeforeCharge - demands[d2BigIndex].totalBatteryKwh));
         const maxAddForD2 = Math.max(0, settings.capacityKwh - Math.max(0, batteryAtD2BeforeCharge));
         const charge2FeasibleByCapacity = minNeededForD2 <= maxAddForD2 + 1e-6;
-        const charge2BatteryKwh = Math.min(
+        let charge2BatteryKwh = Math.min(
             maxAddForD2,
             Math.max(minNeededForD2, Math.max(0, targetKwh - Math.max(0, batteryAtD2BeforeCharge))),
         );
-        const charge2WallKwh = charge2BatteryKwh / driving.chargingEfficiency;
-        const fromSoc2 = Math.max(0, (batteryAtD2BeforeCharge / settings.capacityKwh) * 100);
-        const toSoc2 = Math.min(100, fromSoc2 + (charge2BatteryKwh / settings.capacityKwh) * 100);
+        let charge2WallKwh = charge2BatteryKwh / driving.chargingEfficiency;
 
         const charge2HeadroomCeiling = Math.min(
             settings.capacityKwh,
             Math.max(targetKwh, batteryAtD2BeforeCharge + charge2BatteryKwh),
         );
-        const charge2EarliestSec = earliestStartWithHeadroomSec(
+        const charge2BaseEarliestSec = Math.max(nowSec, bigWindow.best.endSec);
+        let charge2EarliestSec = earliestStartWithHeadroomSec(
             demands,
-            Math.max(nowSec, bigWindow.best.endSec),
+            charge2BaseEarliestSec,
             currentBatteryKwh + bigAddBatteryKwh,
             charge2BatteryKwh,
             charge2HeadroomCeiling,
         );
+        let maxFeasibleWallForD2 = maxWallForHomeDuration(
+            maxContiguousHomeDurationSec(charge2EarliestSec, d2DeadlineSec, awayIntervals),
+        );
+        const minNeededWallForD2 = minNeededForD2 / driving.chargingEfficiency;
+        if (charge2WallKwh > maxFeasibleWallForD2) {
+            if (maxFeasibleWallForD2 < minNeededWallForD2 - 1e-6) {
+                const minHeadroomCeiling2 = Math.min(
+                    settings.capacityKwh,
+                    Math.max(targetKwh, batteryAtD2BeforeCharge + minNeededForD2),
+                );
+                const minEarliestSec2 = earliestStartWithHeadroomSec(
+                    demands,
+                    charge2BaseEarliestSec,
+                    currentBatteryKwh + bigAddBatteryKwh,
+                    minNeededForD2,
+                    minHeadroomCeiling2,
+                );
+                if (minEarliestSec2 < charge2EarliestSec) {
+                    const retryMaxWall2 = maxWallForHomeDuration(
+                        maxContiguousHomeDurationSec(minEarliestSec2, d2DeadlineSec, awayIntervals),
+                    );
+                    if (retryMaxWall2 >= minNeededWallForD2 - 1e-6) {
+                        const headroomAtRetry2 = Math.max(
+                            minNeededForD2,
+                            minHeadroomCeiling2 - batteryAtTime(demands, currentBatteryKwh + bigAddBatteryKwh, minEarliestSec2),
+                        );
+                        charge2EarliestSec = minEarliestSec2;
+                        maxFeasibleWallForD2 = Math.min(
+                            retryMaxWall2,
+                            headroomAtRetry2 / driving.chargingEfficiency,
+                        );
+                    }
+                }
+            }
+            if (maxFeasibleWallForD2 >= minNeededWallForD2 - 1e-6 && maxFeasibleWallForD2 > 0.1) {
+                charge2WallKwh = maxFeasibleWallForD2;
+                charge2BatteryKwh = charge2WallKwh * driving.chargingEfficiency;
+            }
+        }
+        const fromSoc2 = Math.max(0, (batteryAtD2BeforeCharge / settings.capacityKwh) * 100);
+        const toSoc2 = Math.min(100, fromSoc2 + (charge2BatteryKwh / settings.capacityKwh) * 100);
         const secondWindow = charge2FeasibleByCapacity
             ? findBestWindow({
                 earliestStartSec: charge2EarliestSec,

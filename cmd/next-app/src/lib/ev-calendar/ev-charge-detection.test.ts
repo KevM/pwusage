@@ -205,4 +205,38 @@ describe('detectCompletedEvCharge', () => {
         });
         expect(detected?.estimatedSocPct).toBe(15);
     });
+
+    it('sums multiple unconfirmed charging runs since the last anchor', () => {
+        const watts = [
+            ...Array(6).fill(500),
+            ...Array(12).fill(10500), // 10 kW delta * 1h = 10 wall kWh -> 9 battery kWh (+15%)
+            ...Array(12).fill(500), // quiet gap
+            ...Array(12).fill(10500), // second 10 wall kWh -> 9 battery kWh (+15%)
+            ...Array(6).fill(500),
+        ];
+        const rows = makeSeries('2026-12-07T00:00:00Z', watts);
+        const car: SiteLoadProfile = {
+            ...makeCar(),
+            carSettings: {
+                capacityKwh: 60,
+                initialStateOfCharge: 20,
+                targetStateOfCharge: 80,
+                chargingLevel: 'level2',
+                efficiencyMiPerKwh: 3,
+                chargingEfficiency: 0.9,
+                dailyBaselineMiles: 0,
+            },
+        };
+        const detected = detectCompletedEvCharge({
+            rows,
+            cars: [car],
+            socByJob: new Map([
+                ['ioniq5', { socPct: 20, source: 'manual', confidence: 'anchored', recordedAt: '2026-12-06T23:00:00Z' }],
+            ]),
+            dismissedEndedAt: null,
+            now: new Date('2026-12-07T06:00:00Z'),
+        });
+        expect(detected?.addedWallKwh).toBe(20);
+        expect(detected?.estimatedSocPct).toBe(50);
+    });
 });

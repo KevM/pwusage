@@ -740,4 +740,52 @@ describe('planVehicleCharges', () => {
         expect(Date.parse(plan.charge2!.startAt)).toBeGreaterThanOrEqual(mondayTripEnd.getTime());
         expect(Date.parse(plan.charge2!.endAt)).toBeLessThanOrEqual(tuesdayTripStart.getTime());
     });
+
+    it('falls back to a feasible smaller second charge when the full target top-up cannot fit between trips', () => {
+        const now = new Date('2026-12-06T06:00:00Z'); // Sunday midnight CST
+        const mondayTripStart = new Date('2026-12-07T14:00:00Z'); // Monday 8 AM CST
+        const mondayTripEnd = new Date('2026-12-07T23:00:00Z'); // Monday 5 PM CST
+        const tuesdayTripStart = new Date('2026-12-08T14:00:00Z'); // Tuesday 8 AM CST
+        const tuesdayTripEnd = new Date('2026-12-08T23:00:00Z'); // Tuesday 5 PM CST
+        const soc: VehicleCurrentSoc = {
+            socPct: 50,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const mondayTrip: TripForecast = {
+            ...makeTrip(1, '2026-12-07', 8, 40),
+            startAt: mondayTripStart.toISOString(),
+            endAt: mondayTripEnd.toISOString(),
+        };
+        const tuesdayTrip: TripForecast = {
+            ...makeTrip(2, '2026-12-08', 8, 20),
+            startAt: tuesdayTripStart.toISOString(),
+            endAt: tuesdayTripEnd.toISOString(),
+        };
+        const plan = planVehicleCharges({
+            car: makeCar({
+                capacityKwh: 60,
+                initialStateOfCharge: 50,
+                targetStateOfCharge: 100,
+                comfortFloorPct: 20,
+                chargingLevel: 'level1',
+            }),
+            estimatedSoc: soc,
+            trips: [mondayTrip, tuesdayTrip],
+            timing: makeTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
+            timeZone: TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.mode).toBe('two_charges');
+        expect(plan.charge1).not.toBeNull();
+        expect(plan.charge2).not.toBeNull();
+        expect(Date.parse(plan.charge2!.startAt)).toBeGreaterThanOrEqual(mondayTripEnd.getTime());
+        expect(Date.parse(plan.charge2!.endAt)).toBeLessThanOrEqual(tuesdayTripStart.getTime());
+    });
 });
