@@ -174,7 +174,7 @@ struct EvCalendarSettingsView: View {
             subscriptions = result.subscriptions
             urlInput = ""
             labelInput = ""
-            await coordinator.refreshEvCalendarForecast(forceSync: false)
+            await coordinator.refreshEvCalendarForecast(forceSync: false, bypassCooldown: true)
         } catch {
             errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not add calendar."
         }
@@ -191,7 +191,7 @@ struct EvCalendarSettingsView: View {
                 maxRoundTripMiles: sub.maxRoundTripMiles
             )
             subscriptions = result.subscriptions
-            await coordinator.refreshEvCalendarForecast(forceSync: false)
+            await coordinator.refreshEvCalendarForecast(forceSync: false, bypassCooldown: true)
         } catch {
             errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not update calendar."
         }
@@ -201,7 +201,7 @@ struct EvCalendarSettingsView: View {
         guard let api = coordinator.evCalendarAPI else { return }
         do {
             subscriptions = try await api.deleteEvCalendarSubscription(siteID: siteID, subscriptionID: sub.id)
-            await coordinator.refreshEvCalendarForecast(forceSync: false)
+            await coordinator.refreshEvCalendarForecast(forceSync: false, bypassCooldown: true)
         } catch {
             errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not remove calendar."
         }

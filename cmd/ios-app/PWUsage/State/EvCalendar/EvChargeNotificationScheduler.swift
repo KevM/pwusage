@@ -41,7 +41,7 @@ final class SystemEvChargeNotificationCenter: EvChargeNotificationCenter {
 
 @MainActor
 final class EvChargeNotificationScheduler {
-    private static let deliveredKeysDefaultsKey = "pwusage.evChargeNudges.delivered.v1"
+    private static let deliveredKeysDefaultsKey = "pwusage.evChargeNudges.delivered.v2"
     private static let maximumStoredKeys = 48
 
     private let center: any EvChargeNotificationCenter
@@ -76,7 +76,7 @@ final class EvChargeNotificationScheduler {
             return status
         }
 
-        let tracked = storedCycleKeys()
+        let tracked = storedCycleSignatures()
         let pendingIDs = Set(await center.pendingNotificationIdentifiers())
         let activePlans = EvChargeNotificationPlanner.planNotifications(
             siteID: siteID,
@@ -91,23 +91,27 @@ final class EvChargeNotificationScheduler {
             center.removePendingNotificationRequests(withIdentifiers: Array(staleIDs))
         }
 
-        // Cycles we already recorded that are still pending stay untouched (no duplicate add and no
-        // accidental cancellation); cycles already recorded that are no longer pending have fired
-        // and must not be rescheduled.
+        // Cycles already tracked that are no longer pending have fired (never reschedule).
+        // Cycles still pending are skipped when unchanged, or replaced if the charging plan moved.
         let timeZone = TimeZone(identifier: forecast.timeZone) ?? .gmt
-        var updatedKeys = tracked
+        var updatedSignatures = tracked
         for plan in activePlans {
-            if tracked.contains(plan.cycleKey) { continue }
+            let signature = Self.planSignature(plan)
+            if let existing = tracked[plan.cycleKey] {
+                if !pendingIDs.contains(plan.identifier) || existing == signature {
+                    continue
+                }
+            }
             guard let request = Self.makeNotificationRequest(for: plan, timeZone: timeZone) else { continue }
             do {
                 try await center.addNotificationRequest(request)
-                updatedKeys.insert(plan.cycleKey)
+                updatedSignatures[plan.cycleKey] = signature
             } catch {
                 // Keep cycle key unmarked so the next refresh retries scheduling.
                 continue
             }
         }
-        saveCycleKeys(updatedKeys)
+        saveCycleSignatures(updatedSignatures)
         return status
     }
 
@@ -128,14 +132,21 @@ final class EvChargeNotificationScheduler {
         }
     }
 
-    private func storedCycleKeys() -> Set<String> {
-        let saved = userDefaults.stringArray(forKey: Self.deliveredKeysDefaultsKey) ?? []
-        return Set(saved)
+    private func storedCycleSignatures() -> [String: String] {
+        userDefaults.dictionary(forKey: Self.deliveredKeysDefaultsKey) as? [String: String] ?? [:]
     }
 
-    private func saveCycleKeys(_ keys: Set<String>) {
-        let trimmed = Array(keys.sorted().suffix(Self.maximumStoredKeys))
+    private func saveCycleSignatures(_ signatures: [String: String]) {
+        let keptKeys = Array(signatures.keys.sorted().suffix(Self.maximumStoredKeys))
+        var trimmed: [String: String] = [:]
+        for key in keptKeys {
+            trimmed[key] = signatures[key]
+        }
         userDefaults.set(trimmed, forKey: Self.deliveredKeysDefaultsKey)
+    }
+
+    private static func planSignature(_ plan: EvChargeNotificationRequest) -> String {
+        "\(Int(plan.fireDate.timeIntervalSince1970))|\(plan.body)"
     }
 
     private static func isAuthorized(_ status: UNAuthorizationStatus) -> Bool {

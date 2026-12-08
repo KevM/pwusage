@@ -88,10 +88,34 @@ struct EvChargeNotificationSchedulerTests {
         #expect(center.pendingIDs == ["ev-charge-site-1-car-1"])
         #expect(center.removedIDs == ["ev-charge-site-1-stale-car"])
 
+        // When the charging window moves while still pending, replace the pending notification.
+        let movedCharge = EvPlannedChargeSession(
+            startAt: "2026-12-07T20:30:00Z", endAt: "2026-12-08T01:00:00Z", deadlineAt: "2026-12-08T08:00:00Z",
+            wallKwh: 26, fromSocPct: 45, toSocPct: 80, periodName: "Off-Peak",
+            estimatedCost: 2.10, baselineCost: 6.50, estimatedSavings: 4.40,
+            usesExportCushion: false, exportCushionKwh: 0, gridKwh: 26, coveredThroughDate: "2026-12-10"
+        )
+        let movedVehicle = EvVehicleChargePlan(
+            vehicleJobId: "car-1", vehicleName: "Model Y", capacityKwh: 75,
+            targetStateOfCharge: 80, comfortFloorPct: 20,
+            estimatedSoc: forecast.vehicles[0].estimatedSoc,
+            status: "planned", total10DayWallKwh: 30, coveredDays: 10,
+            dailyTotals: forecast.vehicles[0].dailyTotals,
+            charge1: movedCharge
+        )
+        let movedForecast = EvCalendarForecast(
+            siteId: forecast.siteId, timeZone: forecast.timeZone, currencyCode: forecast.currencyCode,
+            hasCalendars: true, subscriptions: [], vehicles: [movedVehicle],
+            billSummary: forecast.billSummary, generatedAt: forecast.generatedAt
+        )
+        _ = await scheduler.sync(siteID: "site-1", forecast: movedForecast, now: now)
+        #expect(center.addedRequests.count == 2)
+        #expect(center.pendingIDs == ["ev-charge-site-1-car-1"])
+
         // Once delivered (no longer pending), a subsequent sync does not reschedule the same cycle.
         center.pendingIDs.removeAll()
-        _ = await scheduler.sync(siteID: "site-1", forecast: forecast, now: now)
-        #expect(center.addedRequests.count == 1)
+        _ = await scheduler.sync(siteID: "site-1", forecast: movedForecast, now: now)
+        #expect(center.addedRequests.count == 2)
         #expect(center.pendingIDs.isEmpty)
     }
 
