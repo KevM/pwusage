@@ -17,6 +17,9 @@
  *
  * Exit codes: 0 = profile loaded; 1 = profile load failed; 2 = site missing or no
  * refresh token stored (nothing to test).
+ *
+ * In --json mode, stdout carries only the report JSON; every diagnostic line
+ * (TeslaClient and observability console output) is routed to stderr.
  */
 import { loadEnvConfig } from '@next/env';
 import path from 'path';
@@ -55,6 +58,14 @@ function fingerprint(value: string): string {
     return createHash('sha256').update(value).digest('hex').slice(0, 16);
 }
 
+/** Route every diagnostic console line to stderr, keeping stdout for the report. */
+function silenceDiagnostics(): void {
+    const toStderr = (...args: unknown[]) => process.stderr.write(args.map(String).join(' ') + '\n');
+    console.log = toStderr;
+    console.error = toStderr;
+    console.warn = toStderr;
+}
+
 function errorSummary(error: unknown): { name: string; code?: string; status?: number; message: string } {
     if (!(error instanceof Error)) return { name: typeof error, message: String(error) };
     const details = error as Error & { code?: unknown; status?: unknown };
@@ -68,6 +79,7 @@ function errorSummary(error: unknown): { name: string; code?: string; status?: n
 
 async function run(): Promise<void> {
     const args = parseArgs(process.argv.slice(2));
+    if (args.json) silenceDiagnostics();
     const { SiteRepo } = await import('../src/lib/site-repo');
     const { UserRepo } = await import('../src/lib/user-repo');
     const { TeslaClient } = await import('../src/lib/tesla-client');
@@ -77,7 +89,7 @@ async function run(): Promise<void> {
     const site = await siteRepo.getSite(args.siteId);
     if (!site) {
         if (args.json) {
-            console.log(JSON.stringify({ site: { id: args.siteId }, result: 'site-not-found' }, null, 2));
+            process.stdout.write(JSON.stringify({ site: { id: args.siteId }, result: 'site-not-found' }, null, 2) + '\n');
         } else {
             console.error(`Site not found: ${args.siteId}`);
         }
@@ -90,7 +102,7 @@ async function run(): Promise<void> {
         isActive: tokens.is_active ?? null,
         authStatus: tokens.auth_status ?? null,
         refreshState: tokens.tesla_refresh_state ?? null,
-        refreshLockExpires: tokens.refresh_lock_expires ? new Date(Number(tokens.refresh_lock_expires)).toISOString() : null,
+        refreshLockExpires: Number(tokens.refresh_lock_expires) ? new Date(Number(tokens.refresh_lock_expires)).toISOString() : null,
         hasRefreshToken: Boolean(tokens.refresh_token),
         hasAccessToken: Boolean(tokens.access_token),
         teslaEnergySiteId: tokens.tesla_energy_site_id ?? null,
@@ -120,7 +132,7 @@ async function run(): Promise<void> {
     if (!tokens?.refresh_token) {
         report.result = 'no-refresh-token';
         if (args.json) {
-            console.log(JSON.stringify(report, null, 2));
+            process.stdout.write(JSON.stringify(report, null, 2) + '\n');
         } else {
             printState();
             console.log('\nNo refresh token stored — nothing to test.');
@@ -135,10 +147,21 @@ async function run(): Promise<void> {
     // rotation, persistence). No connection repair or flag gate — the stored grant is
     // what this script tests, so it is sent as is.
     const handlers = new TeslaTokenRepo().getLockedUserRefreshHandler(tokens.user_id);
+    const refresh = { outcome: 'none' as 'none' | 'success' | 'failed' };
+    const refreshHandler = async (refreshToken: string) => {
+        try {
+            const result = await handlers.refreshHandler(refreshToken);
+            refresh.outcome = 'success';
+            return result;
+        } catch (error) {
+            refresh.outcome = 'failed';
+            throw error;
+        }
+    };
     const client = new TeslaClient({
         accessToken: args.forceRefresh ? 'expired' : tokens.access_token || 'expired',
         refreshToken: tokens.refresh_token,
-        tokenRefreshHandler: handlers.refreshHandler,
+        tokenRefreshHandler: refreshHandler,
         onTokenError: handlers.errorHandler,
         baseUrl: tokens.fleet_api_base_url,
         rateLimit: 'surface',
@@ -148,6 +171,7 @@ async function run(): Promise<void> {
     try {
         const profile = await client.getUserInfo();
         report.result = 'profile-loaded';
+        report.refresh = refresh.outcome;
         report.profile = {
             email: profile.email ?? null,
             fullName: profile.full_name ?? null,
@@ -155,13 +179,17 @@ async function run(): Promise<void> {
         };
         report.durationMs = Date.now() - startedAt;
         if (args.json) {
-            console.log(JSON.stringify(report, null, 2));
+            process.stdout.write(JSON.stringify(report, null, 2) + '\n');
         } else {
             console.log(`\nSite ${args.siteId}: profile loaded (${report.durationMs}ms).`);
             console.log(`- email: ${profile.email ?? 'unknown'}`);
             if (profile.full_name) console.log(`- full name: ${profile.full_name}`);
-            if (args.forceRefresh) {
+            if (refresh.outcome === 'success') {
                 console.log('- refresh grant exercised and rotated (as any expired-access-token load would).');
+            } else if (refresh.outcome === 'failed') {
+                // The refresh failed but the retry succeeded (a parallel worker may have
+                // rotated the grant); say so rather than hide it.
+                console.log('- refresh failed, yet the request succeeded (a parallel rotation may have landed).');
             } else {
                 console.log('- stored access token served the request; the refresh grant was not exercised.');
                 console.log('  Re-run with --force-refresh to force the 401 -> refresh -> retry path.');
@@ -171,12 +199,14 @@ async function run(): Promise<void> {
     } catch (error) {
         const summary = errorSummary(error);
         report.result = 'profile-failed';
+        report.refresh = refresh.outcome;
         report.error = summary;
         report.durationMs = Date.now() - startedAt;
         if (args.json) {
-            console.log(JSON.stringify(report, null, 2));
+            process.stdout.write(JSON.stringify(report, null, 2) + '\n');
         } else {
             console.log(`\nSite ${args.siteId}: profile load FAILED (${report.durationMs}ms).`);
+            if (refresh.outcome === 'failed') console.log('- refresh grant failed (see error).');
             console.log(`- ${summary.name}${summary.status !== undefined ? ` (status ${summary.status})` : ''}${summary.code ? ` (${summary.code})` : ''}`);
             console.log(`- ${summary.message}`);
         }
