@@ -41,7 +41,13 @@ final class SystemEvChargeNotificationCenter: EvChargeNotificationCenter {
 
 @MainActor
 final class EvChargeNotificationScheduler {
-    private static let deliveredKeysDefaultsKey = "pwusage.evChargeNudges.delivered.v2"
+    private struct PendingCycle: Equatable {
+        let cycleKey: String
+        let signature: String
+    }
+
+    private static let deliveredKeysDefaultsKey = "pwusage.evChargeNudges.delivered.v3"
+    private static let pendingCyclesDefaultsKey = "pwusage.evChargeNudges.pending.v3"
     private static let maximumStoredKeys = 48
 
     private let center: any EvChargeNotificationCenter
@@ -66,62 +72,74 @@ final class EvChargeNotificationScheduler {
 
     func sync(siteID: String, forecast: EvCalendarForecast, now: Date) async -> UNAuthorizationStatus {
         let status = await center.authorizationStatus()
-        guard Self.isAuthorized(status) else {
+        guard Self.isAuthorized(status), forecast.hasCalendars else {
             await clearPendingNotifications(for: siteID)
             return status
         }
 
-        guard forecast.hasCalendars else {
-            await clearPendingNotifications(for: siteID)
-            return status
-        }
-
-        let tracked = storedCycleSignatures()
+        let prefix = "ev-charge-\(siteID)-"
         let pendingIDs = Set(await center.pendingNotificationIdentifiers())
+        var deliveredCycles = storedDeliveredCycles()
+        var pendingCycles = storedPendingCycles()
+        promoteDeliveredCycles(
+            prefix: prefix, pendingIDs: pendingIDs,
+            pendingCycles: &pendingCycles, deliveredCycles: &deliveredCycles
+        )
+
         let activePlans = EvChargeNotificationPlanner.planNotifications(
             siteID: siteID,
             forecast: forecast,
             now: now,
-            deliveredCycleKeys: []
+            deliveredCycleKeys: deliveredCycles
         )
-        let prefix = "ev-charge-\(siteID)-"
         let wantedIDs = Set(activePlans.map(\.identifier))
         let staleIDs = pendingIDs.filter { $0.hasPrefix(prefix) && !wantedIDs.contains($0) }
         if !staleIDs.isEmpty {
             center.removePendingNotificationRequests(withIdentifiers: Array(staleIDs))
+            for id in staleIDs {
+                pendingCycles.removeValue(forKey: id)
+            }
         }
 
-        // Cycles already tracked that are no longer pending have fired (never reschedule).
-        // Cycles still pending are skipped when unchanged, or replaced if the charging plan moved.
         let timeZone = TimeZone(identifier: forecast.timeZone) ?? .gmt
-        var updatedSignatures = tracked
         for plan in activePlans {
             let signature = Self.planSignature(plan)
-            if let existing = tracked[plan.cycleKey] {
-                if !pendingIDs.contains(plan.identifier) || existing == signature {
-                    continue
-                }
+            if pendingIDs.contains(plan.identifier),
+               pendingCycles[plan.identifier] == PendingCycle(cycleKey: plan.cycleKey, signature: signature) {
+                continue
             }
             guard let request = Self.makeNotificationRequest(for: plan, timeZone: timeZone) else { continue }
             do {
                 try await center.addNotificationRequest(request)
-                updatedSignatures[plan.cycleKey] = signature
+                pendingCycles[plan.identifier] = PendingCycle(cycleKey: plan.cycleKey, signature: signature)
             } catch {
-                // Keep cycle key unmarked so the next refresh retries scheduling.
                 continue
             }
         }
-        saveCycleSignatures(updatedSignatures)
+
+        saveDeliveredCycles(deliveredCycles)
+        savePendingCycles(pendingCycles)
         return status
     }
 
     func clearPendingNotifications(for siteID: String) async {
         let prefix = "ev-charge-\(siteID)-"
-        let pendingIDs = await center.pendingNotificationIdentifiers()
+        let pendingIDs = Set(await center.pendingNotificationIdentifiers())
+        var deliveredCycles = storedDeliveredCycles()
+        var pendingCycles = storedPendingCycles()
+        promoteDeliveredCycles(
+            prefix: prefix, pendingIDs: pendingIDs,
+            pendingCycles: &pendingCycles, deliveredCycles: &deliveredCycles
+        )
         let matching = pendingIDs.filter { $0.hasPrefix(prefix) }
         if !matching.isEmpty {
-            center.removePendingNotificationRequests(withIdentifiers: matching)
+            center.removePendingNotificationRequests(withIdentifiers: Array(matching))
+            for id in matching {
+                pendingCycles.removeValue(forKey: id)
+            }
         }
+        saveDeliveredCycles(deliveredCycles)
+        savePendingCycles(pendingCycles)
     }
 
     func clearAllPendingNotifications() async {
@@ -130,19 +148,47 @@ final class EvChargeNotificationScheduler {
         if !matching.isEmpty {
             center.removePendingNotificationRequests(withIdentifiers: matching)
         }
+        savePendingCycles([:])
     }
 
-    private func storedCycleSignatures() -> [String: String] {
-        userDefaults.dictionary(forKey: Self.deliveredKeysDefaultsKey) as? [String: String] ?? [:]
-    }
-
-    private func saveCycleSignatures(_ signatures: [String: String]) {
-        let keptKeys = Array(signatures.keys.sorted().suffix(Self.maximumStoredKeys))
-        var trimmed: [String: String] = [:]
-        for key in keptKeys {
-            trimmed[key] = signatures[key]
+    private func promoteDeliveredCycles(
+        prefix: String,
+        pendingIDs: Set<String>,
+        pendingCycles: inout [String: PendingCycle],
+        deliveredCycles: inout Set<String>
+    ) {
+        let deliveredIDs = pendingCycles.keys.filter { $0.hasPrefix(prefix) && !pendingIDs.contains($0) }
+        for id in deliveredIDs {
+            if let record = pendingCycles.removeValue(forKey: id) {
+                deliveredCycles.insert(record.cycleKey)
+            }
         }
+    }
+
+    private func storedDeliveredCycles() -> Set<String> {
+        Set(userDefaults.stringArray(forKey: Self.deliveredKeysDefaultsKey) ?? [])
+    }
+
+    private func saveDeliveredCycles(_ keys: Set<String>) {
+        let trimmed = Array(keys.sorted().suffix(Self.maximumStoredKeys))
         userDefaults.set(trimmed, forKey: Self.deliveredKeysDefaultsKey)
+    }
+
+    private func storedPendingCycles() -> [String: PendingCycle] {
+        guard let raw = userDefaults.dictionary(forKey: Self.pendingCyclesDefaultsKey) as? [String: [String: String]]
+        else { return [:] }
+        var result: [String: PendingCycle] = [:]
+        for (id, entry) in raw {
+            if let cycleKey = entry["cycleKey"], let signature = entry["signature"] {
+                result[id] = PendingCycle(cycleKey: cycleKey, signature: signature)
+            }
+        }
+        return result
+    }
+
+    private func savePendingCycles(_ cycles: [String: PendingCycle]) {
+        let encoded = cycles.mapValues { ["cycleKey": $0.cycleKey, "signature": $0.signature] }
+        userDefaults.set(encoded, forKey: Self.pendingCyclesDefaultsKey)
     }
 
     private static func planSignature(_ plan: EvChargeNotificationRequest) -> String {

@@ -357,6 +357,34 @@ function overlapsAway(startSec: number, endSec: number, awayIntervals: readonly 
     return awayIntervals.some(away => away.startSec < endSec && away.endSec > startSec);
 }
 
+function maxContiguousHomeDurationSec(
+    earliestStartSec: number,
+    deadlineSec: number,
+    awayIntervals: readonly AwayInterval[],
+): number {
+    if (deadlineSec <= earliestStartSec) return 0;
+    const clamped = awayIntervals
+        .filter(interval => interval.endSec > earliestStartSec && interval.startSec < deadlineSec)
+        .map(interval => ({
+            startSec: Math.max(earliestStartSec, interval.startSec),
+            endSec: Math.min(deadlineSec, interval.endSec),
+        }))
+        .sort((a, b) => a.startSec - b.startSec);
+
+    let maxGap = 0;
+    let cursor = earliestStartSec;
+    for (const interval of clamped) {
+        if (interval.startSec > cursor) {
+            maxGap = Math.max(maxGap, interval.startSec - cursor);
+        }
+        cursor = Math.max(cursor, interval.endSec);
+    }
+    if (deadlineSec > cursor) {
+        maxGap = Math.max(maxGap, deadlineSec - cursor);
+    }
+    return maxGap;
+}
+
 function findBestWindow(params: {
     earliestStartSec: number;
     deadlineSec: number;
@@ -681,16 +709,50 @@ export function planVehicleCharges(params: {
         settings.capacityKwh,
         Math.max(targetKwh, Math.max(0, batteryBeforeD1) + bigAddBatteryKwh),
     );
-    const charge1EarliestSec = earliestStartWithHeadroomSec(
+    let charge1EarliestSec = earliestStartWithHeadroomSec(
         demands,
         nowSec,
         currentBatteryKwh,
         bigAddBatteryKwh,
         charge1HeadroomCeiling,
     );
-    const maxFeasibleWallKwhBeforeD1 = Math.max(0, ((d1DeadlineSec - charge1EarliestSec) / 3600) * powerKw);
+    const maxWallForHomeDuration = (homeSec: number) => (
+        homeSec >= 300 ? Math.floor(((homeSec / 3600) * powerKw) * 10000) / 10000 : 0
+    );
+    let maxFeasibleWallKwhBeforeD1 = maxWallForHomeDuration(
+        maxContiguousHomeDurationSec(charge1EarliestSec, d1DeadlineSec, awayIntervals),
+    );
     const minNeededWallForD1 = minNeededForD1Battery / driving.chargingEfficiency;
     if (bigWallKwh > maxFeasibleWallKwhBeforeD1) {
+        if (maxFeasibleWallKwhBeforeD1 < minNeededWallForD1 - 1e-6) {
+            const minHeadroomCeiling = Math.min(
+                settings.capacityKwh,
+                Math.max(targetKwh, Math.max(0, batteryBeforeD1) + minNeededForD1Battery),
+            );
+            const minEarliestSec = earliestStartWithHeadroomSec(
+                demands,
+                nowSec,
+                currentBatteryKwh,
+                minNeededForD1Battery,
+                minHeadroomCeiling,
+            );
+            if (minEarliestSec < charge1EarliestSec) {
+                const retryMaxWall = maxWallForHomeDuration(
+                    maxContiguousHomeDurationSec(minEarliestSec, d1DeadlineSec, awayIntervals),
+                );
+                if (retryMaxWall >= minNeededWallForD1 - 1e-6) {
+                    const headroomAtRetry = Math.max(
+                        minNeededForD1Battery,
+                        minHeadroomCeiling - batteryAtTime(demands, currentBatteryKwh, minEarliestSec),
+                    );
+                    charge1EarliestSec = minEarliestSec;
+                    maxFeasibleWallKwhBeforeD1 = Math.min(
+                        retryMaxWall,
+                        headroomAtRetry / driving.chargingEfficiency,
+                    );
+                }
+            }
+        }
         if (maxFeasibleWallKwhBeforeD1 >= minNeededWallForD1 - 1e-6 && maxFeasibleWallKwhBeforeD1 > 0.1) {
             bigWallKwh = maxFeasibleWallKwhBeforeD1;
             bigAddBatteryKwh = bigWallKwh * driving.chargingEfficiency;

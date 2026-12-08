@@ -136,4 +136,42 @@ struct EvChargeNotificationSchedulerTests {
         #expect(center.removedIDs == ["ev-charge-site-1-car-1"])
         #expect(center.addedRequests.isEmpty)
     }
+
+    @Test("Reschedules reminder when a cancelled charge becomes needed again")
+    func reschedulesAfterExplicitCancellation() async throws {
+        let suite = "pwusage.test.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let center = SpyNotificationCenter()
+        let scheduler = EvChargeNotificationScheduler(center: center, userDefaults: defaults)
+        let now = try #require(ISO8601DateFormatter().date(from: "2026-12-07T18:00:00Z"))
+        let planned = makeForecast()
+
+        _ = await scheduler.sync(siteID: "site-1", forecast: planned, now: now)
+        #expect(center.addedRequests.count == 1)
+        #expect(center.pendingIDs == ["ev-charge-site-1-car-1"])
+
+        // Forecast temporarily stops requiring a charge (e.g. tagged-only filter toggled on).
+        let noChargeVehicle = EvVehicleChargePlan(
+            vehicleJobId: "car-1", vehicleName: "Model Y", capacityKwh: 75,
+            targetStateOfCharge: 80, comfortFloorPct: 20,
+            estimatedSoc: planned.vehicles[0].estimatedSoc,
+            status: "no_charge_needed", total10DayWallKwh: 0, coveredDays: 10,
+            dailyTotals: [], charge1: nil
+        )
+        let noChargeForecast = EvCalendarForecast(
+            siteId: planned.siteId, timeZone: planned.timeZone, currencyCode: planned.currencyCode,
+            hasCalendars: true, subscriptions: [], vehicles: [noChargeVehicle],
+            billSummary: planned.billSummary, generatedAt: planned.generatedAt
+        )
+        _ = await scheduler.sync(siteID: "site-1", forecast: noChargeForecast, now: now)
+        #expect(center.removedIDs == ["ev-charge-site-1-car-1"])
+        #expect(center.pendingIDs.isEmpty)
+
+        // Same deadline becomes needed again: cancelled reminder never fired, so it must reschedule.
+        _ = await scheduler.sync(siteID: "site-1", forecast: planned, now: now)
+        #expect(center.addedRequests.count == 2)
+        #expect(center.pendingIDs == ["ev-charge-site-1-car-1"])
+    }
 }

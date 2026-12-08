@@ -649,4 +649,46 @@ describe('planVehicleCharges', () => {
         // Charge window must not overlap [tripStart, tripEnd].
         expect(cEnd <= tripStart.getTime() || cStart >= tripEnd.getTime()).toBe(true);
     });
+
+    it('falls back to a feasible smaller charge when away intervals prevent a full top-up', () => {
+        const now = new Date('2026-12-07T12:00:00Z'); // Monday 6 AM CST
+        const mondayTripStart = new Date('2026-12-07T14:00:00Z'); // Monday 8 AM CST
+        const mondayTripEnd = new Date('2026-12-07T23:00:00Z'); // Monday 5 PM CST
+        const soc: VehicleCurrentSoc = {
+            socPct: 50,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const mondayTrip: TripForecast = {
+            ...makeTrip(1, '2026-12-07', 8, 10),
+            startAt: mondayTripStart.toISOString(),
+            endAt: mondayTripEnd.toISOString(),
+        };
+        const tuesdayTrip = makeTrip(2, '2026-12-08', 8, 12);
+        const plan = planVehicleCharges({
+            car: makeCar({
+                capacityKwh: 60,
+                initialStateOfCharge: 50,
+                targetStateOfCharge: 100,
+                comfortFloorPct: 20,
+                chargingLevel: 'level1',
+            }),
+            estimatedSoc: soc,
+            trips: [mondayTrip, tuesdayTrip],
+            timing: makeTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
+            timeZone: TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.charge1).not.toBeNull();
+        const cStart = Date.parse(plan.charge1!.startAt);
+        const cEnd = Date.parse(plan.charge1!.endAt);
+        expect(cEnd <= mondayTripStart.getTime() || cStart >= mondayTripEnd.getTime()).toBe(true);
+        expect(cEnd).toBeLessThanOrEqual(Date.parse(tuesdayTrip.startAt));
+    });
 });
