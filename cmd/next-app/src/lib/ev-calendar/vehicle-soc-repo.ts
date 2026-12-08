@@ -1,5 +1,6 @@
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { pool as defaultPool } from '../db';
+import { resolveCarDrivingSettings, type SiteLoadProfile } from '../smart-shift-jobs';
 
 // State-of-charge snapshots per EV job. v1 writes manual and estimated anchors; v2 telemetry
 // (WiCAN Pro, Home Assistant, Shortcuts, Tesla vehicle API) writes measured ones through the same
@@ -16,6 +17,13 @@ export type VehicleSocConfidence = (typeof VEHICLE_SOC_CONFIDENCES)[number];
 export interface VehicleSocSnapshot {
     id: number;
     vehicleJobId: string;
+    socPct: number;
+    source: VehicleSocSource;
+    confidence: VehicleSocConfidence;
+    recordedAt: string;
+}
+
+export interface VehicleCurrentSoc {
     socPct: number;
     source: VehicleSocSource;
     confidence: VehicleSocConfidence;
@@ -45,6 +53,9 @@ interface RawSnapshotRow {
     recorded_at: Date;
 }
 
+const MS_PER_DAY = 86_400_000;
+const round = (value: number, places: number) => Math.round(value * 10 ** places) / 10 ** places;
+
 const mapRow = (row: RawSnapshotRow): VehicleSocSnapshot => ({
     id: Number(row.id),
     vehicleJobId: row.vehicle_job_id,
@@ -54,28 +65,104 @@ const mapRow = (row: RawSnapshotRow): VehicleSocSnapshot => ({
     recordedAt: row.recorded_at.toISOString(),
 });
 
+/**
+ * Pure current-SoC resolver: starts from the latest snapshot (or the car job's manual setting)
+ * and applies any unrecorded prorated `dailyBaselineMiles` drift since `recordedAt`.
+ */
+export function resolveVehicleCurrentSoc(
+    job: Pick<SiteLoadProfile, 'carSettings' | 'updatedAt' | 'createdAt'>,
+    latestSnapshot: VehicleSocSnapshot | null,
+    now: Date = new Date(),
+): VehicleCurrentSoc {
+    const settings = job.carSettings;
+    const capacityKwh = settings?.capacityKwh ?? 60;
+    const fallbackSoc = settings?.initialStateOfCharge ?? 20;
+    const fallbackRecordedAt = job.updatedAt ?? job.createdAt ?? now.toISOString();
+
+    if (!latestSnapshot) {
+        return {
+            socPct: fallbackSoc,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: fallbackRecordedAt,
+        };
+    }
+
+    if (!settings) {
+        return {
+            socPct: latestSnapshot.socPct,
+            source: latestSnapshot.source,
+            confidence: latestSnapshot.confidence,
+            recordedAt: latestSnapshot.recordedAt,
+        };
+    }
+
+    const driving = resolveCarDrivingSettings(settings);
+    const recordedMs = Date.parse(latestSnapshot.recordedAt);
+    const elapsedDays = Number.isFinite(recordedMs) && now.getTime() > recordedMs
+        ? (now.getTime() - recordedMs) / MS_PER_DAY
+        : 0;
+
+    if (
+        elapsedDays > 0
+        && driving.dailyBaselineMiles > 0
+        && driving.efficiencyMiPerKwh !== null
+        && driving.efficiencyMiPerKwh > 0
+        && capacityKwh > 0
+    ) {
+        const baselineBatteryKwh = (driving.dailyBaselineMiles * elapsedDays) / driving.efficiencyMiPerKwh;
+        const dropPct = (baselineBatteryKwh / capacityKwh) * 100;
+        if (dropPct >= 0.1) {
+            return {
+                socPct: Math.max(0, Math.min(100, round(latestSnapshot.socPct - dropPct, 1))),
+                source: latestSnapshot.confidence === 'measured' ? latestSnapshot.source : 'estimated_drift',
+                confidence: latestSnapshot.confidence === 'measured' ? 'measured' : 'estimated',
+                recordedAt: latestSnapshot.recordedAt,
+            };
+        }
+    }
+
+    return {
+        socPct: latestSnapshot.socPct,
+        source: latestSnapshot.source,
+        confidence: latestSnapshot.confidence,
+        recordedAt: latestSnapshot.recordedAt,
+    };
+}
+
+type Queryable = Pick<Pool, 'query'> | PoolClient;
+
+export async function insertVehicleSocSnapshot(
+    db: Queryable,
+    siteId: string,
+    vehicleJobId: string,
+    input: RecordVehicleSocInput,
+): Promise<VehicleSocSnapshot | null> {
+    if (!Number.isFinite(input.socPct) || input.socPct < 0 || input.socPct > 100) {
+        throw new VehicleSocValidationError('Charge must be between 0% and 100%.');
+    }
+    if (!VEHICLE_SOC_SOURCES.includes(input.source)) throw new VehicleSocValidationError('Unknown charge source.');
+    if (!VEHICLE_SOC_CONFIDENCES.includes(input.confidence)) throw new VehicleSocValidationError('Unknown charge confidence.');
+    if (!Number.isFinite(input.recordedAt.getTime())) throw new VehicleSocValidationError('Invalid time.');
+    const res = await db.query<RawSnapshotRow>(
+        `INSERT INTO "VehicleSocSnapshot" (site_id, vehicle_job_id, soc_pct, source, confidence, recorded_at)
+         SELECT $1, $2, $3, $4, $5, $6
+         WHERE EXISTS (SELECT 1 FROM "SiteLoadProfile" WHERE site_id = $1 AND id = $2 AND kind = 'car')
+         RETURNING id, vehicle_job_id, soc_pct, source, confidence, recorded_at`,
+        [siteId, vehicleJobId, input.socPct, input.source, input.confidence, input.recordedAt],
+    );
+    return res.rows[0] ? mapRow(res.rows[0]) : null;
+}
+
 export class VehicleSocRepo {
     constructor(private readonly db: Pool = defaultPool) {}
 
     /** Records a snapshot for a car job on the site; null when the job is not a car on this site. */
     async record(siteId: string, vehicleJobId: string, input: RecordVehicleSocInput): Promise<VehicleSocSnapshot | null> {
-        if (!Number.isFinite(input.socPct) || input.socPct < 0 || input.socPct > 100) {
-            throw new VehicleSocValidationError('Charge must be between 0% and 100%.');
-        }
-        if (!VEHICLE_SOC_SOURCES.includes(input.source)) throw new VehicleSocValidationError('Unknown charge source.');
-        if (!VEHICLE_SOC_CONFIDENCES.includes(input.confidence)) throw new VehicleSocValidationError('Unknown charge confidence.');
-        if (!Number.isFinite(input.recordedAt.getTime())) throw new VehicleSocValidationError('Invalid time.');
-        const res = await this.db.query<RawSnapshotRow>(
-            `INSERT INTO "VehicleSocSnapshot" (site_id, vehicle_job_id, soc_pct, source, confidence, recorded_at)
-             SELECT $1, $2, $3, $4, $5, $6
-             WHERE EXISTS (SELECT 1 FROM "SiteLoadProfile" WHERE site_id = $1 AND id = $2 AND kind = 'car')
-             RETURNING id, vehicle_job_id, soc_pct, source, confidence, recorded_at`,
-            [siteId, vehicleJobId, input.socPct, input.source, input.confidence, input.recordedAt],
-        );
-        return res.rows[0] ? mapRow(res.rows[0]) : null;
+        return insertVehicleSocSnapshot(this.db, siteId, vehicleJobId, input);
     }
 
-    /** The most recent snapshot by recorded time, or null. Phase 2's `getVehicleCurrentSoc` starts here. */
+    /** The most recent snapshot by recorded time, or null. */
     async latest(siteId: string, vehicleJobId: string): Promise<VehicleSocSnapshot | null> {
         const res = await this.db.query<RawSnapshotRow>(
             `SELECT id, vehicle_job_id, soc_pct, source, confidence, recorded_at
@@ -86,6 +173,50 @@ export class VehicleSocRepo {
             [siteId, vehicleJobId],
         );
         return res.rows[0] ? mapRow(res.rows[0]) : null;
+    }
+
+    /** Latest snapshot per car job on the site in one query. */
+    async latestBySite(siteId: string): Promise<Map<string, VehicleSocSnapshot>> {
+        const res = await this.db.query<RawSnapshotRow>(
+            `SELECT DISTINCT ON (vehicle_job_id) id, vehicle_job_id, soc_pct, source, confidence, recorded_at
+             FROM "VehicleSocSnapshot"
+             WHERE site_id = $1
+             ORDER BY vehicle_job_id, recorded_at DESC, id DESC`,
+            [siteId],
+        );
+        return new Map(res.rows.map(row => [row.vehicle_job_id, mapRow(row)]));
+    }
+
+    /** Unified current-SoC getter used by planner and UI (v1 estimated + v2 measured seam). */
+    async getVehicleCurrentSoc(
+        siteId: string,
+        job: Pick<SiteLoadProfile, 'id' | 'carSettings' | 'updatedAt' | 'createdAt'>,
+        now: Date = new Date(),
+    ): Promise<VehicleCurrentSoc> {
+        const latestSnapshot = await this.latest(siteId, job.id);
+        return resolveVehicleCurrentSoc(job, latestSnapshot, now);
+    }
+
+    async getDismissedChargeEndedAt(siteId: string): Promise<Date | null> {
+        const res = await this.db.query<{ charge_ended_at: Date }>(
+            'SELECT charge_ended_at FROM "SiteDetectedChargeDismissal" WHERE site_id = $1',
+            [siteId],
+        );
+        return res.rows[0]?.charge_ended_at ?? null;
+    }
+
+    async dismissDetectedCharge(siteId: string, chargeEndedAt: Date): Promise<void> {
+        if (!Number.isFinite(chargeEndedAt.getTime())) {
+            throw new VehicleSocValidationError('Invalid charge timestamp.');
+        }
+        await this.db.query(
+            `INSERT INTO "SiteDetectedChargeDismissal" (site_id, charge_ended_at, dismissed_at)
+             VALUES ($1, $2, now())
+             ON CONFLICT (site_id) DO UPDATE
+             SET charge_ended_at = GREATEST("SiteDetectedChargeDismissal".charge_ended_at, EXCLUDED.charge_ended_at),
+                 dismissed_at = now()`,
+            [siteId, chargeEndedAt],
+        );
     }
 
     /** Deletes snapshots recorded before `before`, keeping each car's latest; returns the count removed. */

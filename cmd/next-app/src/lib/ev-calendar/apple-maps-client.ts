@@ -52,22 +52,42 @@ export function resetAppleMapsTokenCache(): void {
     signingKeys.clear();
 }
 
-/** The ES256 "maps auth token" exchanged at /v1/token. */
-export function appleMapsAuthToken(credentials: AppleMapsCredentials, nowMs = Date.now()): string {
+function signingKeyFor(credentials: AppleMapsCredentials): KeyObject {
     const cacheKey = `${credentials.teamId}:${credentials.keyId}:${credentials.privateKey}`;
     let key = signingKeys.get(cacheKey);
+    if (!key) {
+        key = createPrivateKey(credentials.privateKey);
+        signingKeys.clear();
+        signingKeys.set(cacheKey, key);
+    }
+    return key;
+}
+
+/** The ES256 "maps auth token" exchanged at /v1/token. */
+export function appleMapsAuthToken(credentials: AppleMapsCredentials, nowMs = Date.now()): string {
     try {
-        if (!key) {
-            key = createPrivateKey(credentials.privateKey);
-            signingKeys.clear();
-            signingKeys.set(cacheKey, key);
-        }
+        const key = signingKeyFor(credentials);
         const iat = Math.floor(nowMs / 1000);
         return signEs256Jwt(
             { kid: credentials.keyId, typ: 'JWT' },
             { iss: credentials.teamId, iat, exp: iat + AUTH_TOKEN_TTL_S, scope: 'server_api' },
             key,
         );
+    } catch {
+        throw new AppleMapsError('key_invalid', 'Apple Maps signing key unusable');
+    }
+}
+
+const MAPKIT_JS_TOKEN_TTL_S = 30 * 60;
+
+/** Short-lived ES256 JWT for MapKit JS on the web client (never contains server_api scope). */
+export function appleMapsJsToken(credentials: AppleMapsCredentials, origin?: string, nowMs = Date.now()): string {
+    try {
+        const key = signingKeyFor(credentials);
+        const iat = Math.floor(nowMs / 1000);
+        const claims: Record<string, string | number> = { iss: credentials.teamId, iat, exp: iat + MAPKIT_JS_TOKEN_TTL_S };
+        if (origin) claims.origin = origin;
+        return signEs256Jwt({ kid: credentials.keyId, typ: 'JWT' }, claims, key);
     } catch {
         throw new AppleMapsError('key_invalid', 'Apple Maps signing key unusable');
     }

@@ -10,6 +10,7 @@ import {
     SmartShiftJobsValidationError,
 } from '@/lib/smart-shift-jobs-repo';
 import type { CreateJobInput } from '@/lib/smart-shift-jobs';
+import { syncEvCalendarAfterJobChange } from '@/lib/ev-calendar/job-sync-hook';
 
 const json = (body: unknown, status = 200) =>
     NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store, max-age=0' } });
@@ -72,6 +73,9 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                 actionVerb: body.actionVerb ?? null,
                 symbol: body.symbol ?? null,
             });
+            if (created.kind === 'car') {
+                await syncEvCalendarAfterJobChange({ siteId, updatedJob: created, carCountDelta: true }).catch(() => undefined);
+            }
             const jobs = await repo.listOrSeed(siteId);
             return json({ job: created, jobs }, 201);
         } catch (error) {

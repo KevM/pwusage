@@ -34,7 +34,7 @@ function subscription(id: string, overrides: Partial<CalendarSubscriptionForSync
         id, siteId: 's1', label: id, urlHost: 'calendar.example.com', taggedOnly: false,
         maxRoundTripMiles: 300, lastFetchedAt: null, lastParsedAt: null, lastStatus: null,
         createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z',
-        url: `https://calendar.example.com/${id}.ics`, etag: '"old"', lastModified: null,
+        url: `https://calendar.example.com/${id}.ics`, etag: '"old"', lastModified: null, createdByEmail: null,
         ...overrides,
     };
 }
@@ -75,7 +75,7 @@ function setup(
         repo: {
             listSubscriptionsForSync: async () => subscriptions,
             recordFetch: async (id, record) => { records.push({ id, ...record }); },
-            getSiteContext: async () => ({ timeZone: 'America/Los_Angeles', home: { latitude: 0, longitude: 0 } }),
+            getSiteContext: async () => ({ timeZone: 'America/Los_Angeles', home: { latitude: 0, longitude: 0 }, memberEmails: [] }),
             forecastBasis: async () => ({ excludedKeys: new Set(), ignoredLocationHashes: new Set(), calendars: '' }),
             replaceSiteTripForecasts: async (_site, _basis, forecasts) => {
                 const stored = new Map<string, TripForecast[]>();
@@ -171,7 +171,7 @@ describe('syncSiteCalendars', () => {
 
     it.each([
         ['no_home_location', (deps: CalendarSyncDeps) => {
-            deps.repo.getSiteContext = async () => ({ timeZone: 'America/Los_Angeles', home: null });
+            deps.repo.getSiteContext = async () => ({ timeZone: 'America/Los_Angeles', home: null, memberEmails: [] });
         }],
         ['no_cars', (deps: CalendarSyncDeps) => { deps.listJobs = async () => []; }],
         ['maps_unavailable', (deps: CalendarSyncDeps) => { deps.createRouter = () => null; }],
@@ -312,5 +312,40 @@ describe('syncSiteCalendars', () => {
         };
         expect((await syncSiteCalendars('s1', deps)).status).toBe('ok');
         expect(bases).toEqual(['family:v1']);
+    });
+
+    it('drops events the calendar owner declined even when other attendees accepted', async () => {
+        const DECLINED_ICS = [
+            'BEGIN:VCALENDAR',
+            'BEGIN:VEVENT', 'UID:shared-mtg', 'SUMMARY:Offsite', 'LOCATION:Field',
+            'DTSTART;TZID=America/Los_Angeles:20261208T100000', 'DTEND;TZID=America/Los_Angeles:20261208T110000',
+            'ATTENDEE;PARTSTAT=DECLINED:mailto:owner@example.com',
+            'ATTENDEE;PARTSTAT=ACCEPTED:mailto:coworker@example.com',
+            'END:VEVENT',
+            'END:VCALENDAR',
+        ].join('\r\n');
+
+        const { deps, saved } = setup(
+            [subscription('family', { createdByEmail: 'owner@example.com' })],
+            () => ok(DECLINED_ICS),
+        );
+        const result = await syncSiteCalendars('s1', deps);
+        expect(result.status).toBe('ok');
+        expect(result.subscriptions[0].stats?.excluded.declined).toBe(1);
+        expect(saved.get('family')).toEqual([]);
+    });
+
+    it('prunes finished trips even when every calendar returns 304 Not Modified', async () => {
+        const parsedToday = '2026-12-07T16:00:00.000Z';
+        const pruneFinishedTrips = vi.fn().mockResolvedValue(1);
+        const { deps } = setup(
+            [subscription('family', { lastParsedAt: parsedToday })],
+            () => notModified,
+        );
+        deps.repo.pruneFinishedTrips = pruneFinishedTrips;
+
+        const result = await syncSiteCalendars('s1', deps);
+        expect(result.status).toBe('not_modified');
+        expect(pruneFinishedTrips).toHaveBeenCalledTimes(1);
     });
 });

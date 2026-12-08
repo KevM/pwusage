@@ -10,6 +10,7 @@ import {
     SmartShiftJobsValidationError,
 } from '@/lib/smart-shift-jobs-repo';
 import type { UpdateJobInput } from '@/lib/smart-shift-jobs';
+import { syncEvCalendarAfterJobChange } from '@/lib/ev-calendar/job-sync-hook';
 import { buildSmartShiftPresentation } from '@/lib/smart-shift-presentation';
 import { evaluateSmartShiftForSite } from '@/lib/smart-shift-service';
 
@@ -45,7 +46,9 @@ export function PATCH(req: NextRequest, context: { params: Promise<{ id: string;
 
         const repo = new SmartShiftJobsRepo();
         try {
-            const job = await repo.update(siteId, jobId, {
+            const beforeJobs = await repo.listOrSeed(siteId);
+            const previousJob = beforeJobs.find(j => j.id === jobId) ?? null;
+            const patch: UpdateJobInput = {
                 name: body.name,
                 energyKwh: body.energyKwh,
                 durationHours: body.durationHours,
@@ -54,7 +57,11 @@ export function PATCH(req: NextRequest, context: { params: Promise<{ id: string;
                 actionVerb: body.actionVerb,
                 symbol: body.symbol,
                 quickEditCarCharge: body.quickEditCarCharge,
-            });
+            };
+            const job = await repo.update(siteId, jobId, patch);
+            if (job.kind === 'car') {
+                await syncEvCalendarAfterJobChange({ siteId, previousJob, updatedJob: job, patch }).catch(() => undefined);
+            }
             const jobs = await repo.listOrSeed(siteId);
             if (req.nextUrl.searchParams.get('includeSmartShift') === '1') {
                 const model = await evaluateSmartShiftForSite(siteId, {
@@ -90,7 +97,12 @@ export function DELETE(req: NextRequest, context: { params: Promise<{ id: string
 
         const repo = new SmartShiftJobsRepo();
         try {
+            const beforeJobs = await repo.listOrSeed(siteId);
+            const deletedCar = beforeJobs.find(j => j.id === jobId)?.kind === 'car';
             const jobs = await repo.delete(siteId, jobId);
+            if (deletedCar) {
+                await syncEvCalendarAfterJobChange({ siteId, carCountDelta: true }).catch(() => undefined);
+            }
             return json({ jobs }, 200);
         } catch (error) {
             if (error instanceof SmartShiftJobsNotFoundError) {

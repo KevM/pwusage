@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest';
+import type { SiteLoadProfile } from '../smart-shift-jobs';
+import { detectCompletedEvCharge } from './ev-charge-detection';
+import type { VehicleCurrentSoc } from './vehicle-soc-repo';
+
+function makeCar(overrides: Partial<SiteLoadProfile> = {}): SiteLoadProfile {
+    return {
+        id: 'ioniq5',
+        name: 'Ioniq 5',
+        kind: 'car',
+        energyKwh: 30,
+        durationHours: 4,
+        sortOrder: 0,
+        isSelected: true,
+        isLastEv: true,
+        carSettings: {
+            capacityKwh: 77,
+            initialStateOfCharge: 35,
+            targetStateOfCharge: 80,
+            chargingLevel: 'level2',
+            chargingEfficiency: 0.9,
+        },
+        ...overrides,
+    };
+}
+
+function makeSeries(startIso: string, wattsBySlot: number[]) {
+    const startMs = Date.parse(startIso);
+    return wattsBySlot.map((watts, idx) => ({
+        timestamp: new Date(startMs + idx * 5 * 60_000),
+        // 5-min Wh = watts / 12
+        load_power: watts / 12,
+    }));
+}
+
+describe('detectCompletedEvCharge', () => {
+    it('detects a completed Level 2 charge and computes proposed SoC', () => {
+        const watts = [
+            ...Array(12).fill(500),
+            ...Array(48).fill(9500), // +9 kW above 500 W for 4 hours = 36 kWh wall (~32.4 kWh battery = +42%)
+            ...Array(6).fill(500),
+        ];
+        const rows = makeSeries('2026-12-07T00:00:00Z', watts);
+        const now = new Date('2026-12-07T06:00:00Z');
+        const socByJob = new Map<string, VehicleCurrentSoc>([
+            ['ioniq5', { socPct: 35, source: 'estimated_drift', confidence: 'estimated', recordedAt: '2026-12-06T20:00:00Z' }],
+        ]);
+
+        const detected = detectCompletedEvCharge({
+            rows,
+            cars: [makeCar()],
+            socByJob,
+            dismissedEndedAt: null,
+            now,
+        });
+
+        expect(detected).not.toBeNull();
+        expect(detected!.vehicleJobId).toBe('ioniq5');
+        expect(detected!.addedWallKwh).toBeCloseTo(36, 0);
+        expect(detected!.estimatedSocPct).toBe(75);
+    });
+
+    it('ignores an ongoing charge that has not returned to baseline', () => {
+        const watts = [
+            ...Array(12).fill(500),
+            ...Array(24).fill(9500),
+        ];
+        const rows = makeSeries('2026-12-07T00:00:00Z', watts);
+        const detected = detectCompletedEvCharge({
+            rows,
+            cars: [makeCar()],
+            socByJob: new Map(),
+            dismissedEndedAt: null,
+            now: new Date('2026-12-07T04:00:00Z'),
+        });
+        expect(detected).toBeNull();
+    });
+
+    it('skips charges already dismissed or superseded by a newer SoC anchor', () => {
+        const watts = [
+            ...Array(12).fill(500),
+            ...Array(24).fill(8500),
+            ...Array(6).fill(500),
+        ];
+        const rows = makeSeries('2026-12-07T00:00:00Z', watts);
+        // Run ends at 03:00Z
+        expect(detectCompletedEvCharge({
+            rows,
+            cars: [makeCar()],
+            socByJob: new Map(),
+            dismissedEndedAt: new Date('2026-12-07T03:00:00Z'),
+            now: new Date('2026-12-07T04:00:00Z'),
+        })).toBeNull();
+
+        expect(detectCompletedEvCharge({
+            rows,
+            cars: [makeCar()],
+            socByJob: new Map([
+                ['ioniq5', { socPct: 80, source: 'manual', confidence: 'anchored', recordedAt: '2026-12-07T03:05:00Z' }],
+            ]),
+            dismissedEndedAt: null,
+            now: new Date('2026-12-07T04:00:00Z'),
+        })).toBeNull();
+    });
+
+    it('ignores short or small appliance spikes like a dishwasher or dryer', () => {
+        const watts = [
+            ...Array(12).fill(400),
+            ...Array(12).fill(2200), // 1.8 kW delta for 1 hr = 1.8 kWh
+            ...Array(6).fill(400),
+        ];
+        const rows = makeSeries('2026-12-07T00:00:00Z', watts);
+        const detected = detectCompletedEvCharge({
+            rows,
+            cars: [makeCar()],
+            socByJob: new Map(),
+            dismissedEndedAt: null,
+            now: new Date('2026-12-07T03:00:00Z'),
+        });
+        expect(detected).toBeNull();
+    });
+});

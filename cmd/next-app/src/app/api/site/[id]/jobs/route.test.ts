@@ -11,6 +11,7 @@ const {
     selectMock,
     updateMock,
     deleteMock,
+    syncHookMock,
 } = vi.hoisted(() => ({
     verifySiteAccessMock: vi.fn(),
     isCrossOriginMock: vi.fn(),
@@ -21,10 +22,12 @@ const {
     selectMock: vi.fn(),
     updateMock: vi.fn(),
     deleteMock: vi.fn(),
+    syncHookMock: vi.fn(),
 }));
 
 vi.mock('@/lib/auth-checks', () => ({ verifySiteAccess: verifySiteAccessMock }));
 vi.mock('@/lib/request-security', () => ({ isCrossOriginRequest: isCrossOriginMock }));
+vi.mock('@/lib/ev-calendar/job-sync-hook', () => ({ syncEvCalendarAfterJobChange: syncHookMock }));
 vi.mock('@/lib/smart-shift-jobs-repo', async () => {
     const actual = await vi.importActual<typeof import('@/lib/smart-shift-jobs-repo')>('@/lib/smart-shift-jobs-repo');
     return {
@@ -50,6 +53,7 @@ describe('site jobs API routes', () => {
         verifySiteAccessMock.mockResolvedValue(true);
         isCrossOriginMock.mockReturnValue(false);
         listOrSeedMock.mockResolvedValue([]);
+        syncHookMock.mockResolvedValue(undefined);
     });
 
     it('returns 401 when unauthorized on GET/POST/PATCH/DELETE', async () => {
@@ -168,5 +172,43 @@ describe('site jobs API routes', () => {
         );
         expect(delRes.status).toBe(200);
         expect(deleteMock).toHaveBeenCalledWith('s1', 'j1');
+    });
+
+    it('invokes EV calendar sync hook when patching a car job', async () => {
+        const prevCar = {
+            id: 'car-1',
+            name: 'Model Y',
+            kind: 'car',
+            energyKwh: 30,
+            durationHours: 4,
+            carSettings: {
+                capacityKwh: 75,
+                initialStateOfCharge: 30,
+                targetStateOfCharge: 80,
+                chargingLevel: 'level2',
+            },
+        };
+        const nextCar = {
+            ...prevCar,
+            carSettings: { ...prevCar.carSettings, efficiencyMiPerKwh: 3.1 },
+        };
+        listOrSeedMock.mockResolvedValueOnce([prevCar]).mockResolvedValueOnce([nextCar]);
+        updateMock.mockResolvedValue(nextCar);
+
+        const res = await PATCH_JOB(
+            new NextRequest('https://example.test/api/site/s1/jobs/car-1', {
+                method: 'PATCH',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ carSettings: nextCar.carSettings }),
+            }),
+            { params: Promise.resolve({ id: 's1', jobId: 'car-1' }) },
+        );
+
+        expect(res.status).toBe(200);
+        expect(syncHookMock).toHaveBeenCalledWith(expect.objectContaining({
+            siteId: 's1',
+            previousJob: prevCar,
+            updatedJob: nextCar,
+        }));
     });
 });

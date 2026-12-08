@@ -6,6 +6,13 @@ import { calendarUrlContext } from './calendar-secret-backfill';
 import { locationHash } from './calendar-trips';
 import { normalizeCalendarUrl } from './ics-fetch';
 import type { LatLng, PlannedTrip, TripSkipReason } from './trip-chainer';
+import type { ResolvedCarDrivingSettings } from '../smart-shift-jobs';
+import {
+    insertVehicleSocSnapshot,
+    type VehicleSocSnapshot,
+    type VehicleSocSource,
+    type VehicleSocConfidence,
+} from './vehicle-soc-repo';
 
 // Storage for calendar subscriptions, the short-lived trip forecast and the ignore list.
 // The .ics URL is a bearer secret: it is encrypted with its row id as AAD and only
@@ -43,6 +50,29 @@ export interface CalendarSubscriptionForSync extends CalendarSubscription {
     url: string;
     etag: string | null;
     lastModified: string | null;
+    createdByEmail: string | null;
+}
+
+export interface VehiclePruneCar {
+    jobId: string;
+    capacityKwh: number;
+    initialStateOfCharge: number;
+    driving: ResolvedCarDrivingSettings;
+}
+
+export interface FinishedTripForDeduction {
+    eventUidHash: string;
+    vehicleJobId: string;
+    endAt: Date;
+    estimatedWallKwh: number | null;
+    excluded: boolean;
+    skipReason: TripSkipReason | null;
+}
+
+export interface FinishedDriveDeduction {
+    vehicleJobId: string;
+    socPct: number;
+    recordedAt: Date;
 }
 
 export interface CreateCalendarSubscriptionInput {
@@ -86,6 +116,8 @@ export interface SiteCalendarContext {
     timeZone: string;
     /** From the site's solar setup; null until the owner sets a location. */
     home: LatLng | null;
+    /** Site members' email addresses (lowercased), for declined-event filtering. */
+    memberEmails: string[];
 }
 
 export interface CalendarFetchRecord {
@@ -113,6 +145,7 @@ interface RawSubscriptionRow {
     last_status: string | null;
     created_at: Date;
     updated_at: Date;
+    created_by_email?: string | null;
 }
 
 interface RawTripRow {
@@ -188,6 +221,71 @@ const SUBSCRIPTION_COLUMNS = `id, site_id, label, url_host, encrypted_url, tagge
     etag, last_modified, last_fetched_at, last_parsed_at, last_status, created_at, updated_at`;
 const TRIP_COLUMNS = `id, subscription_id, vehicle_job_id, event_uid_hash, to_char(trip_date, 'YYYY-MM-DD') AS trip_date,
     start_at, end_at, display_title, distance_miles, estimated_wall_kwh, chained_from_previous, excluded, skip_reason`;
+const MS_PER_DAY = 86_400_000;
+const roundTwo = (value: number) => Math.round(value * 100) / 100;
+
+/**
+ * Pure helper computing SoC deductions for finished trips and prorated `dailyBaselineMiles`
+ * since each car's latest snapshot (or earliest calendar subscription if no snapshot exists yet).
+ */
+export function computeFinishedDriveDeductions(params: {
+    cars: readonly VehiclePruneCar[];
+    latestSnapshots: ReadonlyMap<string, VehicleSocSnapshot>;
+    finishedTrips: readonly FinishedTripForDeduction[];
+    earliestSubscriptionCreatedAt: Date | null;
+    now: Date;
+}): FinishedDriveDeduction[] {
+    const nowMs = params.now.getTime();
+    const deductions: FinishedDriveDeduction[] = [];
+
+    for (const car of params.cars) {
+        const latest = params.latestSnapshots.get(car.jobId) ?? null;
+        const anchorMs = latest
+            ? Date.parse(latest.recordedAt)
+            : (params.earliestSubscriptionCreatedAt?.getTime() ?? nowMs);
+        if (!Number.isFinite(anchorMs)) continue;
+
+        const baseSoc = latest?.socPct ?? car.initialStateOfCharge;
+        const seenEvents = new Set<string>();
+        let tripBatteryKwh = 0;
+        let countedTrips = 0;
+
+        for (const trip of params.finishedTrips) {
+            if (trip.vehicleJobId !== car.jobId) continue;
+            if (seenEvents.has(trip.eventUidHash)) continue;
+            seenEvents.add(trip.eventUidHash);
+            if (trip.excluded || trip.skipReason !== null || trip.estimatedWallKwh === null || trip.estimatedWallKwh <= 0) {
+                continue;
+            }
+            const endMs = trip.endAt.getTime();
+            if (endMs <= anchorMs || endMs > nowMs) continue;
+            tripBatteryKwh += trip.estimatedWallKwh * car.driving.chargingEfficiency;
+            countedTrips += 1;
+        }
+
+        const elapsedDays = Math.max(0, (nowMs - anchorMs) / MS_PER_DAY);
+        const canDriftBaseline =
+            car.driving.dailyBaselineMiles > 0
+            && car.driving.efficiencyMiPerKwh !== null
+            && car.driving.efficiencyMiPerKwh > 0
+            && (latest !== null || countedTrips > 0);
+        const baselineBatteryKwh = canDriftBaseline
+            ? (car.driving.dailyBaselineMiles * elapsedDays) / car.driving.efficiencyMiPerKwh!
+            : 0;
+
+        const totalBatteryKwh = tripBatteryKwh + baselineBatteryKwh;
+        const dropPct = car.capacityKwh > 0 ? (totalBatteryKwh / car.capacityKwh) * 100 : 0;
+        if (countedTrips === 0 && dropPct < 0.5) continue;
+
+        deductions.push({
+            vehicleJobId: car.jobId,
+            socPct: Math.max(0, Math.min(100, roundTwo(baseSoc - dropPct))),
+            recordedAt: params.now,
+        });
+    }
+
+    return deductions;
+}
 
 export interface SiteForecastBasis {
     /** `${eventUidHash}:${vehicleJobId}` of every trip the user excluded on the site. */
@@ -306,13 +404,26 @@ export class EvCalendarRepo {
         return res.rows.map(mapSubscription);
     }
 
+    async hasSubscriptions(siteId: string): Promise<boolean> {
+        const res = await this.db.query<{ exists: boolean }>(
+            'SELECT EXISTS (SELECT 1 FROM "SiteCalendarSubscription" WHERE site_id = $1) AS exists',
+            [siteId],
+        );
+        return Boolean(res.rows[0]?.exists);
+    }
+
     /**
      * The site's subscriptions with decrypted URLs and validators: the only read that decrypts,
      * for the server-side sync and never for a response. Throws if a row's ciphertext was tampered with.
      */
     async listSubscriptionsForSync(siteId: string): Promise<CalendarSubscriptionForSync[]> {
         const res = await this.db.query<RawSubscriptionRow>(
-            `SELECT ${SUBSCRIPTION_COLUMNS} FROM "SiteCalendarSubscription" WHERE site_id = $1 ORDER BY created_at, id`,
+            `SELECT s.id, s.site_id, s.label, s.url_host, s.encrypted_url, s.tagged_only, s.max_round_trip_miles,
+                    s.etag, s.last_modified, s.last_fetched_at, s.last_parsed_at, s.last_status, s.created_at, s.updated_at,
+                    NULLIF(LOWER(TRIM(u.email)), '') AS created_by_email
+             FROM "SiteCalendarSubscription" s
+             LEFT JOIN "User" u ON u.id = s.created_by_user_id
+             WHERE s.site_id = $1 ORDER BY s.created_at, s.id`,
             [siteId],
         );
         return res.rows.map(row => ({
@@ -320,6 +431,7 @@ export class EvCalendarRepo {
             url: decryptSecret(row.encrypted_url, calendarUrlContext(row.id)),
             etag: row.etag,
             lastModified: row.last_modified,
+            createdByEmail: row.created_by_email ?? null,
         }));
     }
 
@@ -362,7 +474,7 @@ export class EvCalendarRepo {
         await writeFetchRecord(this.db, subscriptionId, record);
     }
 
-    /** Where the forecast starts each car's day, and the zone its days are counted in. */
+    /** Where the forecast starts each car's day, the zone its days are counted in, and member emails. */
     async getSiteContext(siteId: string): Promise<SiteCalendarContext | null> {
         const res = await this.db.query<{ timezone: string; latitude: number | string | null; longitude: number | string | null }>(
             `SELECT s.timezone, l.latitude, l.longitude
@@ -375,7 +487,22 @@ export class EvCalendarRepo {
         const home = row.latitude !== null && row.longitude !== null
             ? { latitude: Number(row.latitude), longitude: Number(row.longitude) }
             : null;
-        return { timeZone: row.timezone, home };
+        const emailsRes = await this.db.query<{ email: string }>(
+            `SELECT DISTINCT LOWER(TRIM(u.email)) AS email
+             FROM "User" u
+             WHERE NULLIF(TRIM(u.email), '') IS NOT NULL
+               AND (
+                 u.id = (SELECT user_id FROM "Site" WHERE id = $1)
+                 OR EXISTS (SELECT 1 FROM "SiteMember" m WHERE m.site_id = $1 AND m.user_id = u.id)
+               )
+             ORDER BY email`,
+            [siteId],
+        );
+        return {
+            timeZone: row.timezone,
+            home,
+            memberEmails: emailsRes.rows.map(r => r.email),
+        };
     }
 
     /**
@@ -388,26 +515,23 @@ export class EvCalendarRepo {
 
     /**
      * Replaces the forecasts of the given calendars in one transaction, if `basis` is still current;
-     * otherwise stores nothing and returns null, so the caller re-plans. Trips chain across calendars,
-     * so a stale exclusion or ignored place would leave other trips routed through it.
-     *
-     * `trips: null` drops a calendar's planned trips but keeps its exclusions (it failed to load).
-     * `fetch` is recorded in the same transaction. The basis also covers the site's calendars and
-     * their settings, so a calendar added, changed or deleted mid-sync refuses the plan too.
-     * Trips for non-car or deleted jobs are skipped.
+     * otherwise stores nothing and returns null, so the caller re-plans. When `pruning` is given,
+     * finished trips (`end_at <= now`) are folded into `VehicleSocSnapshot` and deleted/omitted in
+     * the same transaction so `SiteCalendarTripForecast` holds only the rolling 10-day forecast.
      */
     async replaceSiteTripForecasts(
         siteId: string,
         basis: SiteForecastBasis,
         forecasts: ReadonlyArray<{ subscriptionId: string; trips: readonly PlannedTrip[] | null; fetch?: CalendarFetchRecord }>,
+        pruning?: { now: Date; cars: readonly VehiclePruneCar[] },
     ): Promise<Map<string, TripForecast[]> | null> {
         const client = await this.db.connect();
         try {
             await client.query('BEGIN');
             // Plan edits hold these rows too (withSiteEditLock), so the basis read below cannot
             // change before commit.
-            const owned = await client.query<{ id: string }>(
-                'SELECT id FROM "SiteCalendarSubscription" WHERE site_id = $1 ORDER BY id FOR UPDATE',
+            const owned = await client.query<{ id: string; created_at: Date }>(
+                'SELECT id, created_at FROM "SiteCalendarSubscription" WHERE site_id = $1 ORDER BY id FOR UPDATE',
                 [siteId],
             );
             const current = await readForecastBasis(client, siteId);
@@ -419,6 +543,31 @@ export class EvCalendarRepo {
                 await client.query('ROLLBACK');
                 return null;
             }
+
+            if (pruning) {
+                const plannedFinished: FinishedTripForDeduction[] = [];
+                for (const forecast of forecasts) {
+                    if (!forecast.trips) continue;
+                    for (const trip of forecast.trips) {
+                        if (trip.end.epochMilliseconds <= pruning.now.getTime()) {
+                            plannedFinished.push({
+                                eventUidHash: trip.eventUidHash,
+                                vehicleJobId: trip.vehicleJobId,
+                                endAt: new Date(trip.end.epochMilliseconds),
+                                estimatedWallKwh: trip.estimatedWallKwh,
+                                excluded: trip.excluded,
+                                skipReason: trip.skipReason,
+                            });
+                        }
+                    }
+                }
+                const earliestCreated = owned.rows.reduce<Date | null>(
+                    (min, row) => (!min || row.created_at < min ? row.created_at : min),
+                    null,
+                );
+                await this.pruneAndDeductInTx(client, siteId, pruning.now, pruning.cars, earliestCreated, plannedFinished);
+            }
+
             const ownedIds = new Set(owned.rows.map(row => row.id));
             const stored = new Map<string, TripForecast[]>();
             for (const { subscriptionId, trips, fetch } of forecasts) {
@@ -432,8 +581,11 @@ export class EvCalendarRepo {
                         [subscriptionId],
                     );
                 } else {
+                    const activeTrips = pruning
+                        ? trips.filter(trip => trip.end.epochMilliseconds > pruning.now.getTime())
+                        : trips;
                     await client.query('DELETE FROM "SiteCalendarTripForecast" WHERE subscription_id = $1', [subscriptionId]);
-                    await insertTrips(client, siteId, subscriptionId, trips);
+                    await insertTrips(client, siteId, subscriptionId, activeTrips);
                 }
                 const res = await client.query<RawTripRow>(
                     `SELECT ${TRIP_COLUMNS} FROM "SiteCalendarTripForecast"
@@ -450,6 +602,125 @@ export class EvCalendarRepo {
         } finally {
             client.release();
         }
+    }
+
+    /**
+     * Folds any finished trips (`end_at <= now`) and prorated daily baseline drift into
+     * `VehicleSocSnapshot`, then deletes finished rows in one transaction (used on 304 Not Modified).
+     */
+    async pruneFinishedTrips(siteId: string, now: Date, cars: readonly VehiclePruneCar[]): Promise<number> {
+        const client = await this.db.connect();
+        try {
+            await client.query('BEGIN');
+            const owned = await client.query<{ created_at: Date }>(
+                'SELECT created_at FROM "SiteCalendarSubscription" WHERE site_id = $1 ORDER BY id FOR UPDATE',
+                [siteId],
+            );
+            const earliestCreated = owned.rows.reduce<Date | null>(
+                (min, row) => (!min || row.created_at < min ? row.created_at : min),
+                null,
+            );
+            const deleted = await this.pruneAndDeductInTx(client, siteId, now, cars, earliestCreated, []);
+            await client.query('COMMIT');
+            return deleted;
+        } catch (error) {
+            await client.query('ROLLBACK').catch(() => undefined);
+            throw error;
+        } finally {
+            client.release();
+        }
+    }
+
+    private async pruneAndDeductInTx(
+        client: PoolClient,
+        siteId: string,
+        now: Date,
+        cars: readonly VehiclePruneCar[],
+        earliestSubscriptionCreatedAt: Date | null,
+        plannedFinished: readonly FinishedTripForDeduction[],
+    ): Promise<number> {
+        const finishedRes = await client.query<{
+            event_uid_hash: string;
+            vehicle_job_id: string;
+            end_at: Date;
+            estimated_wall_kwh: number | string | null;
+            excluded: boolean;
+            skip_reason: TripSkipReason | null;
+        }>(
+            `SELECT event_uid_hash, vehicle_job_id, end_at, estimated_wall_kwh, excluded, skip_reason
+             FROM "SiteCalendarTripForecast"
+             WHERE site_id = $1 AND end_at <= $2`,
+            [siteId, now],
+        );
+
+        const deletedRes = await client.query(
+            'DELETE FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND end_at <= $2',
+            [siteId, now],
+        );
+
+        if (cars.length > 0) {
+            const snapRes = await client.query<{
+                id: string | number;
+                vehicle_job_id: string;
+                soc_pct: number | string;
+                source: VehicleSocSource;
+                confidence: VehicleSocConfidence;
+                recorded_at: Date;
+            }>(
+                `SELECT DISTINCT ON (vehicle_job_id) id, vehicle_job_id, soc_pct, source, confidence, recorded_at
+                 FROM "VehicleSocSnapshot"
+                 WHERE site_id = $1
+                 ORDER BY vehicle_job_id, recorded_at DESC, id DESC`,
+                [siteId],
+            );
+            const latestSnapshots = new Map<string, VehicleSocSnapshot>(
+                snapRes.rows.map(row => [
+                    row.vehicle_job_id,
+                    {
+                        id: Number(row.id),
+                        vehicleJobId: row.vehicle_job_id,
+                        socPct: Number(row.soc_pct),
+                        source: row.source,
+                        confidence: row.confidence,
+                        recordedAt: row.recorded_at.toISOString(),
+                    },
+                ]),
+            );
+
+            // Prefer newly planned finished trips over stale DB rows for the same event/car.
+            const merged = new Map<string, FinishedTripForDeduction>();
+            for (const row of finishedRes.rows) {
+                merged.set(`${row.event_uid_hash}:${row.vehicle_job_id}`, {
+                    eventUidHash: row.event_uid_hash,
+                    vehicleJobId: row.vehicle_job_id,
+                    endAt: row.end_at,
+                    estimatedWallKwh: numberOrNull(row.estimated_wall_kwh),
+                    excluded: row.excluded,
+                    skipReason: row.skip_reason,
+                });
+            }
+            for (const trip of plannedFinished) {
+                merged.set(`${trip.eventUidHash}:${trip.vehicleJobId}`, trip);
+            }
+
+            const deductions = computeFinishedDriveDeductions({
+                cars,
+                latestSnapshots,
+                finishedTrips: [...merged.values()],
+                earliestSubscriptionCreatedAt,
+                now,
+            });
+            for (const deduction of deductions) {
+                await insertVehicleSocSnapshot(client, siteId, deduction.vehicleJobId, {
+                    socPct: deduction.socPct,
+                    source: 'estimated_drift',
+                    confidence: 'estimated',
+                    recordedAt: deduction.recordedAt,
+                });
+            }
+        }
+
+        return deletedRes.rowCount ?? 0;
     }
 
     /** Trips across every subscription on the site, from `fromDate` (site-local) on. */

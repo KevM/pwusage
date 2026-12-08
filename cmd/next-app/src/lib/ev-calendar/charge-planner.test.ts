@@ -1,0 +1,264 @@
+import { Temporal } from '@js-temporal/polyfill';
+import { describe, expect, it } from 'vitest';
+import type { SiteLoadProfile } from '../smart-shift-jobs';
+import type { SmartShiftLoadTimingDTO, SmartShiftTariffSegmentDTO } from '../smart-shift-wasm';
+import { planVehicleCharges } from './charge-planner';
+import type { TripForecast } from './ev-calendar-repo';
+import type { VehicleCurrentSoc } from './vehicle-soc-repo';
+
+const TZ = 'America/Los_Angeles';
+
+function makeCar(overrides: Partial<SiteLoadProfile['carSettings']> = {}): SiteLoadProfile {
+    return {
+        id: 'ioniq5',
+        name: 'Ioniq 5',
+        kind: 'car',
+        energyKwh: 30,
+        durationHours: 4,
+        sortOrder: 0,
+        isSelected: true,
+        isLastEv: true,
+        carSettings: {
+            capacityKwh: 77,
+            initialStateOfCharge: 45,
+            targetStateOfCharge: 80,
+            chargingLevel: 'level2',
+            efficiencyMiPerKwh: 3.5,
+            chargingEfficiency: 0.9,
+            comfortFloorPct: 20,
+            dailyBaselineMiles: 0,
+            ...overrides,
+        },
+    };
+}
+
+function makeTiming(startIso: string, days = 10): SmartShiftLoadTimingDTO {
+    const startZdt = Temporal.Instant.from(startIso).toZonedDateTimeISO(TZ).toPlainDate().toZonedDateTime({ timeZone: TZ });
+    const segments: SmartShiftTariffSegmentDTO[] = [];
+
+    for (let d = 0; d < days; d += 1) {
+        const day = startZdt.add({ days: d });
+        const dayOfWeek = day.dayOfWeek; // 6=Sat, 7=Sun
+        const offPeakEnd = day.add({ hours: 16 });
+        const peakEnd = day.add({ hours: 21 });
+        const nightEnd = day.add({ days: 1 });
+
+        const dayBuy = dayOfWeek === 7 ? 0.08 : 0.15;
+        const peakBuy = dayOfWeek === 7 ? 0.12 : 0.45;
+
+        segments.push(
+            {
+                start: Math.floor(day.epochMilliseconds / 1000),
+                end: Math.floor(offPeakEnd.epochMilliseconds / 1000),
+                periodKey: dayOfWeek === 7 ? 'SUPER_OFF_PEAK' : 'OFF_PEAK',
+                name: dayOfWeek === 7 ? 'Super Off-Peak' : 'Off-Peak',
+                buyRate: dayBuy,
+                sellRate: 0.05,
+            },
+            {
+                start: Math.floor(offPeakEnd.epochMilliseconds / 1000),
+                end: Math.floor(peakEnd.epochMilliseconds / 1000),
+                periodKey: 'ON_PEAK',
+                name: 'On-Peak',
+                buyRate: peakBuy,
+                sellRate: 0.08,
+            },
+            {
+                start: Math.floor(peakEnd.epochMilliseconds / 1000),
+                end: Math.floor(nightEnd.epochMilliseconds / 1000),
+                periodKey: dayOfWeek === 7 ? 'SUPER_OFF_PEAK' : 'OFF_PEAK',
+                name: dayOfWeek === 7 ? 'Super Off-Peak' : 'Off-Peak',
+                buyRate: dayBuy,
+                sellRate: 0.05,
+            },
+        );
+    }
+
+    return {
+        hasTariff: true,
+        hasCycleData: true,
+        activeIsCheapest: false,
+        periods: [
+            { name: 'OFF_PEAK', basis: 'buy', cycleNetExportKwh: 0, isActive: true, buyRate: 0.15, sellRate: 0.05 },
+            { name: 'ON_PEAK', basis: 'buy', cycleNetExportKwh: 0, isActive: false, buyRate: 0.45, sellRate: 0.08 },
+            { name: 'SUPER_OFF_PEAK', basis: 'buy', cycleNetExportKwh: 0, isActive: false, buyRate: 0.08, sellRate: 0.05 },
+        ],
+        pricingPeriods: [
+            { name: 'OFF_PEAK', basis: 'buy', cycleNetExportKwh: 0, isActive: true, buyRate: 0.15, sellRate: 0.05 },
+            { name: 'ON_PEAK', basis: 'buy', cycleNetExportKwh: 0, isActive: false, buyRate: 0.45, sellRate: 0.08 },
+            { name: 'SUPER_OFF_PEAK', basis: 'buy', cycleNetExportKwh: 0, isActive: false, buyRate: 0.08, sellRate: 0.05 },
+        ],
+        tariffTimeline: segments,
+        nextCheaper: null,
+        nextCheaperPhrase: null,
+        nextStartPhraseByKey: {},
+    };
+}
+
+function makeTrip(id: number, date: string, hour: number, wallKwh: number): TripForecast {
+    const start = Temporal.PlainDate.from(date).toZonedDateTime({
+        timeZone: TZ,
+        plainTime: Temporal.PlainTime.from({ hour, minute: 0 }),
+    });
+    return {
+        id,
+        subscriptionId: 'sub-1',
+        vehicleJobId: 'ioniq5',
+        eventUidHash: `ev-${id}`,
+        date,
+        startAt: start.toInstant().toString(),
+        endAt: start.add({ hours: 1 }).toInstant().toString(),
+        displayTitle: `Trip ${id}`,
+        distanceMiles: wallKwh * 3.15,
+        estimatedWallKwh: wallKwh,
+        chainedFromPrevious: false,
+        excluded: false,
+        skipReason: null,
+    };
+}
+
+describe('planVehicleCharges', () => {
+    it('plans two charges across a heavy driving week and computes savings vs right-before-trip', () => {
+        // Sunday morning 2026-12-06 08:00 PST
+        const now = new Date('2026-12-06T16:00:00Z');
+        const soc: VehicleCurrentSoc = {
+            socPct: 40,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const trips = [
+            makeTrip(1, '2026-12-07', 18, 25), // Mon evening -> crosses floor (40% = 30.8 kWh; 25*0.9=22.5 -> 8.3 < 15.4)
+            makeTrip(2, '2026-12-09', 18, 35), // Wed -> second charge needed
+            makeTrip(3, '2026-12-11', 18, 35), // Fri -> triggers D2 even after charging to 80%
+        ];
+        const plan = planVehicleCharges({
+            car: makeCar(),
+            estimatedSoc: soc,
+            trips,
+            timing: makeTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
+            timeZone: TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.mode).toBe('two_charges');
+        expect(plan.charge1).not.toBeNull();
+        expect(plan.charge2).not.toBeNull();
+        expect(plan.charge1!.periodName).toBe('Super Off-Peak');
+        expect(plan.charge1!.estimatedSavings).toBeGreaterThan(0);
+        // Headless contract: no per-trip distances, addresses, or coordinates
+        expect(JSON.stringify(plan)).not.toContain('distanceMiles');
+    });
+
+    it('recommends one big charge in a cheap window when it beats two smaller charges', () => {
+        const now = new Date('2026-12-06T16:00:00Z'); // Sunday
+        const soc: VehicleCurrentSoc = {
+            socPct: 40, // 30.8 kWh; floor = 15.4 kWh
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const trips = [
+            makeTrip(1, '2026-12-07', 18, 22), // Mon 18:00 (20 kWh battery) -> crosses floor -> D1
+            makeTrip(2, '2026-12-09', 18, 22), // Wed 18:00 -> covered if charged to 80% on Sunday!
+        ];
+        const plan = planVehicleCharges({
+            car: makeCar(),
+            estimatedSoc: soc,
+            trips,
+            timing: makeTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
+            timeZone: TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.mode).toBe('single_big_charge');
+        expect(plan.charge1).not.toBeNull();
+        expect(plan.charge2).toBeNull();
+        expect(plan.avoidedChargeNote).toContain('Charging to 80%');
+    });
+
+    it('returns covered when current SoC stays above comfortFloorPct across all 10 days', () => {
+        const now = new Date('2026-12-06T16:00:00Z');
+        const soc: VehicleCurrentSoc = {
+            socPct: 80,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const plan = planVehicleCharges({
+            car: makeCar(),
+            estimatedSoc: soc,
+            trips: [makeTrip(1, '2026-12-07', 9, 10)],
+            timing: makeTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
+            timeZone: TZ,
+        });
+
+        expect(plan.status).toBe('covered');
+        expect(plan.coveredDays).toBe(10);
+        expect(plan.charge1).toBeNull();
+        expect(plan.charge2).toBeNull();
+        expect(plan.total10DayWallKwh).toBe(10);
+    });
+
+    it('includes dailyBaselineMiles in the 10-day walk', () => {
+        const now = new Date('2026-12-06T16:00:00Z');
+        const soc: VehicleCurrentSoc = {
+            socPct: 45, // 34.65 kWh; floor = 15.4 kWh; headroom = 19.25 kWh
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        // 35 mi/day @ 3.5 mi/kWh = 10 kWh battery/day -> crosses 15.4 kWh on day 2!
+        const plan = planVehicleCharges({
+            car: makeCar({ dailyBaselineMiles: 35 }),
+            estimatedSoc: soc,
+            trips: [],
+            timing: makeTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
+            timeZone: TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.charge1).not.toBeNull();
+        expect(plan.total10DayWallKwh).toBeGreaterThan(90);
+    });
+
+    it('returns missing_efficiency when efficiencyMiPerKwh is unset', () => {
+        const now = new Date('2026-12-06T16:00:00Z');
+        const soc: VehicleCurrentSoc = {
+            socPct: 50,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const plan = planVehicleCharges({
+            car: makeCar({ efficiencyMiPerKwh: null }),
+            estimatedSoc: soc,
+            trips: [],
+            timing: makeTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
+            timeZone: TZ,
+        });
+
+        expect(plan.status).toBe('missing_efficiency');
+        expect(plan.charge1).toBeNull();
+    });
+});
