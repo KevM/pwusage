@@ -291,11 +291,12 @@ describe('planVehicleCharges', () => {
             confidence: 'anchored',
             recordedAt: now.toISOString(),
         };
+        const mondayTrip = makeTrip(1, '2026-12-07', 8, 30); // Monday 8 AM CST: 27 kWh battery
         const plan = planVehicleCharges({
             car: makeCar({ capacityKwh: 77, initialStateOfCharge: 40, targetStateOfCharge: 80 }),
             estimatedSoc: soc,
             trips: [
-                makeTrip(1, '2026-12-07', 8, 30), // Monday 8 AM CST: 27 kWh battery
+                mondayTrip,
                 makeTrip(2, '2026-12-09', 8, 35), // Wednesday 8 AM CST: 31.5 kWh battery -> D2
             ],
             timing: flatTiming,
@@ -310,7 +311,7 @@ describe('planVehicleCharges', () => {
         expect(plan.charge1).not.toBeNull();
         expect(plan.charge2).not.toBeNull();
         // Charge 2 must not start back-to-back on Sunday before Monday's trip creates battery headroom.
-        expect(Date.parse(plan.charge2!.startAt)).toBeGreaterThanOrEqual(Date.parse('2026-12-08T00:00:00Z'));
+        expect(Date.parse(plan.charge2!.startAt)).toBeGreaterThanOrEqual(Date.parse(mondayTrip.endAt));
         expect(Date.parse(plan.charge2!.endAt)).toBeLessThanOrEqual(Date.parse(plan.charge2!.deadlineAt));
     });
 
@@ -690,5 +691,53 @@ describe('planVehicleCharges', () => {
         const cEnd = Date.parse(plan.charge1!.endAt);
         expect(cEnd <= mondayTripStart.getTime() || cStart >= mondayTripEnd.getTime()).toBe(true);
         expect(cEnd).toBeLessThanOrEqual(Date.parse(tuesdayTrip.startAt));
+    });
+
+    it('releases battery headroom when an afternoon trip finishes for an overnight second charge', () => {
+        const now = new Date('2026-12-07T06:00:00Z'); // Monday midnight CST
+        const mondayTripStart = new Date('2026-12-07T14:00:00Z'); // Monday 8 AM CST
+        const mondayTripEnd = new Date('2026-12-07T23:00:00Z'); // Monday 5 PM CST
+        const tuesdayTripStart = new Date('2026-12-08T10:00:00Z'); // Tuesday 4 AM CST
+        const tuesdayTripEnd = new Date('2026-12-08T12:00:00Z'); // Tuesday 6 AM CST
+        const soc: VehicleCurrentSoc = {
+            socPct: 50,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const mondayTrip: TripForecast = {
+            ...makeTrip(1, '2026-12-07', 8, 40),
+            startAt: mondayTripStart.toISOString(),
+            endAt: mondayTripEnd.toISOString(),
+        };
+        const tuesdayTrip: TripForecast = {
+            ...makeTrip(2, '2026-12-08', 4, 16),
+            startAt: tuesdayTripStart.toISOString(),
+            endAt: tuesdayTripEnd.toISOString(),
+        };
+        const plan = planVehicleCharges({
+            car: makeCar({
+                capacityKwh: 60,
+                initialStateOfCharge: 50,
+                targetStateOfCharge: 100,
+                comfortFloorPct: 20,
+                chargingLevel: 'level2',
+            }),
+            estimatedSoc: soc,
+            trips: [mondayTrip, tuesdayTrip],
+            timing: makeTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
+            timeZone: TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.mode).toBe('two_charges');
+        expect(plan.charge1).not.toBeNull();
+        expect(plan.charge2).not.toBeNull();
+        expect(Date.parse(plan.charge2!.startAt)).toBeGreaterThanOrEqual(mondayTripEnd.getTime());
+        expect(Date.parse(plan.charge2!.endAt)).toBeLessThanOrEqual(tuesdayTripStart.getTime());
     });
 });

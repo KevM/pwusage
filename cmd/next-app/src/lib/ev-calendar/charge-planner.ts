@@ -71,6 +71,11 @@ export interface VehicleChargePlanDTO {
     charge2: PlannedChargeSessionDTO | null;
 }
 
+interface ConsumptionEvent {
+    atSec: number;
+    batteryKwh: number;
+}
+
 interface DayDemand {
     date: string;
     dayStartSec: number;
@@ -79,6 +84,7 @@ interface DayDemand {
     totalBatteryKwh: number;
     totalWallKwh: number;
     firstDepartureSec: number;
+    consumptionEvents: ConsumptionEvent[];
 }
 
 interface ScoredWindow {
@@ -248,6 +254,15 @@ function buildDailyDemands(params: {
             firstDepartureSec = Math.max(nowSec, earliest);
         }
 
+        const consumptionEvents: ConsumptionEvent[] = dayTrips.map(t => ({
+            atSec: Math.floor(Date.parse(t.endAt) / 1000),
+            batteryKwh: (t.estimatedWallKwh ?? 0) * params.chargingEfficiency,
+        }));
+        if (baselineBatteryKwh > 0) {
+            consumptionEvents.push({ atSec: dayEndSec, batteryKwh: baselineBatteryKwh });
+        }
+        consumptionEvents.sort((a, b) => a.atSec - b.atSec);
+
         demands.push({
             date,
             dayStartSec,
@@ -256,6 +271,7 @@ function buildDailyDemands(params: {
             totalBatteryKwh: tripBatteryKwh + baselineBatteryKwh,
             totalWallKwh: tripWallKwh + baselineWallKwh,
             firstDepartureSec,
+            consumptionEvents,
         });
     }
     return demands;
@@ -480,15 +496,21 @@ function buildChargeSessionDTO(params: {
     };
 }
 
+function collectConsumptionEvents(demands: readonly DayDemand[]): ConsumptionEvent[] {
+    return demands
+        .flatMap(day => day.consumptionEvents)
+        .sort((a, b) => a.atSec - b.atSec);
+}
+
 function batteryAtTime(
     demands: readonly DayDemand[],
     initialBatteryKwh: number,
     atSec: number,
 ): number {
     let running = initialBatteryKwh;
-    for (const day of demands) {
-        if (day.dayEndSec <= atSec) {
-            running -= day.totalBatteryKwh;
+    for (const ev of collectConsumptionEvents(demands)) {
+        if (ev.atSec <= atSec) {
+            running -= ev.batteryKwh;
         }
     }
     return Math.max(0, running);
@@ -505,20 +527,21 @@ function earliestStartWithHeadroomSec(
     addBatteryKwh: number,
     headroomCeilingKwh: number,
 ): number {
+    const events = collectConsumptionEvents(demands);
     let running = batteryAfterCharge1Kwh;
     let candidate = earliestSec;
-    for (const day of demands) {
-        if (day.dayEndSec <= candidate) {
-            running -= day.totalBatteryKwh;
+    for (const ev of events) {
+        if (ev.atSec <= candidate) {
+            running -= ev.batteryKwh;
         }
     }
     if (running + addBatteryKwh <= headroomCeilingKwh + 1e-6) {
         return candidate;
     }
-    for (const day of demands) {
-        if (day.dayEndSec <= candidate) continue;
-        candidate = day.dayEndSec;
-        running -= day.totalBatteryKwh;
+    for (const ev of events) {
+        if (ev.atSec <= candidate) continue;
+        candidate = ev.atSec;
+        running -= ev.batteryKwh;
         if (running + addBatteryKwh <= headroomCeilingKwh + 1e-6) {
             return candidate;
         }
