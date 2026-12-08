@@ -372,4 +372,144 @@ describe('planVehicleCharges', () => {
         expect(plan.status).toBe('exceeds_capacity');
         expect(plan.charge1).toBeNull();
     });
+
+    it('plans a future charge for a currently full car after intervening trips create headroom', () => {
+        const now = new Date('2026-12-06T16:00:00Z');
+        const soc: VehicleCurrentSoc = {
+            socPct: 100, // 60 kWh full
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const plan = planVehicleCharges({
+            car: makeCar({ capacityKwh: 60, initialStateOfCharge: 100, targetStateOfCharge: 80, comfortFloorPct: 20 }),
+            estimatedSoc: soc,
+            trips: [
+                makeTrip(1, '2026-12-07', 8, 22.2), // day 1: ~20 kWh battery
+                makeTrip(2, '2026-12-09', 8, 22.2), // day 3: ~20 kWh battery -> 20 kWh left
+                makeTrip(3, '2026-12-11', 8, 22.2), // day 5: ~20 kWh battery -> dips below 12 kWh floor
+            ],
+            timing: makeTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
+            timeZone: TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.charge1).not.toBeNull();
+        expect(plan.charge1!.wallKwh).toBeGreaterThan(20);
+        expect(Date.parse(plan.charge1!.startAt)).toBeGreaterThanOrEqual(Date.parse('2026-12-08T00:00:00Z'));
+    });
+
+    it('prices each overlapping tariff segment using its own rate when periodKey rates change', () => {
+        const now = new Date('2026-12-06T16:00:00Z');
+        const nowSec = Math.floor(now.getTime() / 1000);
+        const steppingTiming: SmartShiftLoadTimingDTO = {
+            hasTariff: true,
+            hasCycleData: true,
+            activeIsCheapest: true,
+            periods: [],
+            pricingPeriods: [],
+            tariffTimeline: [
+                {
+                    start: nowSec - 3600,
+                    end: nowSec + 8 * 3600,
+                    periodKey: 'OFF_PEAK',
+                    tariffName: 'Plan A',
+                    name: 'Off-Peak',
+                    buyRate: 0.40,
+                    sellRate: 0.04,
+                },
+                {
+                    start: nowSec + 8 * 3600,
+                    end: nowSec + 10 * 86_400,
+                    periodKey: 'OFF_PEAK',
+                    tariffName: 'Plan B',
+                    name: 'Off-Peak',
+                    buyRate: 0.10,
+                    sellRate: 0.04,
+                },
+            ],
+            nextCheaper: null,
+            nextCheaperPhrase: null,
+            nextStartPhraseByKey: {},
+        };
+        const soc: VehicleCurrentSoc = {
+            socPct: 35,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const plan = planVehicleCharges({
+            car: makeCar({ capacityKwh: 60, initialStateOfCharge: 35, targetStateOfCharge: 80 }),
+            estimatedSoc: soc,
+            trips: [makeTrip(1, '2026-12-08', 8, 30)],
+            timing: steppingTiming,
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: nowSec + 15 * 86_400,
+            timeZone: TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.charge1).not.toBeNull();
+        expect(Date.parse(plan.charge1!.startAt)).toBeGreaterThanOrEqual((nowSec + 8 * 3600) * 1000);
+        expect(plan.charge1!.estimatedCost).toBeLessThan(4);
+    });
+
+    it('shares export cushion banks across multiple vehicles so cushions are not double-spent', () => {
+        const now = new Date('2026-12-06T16:00:00Z');
+        const nowSec = Math.floor(now.getTime() / 1000);
+        const baseTiming = makeTiming(now.toISOString());
+        const timingWithCushion: SmartShiftLoadTimingDTO = {
+            ...baseTiming,
+            periods: baseTiming.periods.map(p => (
+                p.name === 'SUPER_OFF_PEAK'
+                    ? { ...p, basis: 'sell' as const, cycleNetExportKwh: 30 }
+                    : p
+            )),
+            pricingPeriods: baseTiming.pricingPeriods.map(p => (
+                p.name === 'SUPER_OFF_PEAK'
+                    ? { ...p, basis: 'sell' as const, cycleNetExportKwh: 30 }
+                    : p
+            )),
+        };
+        const sharedBanksRef: { current: Map<string, number> | null } = { current: null };
+        const soc: VehicleCurrentSoc = {
+            socPct: 45,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const car1 = planVehicleCharges({
+            car: makeCar({ capacityKwh: 60, initialStateOfCharge: 45, targetStateOfCharge: 80 }),
+            estimatedSoc: soc,
+            trips: [makeTrip(1, '2026-12-07', 8, 25)],
+            timing: timingWithCushion,
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: nowSec + 15 * 86_400,
+            timeZone: TZ,
+            sharedBanksRef,
+        });
+        const car2 = planVehicleCharges({
+            car: { ...makeCar({ capacityKwh: 60, initialStateOfCharge: 45, targetStateOfCharge: 80 }), id: 'car2' },
+            estimatedSoc: soc,
+            trips: [{ ...makeTrip(2, '2026-12-07', 8, 25), vehicleJobId: 'car2' }],
+            timing: timingWithCushion,
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: nowSec + 15 * 86_400,
+            timeZone: TZ,
+            sharedBanksRef,
+        });
+
+        const totalCushion = (car1.charge1?.exportCushionKwh ?? 0) + (car2.charge1?.exportCushionKwh ?? 0);
+        expect(totalCushion).toBeLessThanOrEqual(30.1);
+    });
 });

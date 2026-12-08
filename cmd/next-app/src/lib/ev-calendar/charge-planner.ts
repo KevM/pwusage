@@ -300,20 +300,15 @@ function scoreWindow(params: {
         const overlapSec = Math.min(seg.end, endSec) - Math.max(seg.start, params.startSec);
         if (overlapSec <= 0) continue;
         const drawn = powerKw * (overlapSec / 3600);
-        const rate = params.ratesByKey.get(seg.periodKey) ?? {
-            buyRate: seg.buyRate,
-            sellRate: seg.sellRate,
-            name: seg.name,
-        };
         const availableBank = Math.max(0, banks.get(seg.periodKey) ?? 0);
         const fromBank = Math.min(drawn, availableBank);
         const fromGrid = drawn - fromBank;
         banks.set(seg.periodKey, (banks.get(seg.periodKey) ?? 0) - drawn);
 
-        cost += fromBank * rate.sellRate + fromGrid * rate.buyRate;
+        cost += fromBank * seg.sellRate + fromGrid * seg.buyRate;
         exportCushionKwh += fromBank;
         gridKwh += fromGrid;
-        kwhByPeriod.set(rate.name, (kwhByPeriod.get(rate.name) ?? 0) + drawn);
+        kwhByPeriod.set(seg.name, (kwhByPeriod.get(seg.name) ?? 0) + drawn);
     }
 
     if (kwhByPeriod.size === 0) return null;
@@ -492,6 +487,8 @@ export function planVehicleCharges(params: {
     now: Date;
     billingCycleEndSec: number;
     timeZone: string;
+    /** Optional mutable ref carrying remaining site export-cushion banks across multiple cars. */
+    sharedBanksRef?: { current: Map<string, number> | null };
 }): VehicleChargePlanDTO {
     const settings = params.car.carSettings!;
     const driving = resolveCarDrivingSettings(settings);
@@ -582,22 +579,28 @@ export function planVehicleCharges(params: {
             ratesByKey.set(seg.periodKey, { buyRate: seg.buyRate, sellRate: seg.sellRate, name: seg.name });
         }
     }
-    const initialBanks = projectPeriodBanks({
-        timing: params.timing,
-        timeline,
-        context: params.context,
-        intervals: params.intervals,
-        nowSec,
-        billingCycleEndSec: params.billingCycleEndSec,
-        timeZone: params.timeZone,
-    });
+    const initialBanks = params.sharedBanksRef?.current
+        ? new Map(params.sharedBanksRef.current)
+        : projectPeriodBanks({
+            timing: params.timing,
+            timeline,
+            context: params.context,
+            intervals: params.intervals,
+            nowSec,
+            billingCycleEndSec: params.billingCycleEndSec,
+            timeZone: params.timeZone,
+        });
+    const commitBanks = (remaining: Map<string, number>) => {
+        if (params.sharedBanksRef) {
+            params.sharedBanksRef.current = new Map(remaining);
+        }
+    };
     const powerKw = settings.chargingLevel === 'level1' ? LEVEL1_POWER_KW : LEVEL2_POWER_KW;
 
     // 1. Evaluate a full top-up up to targetStateOfCharge before D1.
     const d1DeadlineSec = demands[d1Index].firstDepartureSec;
     const batteryBeforeD1 = currentBatteryKwh - demands.slice(0, d1Index).reduce((s, d) => s + d.totalBatteryKwh, 0);
     const minNeededForD1Battery = Math.max(0, floorKwh - (batteryBeforeD1 - demands[d1Index].totalBatteryKwh));
-    const maxAddToFullNow = Math.max(0, settings.capacityKwh - currentBatteryKwh);
     const maxAddToFullBeforeD1 = Math.max(0, settings.capacityKwh - Math.max(0, batteryBeforeD1));
     if (minNeededForD1Battery > maxAddToFullBeforeD1 + 1e-6) {
         return {
@@ -612,13 +615,26 @@ export function planVehicleCharges(params: {
             charge2: null,
         };
     }
+    const desiredTargetNow = Math.max(0, targetKwh - currentBatteryKwh);
+    const desiredTargetBeforeD1 = Math.max(0, targetKwh - Math.max(0, batteryBeforeD1));
     let bigAddBatteryKwh = Math.min(
-        maxAddToFullNow,
-        Math.max(minNeededForD1Battery, Math.max(0, targetKwh - currentBatteryKwh)),
+        maxAddToFullBeforeD1,
+        Math.max(minNeededForD1Battery, desiredTargetNow > 0.1 ? desiredTargetNow : desiredTargetBeforeD1),
     );
     let bigWallKwh = bigAddBatteryKwh / driving.chargingEfficiency;
 
-    const maxFeasibleWallKwhBeforeD1 = Math.max(0, ((d1DeadlineSec - nowSec) / 3600) * powerKw);
+    const charge1HeadroomCeiling = Math.min(
+        settings.capacityKwh,
+        Math.max(targetKwh, Math.max(0, batteryBeforeD1) + bigAddBatteryKwh),
+    );
+    const charge1EarliestSec = earliestStartWithHeadroomSec(
+        demands,
+        nowSec,
+        currentBatteryKwh,
+        bigAddBatteryKwh,
+        charge1HeadroomCeiling,
+    );
+    const maxFeasibleWallKwhBeforeD1 = Math.max(0, ((d1DeadlineSec - charge1EarliestSec) / 3600) * powerKw);
     const minNeededWallForD1 = minNeededForD1Battery / driving.chargingEfficiency;
     if (bigWallKwh > maxFeasibleWallKwhBeforeD1) {
         if (maxFeasibleWallKwhBeforeD1 >= minNeededWallForD1 - 1e-6 && maxFeasibleWallKwhBeforeD1 > 0.1) {
@@ -640,7 +656,7 @@ export function planVehicleCharges(params: {
     }
 
     let bigWindow = findBestWindow({
-        earliestStartSec: nowSec,
+        earliestStartSec: charge1EarliestSec,
         deadlineSec: d1DeadlineSec,
         wallKwh: bigWallKwh,
         powerKw,
@@ -732,6 +748,7 @@ export function planVehicleCharges(params: {
             })
             : null;
 
+        commitBanks(secondWindow ? secondWindow.best.remainingBanks : bigWindow.best.remainingBanks);
         return {
             ...basePlan,
             status: 'planned',
@@ -831,6 +848,7 @@ export function planVehicleCharges(params: {
                 const coveredDay = formatShortDay(coveredDate, params.timeZone);
                 const avoidedNote = `Charging to ${Math.round(bigToSocPct)}% ${startDay} covers through ${coveredDay}, avoiding a mid-week charge at ${formatClock(small2Window.best.startSec, params.timeZone)}.`;
 
+                commitBanks(bigWindow.best.remainingBanks);
                 return {
                     ...basePlan,
                     status: 'planned',
@@ -853,6 +871,7 @@ export function planVehicleCharges(params: {
 
             const fromSoc2 = Math.max(0, (batteryAtD2Small / settings.capacityKwh) * 100);
             const toSoc2 = Math.min(100, fromSoc2 + (small2BatteryKwh / settings.capacityKwh) * 100);
+            commitBanks(small2Window.best.remainingBanks);
             return {
                 ...basePlan,
                 status: 'planned',
@@ -883,6 +902,7 @@ export function planVehicleCharges(params: {
 
     // 3. One charge to target covers all 10 days cleanly.
     const coveredDate = coveredThroughDateFrom(demands, 0, currentBatteryKwh + bigAddBatteryKwh, floorKwh);
+    commitBanks(bigWindow.best.remainingBanks);
     return {
         ...basePlan,
         status: 'planned',

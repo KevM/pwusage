@@ -218,6 +218,9 @@ export async function getEvCalendarForecastForSite(
         ? forecastResult.intervals
         : null;
 
+    // Share the site's projected export-cushion banks across vehicles so two cars never double-spend
+    // the same bank in the Bill Outlook summary.
+    const sharedBanksRef: { current: Map<string, number> | null } = { current: null };
     const vehicles: VehicleChargePlanDTO[] = subscriptions.length > 0
         ? carJobs.map(car => planVehicleCharges({
             car,
@@ -229,6 +232,7 @@ export async function getEvCalendarForecastForSite(
             now,
             billingCycleEndSec,
             timeZone: site.timezone,
+            sharedBanksRef,
         }))
         : [];
 
