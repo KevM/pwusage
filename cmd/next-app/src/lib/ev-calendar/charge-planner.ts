@@ -703,13 +703,24 @@ export function planVehicleCharges(params: {
         }
     };
     const powerKw = settings.chargingLevel === 'level1' ? LEVEL1_POWER_KW : LEVEL2_POWER_KW;
-    const awayIntervals: AwayInterval[] = params.trips
+    const rawAway = params.trips
         .filter(t => t.vehicleJobId === params.car.id && !t.excluded && t.skipReason === null)
         .map(t => ({
             startSec: Math.floor(Date.parse(t.startAt) / 1000),
             endSec: Math.floor(Date.parse(t.endAt) / 1000),
+            chainedFromPrevious: t.chainedFromPrevious,
         }))
-        .filter(interval => Number.isFinite(interval.startSec) && Number.isFinite(interval.endSec) && interval.endSec > interval.startSec);
+        .filter(interval => Number.isFinite(interval.startSec) && Number.isFinite(interval.endSec) && interval.endSec > interval.startSec)
+        .sort((a, b) => a.startSec - b.startSec || a.endSec - b.endSec);
+    const awayIntervals: AwayInterval[] = [];
+    for (const interval of rawAway) {
+        const prev = awayIntervals[awayIntervals.length - 1];
+        if (prev && (interval.chainedFromPrevious || interval.startSec <= prev.endSec)) {
+            prev.endSec = Math.max(prev.endSec, interval.endSec);
+        } else {
+            awayIntervals.push({ startSec: interval.startSec, endSec: interval.endSec });
+        }
+    }
 
     // 1. Evaluate a full top-up up to targetStateOfCharge before D1.
     // If SoC is already below the comfort floor and today's default departure time has passed with

@@ -900,4 +900,87 @@ describe('planVehicleCharges', () => {
         expect(plan.total10DayWallKwh).toBeCloseTo(45, 1);
         expect(Date.parse(plan.charge1!.startAt)).toBeGreaterThanOrEqual(overnightEnd.getTime());
     });
+
+    it('merges chained events into a single continuous away interval', () => {
+        const now = new Date('2026-12-07T12:00:00Z'); // Monday 6 AM CST
+        const leg1Start = new Date('2026-12-07T15:00:00Z'); // Monday 9 AM CST
+        const leg1End = new Date('2026-12-07T16:00:00Z'); // Monday 10 AM CST
+        const leg2Start = new Date('2026-12-07T17:00:00Z'); // Monday 11 AM CST
+        const leg2End = new Date('2026-12-07T18:00:00Z'); // Monday 12 PM CST
+        const cheapInGap: SmartShiftLoadTimingDTO = {
+            hasTariff: true,
+            hasCycleData: true,
+            activeIsCheapest: false,
+            periods: [],
+            pricingPeriods: [],
+            tariffTimeline: [
+                {
+                    start: Math.floor(now.getTime() / 1000) - 3600,
+                    end: Math.floor(leg1End.getTime() / 1000),
+                    periodKey: 'REGULAR',
+                    tariffName: 'Plan',
+                    name: 'Regular',
+                    buyRate: 0.25,
+                    sellRate: 0.04,
+                },
+                {
+                    // Cheapest window falls strictly in the 10–11 AM gap between chained stops.
+                    start: Math.floor(leg1End.getTime() / 1000),
+                    end: Math.floor(leg2Start.getTime() / 1000),
+                    periodKey: 'CHEAP',
+                    tariffName: 'Plan',
+                    name: 'Super Off-Peak',
+                    buyRate: 0.05,
+                    sellRate: 0.04,
+                },
+                {
+                    start: Math.floor(leg2Start.getTime() / 1000),
+                    end: Math.floor(now.getTime() / 1000) + 10 * 86_400,
+                    periodKey: 'REGULAR',
+                    tariffName: 'Plan',
+                    name: 'Regular',
+                    buyRate: 0.25,
+                    sellRate: 0.04,
+                },
+            ],
+            nextCheaper: null,
+            nextCheaperPhrase: null,
+            nextStartPhraseByKey: {},
+        };
+        const soc: VehicleCurrentSoc = {
+            socPct: 50,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const leg1: TripForecast = {
+            ...makeTrip(1, '2026-12-07', 9, 5),
+            startAt: leg1Start.toISOString(),
+            endAt: leg1End.toISOString(),
+            chainedFromPrevious: false,
+        };
+        const leg2: TripForecast = {
+            ...makeTrip(2, '2026-12-07', 11, 5),
+            startAt: leg2Start.toISOString(),
+            endAt: leg2End.toISOString(),
+            chainedFromPrevious: true,
+        };
+        const plan = planVehicleCharges({
+            car: makeCar({ capacityKwh: 60, initialStateOfCharge: 50, targetStateOfCharge: 60 }),
+            estimatedSoc: soc,
+            trips: [leg1, leg2, makeTrip(3, '2026-12-09', 8, 30)],
+            timing: cheapInGap,
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
+            timeZone: TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.charge1).not.toBeNull();
+        const cStart = Date.parse(plan.charge1!.startAt);
+        const cEnd = Date.parse(plan.charge1!.endAt);
+        expect(cEnd <= leg1Start.getTime() || cStart >= leg2End.getTime()).toBe(true);
+    });
 });
