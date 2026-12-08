@@ -512,4 +512,42 @@ describe('planVehicleCharges', () => {
         const totalCushion = (car1.charge1?.exportCushionKwh ?? 0) + (car2.charge1?.exportCushionKwh ?? 0);
         expect(totalCushion).toBeLessThanOrEqual(30.1);
     });
+
+    it('does not spend current-cycle export cushion on sessions after billingCycleEndSec', () => {
+        const now = new Date('2026-12-06T16:00:00Z');
+        // Billing cycle ends Dec 7 06:00Z; car is full until Dec 9 so Charge 1 must run after Dec 7.
+        const cycleEndSec = Math.floor(Date.parse('2026-12-07T06:00:00Z') / 1000);
+        const baseTiming = makeTiming(now.toISOString());
+        const timingWithCushion: SmartShiftLoadTimingDTO = {
+            ...baseTiming,
+            periods: baseTiming.periods.map(p => ({ ...p, basis: 'sell' as const, cycleNetExportKwh: 100 })),
+            pricingPeriods: baseTiming.pricingPeriods.map(p => ({ ...p, basis: 'sell' as const, cycleNetExportKwh: 100 })),
+        };
+        const soc: VehicleCurrentSoc = {
+            socPct: 100,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const plan = planVehicleCharges({
+            car: makeCar({ capacityKwh: 60, initialStateOfCharge: 100, targetStateOfCharge: 80, comfortFloorPct: 20 }),
+            estimatedSoc: soc,
+            trips: [
+                makeTrip(1, '2026-12-08', 8, 22.2),
+                makeTrip(2, '2026-12-09', 8, 22.2),
+                makeTrip(3, '2026-12-10', 8, 22.2),
+            ],
+            timing: timingWithCushion,
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: cycleEndSec,
+            timeZone: TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.charge1).not.toBeNull();
+        expect(Date.parse(plan.charge1!.startAt)).toBeGreaterThanOrEqual(cycleEndSec * 1000);
+        expect(plan.charge1!.exportCushionKwh).toBe(0);
+    });
 });

@@ -284,6 +284,7 @@ function scoreWindow(params: {
     timeline: readonly SmartShiftTariffSegmentDTO[];
     initialBanks: ReadonlyMap<string, number>;
     ratesByKey: ReadonlyMap<string, { buyRate: number; sellRate: number; name: string }>;
+    billingCycleEndSec: number;
 }): ScoredWindow | null {
     if (params.wallKwh <= 0 || params.durationSec <= 0) return null;
     const endSec = params.startSec + params.durationSec;
@@ -297,18 +298,32 @@ function scoreWindow(params: {
 
     for (const seg of params.timeline) {
         if (seg.end <= params.startSec || seg.start >= endSec) continue;
-        const overlapSec = Math.min(seg.end, endSec) - Math.max(seg.start, params.startSec);
+        const overlapStart = Math.max(seg.start, params.startSec);
+        const overlapEnd = Math.min(seg.end, endSec);
+        const overlapSec = overlapEnd - overlapStart;
         if (overlapSec <= 0) continue;
-        const drawn = powerKw * (overlapSec / 3600);
-        const availableBank = Math.max(0, banks.get(seg.periodKey) ?? 0);
-        const fromBank = Math.min(drawn, availableBank);
-        const fromGrid = drawn - fromBank;
-        banks.set(seg.periodKey, (banks.get(seg.periodKey) ?? 0) - drawn);
 
-        cost += fromBank * seg.sellRate + fromGrid * seg.buyRate;
-        exportCushionKwh += fromBank;
-        gridKwh += fromGrid;
-        kwhByPeriod.set(seg.name, (kwhByPeriod.get(seg.name) ?? 0) + drawn);
+        // Current-cycle export cushions expire at billingCycleEndSec: energy drawn after the
+        // boundary is priced at the grid rate and does not consume current-cycle banks.
+        const inCycleSec = Math.max(0, Math.min(overlapEnd, params.billingCycleEndSec) - overlapStart);
+        const afterCycleSec = overlapSec - inCycleSec;
+        const drawnInCycle = powerKw * (inCycleSec / 3600);
+        const drawnAfterCycle = powerKw * (afterCycleSec / 3600);
+
+        if (drawnInCycle > 0) {
+            const availableBank = Math.max(0, banks.get(seg.periodKey) ?? 0);
+            const fromBank = Math.min(drawnInCycle, availableBank);
+            const fromGrid = drawnInCycle - fromBank;
+            banks.set(seg.periodKey, (banks.get(seg.periodKey) ?? 0) - drawnInCycle);
+            cost += fromBank * seg.sellRate + fromGrid * seg.buyRate;
+            exportCushionKwh += fromBank;
+            gridKwh += fromGrid;
+        }
+        if (drawnAfterCycle > 0) {
+            cost += drawnAfterCycle * seg.buyRate;
+            gridKwh += drawnAfterCycle;
+        }
+        kwhByPeriod.set(seg.name, (kwhByPeriod.get(seg.name) ?? 0) + drawnInCycle + drawnAfterCycle);
     }
 
     if (kwhByPeriod.size === 0) return null;
@@ -341,6 +356,7 @@ function findBestWindow(params: {
     timeline: readonly SmartShiftTariffSegmentDTO[];
     initialBanks: ReadonlyMap<string, number>;
     ratesByKey: ReadonlyMap<string, { buyRate: number; sellRate: number; name: string }>;
+    billingCycleEndSec: number;
 }): { best: ScoredWindow; baseline: ScoredWindow } | null {
     const durationSec = Math.max(300, Math.round((params.wallKwh / params.powerKw) * 3600));
     const latestStartSec = params.deadlineSec - durationSec;
@@ -352,6 +368,7 @@ function findBestWindow(params: {
         timeline: params.timeline,
         initialBanks: params.initialBanks,
         ratesByKey: params.ratesByKey,
+        billingCycleEndSec: params.billingCycleEndSec,
     });
     if (!baseline) return null;
 
@@ -373,6 +390,7 @@ function findBestWindow(params: {
             timeline: params.timeline,
             initialBanks: params.initialBanks,
             ratesByKey: params.ratesByKey,
+            billingCycleEndSec: params.billingCycleEndSec,
         });
         if (!scored) continue;
         // Earliest start wins ties within $0.005.
@@ -663,6 +681,7 @@ export function planVehicleCharges(params: {
         timeline,
         initialBanks,
         ratesByKey,
+        billingCycleEndSec: params.billingCycleEndSec,
     });
     if (!bigWindow) {
         return {
@@ -696,6 +715,7 @@ export function planVehicleCharges(params: {
                 timeline,
                 initialBanks,
                 ratesByKey,
+                billingCycleEndSec: params.billingCycleEndSec,
             });
             if (resized) {
                 bigWindow = resized;
@@ -745,6 +765,7 @@ export function planVehicleCharges(params: {
                 timeline,
                 initialBanks: bigWindow.best.remainingBanks,
                 ratesByKey,
+                billingCycleEndSec: params.billingCycleEndSec,
             })
             : null;
 
@@ -794,14 +815,26 @@ export function planVehicleCharges(params: {
 
     if (d2SmallIndex !== null && d2SmallIndex > d1Index) {
         const small1WallKwh = smallAddBatteryKwh / driving.chargingEfficiency;
+        const small1HeadroomCeiling = Math.min(
+            settings.capacityKwh,
+            Math.max(targetKwh, Math.max(0, batteryBeforeD1) + smallAddBatteryKwh),
+        );
+        const small1EarliestSec = earliestStartWithHeadroomSec(
+            demands,
+            nowSec,
+            currentBatteryKwh,
+            smallAddBatteryKwh,
+            small1HeadroomCeiling,
+        );
         const small1Window = findBestWindow({
-            earliestStartSec: nowSec,
+            earliestStartSec: small1EarliestSec,
             deadlineSec: d1DeadlineSec,
             wallKwh: small1WallKwh,
             powerKw,
             timeline,
             initialBanks,
             ratesByKey,
+            billingCycleEndSec: params.billingCycleEndSec,
         });
         const batteryAtD2Small = (currentBatteryKwh + smallAddBatteryKwh)
             - demands.slice(0, d2SmallIndex).reduce((s, d) => s + d.totalBatteryKwh, 0);
@@ -825,6 +858,7 @@ export function planVehicleCharges(params: {
                 timeline,
                 initialBanks: small1Window.best.remainingBanks,
                 ratesByKey,
+                billingCycleEndSec: params.billingCycleEndSec,
             })
             : null;
 
@@ -869,6 +903,9 @@ export function planVehicleCharges(params: {
                 };
             }
 
+            const batteryAtSmall1Start = batteryAtTime(demands, currentBatteryKwh, small1Window.best.startSec);
+            const fromSoc1Small = Math.max(0, (batteryAtSmall1Start / settings.capacityKwh) * 100);
+            const toSoc1Small = Math.min(100, fromSoc1Small + (smallAddBatteryKwh / settings.capacityKwh) * 100);
             const fromSoc2 = Math.max(0, (batteryAtD2Small / settings.capacityKwh) * 100);
             const toSoc2 = Math.min(100, fromSoc2 + (small2BatteryKwh / settings.capacityKwh) * 100);
             commitBanks(small2Window.best.remainingBanks);
@@ -884,8 +921,8 @@ export function planVehicleCharges(params: {
                     result: small1Window,
                     deadlineSec: d1DeadlineSec,
                     wallKwh: small1WallKwh,
-                    fromSocPct: params.estimatedSoc.socPct,
-                    toSocPct: Math.min(100, params.estimatedSoc.socPct + (smallAddBatteryKwh / settings.capacityKwh) * 100),
+                    fromSocPct: fromSoc1Small,
+                    toSocPct: toSoc1Small,
                     coveredThroughDate: demands[Math.max(0, d2SmallIndex - 1)].date,
                 }),
                 charge2: buildChargeSessionDTO({

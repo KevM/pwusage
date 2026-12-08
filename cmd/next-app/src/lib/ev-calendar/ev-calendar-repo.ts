@@ -268,7 +268,7 @@ export function computeFinishedDriveDeductions(params: {
             car.driving.dailyBaselineMiles > 0
             && car.driving.efficiencyMiPerKwh !== null
             && car.driving.efficiencyMiPerKwh > 0
-            && (latest !== null || countedTrips > 0);
+            && elapsedDays > 0;
         const baselineBatteryKwh = canDriftBaseline
             ? (car.driving.dailyBaselineMiles * elapsedDays) / car.driving.efficiencyMiPerKwh!
             : 0;
