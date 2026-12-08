@@ -12,6 +12,7 @@ import {
 
 interface CarQuickEditProps {
     job: SiteLoadProfile;
+    estimatedSoc?: { socPct: number; confidence: string } | null;
     isUpdating?: boolean;
     onChangeCharge: (patch: { current: number; target: number }) => void;
 }
@@ -35,10 +36,11 @@ function estimateLocalCarPreview(
     };
 }
 
-export function CarQuickEdit({ job, isUpdating = false, onChangeCharge }: CarQuickEditProps) {
+export function CarQuickEdit({ job, estimatedSoc = null, isUpdating = false, onChangeCharge }: CarQuickEditProps) {
     const carSettings = job.kind === 'car' ? job.carSettings : null;
-    const serverCurrent = carSettings?.initialStateOfCharge ?? 20;
+    const serverCurrent = estimatedSoc ? snapCarCharge(estimatedSoc.socPct) : (carSettings?.initialStateOfCharge ?? 20);
     const serverTarget = carSettings?.targetStateOfCharge ?? 80;
+    const isEstimated = estimatedSoc?.confidence === 'estimated';
 
     const [draft, setDraft] = useState<{
         jobId: string;
@@ -91,7 +93,7 @@ export function CarQuickEdit({ job, isUpdating = false, onChangeCharge }: CarQui
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
                 <span className="flex items-center gap-2 font-medium text-slate-900 dark:text-slate-100">
                     <span>
-                        {job.name} · {Math.round(current)}% → {Math.round(target)}%
+                        {job.name} · {isEstimated ? 'est. ' : ''}{Math.round(estimatedSoc && !useDraft ? estimatedSoc.socPct : current)}% → {Math.round(target)}%
                     </span>
                     {isUpdating ? (
                         <span

@@ -10,6 +10,7 @@ import type { SiteTariffsTimelineResponse } from '@/lib/tariff-contract';
 import { BatterySaverQuickLink } from './BatterySaverQuickLink';
 import { BillingSettings } from './BillingSettings';
 import { Connections } from './Connections';
+import { EvCalendarSettings } from './EvCalendarSettings';
 import { SolarAnalysisPanels } from './solar-analysis/SolarAnalysisPanels';
 import { SystemCostsEditor } from './solar-analysis/SystemCostsEditor';
 import { SolarSystemCard } from './solar/SolarSystemCard';
@@ -84,6 +85,8 @@ function SettingsPanel({ site, section, installations, memberEmails, tariffTimel
                     <TrmnlSettings key={site.id} siteId={site.id} installations={installations} />
                 </div>
             );
+        case 'ev-calendars':
+            return <EvCalendarSettings key={site.id} siteId={site.id} />;
         case 'battery-saver':
             return <BatterySaverQuickLink siteId={site.id} />;
         case null:

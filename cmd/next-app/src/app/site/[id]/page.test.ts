@@ -39,6 +39,7 @@ vi.mock('@/lib/pwusage-core-wasm', () => ({ warmPWUsageCoreWasm: warmWasmMock })
 vi.mock('@/lib/bill-outlook-service', () => ({ loadBillOutlookViewModel: loadBillOutlookMock }));
 vi.mock('@/lib/solar-forecast-service', () => ({ getSolarForecastForSite: getSolarForecastMock }));
 vi.mock('@/lib/smart-shift-service', () => ({ evaluateSmartShiftForSite: evaluateSmartShiftMock }));
+vi.mock('@/lib/ev-calendar/ev-calendar-forecast-service', () => ({ getEvCalendarForecastForSite: vi.fn().mockResolvedValue(null) }));
 // Client components are opaque here: the test inspects which one the page chose.
 vi.mock('@/components/site/SiteTabPanels', () => ({
     LazyHistoryTab: function LazyHistoryTab() { return null; },

@@ -13,7 +13,9 @@ import {
     type SmartShiftChoiceID,
     type SmartShiftScreenPresentation,
 } from '@/lib/smart-shift-presentation';
+import type { EvCalendarForecastDTO } from '@/lib/ev-calendar/ev-calendar-forecast-service';
 import type { SmartShiftViewModel } from '@/lib/smart-shift-service';
+import { EvCalendarForecastCard } from './EvCalendarForecastCard';
 import { JobSelectorBar } from './JobSelectorBar';
 import { ManageJobsDialog } from './ManageJobsDialog';
 import { SmartShiftBankChart } from './SmartShiftBankChart';
@@ -25,6 +27,7 @@ interface SmartShiftViewProps {
     siteId: string;
     initialModel: SmartShiftViewModel | null;
     initialPresentation: SmartShiftScreenPresentation | null;
+    initialEvForecast?: EvCalendarForecastDTO | null;
 }
 
 const CAR_EDIT_DEBOUNCE_MS = 220;
@@ -101,15 +104,18 @@ export function SmartShiftView({
     siteId,
     initialModel,
     initialPresentation,
+    initialEvForecast = null,
 }: SmartShiftViewProps) {
     const [syncedInitial, setSyncedInitial] = useState({
         model: initialModel,
         presentation: initialPresentation,
+        evForecast: initialEvForecast,
     });
     const [model, setModel] = useState<SmartShiftViewModel | null>(initialModel);
     const [presentation, setPresentation] = useState<SmartShiftScreenPresentation | null>(
         initialPresentation,
     );
+    const [evForecast, setEvForecast] = useState<EvCalendarForecastDTO | null>(initialEvForecast);
     const [selectedJobId, setSelectedJobId] = useState<string | null>(
         initialModel?.selectedJobId ?? initialModel?.jobs[0]?.id ?? null,
     );
@@ -117,7 +123,8 @@ export function SmartShiftView({
 
     if (
         initialModel !== syncedInitial.model ||
-        initialPresentation !== syncedInitial.presentation
+        initialPresentation !== syncedInitial.presentation ||
+        initialEvForecast !== syncedInitial.evForecast
     ) {
         const reconciled = reconcileRefreshedSmartShift({
             nextModel: initialModel,
@@ -126,11 +133,16 @@ export function SmartShiftView({
             currentChoice: selectedChoice,
             previousModelState: model?.state ?? null,
         });
-        setSyncedInitial({ model: initialModel, presentation: initialPresentation });
+        setSyncedInitial({
+            model: initialModel,
+            presentation: initialPresentation,
+            evForecast: initialEvForecast,
+        });
         setModel(reconciled.model);
         setPresentation(reconciled.presentation);
         setSelectedJobId(reconciled.selectedJobId);
         setSelectedChoice(reconciled.selectedChoice);
+        setEvForecast(initialEvForecast);
     }
     const [tappedPeriodKey, setTappedPeriodKey] = useState<string | null>(null);
     const [manageOpen, setManageOpen] = useState(false);
@@ -177,6 +189,17 @@ export function SmartShiftView({
         onModel: applyServerUpdate,
     });
 
+    const refreshEvForecast = async () => {
+        if (evForecast === null && initialEvForecast === null) return;
+        const res = await fetch(`/api/site/${encodeURIComponent(siteId)}/ev-calendar/forecast?sync=0`, {
+            cache: 'no-store',
+        }).catch(() => null);
+        if (res && res.ok) {
+            const data = (await res.json()) as { forecast: EvCalendarForecastDTO };
+            setEvForecast(data.forecast);
+        }
+    };
+
     const refreshSmartShift = async (jobIdOverride?: string | null) => {
         const query = jobIdOverride ? `?jobId=${encodeURIComponent(jobIdOverride)}` : '';
         const res = await fetch(`/api/site/${encodeURIComponent(siteId)}/smart-shift${query}`, {
@@ -190,6 +213,7 @@ export function SmartShiftView({
             presentation: SmartShiftScreenPresentation;
         };
         applyServerUpdate(data.model, data.presentation, jobIdOverride);
+        void refreshEvForecast();
     };
 
     const handleSelectJob = (jobId: string) => {
@@ -265,6 +289,7 @@ export function SmartShiftView({
                     if (seq !== requestSeqRef.current) return;
                     if (data.model && data.presentation) {
                         applyServerUpdate(data.model, data.presentation, jobId);
+                        void refreshEvForecast();
                     } else {
                         await refreshSmartShift(jobId);
                     }
@@ -345,6 +370,11 @@ export function SmartShiftView({
 
     const activeChoice: SmartShiftChoiceID =
         presentation.kind === 'verdict' && presentation.verdict.isNow ? 'now' : selectedChoice;
+    const activeJob =
+        (selectedJobId ? model.jobs.find(j => j.id === selectedJobId) : undefined) ?? model.jobs[0] ?? null;
+    const estimatedSocByJob = evForecast
+        ? new Map(evForecast.vehicles.map(v => [v.vehicleJobId, v.estimatedSoc]))
+        : undefined;
 
     return (
         <div className="space-y-4">
@@ -358,10 +388,25 @@ export function SmartShiftView({
                 <JobSelectorBar
                     jobs={model.jobs}
                     selectedJobId={selectedJobId}
+                    estimatedSocByJob={estimatedSocByJob}
                     isUpdating={isUpdating}
                     onSelectJob={handleSelectJob}
                     onManageJobs={() => setManageOpen(true)}
                     onQuickEditCar={handleQuickEditCar}
+                />
+            ) : null}
+
+            {evForecast && activeJob?.kind === 'car' ? (
+                <EvCalendarForecastCard
+                    siteId={siteId}
+                    selectedJobId={activeJob.id}
+                    forecast={evForecast}
+                    onForecastUpdated={(next, jobsChanged) => {
+                        setEvForecast(next);
+                        if (jobsChanged) {
+                            void refreshSmartShift(activeJob.id);
+                        }
+                    }}
                 />
             ) : null}
 
