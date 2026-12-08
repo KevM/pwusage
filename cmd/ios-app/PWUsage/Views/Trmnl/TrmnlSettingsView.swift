@@ -51,7 +51,7 @@ struct TrmnlSettingsView: View {
                 Label(TrmnlPresentation.devicesFailure, systemImage: "exclamationmark.triangle")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                Button("Try Again") { Task { await model.load() } }
+                Button(TrmnlPresentation.retryTitle) { Task { await model.load() } }
             }
         case .loaded(let devices) where devices.isEmpty:
             emptyState
@@ -92,7 +92,7 @@ struct TrmnlSettingsView: View {
                     Label(TrmnlPresentation.screensLoadFailure, systemImage: "exclamationmark.triangle")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    Button("Try Again") { Task { await editor.load() } }
+                    Button(TrmnlPresentation.retryTitle) { Task { await editor.load() } }
                 }
             case .ready:
                 TrmnlScreensEditorView(editor: editor, devices: devices, onSelectDevice: requestSelect)
