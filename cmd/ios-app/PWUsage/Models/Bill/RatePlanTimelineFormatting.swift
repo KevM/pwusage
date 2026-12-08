@@ -87,12 +87,11 @@ enum RatePlanTimelineFormatting {
         let minute = (normalized % 2) * 30
         guard let date = utcCalendar().date(
             from: DateComponents(year: 2000, month: 1, day: 1, hour: hour24, minute: minute)) else {
-            return ""
+            preconditionFailure("slotTimeLabel components (hour 0...23, minute 0/30) always resolve to a date")
         }
         var format = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale)
         format.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
-        // Match the app's other time labels, which use a plain space before AM/PM.
-        return date.formatted(format).replacingOccurrences(of: "\u{202F}", with: " ")
+        return date.formatted(format).normalizingNarrowNoBreakSpaces()
     }
 
     static func windowTimeLabel(_ window: TimePeriodWindowInput, locale: Locale = .current) -> String {

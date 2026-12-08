@@ -140,12 +140,11 @@ enum DashboardPresentation {
         return .idle
     }
 
-    /// The charge bands and the charging bolt, kept here rather than on the view so
-    /// the mapping is unit-testable. A `nil` charge is an unknown reading, not a
-    /// full battery: it draws the blank outline, matching the TRMNL renderer, which
-    /// renders an unfilled battery when `soc` is null. The charging bolt is omitted
-    /// for the same reason — a bolt beside a blank battery asserts flow that the
-    /// blank fill denies.
+    /// The charge bands and the charging bolt, kept here rather than on the view so the mapping is
+    /// unit-testable. A `nil` charge is an unknown reading, not a full battery: it draws the blank
+    /// outline, matching the TRMNL renderer (unfilled when `soc` is null). The charging bolt is
+    /// omitted for the same reason — a bolt beside a blank battery asserts flow that the blank
+    /// fill denies.
     static func batterySymbol(powerWatts: Double, stateOfCharge: Double?) -> String {
         guard let stateOfCharge else { return "battery.0percent" }
         let isCharging = batteryDirection(powerWatts: powerWatts) == .charging
@@ -161,6 +160,8 @@ enum DashboardPresentation {
         return isCharging && level == "100percent" ? "battery.100percent.bolt" : "battery.\(level)"
     }
 
+    /// Server-uppercase names (`OFF_PEAK`) become English display casing mirroring the web;
+    /// deferred to the Task 10 glossary decision — test-locked, do not change logic.
     static func tariffPeriodTitle(_ name: String) -> String {
         guard !name.isEmpty,
               name.utf8.allSatisfy({ (65 ... 90).contains($0) || $0 == 95 }) else {
@@ -367,11 +368,10 @@ enum DashboardPresentation {
         return !normalized.isEmpty && normalized.caseInsensitiveCompare("Unknown") != .orderedSame
     }
 
-    /// The rate in cents, snapped away from float noise (0.485 * 100 = 48.499…) and
-    /// pre-rounded (half away from zero, as the formatter this replaced did) to the
-    /// precision it displays at: one decimal under 10¢ keeps cheap periods
-    /// distinguishable (3.6¢ vs 4.4¢); whole cents from 10¢ up. The tenths decision
-    /// uses the tenths-rounded value so 9.96¢ reads "10¢", not "10.0¢".
+    /// The rate in cents, snapped away from float noise (0.485 * 100 = 48.499…) and pre-rounded
+    /// (half away from zero, as the formatter this replaced did) to the precision it displays at:
+    /// tenths under 10¢ (3.6¢ vs 4.4¢), whole cents from 10¢ up, decided on the tenths-rounded
+    /// value so 9.96¢ reads "10¢", not "10.0¢". Internal so `+LoadRate` (its own file) can share it.
     static func loadRateCents(_ amountPerKwh: Double) -> (value: Double, usesTenths: Bool) {
         let cents = (amountPerKwh * 100 * 1_000_000).rounded() / 1_000_000
         let usesTenths = abs((cents * 10).rounded() / 10) < 10

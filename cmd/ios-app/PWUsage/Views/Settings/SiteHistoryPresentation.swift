@@ -256,7 +256,7 @@ struct SiteHistoryPresentation: Equatable {
     private static func facingClause(
         _ main: SolarLayoutPlane, isMainGroup: Bool, locale: Locale
     ) -> String {
-        let compass = SolarSystemCompass.name(main.azimuth)
+        let compass = SolarSystemCompass.name(main.azimuth, locale: locale)
         let tilt = Int(main.tilt.rounded())
         return isMainGroup
             ? String(localized: "settings.siteHistory.describe.mainGroupFacing",
@@ -312,7 +312,9 @@ struct SiteHistoryPresentation: Equatable {
     }
 }
 
-/// Compass names for a direction in degrees.
+/// Compass names for a direction in degrees. The abbreviation and name builders below are
+/// index-aligned: entry *n* of each is the same point of the compass (`index(_:)`), so keep
+/// both arrays in the same N, NNE, NE, … order when adding or removing a point.
 enum SolarSystemCompass {
     private static func index(_ azimuth: Double) -> Int {
         let normalized = (azimuth.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
@@ -320,52 +322,63 @@ enum SolarSystemCompass {
     }
 
     /// "SSW".
-    static func abbreviation(_ azimuth: Double) -> String { localizedAbbreviations[index(azimuth)] }
+    static func abbreviation(_ azimuth: Double, locale: Locale = .current) -> String {
+        localizedAbbreviations(locale: locale)[index(azimuth)]
+    }
 
-    private static var localizedAbbreviations: [String] {
+    private static func localizedAbbreviations(locale: Locale) -> [String] {
         [
-            String(localized: "settings.compass.abbreviation.north", defaultValue: "N"),
-            String(localized: "settings.compass.abbreviation.northNortheast", defaultValue: "NNE"),
-            String(localized: "settings.compass.abbreviation.northeast", defaultValue: "NE"),
-            String(localized: "settings.compass.abbreviation.eastNortheast", defaultValue: "ENE"),
-            String(localized: "settings.compass.abbreviation.east", defaultValue: "E"),
-            String(localized: "settings.compass.abbreviation.eastSoutheast", defaultValue: "ESE"),
-            String(localized: "settings.compass.abbreviation.southeast", defaultValue: "SE"),
-            String(localized: "settings.compass.abbreviation.southSoutheast", defaultValue: "SSE"),
-            String(localized: "settings.compass.abbreviation.south", defaultValue: "S"),
-            String(localized: "settings.compass.abbreviation.southSouthwest", defaultValue: "SSW"),
-            String(localized: "settings.compass.abbreviation.southwest", defaultValue: "SW"),
-            String(localized: "settings.compass.abbreviation.westSouthwest", defaultValue: "WSW"),
-            String(localized: "settings.compass.abbreviation.west", defaultValue: "W"),
-            String(localized: "settings.compass.abbreviation.westNorthwest", defaultValue: "WNW"),
-            String(localized: "settings.compass.abbreviation.northwest", defaultValue: "NW"),
-            String(localized: "settings.compass.abbreviation.northNorthwest", defaultValue: "NNW")
+            String(localized: "settings.compass.abbreviation.north", defaultValue: "N", locale: locale),
+            String(localized: "settings.compass.abbreviation.northNortheast", defaultValue: "NNE", locale: locale),
+            String(localized: "settings.compass.abbreviation.northeast", defaultValue: "NE", locale: locale),
+            String(localized: "settings.compass.abbreviation.eastNortheast", defaultValue: "ENE", locale: locale),
+            String(localized: "settings.compass.abbreviation.east", defaultValue: "E", locale: locale),
+            String(localized: "settings.compass.abbreviation.eastSoutheast", defaultValue: "ESE", locale: locale),
+            String(localized: "settings.compass.abbreviation.southeast", defaultValue: "SE", locale: locale),
+            String(localized: "settings.compass.abbreviation.southSoutheast", defaultValue: "SSE", locale: locale),
+            String(localized: "settings.compass.abbreviation.south", defaultValue: "S", locale: locale),
+            String(localized: "settings.compass.abbreviation.southSouthwest", defaultValue: "SSW", locale: locale),
+            String(localized: "settings.compass.abbreviation.southwest", defaultValue: "SW", locale: locale),
+            String(localized: "settings.compass.abbreviation.westSouthwest", defaultValue: "WSW", locale: locale),
+            String(localized: "settings.compass.abbreviation.west", defaultValue: "W", locale: locale),
+            String(localized: "settings.compass.abbreviation.westNorthwest", defaultValue: "WNW", locale: locale),
+            String(localized: "settings.compass.abbreviation.northwest", defaultValue: "NW", locale: locale),
+            String(localized: "settings.compass.abbreviation.northNorthwest", defaultValue: "NNW", locale: locale)
         ]
     }
 
     /// "south-southwest", for VoiceOver.
-    static func name(_ azimuth: Double) -> String {
-        localizedNames[index(azimuth)]
+    static func name(_ azimuth: Double, locale: Locale = .current) -> String {
+        localizedNames(locale: locale)[index(azimuth)]
     }
 
-    private static var localizedNames: [String] {
+    /// The name at a 16-point index (0 = north, 2 = northeast, …), for callers that already
+    /// picked a coarser point — the eight-point forecast names are the even indices.
+    static func name(index: Int, locale: Locale = .current) -> String {
+        precondition((0 ..< 16).contains(index),
+                     "16-point index from a normalized azimuth is 0...15; the sole production caller " +
+                         "bounds it to even 0...14 via the 8-point mapping")
+        return localizedNames(locale: locale)[index]
+    }
+
+    private static func localizedNames(locale: Locale) -> [String] {
         [
-            String(localized: "settings.compass.north", defaultValue: "north"),
-            String(localized: "settings.compass.northNortheast", defaultValue: "north-northeast"),
-            String(localized: "settings.compass.northeast", defaultValue: "northeast"),
-            String(localized: "settings.compass.eastNortheast", defaultValue: "east-northeast"),
-            String(localized: "settings.compass.east", defaultValue: "east"),
-            String(localized: "settings.compass.eastSoutheast", defaultValue: "east-southeast"),
-            String(localized: "settings.compass.southeast", defaultValue: "southeast"),
-            String(localized: "settings.compass.southSoutheast", defaultValue: "south-southeast"),
-            String(localized: "settings.compass.south", defaultValue: "south"),
-            String(localized: "settings.compass.southSouthwest", defaultValue: "south-southwest"),
-            String(localized: "settings.compass.southwest", defaultValue: "southwest"),
-            String(localized: "settings.compass.westSouthwest", defaultValue: "west-southwest"),
-            String(localized: "settings.compass.west", defaultValue: "west"),
-            String(localized: "settings.compass.westNorthwest", defaultValue: "west-northwest"),
-            String(localized: "settings.compass.northwest", defaultValue: "northwest"),
-            String(localized: "settings.compass.northNorthwest", defaultValue: "north-northwest")
+            String(localized: "settings.compass.north", defaultValue: "north", locale: locale),
+            String(localized: "settings.compass.northNortheast", defaultValue: "north-northeast", locale: locale),
+            String(localized: "settings.compass.northeast", defaultValue: "northeast", locale: locale),
+            String(localized: "settings.compass.eastNortheast", defaultValue: "east-northeast", locale: locale),
+            String(localized: "settings.compass.east", defaultValue: "east", locale: locale),
+            String(localized: "settings.compass.eastSoutheast", defaultValue: "east-southeast", locale: locale),
+            String(localized: "settings.compass.southeast", defaultValue: "southeast", locale: locale),
+            String(localized: "settings.compass.southSoutheast", defaultValue: "south-southeast", locale: locale),
+            String(localized: "settings.compass.south", defaultValue: "south", locale: locale),
+            String(localized: "settings.compass.southSouthwest", defaultValue: "south-southwest", locale: locale),
+            String(localized: "settings.compass.southwest", defaultValue: "southwest", locale: locale),
+            String(localized: "settings.compass.westSouthwest", defaultValue: "west-southwest", locale: locale),
+            String(localized: "settings.compass.west", defaultValue: "west", locale: locale),
+            String(localized: "settings.compass.westNorthwest", defaultValue: "west-northwest", locale: locale),
+            String(localized: "settings.compass.northwest", defaultValue: "northwest", locale: locale),
+            String(localized: "settings.compass.northNorthwest", defaultValue: "north-northwest", locale: locale)
         ]
     }
 }

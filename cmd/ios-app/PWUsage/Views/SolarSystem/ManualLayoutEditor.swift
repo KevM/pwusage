@@ -195,6 +195,12 @@ private struct ManualFaceFields: View {
     @State private var isExpanded = true
     @Environment(\.layoutDirection) private var layoutDirection
 
+    /// The disclosure chevron opens downward: +90° in LTR, −90° in RTL, where the flipped
+    /// chevron points the other way.
+    private var expandedRotation: Angle {
+        isExpanded ? .degrees(layoutDirection == .rightToLeft ? -90 : 90) : .degrees(0)
+    }
+
     /// The face is a group: a title row that collapses it and swipes it away, and its fields inset
     /// beneath. The title is its own row and the fields are separate rows (not a DisclosureGroup,
     /// whose swipe action spreads to every row inside it), so only the title swipes. Each field is
@@ -221,7 +227,7 @@ private struct ManualFaceFields: View {
                     .flipsForRightToLeftLayoutDirection(true)
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(isExpanded ? (layoutDirection == .rightToLeft ? -90 : 90) : 0))
+                    .rotationEffect(expandedRotation)
                 Text(face.label ?? "Face \(number)").font(.subheadline.weight(.semibold))
                 Spacer()
                 // Red when a value is out of range, so it shows even with the face collapsed.

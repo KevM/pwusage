@@ -109,6 +109,7 @@ private struct CarChargeRow: View {
 
     private var controls: some View {
         HStack(spacing: 8) {
+            // Titles are SwiftUI literals deferred to Task 11 extraction; revisit lowercased() then.
             stepButton(systemImage: "minus.circle.fill", label: "Decrease \(title.lowercased()) by 5 percent") {
                 onChange(CarChargeSteps.steppedDown(value))
             }

@@ -265,12 +265,11 @@ enum RatePlanHistoryPresentation {
         calendar.timeZone = .gmt
         guard let date = calendar.date(
             from: DateComponents(year: 2000, month: 1, day: 1, hour: normalized)) else {
-            return ""
+            preconditionFailure("hourLabel hour is already normalized to 0...23, so the date always resolves")
         }
         var format = Date.FormatStyle.dateTime.hour()
         format.timeZone = .gmt
-        // Match the app's other time labels, which use a plain space before AM/PM.
-        return date.formatted(format).replacingOccurrences(of: "\u{202F}", with: " ")
+        return date.formatted(format).normalizingNarrowNoBreakSpaces()
     }
 
     static var hoursCaption: String {

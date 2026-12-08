@@ -63,23 +63,13 @@ extension SolarForecastSettingsStatus {
         }
     }
 
-    /// Eight-point compass name for a bearing in degrees.
-    static func compassName(_ azimuth: Double) -> String {
+    /// Eight-point compass name for a bearing in degrees: the even indices of the shared
+    /// sixteen-point names, so both surfaces read the same words.
+    static func compassName(_ azimuth: Double, locale: Locale = .current) -> String {
         let normalized = (azimuth.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
-        switch Int((normalized / 45).rounded()) % 8 {
-        case 0: return String(localized: "solar.forecast.compass.north", defaultValue: "north")
-        case 1: return String(localized: "solar.forecast.compass.northeast", defaultValue: "northeast")
-        case 2: return String(localized: "solar.forecast.compass.east", defaultValue: "east")
-        case 3: return String(localized: "solar.forecast.compass.southeast", defaultValue: "southeast")
-        case 4: return String(localized: "solar.forecast.compass.south", defaultValue: "south")
-        case 5: return String(localized: "solar.forecast.compass.southwest", defaultValue: "southwest")
-        case 6: return String(localized: "solar.forecast.compass.west", defaultValue: "west")
-        case 7: return String(localized: "solar.forecast.compass.northwest", defaultValue: "northwest")
-        default:
-            // The double remainder above normalizes into 0 ..< 360, so /45 rounded is 0...8
-            // and % 8 lands in 0...7; anything else is unreachable.
-            preconditionFailure("Eight-point compass index normalized to 0...7")
-        }
+        // Normalizes into 0 ..< 360, so /45 rounded is 0...8 and % 8 lands in 0...7.
+        let eightPoint = Int((normalized / 45).rounded()) % 8
+        return SolarSystemCompass.name(index: eightPoint * 2, locale: locale)
     }
 
     /// One decimal, without a trailing `.0`. Pre-rounds half-up first, preserving the former

@@ -55,17 +55,22 @@ extension SmartShiftPresentation.Context {
             let buyRate = rate(draw.key, sell: false)
             let detail = String(localized: "smartShift.bar.explanation.usesBankBuysRest.detail",
                                 defaultValue: "It uses the bank, then buys the rest at \(buyRate).")
-            return "\(opening) \(detail)"
+            return sentence(opening, detail)
         }
         if usesBank {
             let sellRate = rate(draw.key, sell: true)
             let detail = String(localized: "smartShift.bar.explanation.usesBank.detail",
                                 defaultValue: "It uses the bank, which costs only the \(sellRate) credit.")
-            return "\(opening) \(detail)"
+            return sentence(opening, detail)
         }
         let buyRate = rate(draw.key, sell: false)
         let detail = String(localized: "smartShift.bar.explanation.bought.detail",
                             defaultValue: "It's bought at \(buyRate).")
-        return "\(opening) \(detail)"
+        return sentence(opening, detail)
+    }
+
+    /// The opening clause and its detail, as one sentence.
+    private func sentence(_ opening: String, _ detail: String) -> String {
+        "\(opening) \(detail)"
     }
 }

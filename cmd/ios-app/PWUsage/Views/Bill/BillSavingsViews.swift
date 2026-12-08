@@ -188,6 +188,7 @@ private struct BillFlowDots: View {
     }
 
     private func draw(in context: inout GraphicsContext, size: CGSize, at date: Date) {
+        // Mirror so the dots still run toward the arrowhead in RTL.
         if layoutDirection == .rightToLeft {
             context.transform = CGAffineTransform(translationX: size.width, y: 0).scaledBy(x: -1, y: 1)
         }

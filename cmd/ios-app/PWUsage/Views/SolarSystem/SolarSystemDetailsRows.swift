@@ -51,9 +51,10 @@ struct SolarSystemDetailsRows: View {
         }
     }
 
-    nonisolated static func kilowatts(_ value: Double) -> String {
+    nonisolated static func kilowatts(_ value: Double, locale: Locale = .current) -> String {
         String(localized: "shared.batteryHold.kilowatts",
-               defaultValue: "\(value, format: .number.precision(.fractionLength(1))) kW")
+               defaultValue: "\(value, format: .number.precision(.fractionLength(1)).locale(locale)) kW",
+               locale: locale)
     }
 
     /// "SSW 202°".

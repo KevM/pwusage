@@ -234,8 +234,7 @@ enum RatePlanReviewPresentation {
         let style = Date.FormatStyle(locale: Locale(identifier: "en_US"), calendar: calendar, timeZone: .gmt)
             .hour(.defaultDigits(amPM: .abbreviated))
             .minute(.twoDigits)
-        // Match the app's other time labels, which use a plain space before AM/PM.
-        return date.formatted(style).replacingOccurrences(of: "\u{202F}", with: " ")
+        return date.formatted(style).normalizingNarrowNoBreakSpaces()
     }
 
     static func seasonLabel(_ season: TariffAlignedSeasonComparison) -> String {

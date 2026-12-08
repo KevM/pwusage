@@ -43,8 +43,8 @@ struct SolarSystemBannerModel: Equatable {
         detailText = found.map(Self.detail) ?? ""
         switch mode {
         case .needsLocation:
-            accessibilityLabel = String(localized: "solar.system.banner.needsLocation",
-                                        defaultValue: "Add your location to find your solar system")
+            // The Settings status line already is this sentence, under its own key.
+            accessibilityLabel = presentation.statusLine
         case .loading:
             accessibilityLabel = presentation.accessibilitySummary
         case .found:
@@ -179,7 +179,7 @@ struct SolarSystemBanner: View {
     private var needsLocation: some View {
         HStack(spacing: 10) {
             Image(systemName: "mappin.and.ellipse").foregroundStyle(SolarSystemColors.clear)
-            Text("Add your location to find your solar system")
+            Text(model.accessibilityLabel)
                 .font(.subheadline)
                 .lineLimit(isInline ? 1 : 2)
                 .minimumScaleFactor(0.85)

@@ -152,7 +152,7 @@ struct SolarHealthScorePresentation: Equatable {
         numberStyle: IntegerFormatStyle<Int>,
         locale: Locale
     ) -> String {
-        let nameplate = SolarSystemDetailsRows.kilowatts(score.nameplateKw)
+        let nameplate = SolarSystemDetailsRows.kilowatts(score.nameplateKw, locale: locale)
         let low = Int((SolarHealthClassifier.healthyEfficiencyRange.lowerBound * 100).rounded())
         return String(
             localized: "solar.healthScore.efficiencyValue",

@@ -284,7 +284,10 @@ Commit: `feat(ios): finish formatting and RTL audit for localization`
 **Step 1:** Confirm every `String(localized:)` call has a stable dotted key + English
 `defaultValue`:
 
-Run: `grep -rn "String(localized:" cmd/ios-app/PWUsage cmd/ios-app/Shared`
+Run: `python3 cmd/ios-app/localization-audit.py` (repo root; paren-balanced scan of
+`PWUsage/` + `Shared/`, exits non-zero on any literal key that is missing a dot, contains
+a space, or lacks `defaultValue:` — re-run it before and after Task 11's translation fill).
+Secondary spot-check: `grep -rn "String(localized:" cmd/ios-app/PWUsage cmd/ios-app/Shared`
 Expected: zero English-sentence keys from the presentation layer (SwiftUI literals in views
 are exempt — they auto-extract (IDE GUI builds only, with `SWIFT_EMIT_LOC_STRINGS = YES` currently OFF; CLI builds do not write back — see Task 1)).
 
