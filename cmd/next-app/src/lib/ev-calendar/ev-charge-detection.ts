@@ -53,7 +53,7 @@ export function detectCompletedEvCharge(params: {
     cars: readonly SiteLoadProfile[];
     socByJob: ReadonlyMap<string, VehicleCurrentSoc>;
     /** Confirmed anchors (`source !== 'estimated_drift'`) per car job; falls back to `socByJob`. */
-    confirmedAnchorByJob?: ReadonlyMap<string, { recordedAt: string }>;
+    confirmedAnchorByJob?: ReadonlyMap<string, { recordedAt: string; source?: string }>;
     /** Latest persisted snapshots (unclamped baseline trajectory source). */
     rawSnapshotsByJob?: ReadonlyMap<string, VehicleSocSnapshot>;
     dismissedEndedAt: Date | null;
@@ -161,17 +161,22 @@ export function detectCompletedEvCharge(params: {
         return total;
     };
 
-    // Only confirmed anchors (manual, detected_charge, or measured telemetry) suppress a charge;
-    // `estimated_drift` snapshots only deducted driving and never accounted for charging.
+    // Only confirmed anchors (manual or measured telemetry) suppress runs up through `recordedAt`;
+    // `estimated_drift` never accounts for charging, and `detected_charge` confirmations advance
+    // `dismissedEndedAt` per run so confirming an earlier run leaves later runs assignable to the same car.
+    const suppressesByAnchor = (source: string) =>
+        source !== 'estimated_drift' && (source !== 'detected_charge' || params.dismissedEndedAt === null);
     const anchorMsByCar = new Map<string, number>();
     const eligibleCars = carJobs.filter(car => {
         const confirmed = params.confirmedAnchorByJob?.get(car.id);
         let anchorMs = Number.NaN;
         if (confirmed) {
-            anchorMs = Date.parse(confirmed.recordedAt);
+            if (suppressesByAnchor(confirmed.source ?? 'manual')) {
+                anchorMs = Date.parse(confirmed.recordedAt);
+            }
         } else {
             const current = params.socByJob.get(car.id);
-            if (current && current.source !== 'estimated_drift') {
+            if (current && suppressesByAnchor(current.source)) {
                 anchorMs = Date.parse(current.recordedAt);
             }
         }

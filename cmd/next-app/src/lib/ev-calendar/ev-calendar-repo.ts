@@ -256,16 +256,21 @@ export function computeFinishedDriveDeductions(params: {
         const seenEvents = new Set<string>();
         let tripBatteryKwh = 0;
         let countedTrips = 0;
+        let hadExcludedFinishedTrip = false;
 
         for (const trip of params.finishedTrips) {
             if (trip.vehicleJobId !== car.jobId) continue;
             if (seenEvents.has(trip.eventUidHash)) continue;
             seenEvents.add(trip.eventUidHash);
-            if (trip.excluded || trip.skipReason !== null || trip.estimatedWallKwh === null || trip.estimatedWallKwh <= 0) {
-                continue;
-            }
             const endMs = trip.endAt.getTime();
             if (endMs <= anchorMs || endMs > nowMs) continue;
+            if (trip.excluded) {
+                hadExcludedFinishedTrip = true;
+                continue;
+            }
+            if (trip.skipReason !== null || trip.estimatedWallKwh === null || trip.estimatedWallKwh <= 0) {
+                continue;
+            }
             tripBatteryKwh += trip.estimatedWallKwh * car.driving.chargingEfficiency;
             countedTrips += 1;
         }
@@ -282,7 +287,7 @@ export function computeFinishedDriveDeductions(params: {
 
         const totalBatteryKwh = tripBatteryKwh + baselineBatteryKwh;
         const dropPct = car.capacityKwh > 0 ? (totalBatteryKwh / car.capacityKwh) * 100 : 0;
-        if (countedTrips === 0 && dropPct < 0.5) continue;
+        if (countedTrips === 0 && !hadExcludedFinishedTrip && dropPct < 0.5) continue;
 
         deductions.push({
             vehicleJobId: car.jobId,

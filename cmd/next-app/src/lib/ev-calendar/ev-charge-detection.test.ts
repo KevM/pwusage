@@ -319,7 +319,7 @@ describe('detectCompletedEvCharge', () => {
             { vehicleJobId: 'car-2', vehicleName: 'Car 2', estimatedSocPct: 35 },
         ]);
 
-        // After confirming Run 1 for Car 1, Run 2 remains available for Car 2.
+        // After confirming Run 1 for Car 1, Run 2 remains assignable to BOTH Car 1 (to 50%) and Car 2 (to 35%).
         const secondPrompt = detectCompletedEvCharge({
             rows,
             cars: [car1, car2],
@@ -332,6 +332,7 @@ describe('detectCompletedEvCharge', () => {
         });
         expect(secondPrompt?.addedWallKwh).toBe(10);
         expect(secondPrompt?.candidates).toEqual([
+            { vehicleJobId: 'car-1', vehicleName: 'Car 1', estimatedSocPct: 50 },
             { vehicleJobId: 'car-2', vehicleName: 'Car 2', estimatedSocPct: 35 },
         ]);
     });

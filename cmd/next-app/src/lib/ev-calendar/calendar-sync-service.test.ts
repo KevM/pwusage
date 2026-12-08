@@ -3,7 +3,7 @@ import { Temporal } from '@js-temporal/polyfill';
 import type { SiteLoadProfile } from '../smart-shift-jobs';
 import { AppleMapsError } from './apple-maps-client';
 import { syncSiteCalendars, type CalendarSyncDeps } from './calendar-sync-service';
-import type { CalendarFetchRecord, CalendarSubscriptionForSync, TripForecast } from './ev-calendar-repo';
+import { computeFinishedDriveDeductions, type CalendarFetchRecord, type CalendarSubscriptionForSync, type TripForecast } from './ev-calendar-repo';
 import { IcsFetchError, type IcsFetchResult } from './ics-fetch';
 import { METERS_PER_MILE, type PlannedTrip, type TripRouter } from './trip-chainer';
 
@@ -362,5 +362,50 @@ describe('syncSiteCalendars', () => {
         const result = await syncSiteCalendars('s1', deps);
         expect(result.status).toBe('fetch_failed');
         expect(pruneFinishedTrips).toHaveBeenCalledTimes(1);
+    });
+
+    it('advances the SoC watermark when pruning an excluded finished trip with zero baseline mileage', () => {
+        const now = new Date('2026-12-07T18:00:00Z');
+        const deductions = computeFinishedDriveDeductions({
+            cars: [{
+                jobId: 'car-1',
+                capacityKwh: 60,
+                initialStateOfCharge: 80,
+                driving: {
+                    efficiencyMiPerKwh: 3,
+                    chargingEfficiency: 0.9,
+                    comfortFloorPct: 20,
+                    dailyBaselineMiles: 0,
+                    calendarTags: [],
+                    isDefaultCalendarCar: true,
+                },
+            }],
+            latestSnapshots: new Map([
+                ['car-1', {
+                    id: 1,
+                    vehicleJobId: 'car-1',
+                    socPct: 80,
+                    source: 'manual',
+                    confidence: 'anchored',
+                    recordedAt: '2026-12-07T08:00:00Z',
+                }],
+            ]),
+            finishedTrips: [{
+                eventUidHash: 'excluded-trip',
+                vehicleJobId: 'car-1',
+                endAt: new Date('2026-12-07T12:00:00Z'),
+                estimatedWallKwh: 20,
+                excluded: true,
+                skipReason: null,
+            }],
+            earliestSubscriptionCreatedAt: new Date('2026-12-01T00:00:00Z'),
+            now,
+        });
+
+        expect(deductions).toEqual([{
+            vehicleJobId: 'car-1',
+            socPct: 80,
+            recordedAt: now,
+        }]);
     });
 });
