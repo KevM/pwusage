@@ -250,7 +250,7 @@ export function SmartShiftView({
         })();
     };
 
-    const handleQuickEditCar = (jobId: string, patch: { current: number; target: number }) => {
+    const handleQuickEditCar = (jobId: string, patch: { current?: number; target?: number }) => {
         setErrorMessage(null);
         setIsUpdating(true);
         setHasPendingCarEdit(true);

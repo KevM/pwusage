@@ -178,6 +178,7 @@ export async function getEvCalendarForecastForSite(
         cars: carJobs,
         socByJob,
         confirmedAnchorByJob: confirmedAnchorsByJob,
+        rawSnapshotsByJob: snapshotsByJob,
         dismissedEndedAt,
         now,
     });

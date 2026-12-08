@@ -14,7 +14,7 @@ interface CarQuickEditProps {
     job: SiteLoadProfile;
     estimatedSoc?: { socPct: number; confidence: string } | null;
     isUpdating?: boolean;
-    onChangeCharge: (patch: { current: number; target: number }) => void;
+    onChangeCharge: (patch: { current?: number; target?: number }) => void;
 }
 
 function estimateLocalCarPreview(
@@ -82,10 +82,14 @@ export function CarQuickEdit({ job, estimatedSoc = null, isUpdating = false, onC
             current: next.initialStateOfCharge,
             target: next.targetStateOfCharge,
         });
-        onChangeCharge({
-            current: next.initialStateOfCharge,
-            target: next.targetStateOfCharge,
-        });
+        const outgoing: { current?: number; target?: number } = {};
+        if (patch.current !== undefined || next.initialStateOfCharge !== current) {
+            outgoing.current = next.initialStateOfCharge;
+        }
+        if (patch.target !== undefined || next.targetStateOfCharge !== target) {
+            outgoing.target = next.targetStateOfCharge;
+        }
+        onChangeCharge(outgoing);
     };
 
     return (

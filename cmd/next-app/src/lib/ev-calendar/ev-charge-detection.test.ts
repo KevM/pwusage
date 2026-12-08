@@ -171,4 +171,38 @@ describe('detectCompletedEvCharge', () => {
         expect(detected?.vehicleJobId).toBe('model-y');
         expect(detected?.candidates.map(c => c.vehicleJobId)).toEqual(['model-y']);
     });
+
+    it('applies detected charge energy before clamping the drifted battery trajectory', () => {
+        const watts = [
+            ...Array(12).fill(500),
+            ...Array(36).fill(10500), // 10 kW delta * 3h = 30 wall kWh -> 27 battery kWh (+45% on 60 kWh)
+            ...Array(6).fill(500),
+        ];
+        const rows = makeSeries('2026-12-07T00:00:00Z', watts);
+        const car: SiteLoadProfile = {
+            ...makeCar(),
+            carSettings: {
+                capacityKwh: 60,
+                initialStateOfCharge: 20,
+                targetStateOfCharge: 80,
+                chargingLevel: 'level2',
+                efficiencyMiPerKwh: 3,
+                chargingEfficiency: 0.9,
+                dailyBaselineMiles: 90, // 30 kWh/day = -50% over 24h
+            },
+        };
+        const detected = detectCompletedEvCharge({
+            rows,
+            cars: [car],
+            socByJob: new Map([
+                ['ioniq5', { socPct: 0, source: 'estimated_drift', confidence: 'estimated', recordedAt: '2026-12-06T06:00:00Z' }],
+            ]),
+            rawSnapshotsByJob: new Map([
+                ['ioniq5', { id: 1, vehicleJobId: 'ioniq5', socPct: 20, source: 'manual', confidence: 'anchored', recordedAt: '2026-12-06T06:00:00Z' }],
+            ]),
+            dismissedEndedAt: null,
+            now: new Date('2026-12-07T06:00:00Z'), // exactly 24h later: 20% - 50% + 45% = 15%
+        });
+        expect(detected?.estimatedSocPct).toBe(15);
+    });
 });

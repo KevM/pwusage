@@ -1,6 +1,6 @@
 import { energyToAveragePower } from '../energy-utils';
 import { resolveCarDrivingSettings, snapCarCharge, type SiteLoadProfile } from '../smart-shift-jobs';
-import type { VehicleCurrentSoc } from './vehicle-soc-repo';
+import type { VehicleCurrentSoc, VehicleSocSnapshot } from './vehicle-soc-repo';
 
 // Detects completed EV-scale home loads from 5-minute EnergyData so v1 can surface a 1-tap
 // confirmation ("Detected a ~34 kWh charge — update Ioniq 5 to 80%?") rather than silently
@@ -54,6 +54,8 @@ export function detectCompletedEvCharge(params: {
     socByJob: ReadonlyMap<string, VehicleCurrentSoc>;
     /** Confirmed anchors (`source !== 'estimated_drift'`) per car job; falls back to `socByJob`. */
     confirmedAnchorByJob?: ReadonlyMap<string, { recordedAt: string }>;
+    /** Latest persisted snapshots (unclamped baseline trajectory source). */
+    rawSnapshotsByJob?: ReadonlyMap<string, VehicleSocSnapshot>;
     dismissedEndedAt: Date | null;
     now: Date;
 }): DetectedEvChargePrompt | null {
@@ -159,13 +161,30 @@ export function detectCompletedEvCharge(params: {
     const candidates: DetectedEvChargeCandidate[] = eligibleCars.map(car => {
         const settings = car.carSettings!;
         const driving = resolveCarDrivingSettings(settings);
-        const currentSoc = params.socByJob.get(car.id)?.socPct ?? settings.initialStateOfCharge;
+        const rawSnapshot = params.rawSnapshotsByJob?.get(car.id) ?? null;
+        let unclampedCurrentSoc = params.socByJob.get(car.id)?.socPct ?? settings.initialStateOfCharge;
+        if (
+            rawSnapshot
+            && driving.dailyBaselineMiles > 0
+            && driving.efficiencyMiPerKwh !== null
+            && driving.efficiencyMiPerKwh > 0
+            && settings.capacityKwh > 0
+        ) {
+            const recordedMs = Date.parse(rawSnapshot.recordedAt);
+            const elapsedDays = Number.isFinite(recordedMs) && params.now.getTime() > recordedMs
+                ? (params.now.getTime() - recordedMs) / (24 * 60 * 60 * 1000)
+                : 0;
+            if (elapsedDays > 0) {
+                const baselineDropPct = (((driving.dailyBaselineMiles * elapsedDays) / driving.efficiencyMiPerKwh) / settings.capacityKwh) * 100;
+                unclampedCurrentSoc = rawSnapshot.socPct - baselineDropPct;
+            }
+        }
         const addedBatteryKwh = latestRun.addedWallKwh * driving.chargingEfficiency;
         const deltaPct = settings.capacityKwh > 0 ? (addedBatteryKwh / settings.capacityKwh) * 100 : 0;
         return {
             vehicleJobId: car.id,
             vehicleName: car.name,
-            estimatedSocPct: snapCarCharge(Math.min(100, currentSoc + deltaPct)),
+            estimatedSocPct: snapCarCharge(Math.max(0, Math.min(100, unclampedCurrentSoc + deltaPct))),
         };
     });
 

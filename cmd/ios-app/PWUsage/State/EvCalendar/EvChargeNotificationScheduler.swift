@@ -120,6 +120,14 @@ final class EvChargeNotificationScheduler {
         }
     }
 
+    func clearAllPendingNotifications() async {
+        let pendingIDs = await center.pendingNotificationIdentifiers()
+        let matching = pendingIDs.filter { $0.hasPrefix("ev-charge-") }
+        if !matching.isEmpty {
+            center.removePendingNotificationRequests(withIdentifiers: matching)
+        }
+    }
+
     private func storedCycleKeys() -> Set<String> {
         let saved = userDefaults.stringArray(forKey: Self.deliveredKeysDefaultsKey) ?? []
         return Set(saved)
@@ -150,7 +158,9 @@ final class EvChargeNotificationScheduler {
 
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
-        let components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: plan.fireDate)
+        var components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: plan.fireDate)
+        components.calendar = calendar
+        components.timeZone = timeZone
         let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
         return UNNotificationRequest(identifier: plan.identifier, content: content, trigger: trigger)
     }

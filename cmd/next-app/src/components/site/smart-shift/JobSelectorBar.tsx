@@ -11,7 +11,7 @@ interface JobSelectorBarProps {
     isUpdating?: boolean;
     onSelectJob: (jobId: string) => void;
     onManageJobs: () => void;
-    onQuickEditCar: (jobId: string, patch: { current: number; target: number }) => void;
+    onQuickEditCar: (jobId: string, patch: { current?: number; target?: number }) => void;
 }
 
 export function JobSelectorBar({

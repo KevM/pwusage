@@ -320,6 +320,8 @@ final class DashboardCoordinator: ObservableObject {
         evCalendarError = nil
         evCalendarLastLoadedAt = nil
         focusedEvVehicleJobID = nil
+        let scheduler = evNotificationScheduler
+        Task { await scheduler.clearAllPendingNotifications() }
         today.response = nil
         today.isRestored = false
         power.reset()
@@ -356,6 +358,8 @@ final class DashboardCoordinator: ObservableObject {
         evCalendarError = nil
         evCalendarLastLoadedAt = nil
         focusedEvVehicleJobID = nil
+        let scheduler = evNotificationScheduler
+        Task { await scheduler.clearAllPendingNotifications() }
         requiresTeslaReconnect = false
         requiresTeslaCommandReauthorization = false
         today.reset()
