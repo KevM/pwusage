@@ -36,11 +36,11 @@ function formatWhenInZone(iso: string, nowIso: string, timeZone: string): string
     return `${weekday} at ${timeStr}`;
 }
 
-function formatDayShort(ymd: string, timeZone: string): string {
+function formatDayShort(ymd: string): string {
     const [year, month, day] = ymd.split('-').map(Number);
     if (!year || !month || !day) return ymd;
-    const noonUtc = Date.UTC(year, month - 1, day, 19, 0, 0);
-    return new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }).format(new Date(noonUtc));
+    const utcNoon = Date.UTC(year, month - 1, day, 12, 0, 0);
+    return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short' }).format(new Date(utcNoon));
 }
 
 export function formatCharge1Summary(
@@ -51,7 +51,7 @@ export function formatCharge1Summary(
 ): string {
     const kwh = Math.round(charge.wallKwh);
     const when = formatWhenInZone(charge.startAt, nowIso, timeZone);
-    const throughDay = formatDayShort(charge.coveredThroughDate, timeZone);
+    const throughDay = formatDayShort(charge.coveredThroughDate);
     const base = `Charge about ${kwh} kWh ${when} (${charge.periodName}) to cover through ${throughDay}`;
     if (charge.estimatedSavings >= 0.25) {
         return `${base} · Save about ${formatSmartShiftCurrency(charge.estimatedSavings, currencyCode)}`;
@@ -66,7 +66,7 @@ export function formatCharge2Summary(
 ): string {
     const kwh = Math.round(charge.wallKwh);
     const when = formatWhenInZone(charge.startAt, nowIso, timeZone);
-    const throughDay = formatDayShort(charge.coveredThroughDate, timeZone);
+    const throughDay = formatDayShort(charge.coveredThroughDate);
     return `Next charge planned ${when} (about ${kwh} kWh, ${charge.periodName}) to cover through ${throughDay}`;
 }
 

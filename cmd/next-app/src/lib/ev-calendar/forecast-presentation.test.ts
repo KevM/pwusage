@@ -57,4 +57,26 @@ describe('forecast-presentation', () => {
         expect(formatBillPlannedEvHeadline(summary)).toBe('Next planned charges: about 50 kWh · est. $5.50');
         expect(formatBillPlannedEvFunding(summary)).toBe('About 20 kWh from your export cushion · about 30 kWh at the grid rate.');
     });
+
+    it('preserves the site-local calendar weekday for east-of-UTC time zones', () => {
+        const nowIso = '2026-12-07T02:00:00Z';
+        const charge = {
+            startAt: '2026-12-07T12:00:00Z',
+            endAt: '2026-12-07T15:00:00Z',
+            deadlineAt: '2026-12-07T21:00:00Z',
+            wallKwh: 20,
+            fromSocPct: 40,
+            toSocPct: 75,
+            periodName: 'Off-Peak',
+            estimatedCost: 2.0,
+            baselineCost: 4.0,
+            estimatedSavings: 2.0,
+            usesExportCushion: false,
+            exportCushionKwh: 0,
+            gridKwh: 20,
+            coveredThroughDate: '2026-12-08', // Tuesday
+        };
+        expect(formatCharge1Summary(charge, nowIso, 'Australia/Sydney', 'AUD')).toContain('to cover through Tue');
+        expect(formatCharge2Summary(charge, nowIso, 'Australia/Sydney')).toContain('to cover through Tue');
+    });
 });
