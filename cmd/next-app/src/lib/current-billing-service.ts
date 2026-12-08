@@ -57,11 +57,13 @@ export function buildMobileBillOutlook(
 async function readCurrentBillingInternal(siteId: string, {
     includeOutlook = false,
     includeLoadTimingTimeline = true,
+    loadTimingHorizonDays,
     acceptRevision,
     refreshStale = false,
 }: {
     includeOutlook?: boolean;
     includeLoadTimingTimeline?: boolean;
+    loadTimingHorizonDays?: number;
     acceptRevision?: (revision: string, energyDataThrough?: Date | null) => boolean;
     refreshStale?: boolean;
 }): Promise<CurrentBillingInternalResult> {
@@ -91,7 +93,7 @@ async function readCurrentBillingInternal(siteId: string, {
     const projection = await readProjectionSchedule(
         site,
         new Date(Math.min(includeOutlook ? +cycleStart : +now, +now - TIMELINE_LOOKBACK_MS)),
-        loadTimingHorizonEnd(now, cycleEnd, Boolean(currentConfig)),
+        loadTimingHorizonEnd(now, cycleEnd, Boolean(currentConfig), loadTimingHorizonDays),
     );
     const schedule = projection.schedule;
     const beforeReattribution = currentConfig ? await getSiteReattributionStatus(siteId) : undefined;
@@ -156,6 +158,7 @@ async function readCurrentBillingInternal(siteId: string, {
                 cycleEnd,
                 energyDataThrough: effectiveThrough,
                 hasRevision: includeOutlook && Boolean(revision),
+                lookaheadDays: loadTimingHorizonDays,
             })
             : buildBillLoadTiming(timingParams);
     }
@@ -188,6 +191,7 @@ async function readCurrentBillingInternal(siteId: string, {
 export async function readCurrentBilling(siteId: string, options: {
     includeOutlook?: boolean;
     includeLoadTimingTimeline?: boolean;
+    loadTimingHorizonDays?: number;
     acceptRevision?: (revision: string, energyDataThrough?: Date | null) => boolean;
     refreshStale?: boolean;
 }): Promise<CurrentBillingResult> {

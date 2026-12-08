@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { loadTimingHorizonEnd } from '../mobile-bill-summary';
 import type { SiteLoadProfile } from '../smart-shift-jobs';
 import { getEvCalendarForecastForSite } from './ev-calendar-forecast-service';
 
@@ -164,5 +165,12 @@ describe('getEvCalendarForecastForSite', () => {
         // DPLA Attachment 6 §2.4: headless forecast must not contain per-trip distances or titles
         expect(JSON.stringify(forecast)).not.toContain('distanceMiles');
         expect(JSON.stringify(forecast)).not.toContain('Work');
+    });
+
+    it('extends loadTimingHorizonEnd through the requested EV forecast lookahead days', () => {
+        const now = new Date('2026-12-07T18:00:00Z');
+        const cycleEnd = new Date('2026-12-09T08:00:00Z'); // 2 days away
+        const horizon = loadTimingHorizonEnd(now, cycleEnd, false, 11);
+        expect(horizon.getTime()).toBe(now.getTime() + 11 * 24 * 60 * 60 * 1000);
     });
 });

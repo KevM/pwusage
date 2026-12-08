@@ -17,8 +17,14 @@ export const TIMELINE_LOOKBACK_MS = 60 * 60 * 1000;
 
 const TIMELINE_LOOKAHEAD_MS = 7 * 24 * 60 * 60 * 1000;
 
-export function loadTimingHorizonEnd(now: Date, cycleEnd: Date, hasRevision: boolean): Date {
-    return new Date(Math.max(+cycleEnd, +now + TIMELINE_LOOKAHEAD_MS + (hasRevision ? 60 * 60 * 1000 : 0)));
+export function loadTimingHorizonEnd(
+    now: Date,
+    cycleEnd: Date,
+    hasRevision: boolean,
+    lookaheadDays = 7,
+): Date {
+    const lookaheadMs = Math.max(7, lookaheadDays) * 24 * 60 * 60 * 1000;
+    return new Date(Math.max(+cycleEnd, +now + lookaheadMs + (hasRevision ? 60 * 60 * 1000 : 0)));
 }
 
 export interface MobileLoadTimingWithTimeline extends LoadTimingView {
@@ -99,6 +105,7 @@ export function buildMobileLoadTiming(params: BillLoadTimingParams & {
     cycleEnd: Date;
     energyDataThrough: Date | null;
     hasRevision?: boolean;
+    lookaheadDays?: number;
 }): MobileLoadTimingWithTimeline | null {
     const {
         schedule,
@@ -106,6 +113,7 @@ export function buildMobileLoadTiming(params: BillLoadTimingParams & {
         cycleEnd,
         energyDataThrough,
         hasRevision = false,
+        lookaheadDays = 7,
     } = params;
     const loadTiming = buildBillLoadTiming(params);
     if (!loadTiming) return null;
@@ -120,7 +128,7 @@ export function buildMobileLoadTiming(params: BillLoadTimingParams & {
         tariffTimeline: buildLoadTimingTimeline(
             schedule,
             timelineStart,
-            loadTimingHorizonEnd(now, cycleEnd, hasRevision),
+            loadTimingHorizonEnd(now, cycleEnd, hasRevision, lookaheadDays),
             sevenDaysOut
         ),
     };

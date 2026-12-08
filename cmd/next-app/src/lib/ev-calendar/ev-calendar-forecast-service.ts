@@ -153,7 +153,12 @@ export async function getEvCalendarForecastForSite(
                 : Promise.resolve(new Map()),
             subscriptions.length > 0 ? calendarRepo.listTripForecasts(siteId) : Promise.resolve<TripForecast[]>([]),
             socRepo.getDismissedChargeEndedAt(siteId),
-            readBilling(siteId, { includeOutlook: false, includeLoadTimingTimeline: true, refreshStale: false }),
+            readBilling(siteId, {
+                includeOutlook: false,
+                includeLoadTimingTimeline: true,
+                loadTimingHorizonDays: 11,
+                refreshStale: false,
+            }),
             loadPattern({ id: site.id, timezone: site.timezone }, now),
             getForecast(
                 { id: site.id, timezone: site.timezone },
