@@ -205,8 +205,12 @@ export async function syncSiteCalendars(
     if (!context?.home) return recordAll('no_home_location');
     const { cars, drivingByJob, pruneCars } = calendarCars(await deps.listJobs(siteId));
     if (cars.length === 0) return recordAll('no_cars');
+    const pruneCachedFinished = () => deps.repo.pruneFinishedTrips?.(siteId, fetchedAt, pruneCars);
     const router = deps.createRouter(context.home);
-    if (!router) return recordAll('maps_unavailable');
+    if (!router) {
+        await pruneCachedFinished();
+        return recordAll('maps_unavailable');
+    }
 
     // Capture resolved coordinates transiently in memory for active MapKit / MapKit JS views.
     const locatedByKey = new Map<string, LatLng>();
@@ -239,9 +243,7 @@ export async function syncSiteCalendars(
             outcomes.push({ subscriptionId: subscription.id, status });
         }
         const allUnchanged = outcomes.every(o => o.status === 'not_modified');
-        if (allUnchanged) {
-            await deps.repo.pruneFinishedTrips?.(siteId, fetchedAt, pruneCars);
-        }
+        await pruneCachedFinished();
         return { status: allUnchanged ? 'not_modified' : 'fetch_failed', subscriptions: outcomes };
     }
     // Something changed: chaining needs every calendar's events, so re-read the unchanged ones.
@@ -263,6 +265,7 @@ export async function syncSiteCalendars(
             await deps.repo.recordFetch(subscription.id, { status, fetchedAt });
             outcomes.push({ subscriptionId: subscription.id, status });
         }
+        await pruneCachedFinished();
         return { status: 'fetch_failed', subscriptions: outcomes };
     }
 
@@ -390,6 +393,7 @@ export async function syncSiteCalendars(
             await deps.repo.recordFetch(subscription.id, { status: subscriptionStatus, fetchedAt });
             outcomes.push({ subscriptionId: subscription.id, status: subscriptionStatus });
         }
+        await pruneCachedFinished();
         return { status, subscriptions: outcomes };
     }
 }

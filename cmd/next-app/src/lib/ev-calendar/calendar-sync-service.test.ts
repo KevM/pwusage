@@ -348,4 +348,19 @@ describe('syncSiteCalendars', () => {
         expect(result.status).toBe('not_modified');
         expect(pruneFinishedTrips).toHaveBeenCalledTimes(1);
     });
+
+    it('prunes finished cached trips even when calendar fetching fails', async () => {
+        const pruneFinishedTrips = vi.fn().mockResolvedValue(1);
+        const { deps } = setup(
+            [subscription('family')],
+            () => {
+                throw new IcsFetchError('network', 'upstream timeout');
+            },
+        );
+        deps.repo.pruneFinishedTrips = pruneFinishedTrips;
+
+        const result = await syncSiteCalendars('s1', deps);
+        expect(result.status).toBe('fetch_failed');
+        expect(pruneFinishedTrips).toHaveBeenCalledTimes(1);
+    });
 });
