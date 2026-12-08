@@ -788,4 +788,116 @@ describe('planVehicleCharges', () => {
         expect(Date.parse(plan.charge2!.startAt)).toBeGreaterThanOrEqual(mondayTripEnd.getTime());
         expect(Date.parse(plan.charge2!.endAt)).toBeLessThanOrEqual(tuesdayTripStart.getTime());
     });
+
+    it('keeps export-cushion banks separate across differently named tariffs', () => {
+        const now = new Date('2026-12-06T16:00:00Z');
+        const nowSec = Math.floor(now.getTime() / 1000);
+        const switchSec = Math.floor(Date.parse('2026-12-07T06:00:00Z') / 1000);
+        const multiTariffTiming: SmartShiftLoadTimingDTO = {
+            hasTariff: true,
+            hasCycleData: true,
+            activeIsCheapest: false,
+            periods: [{
+                name: 'OFF_PEAK',
+                buyRate: 0.20,
+                sellRate: 0.05,
+                cycleNetExportKwh: 100,
+                basis: 'sell',
+                isActive: true,
+            }],
+            pricingPeriods: [{
+                name: 'OFF_PEAK',
+                buyRate: 0.20,
+                sellRate: 0.05,
+                cycleNetExportKwh: 100,
+                basis: 'sell',
+                isActive: true,
+            }],
+            tariffTimeline: [
+                {
+                    start: nowSec - 3600,
+                    end: switchSec,
+                    periodKey: 'OFF_PEAK',
+                    tariffName: 'Old Plan',
+                    name: 'Off-Peak',
+                    buyRate: 0.20,
+                    sellRate: 0.05,
+                },
+                {
+                    start: switchSec,
+                    end: nowSec + 10 * 86_400,
+                    periodKey: 'OFF_PEAK',
+                    tariffName: 'New Plan',
+                    name: 'Off-Peak',
+                    buyRate: 0.50,
+                    sellRate: 0.05,
+                },
+            ],
+            nextCheaper: null,
+            nextCheaperPhrase: null,
+            nextStartPhraseByKey: {},
+        };
+        const soc: VehicleCurrentSoc = {
+            socPct: 100,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        // Full car cannot charge until after Dec 8 trip creates headroom (under New Plan).
+        const plan = planVehicleCharges({
+            car: makeCar({ capacityKwh: 60, initialStateOfCharge: 100, targetStateOfCharge: 80, comfortFloorPct: 20 }),
+            estimatedSoc: soc,
+            trips: [
+                makeTrip(1, '2026-12-08', 8, 22.2),
+                makeTrip(2, '2026-12-09', 8, 22.2),
+                makeTrip(3, '2026-12-10', 8, 22.2),
+            ],
+            timing: multiTariffTiming,
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: nowSec + 15 * 86_400,
+            timeZone: TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.charge1).not.toBeNull();
+        expect(Date.parse(plan.charge1!.startAt)).toBeGreaterThanOrEqual(switchSec * 1000);
+        // Old Plan's 100 kWh export cushion must not apply under New Plan.
+        expect(plan.charge1!.exportCushionKwh).toBe(0);
+    });
+
+    it('carries unfinished overnight trips into today demand and away intervals', () => {
+        const now = new Date('2026-12-07T06:00:00Z'); // Monday midnight CST
+        const overnightStart = new Date('2026-12-07T04:00:00Z'); // Sunday 10 PM CST
+        const overnightEnd = new Date('2026-12-07T13:00:00Z'); // Monday 7 AM CST
+        const overnightTrip: TripForecast = {
+            ...makeTrip(1, '2026-12-06', 22, 20),
+            startAt: overnightStart.toISOString(),
+            endAt: overnightEnd.toISOString(),
+        };
+        const tuesdayTrip = makeTrip(2, '2026-12-08', 8, 25);
+        const soc: VehicleCurrentSoc = {
+            socPct: 50,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const plan = planVehicleCharges({
+            car: makeCar({ capacityKwh: 60, initialStateOfCharge: 50, targetStateOfCharge: 80, comfortFloorPct: 20 }),
+            estimatedSoc: soc,
+            trips: [overnightTrip, tuesdayTrip],
+            timing: makeTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
+            timeZone: TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.charge1).not.toBeNull();
+        expect(plan.total10DayWallKwh).toBeCloseTo(45, 1);
+        expect(Date.parse(plan.charge1!.startAt)).toBeGreaterThanOrEqual(overnightEnd.getTime());
+    });
 });

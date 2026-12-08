@@ -150,6 +150,10 @@ function extendTariffTimeline(
     return extended.sort((a, b) => a.start - b.start);
 }
 
+function bankKey(tariffName: string | undefined, periodKey: string): string {
+    return `${tariffName || 'Unknown'}\u0000${periodKey}`;
+}
+
 /** Projects period net-export banks forward from `nowSec` using the household pattern and solar forecast. */
 function projectPeriodBanks(params: {
     timing: SmartShiftLoadTimingDTO;
@@ -161,11 +165,15 @@ function projectPeriodBanks(params: {
     timeZone: string;
 }): Map<string, number> {
     const banks = new Map<string, number>();
+    const activeSeg = params.timeline.find(s => s.start <= params.nowSec && params.nowSec < s.end)
+        ?? params.timeline[0];
+    const activeTariffName = activeSeg?.tariffName || 'Unknown';
     for (const p of params.timing.pricingPeriods) {
-        banks.set(p.name, p.cycleNetExportKwh);
+        banks.set(bankKey(activeTariffName, p.name), p.cycleNetExportKwh);
     }
     for (const p of params.timing.periods) {
-        if (!banks.has(p.name)) banks.set(p.name, p.cycleNetExportKwh);
+        const key = bankKey(activeTariffName, p.name);
+        if (!banks.has(key)) banks.set(key, p.cycleNetExportKwh);
     }
 
     if (!params.context || params.context.slots.length === 0) return banks;
@@ -196,8 +204,9 @@ function projectPeriodBanks(params: {
             const batteryKw = slot.batteryNetChargeKw ?? 0;
             netExportKw = pvKw - slot.homeKw - batteryKw;
         }
-        const current = banks.get(seg.periodKey) ?? 0;
-        banks.set(seg.periodKey, current + netExportKw * 0.5);
+        const key = bankKey(seg.tariffName, seg.periodKey);
+        const current = banks.get(key) ?? 0;
+        banks.set(key, current + netExportKw * 0.5);
     }
 
     return banks;
@@ -214,6 +223,7 @@ function buildDailyDemands(params: {
 }): DayDemand[] {
     const nowZdt = params.now.toZonedDateTimeISO(params.timeZone);
     const today = nowZdt.toPlainDate();
+    const todayStr = today.toString();
     const nowMs = params.now.epochMilliseconds;
     const nowSec = Math.floor(nowMs / 1000);
 
@@ -222,9 +232,11 @@ function buildDailyDemands(params: {
         if (trip.vehicleJobId !== params.vehicleJobId) continue;
         if (trip.excluded || trip.skipReason !== null || trip.estimatedWallKwh === null) continue;
         if (Date.parse(trip.endAt) <= nowMs) continue;
-        const list = activeTripsByDate.get(trip.date) ?? [];
+        // Carry unfinished trips that started before today onto today's forecast demand.
+        const effectiveDate = trip.date < todayStr ? todayStr : trip.date;
+        const list = activeTripsByDate.get(effectiveDate) ?? [];
         list.push(trip);
-        activeTripsByDate.set(trip.date, list);
+        activeTripsByDate.set(effectiveDate, list);
     }
 
     const demands: DayDemand[] = [];
@@ -250,8 +262,10 @@ function buildDailyDemands(params: {
 
         let firstDepartureSec = Math.max(nowSec, dayStartSec + 8 * 3600);
         if (dayTrips.length > 0) {
-            const earliest = Math.min(...dayTrips.map(t => Math.floor(Date.parse(t.startAt) / 1000)));
-            firstDepartureSec = Math.max(nowSec, earliest);
+            const futureStarts = dayTrips
+                .map(t => Math.floor(Date.parse(t.startAt) / 1000))
+                .filter(startSec => startSec > nowSec);
+            firstDepartureSec = futureStarts.length > 0 ? Math.min(...futureStarts) : nowSec;
         }
 
         const consumptionEvents: ConsumptionEvent[] = dayTrips.map(t => ({
@@ -327,10 +341,11 @@ function scoreWindow(params: {
         const drawnAfterCycle = powerKw * (afterCycleSec / 3600);
 
         if (drawnInCycle > 0) {
-            const availableBank = Math.max(0, banks.get(seg.periodKey) ?? 0);
+            const key = bankKey(seg.tariffName, seg.periodKey);
+            const availableBank = Math.max(0, banks.get(key) ?? 0);
             const fromBank = Math.min(drawnInCycle, availableBank);
             const fromGrid = drawnInCycle - fromBank;
-            banks.set(seg.periodKey, (banks.get(seg.periodKey) ?? 0) - drawnInCycle);
+            banks.set(key, (banks.get(key) ?? 0) - drawnInCycle);
             cost += fromBank * seg.sellRate + fromGrid * seg.buyRate;
             exportCushionKwh += fromBank;
             gridKwh += fromGrid;

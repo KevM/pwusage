@@ -134,11 +134,6 @@ export async function getEvCalendarForecastForSite(
         }
     }
 
-    const todayStr = Temporal.Instant.fromEpochMilliseconds(now.getTime())
-        .toZonedDateTimeISO(site.timezone)
-        .toPlainDate()
-        .toString();
-
     const [
         jobs,
         snapshotsByJob,
@@ -156,7 +151,7 @@ export async function getEvCalendarForecastForSite(
             socRepo.latestConfirmedAnchorsBySite
                 ? socRepo.latestConfirmedAnchorsBySite(siteId)
                 : Promise.resolve(new Map()),
-            subscriptions.length > 0 ? calendarRepo.listTripForecasts(siteId, todayStr) : Promise.resolve<TripForecast[]>([]),
+            subscriptions.length > 0 ? calendarRepo.listTripForecasts(siteId) : Promise.resolve<TripForecast[]>([]),
             socRepo.getDismissedChargeEndedAt(siteId),
             readBilling(siteId, { includeOutlook: false, includeLoadTimingTimeline: true, refreshStale: false }),
             loadPattern({ id: site.id, timezone: site.timezone }, now),
