@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Calendar-driven driving forecast fields nested inside `ProfileEditorSheet` for EV jobs.
 struct CarDrivingForecastSection: View {
+    @Environment(\.locale) private var locale
     @Binding var settings: CarLoadSettings
     @State private var unit: EfficiencyUnit = .miPerKwh
     @State private var efficiencyText = ""
@@ -57,7 +58,7 @@ struct CarDrivingForecastSection: View {
                         settings.efficiencyMiPerKwh = nil
                         return
                     }
-                    if let numeric = Double(trimmed),
+                    if let numeric = Self.parseDecimal(trimmed, locale: locale),
                        let miPerKwh = CarDrivingUnits.toMiPerKwh(numeric, unit: unit) {
                         settings.efficiencyMiPerKwh = miPerKwh
                         settings.clearEfficiencyOnEncode = false
@@ -178,6 +179,32 @@ struct CarDrivingForecastSection: View {
     }
 
     private func formatNumber(_ value: Double, fractionDigits: Int) -> String {
-        value.formatted(.number.precision(.fractionLength(0 ... fractionDigits)))
+        Self.formatDecimal(value, fractionDigits: fractionDigits, locale: locale)
+    }
+
+    static func formatDecimal(
+        _ value: Double,
+        fractionDigits: Int,
+        locale: Locale = .current
+    ) -> String {
+        value.formatted(
+            .number
+                .grouping(.never)
+                .precision(.fractionLength(0 ... fractionDigits))
+                .locale(locale)
+        )
+    }
+
+    static func parseDecimal(_ raw: String, locale: Locale = .current) -> Double? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let formatter = NumberFormatter()
+        formatter.locale = locale
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = false
+        if let number = formatter.number(from: trimmed) {
+            return number.doubleValue
+        }
+        return Double(trimmed)
     }
 }
