@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { resolveCarDrivingSettings, type SiteLoadProfile } from '../smart-shift-jobs';
 import { computeFinishedDriveDeductions } from './ev-calendar-repo';
 import { detectCompletedEvCharge } from './ev-charge-detection';
-import type { VehicleCurrentSoc, VehicleSocSnapshot } from './vehicle-soc-repo';
+import { resolveVehicleCurrentSoc, type VehicleCurrentSoc, type VehicleSocSnapshot } from './vehicle-soc-repo';
 
 function makeCar(overrides: Partial<SiteLoadProfile> = {}): SiteLoadProfile {
     return {
@@ -521,5 +521,45 @@ describe('detectCompletedEvCharge', () => {
         expect(prompt?.candidates).toEqual([
             { vehicleJobId: 'car-a', vehicleName: 'Car A', estimatedSocPct: 35 },
         ]);
+    });
+
+    it('preserves the fallback charge anchor across unrelated job edits when no snapshot exists', () => {
+        // Car created before the overnight 01:00..03:00 18 kWh charge; target/name edited at 03:30
+        // (advancing `updatedAt` without writing a `VehicleSocSnapshot`). The 03:00 run must still be detected.
+        const watts = [
+            ...Array(12).fill(500),  // 00:00..01:00 quiet
+            ...Array(24).fill(9500), // 01:00..03:00 9 kW delta * 2h = 18 wall kWh
+            ...Array(12).fill(500),  // 03:00..04:00 quiet
+        ];
+        const rows = makeSeries('2026-12-07T00:00:00Z', watts);
+        const car: SiteLoadProfile = {
+            ...makeCar({
+                createdAt: '2026-12-06T12:00:00Z',
+                updatedAt: '2026-12-07T03:30:00Z',
+            }),
+            carSettings: {
+                capacityKwh: 60,
+                initialStateOfCharge: 20,
+                targetStateOfCharge: 90,
+                chargingLevel: 'level2',
+                efficiencyMiPerKwh: 3,
+                chargingEfficiency: 0.9,
+                dailyBaselineMiles: 0,
+            },
+        };
+        const now = new Date('2026-12-07T04:00:00Z');
+        const resolved = resolveVehicleCurrentSoc(car, null, now);
+        expect(resolved.recordedAt).toBe('2026-12-06T12:00:00Z');
+
+        const detected = detectCompletedEvCharge({
+            rows,
+            cars: [car],
+            socByJob: new Map([[car.id, resolved]]),
+            dismissedEndedAt: null,
+            now,
+        });
+        expect(detected).not.toBeNull();
+        expect(detected?.addedWallKwh).toBe(18);
+        expect(detected?.estimatedSocPct).toBe(45);
     });
 });

@@ -84,7 +84,10 @@ export function resolveVehicleCurrentSoc(
     const settings = job.carSettings;
     const capacityKwh = settings?.capacityKwh ?? 60;
     const fallbackSoc = settings?.initialStateOfCharge ?? 20;
-    const fallbackRecordedAt = job.updatedAt ?? job.createdAt ?? now.toISOString();
+    // Prefer `createdAt` when no `VehicleSocSnapshot` exists yet: edits to `initialStateOfCharge`
+    // write a `manual` snapshot, whereas unrelated job edits (name, target charge, tags) advance
+    // `updatedAt` and must not look like a newer current-charge measurement.
+    const fallbackRecordedAt = job.createdAt ?? job.updatedAt ?? now.toISOString();
 
     if (!latestSnapshot) {
         return {
