@@ -18096,7 +18096,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Spare etwa %1$arg, wenn du startest um %2$arg"
+            "value": "Spare etwa %1$arg mit einem Start %2$arg"
           }
         }
       }
