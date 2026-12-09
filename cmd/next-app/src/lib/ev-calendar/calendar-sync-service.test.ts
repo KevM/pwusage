@@ -502,4 +502,57 @@ describe('syncSiteCalendars', () => {
             recordedAt: now,
         }]);
     });
+
+    it('preserves a mid-trip manual correction across an intervening baseline-drift snapshot', () => {
+        const now = new Date('2026-12-07T18:00:00Z');
+        const deductions = computeFinishedDriveDeductions({
+            cars: [{
+                jobId: 'car-1',
+                capacityKwh: 60,
+                initialStateOfCharge: 50,
+                driving: {
+                    efficiencyMiPerKwh: 3,
+                    chargingEfficiency: 0.9,
+                    comfortFloorPct: 20,
+                    dailyBaselineMiles: 30, // 10 kWh/day = 16.67%/day
+                    calendarTags: [],
+                    isDefaultCalendarCar: true,
+                },
+            }],
+            latestSnapshots: new Map([
+                ['car-1', {
+                    id: 3,
+                    vehicleJobId: 'car-1',
+                    socPct: 49.31, // after 1h baseline drift from noon 50%
+                    source: 'estimated_drift',
+                    confidence: 'estimated',
+                    recordedAt: '2026-12-07T13:00:00Z',
+                }],
+            ]),
+            latestConfirmedAnchors: new Map([
+                ['car-1', {
+                    id: 2,
+                    vehicleJobId: 'car-1',
+                    socPct: 50,
+                    source: 'manual',
+                    confidence: 'anchored',
+                    recordedAt: '2026-12-07T12:00:00Z', // mid-trip manual correction
+                }],
+            ]),
+            finishedTrips: [{
+                eventUidHash: 'round-trip',
+                vehicleJobId: 'car-1',
+                startAt: new Date('2026-12-07T08:00:00Z'),
+                endAt: new Date('2026-12-07T17:00:00Z'),
+                estimatedWallKwh: 20,
+                excluded: false,
+                skipReason: null,
+            }],
+            earliestSubscriptionCreatedAt: new Date('2026-12-01T00:00:00Z'),
+            now,
+        });
+
+        // 49.31% - 15% (half trip) - 3.47% (5h baseline drift) = 30.84% (not 15.84%)
+        expect(deductions[0].socPct).toBeCloseTo(30.84, 1);
+    });
 });

@@ -234,6 +234,8 @@ const roundTwo = (value: number) => Math.round(value * 100) / 100;
 export function computeFinishedDriveDeductions(params: {
     cars: readonly VehiclePruneCar[];
     latestSnapshots: ReadonlyMap<string, VehicleSocSnapshot>;
+    /** Latest non-drift (`source !== 'estimated_drift'`) snapshots so mid-trip corrections survive intervening drift syncs. */
+    latestConfirmedAnchors?: ReadonlyMap<string, VehicleSocSnapshot>;
     finishedTrips: readonly FinishedTripForDeduction[];
     earliestSubscriptionCreatedAt: Date | null;
     now: Date;
@@ -274,13 +276,15 @@ export function computeFinishedDriveDeductions(params: {
             }
             // If a manual/measured anchor was recorded while the event was already underway (after startAt),
             // the outbound leg is already reflected in that anchor; deduct only the remaining return leg.
-            // Automatic `estimated_drift` snapshots only deduct baseline drift and finished trips, so
-            // they never include an in-progress trip's outbound leg.
+            // Check the latest non-drift anchor so intervening baseline-drift syncs do not lose the correction.
+            const confirmed = params.latestConfirmedAnchors?.get(car.jobId)
+                ?? (latest && latest.source !== 'estimated_drift' ? latest : null);
+            const confirmedMs = confirmed ? Date.parse(confirmed.recordedAt) : Number.NaN;
             const isMidTripCorrection =
-                latest !== null
-                && latest.source !== 'estimated_drift'
+                Number.isFinite(confirmedMs)
                 && trip.startAt !== undefined
-                && anchorMs > trip.startAt.getTime();
+                && confirmedMs > trip.startAt.getTime()
+                && confirmedMs <= endMs;
             const remainingFraction = isMidTripCorrection ? 0.5 : 1;
             tripBatteryKwh += trip.estimatedWallKwh * remainingFraction * car.driving.chargingEfficiency;
             countedTrips += 1;
@@ -712,6 +716,34 @@ export class EvCalendarRepo {
                 ]),
             );
 
+            const confirmedSnapRes = await client.query<{
+                id: string | number;
+                vehicle_job_id: string;
+                soc_pct: number | string;
+                source: VehicleSocSource;
+                confidence: VehicleSocConfidence;
+                recorded_at: Date;
+            }>(
+                `SELECT DISTINCT ON (vehicle_job_id) id, vehicle_job_id, soc_pct, source, confidence, recorded_at
+                 FROM "VehicleSocSnapshot"
+                 WHERE site_id = $1 AND source <> 'estimated_drift'
+                 ORDER BY vehicle_job_id, recorded_at DESC, id DESC`,
+                [siteId],
+            );
+            const latestConfirmedAnchors = new Map<string, VehicleSocSnapshot>(
+                confirmedSnapRes.rows.map(row => [
+                    row.vehicle_job_id,
+                    {
+                        id: Number(row.id),
+                        vehicleJobId: row.vehicle_job_id,
+                        socPct: Number(row.soc_pct),
+                        source: row.source,
+                        confidence: row.confidence,
+                        recordedAt: row.recorded_at.toISOString(),
+                    },
+                ]),
+            );
+
             // Prefer newly planned finished trips over stale DB rows for the same event/car.
             const merged = new Map<string, FinishedTripForDeduction>();
             for (const row of finishedRes.rows) {
@@ -732,6 +764,7 @@ export class EvCalendarRepo {
             const deductions = computeFinishedDriveDeductions({
                 cars,
                 latestSnapshots,
+                latestConfirmedAnchors,
                 finishedTrips: [...merged.values()],
                 earliestSubscriptionCreatedAt,
                 now,
