@@ -22,6 +22,8 @@ struct LoadTimingView: View {
     @State var isJobPickerPresented = false
     @State var isSolarForecastSheetPresented = false
     @State var isCalendarSettingsPresented = false
+    @State var editingCarDraft: ProfileDraft?
+    @State var carEditorError: String?
     /// True while Retry's fetch runs, so the button can't start a second one.
     @State var isRetrying = false
     @State var detailsSnapshot: SmartShiftDetailsSnapshot?
@@ -125,6 +127,7 @@ struct LoadTimingView: View {
             SolarForecastSettingsSheet(coordinator: coordinator, site: site)
         }
         .sheet(isPresented: $isCalendarSettingsPresented) { calendarSettingsSheet }
+        .sheet(item: $editingCarDraft) { draft in carProfileEditorSheet(draft) }
         .sheet(item: $detailsSnapshot) { snapshot in
             SmartShiftDetailsView(snapshot: snapshot, solarForecast: { await coordinator.solarForecastDiagnostics() })
         }
@@ -164,7 +167,8 @@ struct LoadTimingView: View {
     /// waits (the store keeps its message) and appears when the last sheet closes.
     var isPresentingSheet: Bool {
         isProfileSheetPresented || isCarSheetPresented || isJobPickerPresented
-            || isSolarForecastSheetPresented || isCalendarSettingsPresented || detailsSnapshot != nil
+            || isSolarForecastSheetPresented || isCalendarSettingsPresented
+            || editingCarDraft != nil || detailsSnapshot != nil
     }
 
     func refreshBatteryHoldWhileVisible() async {

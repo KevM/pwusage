@@ -89,7 +89,7 @@ export function eventUidHash(subscriptionId: string, uid: string, recurrenceKey:
     return createHash('sha256').update(`${subscriptionId}\0${uid}\0${recurrenceKey}`).digest('hex');
 }
 
-const TAG = /(?:^|[\s(,;])#([a-z0-9_-]{1,32})(?![a-z0-9_-])/gi;
+const TAG = /(?:^|[\s(,;:])#([a-z0-9_-]{1,32})(?![a-z0-9_-])/gi;
 
 /** Lowercase `#tag` tokens (without `#`) from any of the texts, in first-seen order. */
 export function extractTags(...texts: string[]): string[] {

@@ -147,7 +147,8 @@ struct EvCalendarSettingsView: View {
         } footer: {
             Text(
                 "Works with iCloud (Public Calendar link), Google Calendar (Secret address in iCal format), "
-                    + "Outlook, and Fastmail. Links are encrypted at rest and never shown again."
+                    + "Outlook, and Fastmail. Turn on \"Only events with a car #tag\" when sharing one calendar "
+                    + "across multiple cars. Links are encrypted at rest and never shown again."
             )
         }
     }

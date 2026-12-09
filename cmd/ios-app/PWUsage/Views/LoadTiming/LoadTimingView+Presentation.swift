@@ -76,6 +76,7 @@ extension LoadTimingView {
                         siteID: site.id,
                         selectedProfile: selectedProfile,
                         onOpenCarEditor: { isCarSheetPresented = true },
+                        onOpenCarSettings: { openCarSettingsEditor() },
                         onOpenCalendarSettings: { isCalendarSettingsPresented = true },
                         onChargeConfirmed: { await profileStore.refresh() }
                     )
@@ -263,6 +264,44 @@ extension LoadTimingView {
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .accessibilityElement(children: .combine)
             }
+        }
+    }
+
+    func openCarSettingsEditor() {
+        let targetCar = (selectedProfile?.kind == .car ? selectedProfile : nil)
+            ?? profileStore.carProfiles.first
+        guard let targetCar else {
+            isProfileSheetPresented = true
+            return
+        }
+        carEditorError = nil
+        editingCarDraft = ProfileDraft(profile: targetCar)
+    }
+
+    func carProfileEditorSheet(_ draft: ProfileDraft) -> some View {
+        ProfileEditorSheet(
+            draft: draft,
+            isSaving: false,
+            errorMessage: $carEditorError,
+            onCancel: { editingCarDraft = nil },
+            onSave: saveCarProfileDraft
+        )
+    }
+
+    private func saveCarProfileDraft(_ draft: ProfileDraft) {
+        guard draft.isValid, let id = draft.id else {
+            carEditorError = "Enter a name and valid car settings."
+            return
+        }
+        do {
+            try profileStore.editProfile(id: id, edit: ProfileEdit(
+                name: draft.name, energyKwh: draft.energyKwh, durationHours: draft.durationHours,
+                carSettings: draft.carSettings, size: draft.size, actionVerb: draft.actionVerb,
+                symbol: draft.symbol, updatesSize: false))
+            editingCarDraft = nil
+            Task { await coordinator.refreshEvCalendarForecast(forceSync: false, bypassCooldown: true) }
+        } catch {
+            carEditorError = LoadProfileStore.message(for: error)
         }
     }
 }

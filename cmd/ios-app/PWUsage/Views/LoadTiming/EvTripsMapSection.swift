@@ -8,6 +8,7 @@ struct EvTripsMapSection: View {
     let api: (any EvCalendarAPI)?
     let siteID: String
     let focusedVehicleJobID: String?
+    var refreshToken: String = ""
     let onForecastUpdated: (EvCalendarForecast) -> Void
 
     @State private var trips: [EvTripForecast] = []
@@ -19,25 +20,28 @@ struct EvTripsMapSection: View {
     @State private var cameraPosition: MapCameraPosition = .automatic
     @State private var ignoringTripID: Int?
 
-    private var visibleTrips: [EvTripForecast] {
+    private var vehicleTrips: [EvTripForecast] {
         trips.filter { trip in
-            if let focusedVehicleJobID, trip.vehicleJobId != focusedVehicleJobID {
-                return false
-            }
-            return selectedDate == "all" || trip.date == selectedDate
+            guard let focusedVehicleJobID else { return true }
+            return trip.vehicleJobId == focusedVehicleJobID
         }
     }
 
+    private var visibleTrips: [EvTripForecast] {
+        vehicleTrips.filter { selectedDate == "all" || $0.date == selectedDate }
+    }
+
     private var availableDates: [String] {
-        Array(Set(trips.map(\.date))).sorted()
+        Array(Set(vehicleTrips.map(\.date))).sorted()
     }
 
     private var activeMapStops: [EvTransientMapStop] {
         let activeTripHashes = Set(visibleTrips.filter { !$0.excluded }.map(\.eventUidHash))
+        guard !activeTripHashes.isEmpty else { return [] }
         return stops.filter { stop in
             if let focusedVehicleJobID, stop.vehicleJobId != focusedVehicleJobID { return false }
             if selectedDate != "all", stop.date != selectedDate { return false }
-            return activeTripHashes.isEmpty || activeTripHashes.contains(stop.eventUidHash)
+            return activeTripHashes.contains(stop.eventUidHash)
         }
     }
 
@@ -46,8 +50,8 @@ struct EvTripsMapSection: View {
             if isLoading && trips.isEmpty {
                 ProgressView("Loading upcoming trips")
                     .frame(maxWidth: .infinity, alignment: .leading)
-            } else if trips.isEmpty {
-                Text("No upcoming trips found in the next 10 days.")
+            } else if vehicleTrips.isEmpty {
+                Text("No upcoming trips for this car in the next 10 days.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
@@ -61,7 +65,11 @@ struct EvTripsMapSection: View {
                     .foregroundStyle(.red)
             }
         }
-        .task(id: siteID) { await reloadTripsAndStops() }
+        .task(id: "\(siteID):\(refreshToken)") { await reloadTripsAndStops() }
+        .onChange(of: focusedVehicleJobID) { _, _ in
+            selectedDate = "all"
+            cameraPosition = .automatic
+        }
         .onDisappear {
             // Transient map coordinates live only while the expanded view is shown.
             stops = []

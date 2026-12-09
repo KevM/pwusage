@@ -225,6 +225,7 @@ export async function fetchIcs(rawUrl: string, options: IcsFetchOptions = {}): P
             };
             if (options.etag) headers['if-none-match'] = options.etag;
             if (options.lastModified) headers['if-modified-since'] = options.lastModified;
+            if (!options.etag && !options.lastModified) headers['cache-control'] = 'no-cache';
 
             const response = await raceAbort(transport(url, headers, signal), signal);
             if (REDIRECT_STATUSES.has(response.status)) {

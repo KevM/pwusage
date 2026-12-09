@@ -3,10 +3,14 @@ import PWUsageCore
 
 extension SmartShiftPresentation.Context {
     var title: String {
-        "\(profile.name) \(isNow ? "now" : when(comparison.recommendedStart))"
+        "\(profile.name) \(isNow || prefersNowOverTomorrow ? "now" : when(comparison.recommendedStart))"
     }
 
     var subtitle: String {
+        if prefersNowOverTomorrow {
+            return "Good time to \(verb.lowercased()) — waiting until tomorrow only saves about "
+                + money(comparison.savings)
+        }
         if claimsSaving { return "About \(money(comparison.savings)) cheaper than now" }
         switch comparison.safety {
         case .nowSafe:
@@ -28,9 +32,13 @@ extension SmartShiftPresentation.Context {
         let nowChoice = SmartShiftChoice(id: .now, label: "Now", price: money(comparison.costNow),
                                          caption: caption(for: .now))
         guard !isNow else { return [nowChoice] }
-        return [SmartShiftChoice(id: .recommended, label: capitalized(when(comparison.recommendedStart)),
-                                 price: money(comparison.recommendedCost), caption: caption(for: .recommended)),
-                nowChoice]
+        let laterChoice = SmartShiftChoice(
+            id: .recommended,
+            label: capitalized(when(comparison.recommendedStart)),
+            price: money(comparison.recommendedCost),
+            caption: caption(for: .recommended)
+        )
+        return prefersNowOverTomorrow ? [nowChoice, laterChoice] : [laterChoice, nowChoice]
     }
 
     func caption(for id: SmartShiftChoiceID) -> String {
