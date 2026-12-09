@@ -228,10 +228,14 @@ export async function syncSiteCalendars(
     const today = now.toZonedDateTimeISO(context.timeZone).toPlainDate();
     const parsedToday = (subscription: CalendarSubscriptionForSync) => subscription.lastParsedAt !== null
         && Temporal.Instant.from(subscription.lastParsedAt).toZonedDateTimeISO(context.timeZone).toPlainDate().equals(today);
-    const fetched = new Map<string, Fetched>();
-    for (const subscription of subscriptions) {
-        fetched.set(subscription.id, await fetchCalendar(deps, subscription, parsedToday(subscription) && !options.force));
-    }
+    const fetched = new Map<string, Fetched>(
+        await Promise.all(
+            subscriptions.map(async subscription => [
+                subscription.id,
+                await fetchCalendar(deps, subscription, parsedToday(subscription) && !options.force),
+            ] as const),
+        ),
+    );
 
     const loaded = () => subscriptions.filter(s => fetched.get(s.id)!.kind === 'body');
     if (loaded().length === 0) {
@@ -246,10 +250,17 @@ export async function syncSiteCalendars(
         await pruneCachedFinished();
         return { status: allUnchanged ? 'not_modified' : 'fetch_failed', subscriptions: outcomes };
     }
-    // Something changed: chaining needs every calendar's events, so re-read the unchanged ones.
-    for (const subscription of subscriptions) {
-        if (fetched.get(subscription.id)!.kind === 'not_modified') {
-            fetched.set(subscription.id, await fetchCalendar(deps, subscription, false));
+    // Something changed: chaining needs every calendar's events, so re-read the unchanged ones in parallel.
+    const unchangedSubs = subscriptions.filter(s => fetched.get(s.id)!.kind === 'not_modified');
+    if (unchangedSubs.length > 0) {
+        const reread = await Promise.all(
+            unchangedSubs.map(async subscription => [
+                subscription.id,
+                await fetchCalendar(deps, subscription, false),
+            ] as const),
+        );
+        for (const [id, result] of reread) {
+            fetched.set(id, result);
         }
     }
 

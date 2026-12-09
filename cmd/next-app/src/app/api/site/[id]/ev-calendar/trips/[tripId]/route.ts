@@ -49,6 +49,11 @@ export function PATCH(
         }
 
         const repo = new EvCalendarRepo();
+        const beforeTrips = typeof repo.listTripForecasts === 'function'
+            ? await repo.listTripForecasts(siteId)
+            : [];
+        const targetTrip = beforeTrips.find(t => t.id === tripId) ?? null;
+
         let updated = true;
         if (hasExcluded) {
             updated = await repo.setTripExcluded(siteId, tripId, body.excluded as boolean);
@@ -58,8 +63,29 @@ export function PATCH(
         }
         if (!updated) return json({ error: 'Trip not found.' }, 404);
 
-        clearTransientMapStops(siteId);
-        await syncSiteCalendars(siteId, undefined, { force: true }).catch(() => null);
+        const needsFullResync = (() => {
+            if (hasChainOverride || !targetTrip) return true;
+            if (targetTrip.chainedFromPrevious) return true;
+            if (body.excluded === false && (targetTrip.distanceMiles === null || targetTrip.estimatedWallKwh === null)) {
+                return true;
+            }
+            const sameDayActiveSiblings = beforeTrips.filter(
+                t => t.id !== targetTrip.id
+                    && t.vehicleJobId === targetTrip.vehicleJobId
+                    && t.date === targetTrip.date
+                    && !t.excluded
+                    && t.skipReason === null,
+            );
+            // Re-routing is needed if a sibling was chained from this trip, or if re-including on a day
+            // with another active trip that might auto-chain with it.
+            return sameDayActiveSiblings.some(t => t.chainedFromPrevious)
+                || (body.excluded === false && sameDayActiveSiblings.length > 0);
+        })();
+
+        if (needsFullResync) {
+            clearTransientMapStops(siteId);
+            await syncSiteCalendars(siteId, undefined, { force: true }).catch(() => null);
+        }
 
         const siteContext = await repo.getSiteContext(siteId);
         const today = siteContext

@@ -95,6 +95,28 @@ vi.mock('@/lib/ev-calendar/vehicle-soc-repo', async () => {
             record = socRecordMock;
             dismissDetectedCharge = socDismissMock;
             supersedeDriftSnapshotsAfter = socSupersedeDriftMock;
+            confirmDetectedChargeAtomically = async (
+                siteId: string,
+                vehicleJobId: string,
+                input: {
+                    requestedChargeEndedAt: Date | null;
+                    recordedAt: Date;
+                    resolveProposal: () => Promise<{ socPct: number; chargeEndedAt: Date } | null>;
+                },
+            ) => {
+                const proposal = await input.resolveProposal();
+                if (!proposal) return { claimed: false, snapshot: null, socPct: null };
+                const snapshot = await socRecordMock(siteId, vehicleJobId, {
+                    socPct: proposal.socPct,
+                    source: 'detected_charge',
+                    confidence: 'anchored',
+                    recordedAt: input.recordedAt,
+                });
+                if (!snapshot) return { claimed: false, snapshot: null, socPct: null, notFound: true };
+                await socSupersedeDriftMock(siteId, vehicleJobId, proposal.chargeEndedAt);
+                await socDismissMock(siteId, proposal.chargeEndedAt);
+                return { claimed: true, snapshot, socPct: proposal.socPct };
+            };
         },
     };
 });
@@ -331,5 +353,48 @@ describe('ev-calendar site API routes', () => {
         }), { params: Promise.resolve({ id: 's1' }) });
         expect(staleRes.status).toBe(200);
         expect(socRecordMock).not.toHaveBeenCalled();
+    });
+
+    it('skips full calendar resync when excluding a standalone trip, but resyncs for chained trips', async () => {
+        const standaloneTrip = {
+            id: 42,
+            subscriptionId: 'sub1',
+            vehicleJobId: 'car1',
+            eventUidHash: 'hash-42',
+            date: '2026-12-10',
+            startAt: '2026-12-10T15:00:00Z',
+            endAt: '2026-12-10T16:00:00Z',
+            departAt: '2026-12-10T14:30:00Z',
+            returnAt: '2026-12-10T16:30:00Z',
+            displayTitle: 'Dinner',
+            distanceMiles: 24,
+            estimatedWallKwh: 8,
+            returnWallKwh: 4,
+            chainedFromPrevious: false,
+            chainOverride: null,
+            excluded: false,
+            skipReason: null,
+        };
+        listTripForecastsMock.mockResolvedValue([standaloneTrip]);
+        setTripExcludedMock.mockResolvedValue(true);
+        getSiteContextMock.mockResolvedValue({ timeZone: 'America/Chicago', home: null, memberEmails: [] });
+        getForecastMock.mockResolvedValue({ siteId: 's1', hasCalendars: true });
+
+        const fastRes = await PATCH_TRIP(new NextRequest('https://example.test/api/site/s1/ev-calendar/trips/42', {
+            method: 'PATCH',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ excluded: true }),
+        }), { params: Promise.resolve({ id: 's1', tripId: '42' }) });
+        expect(fastRes.status).toBe(200);
+        expect(syncSiteCalendarsMock).not.toHaveBeenCalled();
+
+        listTripForecastsMock.mockResolvedValue([{ ...standaloneTrip, chainedFromPrevious: true }]);
+        const chainedRes = await PATCH_TRIP(new NextRequest('https://example.test/api/site/s1/ev-calendar/trips/42', {
+            method: 'PATCH',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ excluded: true }),
+        }), { params: Promise.resolve({ id: 's1', tripId: '42' }) });
+        expect(chainedRes.status).toBe(200);
+        expect(syncSiteCalendarsMock).toHaveBeenCalledWith('s1', undefined, { force: true });
     });
 });

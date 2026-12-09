@@ -237,14 +237,111 @@ export class VehicleSocRepo {
         if (!Number.isFinite(chargeEndedAt.getTime())) {
             throw new VehicleSocValidationError('Invalid charge timestamp.');
         }
-        await this.db.query(
-            `INSERT INTO "SiteDetectedChargeDismissal" (site_id, charge_ended_at, dismissed_at)
-             VALUES ($1, $2, now())
-             ON CONFLICT (site_id) DO UPDATE
-             SET charge_ended_at = GREATEST("SiteDetectedChargeDismissal".charge_ended_at, EXCLUDED.charge_ended_at),
-                 dismissed_at = now()`,
-            [siteId, chargeEndedAt],
-        );
+        const client = await this.db.connect();
+        try {
+            await client.query('BEGIN');
+            await client.query(`SELECT pg_advisory_xact_lock(hashtext('ev_detected_charge:' || $1))`, [siteId]);
+            await client.query(
+                `INSERT INTO "SiteDetectedChargeDismissal" (site_id, charge_ended_at, dismissed_at)
+                 VALUES ($1, $2, now())
+                 ON CONFLICT (site_id) DO UPDATE
+                 SET charge_ended_at = GREATEST("SiteDetectedChargeDismissal".charge_ended_at, EXCLUDED.charge_ended_at),
+                     dismissed_at = now()`,
+                [siteId, chargeEndedAt],
+            );
+            await client.query('COMMIT');
+        } catch (error) {
+            await client.query('ROLLBACK').catch(() => undefined);
+            throw error;
+        } finally {
+            client.release();
+        }
+    }
+
+    /**
+     * Serializes detected-charge confirmation per site via a PostgreSQL transaction advisory lock
+     * and atomically validates, consumes the run, inserts the `detected_charge` snapshot, and
+     * supersedes uncorrected drift snapshots so two concurrent clients can never credit the same
+     * charging session to two different vehicles.
+     */
+    async confirmDetectedChargeAtomically(
+        siteId: string,
+        vehicleJobId: string,
+        input: {
+            requestedChargeEndedAt: Date | null;
+            recordedAt: Date;
+            resolveProposal: () => Promise<{ socPct: number; chargeEndedAt: Date } | null>;
+        },
+    ): Promise<{ claimed: boolean; snapshot: VehicleSocSnapshot | null; socPct: number | null; notFound?: boolean }> {
+        if (!Number.isFinite(input.recordedAt.getTime())) {
+            throw new VehicleSocValidationError('Invalid time.');
+        }
+        if (input.requestedChargeEndedAt && !Number.isFinite(input.requestedChargeEndedAt.getTime())) {
+            throw new VehicleSocValidationError('Invalid charge timestamp.');
+        }
+        const client = await this.db.connect();
+        try {
+            await client.query('BEGIN');
+            await client.query(`SELECT pg_advisory_xact_lock(hashtext('ev_detected_charge:' || $1))`, [siteId]);
+
+            const dismissalRes = await client.query<{ charge_ended_at: Date }>(
+                'SELECT charge_ended_at FROM "SiteDetectedChargeDismissal" WHERE site_id = $1',
+                [siteId],
+            );
+            const dismissedThrough = dismissalRes.rows[0]?.charge_ended_at ?? null;
+            if (
+                dismissedThrough
+                && input.requestedChargeEndedAt
+                && dismissedThrough.getTime() >= input.requestedChargeEndedAt.getTime()
+            ) {
+                await client.query('COMMIT');
+                return { claimed: false, snapshot: null, socPct: null };
+            }
+
+            const proposal = await input.resolveProposal();
+            if (!proposal) {
+                await client.query('COMMIT');
+                return { claimed: false, snapshot: null, socPct: null };
+            }
+            if (dismissedThrough && dismissedThrough.getTime() >= proposal.chargeEndedAt.getTime()) {
+                await client.query('COMMIT');
+                return { claimed: false, snapshot: null, socPct: null };
+            }
+
+            const snapshot = await insertVehicleSocSnapshot(client, siteId, vehicleJobId, {
+                socPct: proposal.socPct,
+                source: 'detected_charge',
+                confidence: 'anchored',
+                recordedAt: input.recordedAt,
+            });
+            if (!snapshot) {
+                await client.query('ROLLBACK');
+                return { claimed: false, snapshot: null, socPct: null, notFound: true };
+            }
+
+            await client.query(
+                `DELETE FROM "VehicleSocSnapshot"
+                 WHERE site_id = $1 AND vehicle_job_id = $2
+                   AND source = 'estimated_drift' AND recorded_at >= $3`,
+                [siteId, vehicleJobId, proposal.chargeEndedAt],
+            );
+            await client.query(
+                `INSERT INTO "SiteDetectedChargeDismissal" (site_id, charge_ended_at, dismissed_at)
+                 VALUES ($1, $2, now())
+                 ON CONFLICT (site_id) DO UPDATE
+                 SET charge_ended_at = GREATEST("SiteDetectedChargeDismissal".charge_ended_at, EXCLUDED.charge_ended_at),
+                     dismissed_at = now()`,
+                [siteId, proposal.chargeEndedAt],
+            );
+
+            await client.query('COMMIT');
+            return { claimed: true, snapshot, socPct: proposal.socPct };
+        } catch (error) {
+            await client.query('ROLLBACK').catch(() => undefined);
+            throw error;
+        } finally {
+            client.release();
+        }
     }
 
     /** Removes uncorrected `estimated_drift` snapshots at/after a confirmed anchor so the anchor wins. */

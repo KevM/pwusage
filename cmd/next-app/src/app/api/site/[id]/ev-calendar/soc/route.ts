@@ -79,56 +79,71 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
             }
 
             let effectiveSocPct = body.socPct;
-            let effectiveChargeEndedAt = chargeEndedAt;
+            let snapshot = null;
 
             if (body.action === 'confirm_charge') {
-                // Prune any trips that finished since the client rendered the prompt, then recompute
-                // the detected-charge proposal server-side so stale client estimates cannot overwrite
-                // intervening driving deductions.
-                const jobsBefore = await jobsRepo.listOrSeed(siteId);
-                const pruneCars = jobsBefore
-                    .filter(j => j.kind === 'car' && j.carSettings)
-                    .map(j => ({
-                        jobId: j.id,
-                        capacityKwh: j.carSettings!.capacityKwh,
-                        initialStateOfCharge: j.carSettings!.initialStateOfCharge,
-                        driving: resolveCarDrivingSettings(j.carSettings!),
-                        createdAt: j.createdAt ?? null,
-                    }));
-                if (pruneCars.length > 0 && typeof calendarRepo.pruneFinishedTrips === 'function') {
-                    await calendarRepo.pruneFinishedTrips(siteId, now, pruneCars);
-                }
-                const freshForecast = await getEvCalendarForecastForSite(siteId, {
-                    syncIfStale: false,
-                    now,
-                    scheduleBackground,
+                // Serialize confirmation per site and atomically validate, insert the snapshot, and
+                // consume the detected run so concurrent multi-car confirmations cannot double-credit.
+                let lastJobs: Awaited<ReturnType<SmartShiftJobsRepo['listOrSeed']>> | null = null;
+                let lastForecast: Awaited<ReturnType<typeof getEvCalendarForecastForSite>> = null;
+                const confirmed = await socRepo.confirmDetectedChargeAtomically(siteId, vehicleJobId, {
+                    requestedChargeEndedAt: chargeEndedAt,
+                    recordedAt: now,
+                    resolveProposal: async () => {
+                        const jobsBefore = await jobsRepo.listOrSeed(siteId);
+                        lastJobs = jobsBefore;
+                        const pruneCars = jobsBefore
+                            .filter(j => j.kind === 'car' && j.carSettings)
+                            .map(j => ({
+                                jobId: j.id,
+                                capacityKwh: j.carSettings!.capacityKwh,
+                                initialStateOfCharge: j.carSettings!.initialStateOfCharge,
+                                driving: resolveCarDrivingSettings(j.carSettings!),
+                                createdAt: j.createdAt ?? null,
+                            }));
+                        if (pruneCars.length > 0 && typeof calendarRepo.pruneFinishedTrips === 'function') {
+                            await calendarRepo.pruneFinishedTrips(siteId, now, pruneCars);
+                        }
+                        const freshForecast = await getEvCalendarForecastForSite(siteId, {
+                            syncIfStale: false,
+                            now,
+                            scheduleBackground,
+                        });
+                        lastForecast = freshForecast;
+                        const detected = freshForecast?.detectedCharge ?? null;
+                        const candidate = detected?.candidates.find(c => c.vehicleJobId === vehicleJobId) ?? null;
+                        const endedMatches = !chargeEndedAt
+                            || (detected !== null && Date.parse(detected.chargeEndedAt) === chargeEndedAt.getTime());
+                        if (!detected || !candidate || !endedMatches) {
+                            return null;
+                        }
+                        return {
+                            socPct: candidate.estimatedSocPct,
+                            chargeEndedAt: new Date(detected.chargeEndedAt),
+                        };
+                    },
                 });
-                const detected = freshForecast?.detectedCharge ?? null;
-                const candidate = detected?.candidates.find(c => c.vehicleJobId === vehicleJobId) ?? null;
-                const endedMatches = !chargeEndedAt
-                    || (detected !== null && Date.parse(detected.chargeEndedAt) === chargeEndedAt.getTime());
-                if (!detected || !candidate || !endedMatches) {
-                    return json({ snapshot: null, jobs: jobsBefore, forecast: freshForecast }, 200);
+                if (confirmed.notFound) return json({ error: 'Electric car job not found.' }, 404);
+                if (!confirmed.claimed || !confirmed.snapshot || confirmed.socPct === null) {
+                    const [jobs, forecast] = await Promise.all([
+                        lastJobs ? Promise.resolve(lastJobs) : jobsRepo.listOrSeed(siteId),
+                        lastForecast
+                            ? Promise.resolve(lastForecast)
+                            : getEvCalendarForecastForSite(siteId, { syncIfStale: false, scheduleBackground }),
+                    ]);
+                    return json({ snapshot: null, jobs, forecast }, 200);
                 }
-                effectiveSocPct = candidate.estimatedSocPct;
-                effectiveChargeEndedAt = new Date(detected.chargeEndedAt);
-            }
-
-            // `effectiveSocPct` reflects the car's current-time percentage (already drifted through `now`),
-            // so anchor the snapshot at `now` while consuming the detected charge at `effectiveChargeEndedAt`.
-            const snapshot = await socRepo.record(siteId, vehicleJobId, {
-                socPct: effectiveSocPct,
-                source,
-                confidence: 'anchored',
-                recordedAt: now,
-            });
-            if (!snapshot) return json({ error: 'Electric car job not found.' }, 404);
-
-            // Supersede any uncorrected drift snapshots since the charge ended / anchor time.
-            await socRepo.supersedeDriftSnapshotsAfter(siteId, vehicleJobId, effectiveChargeEndedAt ?? now);
-            // Consume a confirmed detected charge site-wide so another car on the site isn't offered the same run.
-            if (body.action === 'confirm_charge') {
-                await socRepo.dismissDetectedCharge(siteId, effectiveChargeEndedAt ?? now);
+                snapshot = confirmed.snapshot;
+                effectiveSocPct = confirmed.socPct;
+            } else {
+                snapshot = await socRepo.record(siteId, vehicleJobId, {
+                    socPct: effectiveSocPct,
+                    source,
+                    confidence: 'anchored',
+                    recordedAt: now,
+                });
+                if (!snapshot) return json({ error: 'Electric car job not found.' }, 404);
+                await socRepo.supersedeDriftSnapshotsAfter(siteId, vehicleJobId, now);
             }
 
             // Sync quick-edit current charge slider to the confirmed/manual percentage.
