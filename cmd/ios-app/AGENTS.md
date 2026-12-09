@@ -191,8 +191,9 @@ The formatter and linter now agree on trailing commas (`.swiftformat` sets
 
 ## Localization catalogs
 
-- 585 arg-free dotted keys are marked `extractionState: "manual"` solely so `generate-symbols` emits
-  symbols (the tool errors on `%arg` entries; the 250 `%arg` keys stay `extracted_with_value`). The
+- The 614 `extractionState: "manual"` keys (610 dotted keys + 4 manually added titles) are marked so
+  solely so `generate-symbols` emits symbols (the tool errors on `%arg` entries; the 250 `%arg` keys
+  stay `extracted_with_value`, and 420 extracted SwiftUI-literal keys carry no extraction state). The
   generated `Localizable.*` symbols are intentionally **unused** in code today — do not adopt them
   without a dedicated task, and do not flip manual entries back.
 - Re-running `xcstringstool extract` must use the copy-first `--append` flow (plan Task 11 Step 0)
