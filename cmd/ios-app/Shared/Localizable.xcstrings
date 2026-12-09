@@ -8471,13 +8471,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Rates rise about %1$@ a year, the pace of your rate plans since %2$lld"
+            "value": "Rates rise about %1$@ a year, the pace of your rate plans since %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Tarife steigen um etwa %1$@ pro Jahr, im Tempo deiner Tarifpläne seit %2$lld"
+            "value": "Die Tarife steigen um etwa %1$@ pro Jahr, im Tempo deiner Tarifpläne seit %2$@"
           }
         }
       }
@@ -8522,13 +8522,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Rates stay flat, in line with your rate plans since %lld"
+            "value": "Rates stay flat, in line with your rate plans since %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Tarife bleiben unverändert, im Einklang mit deinen Tarifplänen seit %lld"
+            "value": "Die Tarife bleiben unverändert, im Einklang mit deinen Tarifplänen seit %@"
           }
         }
       }
