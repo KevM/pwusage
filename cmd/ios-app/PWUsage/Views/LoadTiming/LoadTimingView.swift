@@ -243,6 +243,7 @@ struct LoadTimingView: View {
             Button {
                 isJobPickerPresented = true
             } label: {
+                // Deferred(localization): this row and the hint accessibilityHint below are plain English.
                 disclosureRow("Try another job")
             }
             .buttonStyle(.plain)

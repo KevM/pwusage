@@ -146,18 +146,39 @@ struct LocalizationTests {
             bundle: bundle,
             locale: Self.german
         )
-        #expect(shared.contains("3"))
-        #expect(shared.contains("Zuhause"))
+        #expect(shared == "Geteilt über 3 Zuhause")
         let accessory = String(
             localized: "batterySaver.accessory.title",
             defaultValue: "Battery holding at \(80, format: .number.grouping(.never))%",
             bundle: bundle,
             locale: Self.german
         )
-        #expect(accessory.contains("80%"))
+        #expect(accessory == "Battery Saver hält den Akku bei 80%")
     }
 
-    @Test("Compiled de.lproj carries every source catalog key")
+    @Test("Powerwall warning renders the German rate-plan review copy")
+    func germanPowerwallWarningRenders() throws {
+        let bundle = try Self.germanBundle()
+        let warning = String(
+            localized: "bill.ratePlan.review.powerwallWarning",
+            defaultValue: """
+            This changes the rates PWUsage uses for bills and savings estimates. \
+            Your Powerwall will continue using the plan saved in Tesla. \
+            Check the prices, time periods, export rates, and effective date against your utility bill.
+            """,
+            bundle: bundle,
+            locale: Self.german
+        )
+        #expect(warning == """
+        Dies ändert die Tarife, die PWUsage für Rechnungen und Einsparungsschätzungen verwendet. \
+        Deine Powerwall verwendet weiterhin den in Tesla gespeicherten Plan. \
+        Prüfe Preise, Tarifzeiten, Exporttarife und das Wirksamkeitsdatum anhand deiner Versorgerrechnung.
+        """)
+        #expect(warning.contains("weiterhin den in Tesla gespeicherten Plan"))
+    }
+
+    // Localizable only: InfoPlist catalogs are covered by localization-verify.py, not here.
+    @Test("Compiled de Localizable carries every source catalog key")
     func compiledGermanCatalogIsComplete() throws {
         let bundle = try Self.germanBundle()
         let stringsURL = try #require(bundle.url(forResource: "Localizable", withExtension: "strings"))
@@ -171,7 +192,8 @@ struct LocalizationTests {
         let plain = try keys(at: stringsURL)
         let plural = try keys(at: dictURL)
         let compiled = Set(plain).union(plural)
-        #expect(compiled.count == 1284)
+        // Floor, not equality: catches deletions/shrinkage without punishing legitimate additions.
+        #expect(compiled.count >= 1284)
         #expect(compiled.contains("trmnl.deviceCountLabel"))
         #expect(compiled.contains("solar.healthScore.progress"))
         #expect(compiled.contains("batterySaver.accessory.title"))

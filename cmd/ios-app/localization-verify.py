@@ -154,7 +154,10 @@ def main() -> int:
                     # The de main value may be a substitution shell; fall back to any value.
                     if ". " not in de_text and not any(". " in v for v in de_values):
                         violations.append(f"{key}: de lost the first-sentence '. ' break")
-        print(f"{catalog.name}: {len(strings)} keys, {plural_in_catalog} plural/substitution keys")
+        print(
+            f"{catalog.relative_to(ROOT)}: {len(strings)} keys, "
+            f"{plural_in_catalog} plural/substitution keys"
+        )
 
     arg_token_keys = sum(1 for v in violations if "literal %arg extraction token" in v)
     print(f"German values with literal %arg tokens: {arg_token_keys}")

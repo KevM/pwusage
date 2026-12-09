@@ -51,6 +51,7 @@ enum SavingsHistoryCoverage: Equatable, Sendable {
         return String(localized: "solar.savings.lifetimeSince", defaultValue: "Since \(sinceText)")
     }
 
+    // Deferred(localization): note/paybackNote/actionTitle are plain English; convert in follow-up.
     var note: String? {
         switch self {
         case .complete:
