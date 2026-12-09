@@ -254,14 +254,17 @@ const roundTwo = (value: number) => Math.round(value * 100) / 100;
 export function mergeFinishedTripsForDeduction(
     cached: readonly FinishedTripForDeduction[],
     planned: readonly FinishedTripForDeduction[],
+    processedEventHashes?: ReadonlySet<string>,
 ): FinishedTripForDeduction[] {
     const merged = new Map<string, FinishedTripForDeduction>();
     const cachedEventHashes = new Set<string>();
     for (const trip of cached) {
+        if (processedEventHashes?.has(trip.eventUidHash)) continue;
         merged.set(`${trip.eventUidHash}:${trip.vehicleJobId}`, trip);
         cachedEventHashes.add(trip.eventUidHash);
     }
     for (const trip of planned) {
+        if (processedEventHashes?.has(trip.eventUidHash)) continue;
         const key = `${trip.eventUidHash}:${trip.vehicleJobId}`;
         if (merged.has(key) || !cachedEventHashes.has(trip.eventUidHash)) {
             merged.set(key, trip);
@@ -842,6 +845,11 @@ export class EvCalendarRepo {
                 ]),
             );
 
+            const processedRes = await client.query<{ event_uid_hash: string }>(
+                'SELECT event_uid_hash FROM "SiteProcessedCalendarTrip" WHERE site_id = $1',
+                [siteId],
+            );
+            const processedEventHashes = new Set(processedRes.rows.map(row => row.event_uid_hash));
             const cachedFinished: FinishedTripForDeduction[] = finishedRes.rows.map(row => ({
                 eventUidHash: row.event_uid_hash,
                 vehicleJobId: row.vehicle_job_id,
@@ -852,7 +860,7 @@ export class EvCalendarRepo {
                 excluded: row.excluded,
                 skipReason: row.skip_reason,
             }));
-            const finishedTrips = mergeFinishedTripsForDeduction(cachedFinished, plannedFinished);
+            const finishedTrips = mergeFinishedTripsForDeduction(cachedFinished, plannedFinished, processedEventHashes);
 
             const deductions = computeFinishedDriveDeductions({
                 cars,
@@ -871,6 +879,20 @@ export class EvCalendarRepo {
                     recordedAt: deduction.recordedAt,
                 });
             }
+            const newlyProcessed = [...new Set(finishedTrips.map(t => t.eventUidHash))];
+            if (newlyProcessed.length > 0) {
+                await client.query(
+                    `INSERT INTO "SiteProcessedCalendarTrip" (site_id, event_uid_hash, processed_at)
+                     SELECT $1, hash, $3 FROM unnest($2::text[]) AS hash
+                     ON CONFLICT (site_id, event_uid_hash) DO NOTHING`,
+                    [siteId, newlyProcessed, now],
+                );
+            }
+            const retentionCutoff = new Date(now.getTime() - 7 * MS_PER_DAY);
+            await client.query(
+                'DELETE FROM "SiteProcessedCalendarTrip" WHERE site_id = $1 AND processed_at < $2',
+                [siteId, retentionCutoff],
+            );
         }
 
         return deletedRes.rowCount ?? 0;

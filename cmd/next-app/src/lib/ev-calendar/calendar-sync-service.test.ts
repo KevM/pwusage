@@ -717,5 +717,22 @@ describe('syncSiteCalendars', () => {
             unclampedSocPct: 50,
             recordedAt: now,
         }]);
+
+        // Stage 2: after event-1 is pruned and recorded as processed, re-planning with an empty cache
+        // under car-b must not deduct event-1 from car-b either.
+        const stage2Trips = mergeFinishedTripsForDeduction(
+            [],
+            [{
+                eventUidHash: 'event-1',
+                vehicleJobId: 'car-b',
+                startAt: new Date('2026-12-07T09:00:00Z'),
+                endAt: new Date('2026-12-07T10:00:00Z'),
+                estimatedWallKwh: 20,
+                excluded: false,
+                skipReason: null,
+            }],
+            new Set(['event-1']),
+        );
+        expect(stage2Trips).toEqual([]);
     });
 });

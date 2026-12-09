@@ -72,6 +72,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         await applyMigration(pool, '_add_vehicle_soc_unclamped.sql');
         await applyMigration(pool, '_add_trip_return_wall_kwh.sql');
         await applyMigration(pool, '_add_trip_chain_override.sql');
+        await applyMigration(pool, '_add_processed_calendar_trips.sql');
         repo = new EvCalendarRepo(pool);
         soc = new VehicleSocRepo(pool);
     });
@@ -82,7 +83,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
     });
 
     beforeEach(async () => {
-        await pool.query('TRUNCATE "SiteCalendarSubscription", "SiteIgnoredLocation", "VehicleSocSnapshot", "SiteLoadProfile" CASCADE');
+        await pool.query('TRUNCATE "SiteCalendarSubscription", "SiteIgnoredLocation", "VehicleSocSnapshot", "SiteProcessedCalendarTrip", "SiteLoadProfile" CASCADE');
         await pool.query(`
             INSERT INTO "SiteLoadProfile" (id, site_id, name, kind, energy_kwh, duration_hours, car_settings)
             VALUES ('ioniq', 's1', 'Ioniq 5', 'car', 30, 4, '{"capacityKwh":77}'),
