@@ -507,12 +507,32 @@ export class EvCalendarRepo {
      * Deleting a subscription removes its trip forecast (FK cascade). The other calendars' trips
      * may have been chained through its stops, so the site is replanned on the next sync.
      */
-    async deleteSubscription(siteId: string, subscriptionId: string): Promise<boolean> {
-        const res = await this.withSiteEditLock(siteId, client => client.query(
-            'DELETE FROM "SiteCalendarSubscription" WHERE site_id = $1 AND id = $2',
-            [siteId, subscriptionId],
-        ));
-        return (res.rowCount ?? 0) > 0;
+    async deleteSubscription(
+        siteId: string,
+        subscriptionId: string,
+        pruning?: { now: Date; cars: readonly VehiclePruneCar[] },
+    ): Promise<boolean> {
+        return this.withSiteEditLock(siteId, async client => {
+            const existsRes = await client.query(
+                'SELECT 1 FROM "SiteCalendarSubscription" WHERE site_id = $1 AND id = $2',
+                [siteId, subscriptionId],
+            );
+            if ((existsRes.rowCount ?? 0) === 0) return false;
+
+            if (pruning && pruning.cars.length > 0) {
+                const subRes = await client.query<{ created_at: Date | null }>(
+                    'SELECT MIN(created_at) AS created_at FROM "SiteCalendarSubscription" WHERE site_id = $1',
+                    [siteId],
+                );
+                const earliestCreated = subRes.rows[0]?.created_at ?? null;
+                await this.pruneAndDeductInTx(client, siteId, pruning.now, pruning.cars, earliestCreated, []);
+            }
+            const res = await client.query(
+                'DELETE FROM "SiteCalendarSubscription" WHERE site_id = $1 AND id = $2',
+                [siteId, subscriptionId],
+            );
+            return (res.rowCount ?? 0) > 0;
+        });
     }
 
     async recordFetch(subscriptionId: string, record: CalendarFetchRecord): Promise<void> {

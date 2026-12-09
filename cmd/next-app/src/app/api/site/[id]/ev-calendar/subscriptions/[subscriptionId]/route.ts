@@ -4,6 +4,8 @@ import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { clearTransientMapStops, syncSiteCalendars } from '@/lib/ev-calendar/calendar-sync-service';
 import { EvCalendarRepo, EvCalendarValidationError } from '@/lib/ev-calendar/ev-calendar-repo';
+import { resolveCarDrivingSettings } from '@/lib/smart-shift-jobs';
+import { SmartShiftJobsRepo } from '@/lib/smart-shift-jobs-repo';
 
 export const dynamic = 'force-dynamic';
 
@@ -76,7 +78,18 @@ export function DELETE(
         if (!(await verifySiteAccess(siteId))) return json({ error: 'Unauthorized' }, 401);
 
         const repo = new EvCalendarRepo();
-        const deleted = await repo.deleteSubscription(siteId, subscriptionId);
+        const jobsRepo = new SmartShiftJobsRepo();
+        const jobs = await jobsRepo.listOrSeed(siteId);
+        const pruneCars = jobs
+            .filter(j => j.kind === 'car' && j.carSettings)
+            .map(j => ({
+                jobId: j.id,
+                capacityKwh: j.carSettings!.capacityKwh,
+                initialStateOfCharge: j.carSettings!.initialStateOfCharge,
+                driving: resolveCarDrivingSettings(j.carSettings!),
+                createdAt: j.createdAt ?? null,
+            }));
+        const deleted = await repo.deleteSubscription(siteId, subscriptionId, { now: new Date(), cars: pruneCars });
         if (!deleted) return json({ error: 'Calendar subscription not found.' }, 404);
 
         clearTransientMapStops(siteId);

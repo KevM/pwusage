@@ -185,11 +185,24 @@ describe('ev-calendar site API routes', () => {
         }), { params: Promise.resolve({ id: 's1', subscriptionId: 'sub1' }) });
         expect(patchRes.status).toBe(200);
 
+        jobsListOrSeedMock.mockResolvedValue([{
+            id: 'car1',
+            kind: 'car',
+            carSettings: { capacityKwh: 60, initialStateOfCharge: 50, targetStateOfCharge: 80, chargingLevel: 'level2' },
+        }]);
         deleteSubscriptionMock.mockResolvedValue(true);
         const delRes = await DELETE_SUB(new NextRequest('https://example.test/api/site/s1/ev-calendar/subscriptions/sub1', {
             method: 'DELETE',
         }), { params: Promise.resolve({ id: 's1', subscriptionId: 'sub1' }) });
         expect(delRes.status).toBe(200);
+        expect(deleteSubscriptionMock).toHaveBeenCalledWith(
+            's1',
+            'sub1',
+            expect.objectContaining({
+                now: expect.any(Date),
+                cars: [expect.objectContaining({ jobId: 'car1', capacityKwh: 60 })],
+            }),
+        );
     });
 
     it('handles trip exclusion, ignored locations, map stops, forecast, and SoC confirmation', async () => {
