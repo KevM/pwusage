@@ -36,7 +36,7 @@ extension LoadTimingView {
               let plan = forecast.vehicles.first(where: { $0.vehicleJobId == selectedProfile.id })
         else { return nil }
         let drivesHeadline = plan.charge1 != nil
-            || ["covered", "insufficient_time", "exceeds_capacity"].contains(plan.status)
+            || ["covered", "no_driving", "insufficient_time", "exceeds_capacity"].contains(plan.status)
         return drivesHeadline ? plan : nil
     }
 

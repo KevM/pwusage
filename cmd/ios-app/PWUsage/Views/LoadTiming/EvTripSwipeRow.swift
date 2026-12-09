@@ -7,12 +7,12 @@ import SwiftUI
 /// Horizontal swipe-action container for trip rows inside a `ScrollView`.
 /// Leading swipe reveals Combine / Separate; trailing swipe reveals Exclude / Include and Ignore.
 struct EvTripSwipeRow<Content: View>: View {
-    let tripID: Int
+    let tripKey: String
     let isExcluded: Bool
     let isCombined: Bool
     let canCombine: Bool
     let previousTripTitle: String?
-    @Binding var openTripID: Int?
+    @Binding var openTripKey: String?
     let onToggleExcluded: () -> Void
     let onToggleCombined: () -> Void
     let onIgnorePlace: () -> Void
@@ -26,7 +26,7 @@ struct EvTripSwipeRow<Content: View>: View {
     private let fullSwipeThreshold: CGFloat = 148
 
     private var restingOffset: CGFloat {
-        guard openTripID == tripID else { return 0 }
+        guard openTripKey == tripKey else { return 0 }
         return dragOffset > 0 ? leadingWidth : (dragOffset < 0 ? -trailingWidth : 0)
     }
 
@@ -42,12 +42,12 @@ struct EvTripSwipeRow<Content: View>: View {
                         closeRow()
                     }
                 }
-                .highPriorityGesture(swipeGesture)
+                .gesture(swipeGesture)
         }
         .clipped()
         .contextMenu { contextMenuItems }
-        .onChange(of: openTripID) { _, newValue in
-            if newValue != tripID && dragOffset != 0 {
+        .onChange(of: openTripKey) { _, newValue in
+            if newValue != tripKey && dragOffset != 0 {
                 withAnimation(.snappy(duration: 0.22)) { dragOffset = 0 }
             }
         }
@@ -147,17 +147,17 @@ struct EvTripSwipeRow<Content: View>: View {
     }
 
     private var swipeGesture: some Gesture {
-        DragGesture(minimumDistance: 16, coordinateSpace: .local)
+        DragGesture(minimumDistance: 20, coordinateSpace: .local)
             .onChanged(handleDragChanged)
             .onEnded(handleDragEnded)
     }
 
     private func handleDragChanged(_ value: DragGesture.Value) {
         if isDraggingHorizontally == nil {
-            let horizontal = abs(value.translation.width) > abs(value.translation.height) * 1.15
+            let horizontal = abs(value.translation.width) > abs(value.translation.height) * 1.25
             isDraggingHorizontally = horizontal
-            if horizontal, openTripID != tripID {
-                openTripID = tripID
+            if horizontal, openTripKey != tripKey {
+                openTripKey = tripKey
             }
         }
         guard isDraggingHorizontally == true else { return }
@@ -182,10 +182,10 @@ struct EvTripSwipeRow<Content: View>: View {
             closeRow()
             onToggleExcluded()
         } else if canCombine && proposed > leadingWidth * 0.45 {
-            openTripID = tripID
+            openTripKey = tripKey
             withAnimation(.snappy(duration: 0.22)) { dragOffset = leadingWidth }
         } else if proposed < -trailingWidth * 0.35 {
-            openTripID = tripID
+            openTripKey = tripKey
             withAnimation(.snappy(duration: 0.22)) { dragOffset = -trailingWidth }
         } else {
             closeRow()
@@ -193,7 +193,7 @@ struct EvTripSwipeRow<Content: View>: View {
     }
 
     private func closeRow() {
-        if openTripID == tripID { openTripID = nil }
+        if openTripKey == tripKey { openTripKey = nil }
         withAnimation(.snappy(duration: 0.22)) { dragOffset = 0 }
     }
 
@@ -226,7 +226,7 @@ struct EvTripRouteConnector: View {
 
 struct EvTripGroup: Identifiable {
     let trips: [EvTripForecast]
-    var id: Int { trips.first?.id ?? 0 }
+    var id: String { trips.first?.stableKey ?? "" }
 
     var totalsLabel: String {
         let miles = trips.compactMap(\.distanceMiles).reduce(0, +)
@@ -257,6 +257,9 @@ struct EvTripGroup: Identifiable {
 }
 
 extension EvTripForecast {
+    /// Stable identity across server re-syncs (where DB auto-increment `id` changes on `DELETE + INSERT`).
+    var stableKey: String { "\(eventUidHash):\(vehicleJobId)" }
+
     func subtitle(isCombinedMember: Bool, locale: Locale = .current) -> String {
         let dateLabel = EvCalendarDateFormatting.coveredThrough(date, locale: locale) ?? date
         if excluded { return "\(dateLabel) · Excluded" }

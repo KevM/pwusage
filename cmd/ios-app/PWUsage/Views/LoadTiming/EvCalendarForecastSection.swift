@@ -349,6 +349,7 @@ struct EvCalendarForecastSection<Header: View, Footer: View>: View {
     private func heroStatusTitle(for status: String) -> String {
         switch status {
         case "covered": "No charge needed"
+        case "no_driving": "No trips planned"
         case "insufficient_time": "Plug in now"
         case "exceeds_capacity": "Charge to 100%"
         default: "Charging plan"
@@ -358,6 +359,7 @@ struct EvCalendarForecastSection<Header: View, Footer: View>: View {
     private func heroStatusSubtitle(for status: String) -> String {
         switch status {
         case "covered": "Enough charge for your next 10 days of planned driving."
+        case "no_driving": "No active calendar trips in the next 10 days."
         case "insufficient_time": "Tight window before your next trip at this charge level."
         case "exceeds_capacity": "Planned trips exceed a full battery — plan a fast charge along the way."
         default: "Add a rate plan to schedule cheap charging windows."

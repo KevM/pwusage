@@ -2,6 +2,12 @@ import MapKit
 import PWUsageCore
 import SwiftUI
 
+private enum PendingTripMutation {
+    case setExcluded(Bool)
+    case setCombined(Bool)
+    case ignorePlace(label: String)
+}
+
 /// Displays planned EV trips alongside an Apple MapKit map of the day's stops
 /// (DPLA Attachment 6 §2.4). Stop coordinates stay in transient view memory only.
 struct EvTripsMapSection: View {
@@ -18,8 +24,11 @@ struct EvTripsMapSection: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var cameraPosition: MapCameraPosition = .automatic
-    @State private var openSwipeTripID: Int?
+    @State private var openSwipeTripKey: String?
     @State private var ownForecastToken: String?
+    @State private var pendingMutations: [String: PendingTripMutation] = [:]
+    @State private var mutationQueueOrder: [String] = []
+    @State private var mutationTask: Task<Void, Never>?
 
     private var vehicleTrips: [EvTripForecast] {
         trips.filter { trip in
@@ -32,13 +41,9 @@ struct EvTripsMapSection: View {
         vehicleTrips.filter { selectedDate == "all" || $0.date == selectedDate }
     }
 
-    private var tripGroups: [EvTripGroup] {
-        EvTripGroup.group(visibleTrips)
-    }
+    private var tripGroups: [EvTripGroup] { EvTripGroup.group(visibleTrips) }
 
-    private var availableDates: [String] {
-        Array(Set(vehicleTrips.map(\.date))).sorted()
-    }
+    private var availableDates: [String] { Array(Set(vehicleTrips.map(\.date))).sorted() }
 
     private var activeMapStops: [EvTransientMapStop] {
         let activeTripHashes = Set(visibleTrips.filter { !$0.excluded }.map(\.eventUidHash))
@@ -79,10 +84,12 @@ struct EvTripsMapSection: View {
         }
         .onChange(of: focusedVehicleJobID) { _, _ in
             selectedDate = "all"
-            openSwipeTripID = nil
+            openSwipeTripKey = nil
             cameraPosition = .automatic
         }
         .onDisappear {
+            mutationTask?.cancel()
+            mutationTask = nil
             stops = []
             homeCoord = nil
         }
@@ -103,7 +110,7 @@ struct EvTripsMapSection: View {
         let isSelected = selectedDate == id
         return Button {
             selectedDate = id
-            openSwipeTripID = nil
+            openSwipeTripKey = nil
             cameraPosition = .automatic
         } label: {
             Text(label)
@@ -142,7 +149,7 @@ struct EvTripsMapSection: View {
     }
 
     private var tripListHeader: some View {
-        Text("Swipe a trip to combine or exclude")
+        Text("Swipe left to exclude · Swipe right to combine")
             .font(.caption2)
             .foregroundStyle(.tertiary)
     }
@@ -182,14 +189,10 @@ struct EvTripsMapSection: View {
     private func combinedTripCard(_ group: EvTripGroup) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             combinedGroupHeader(group)
-            ForEach(Array(group.trips.enumerated()), id: \.element.id) { index, trip in
+            ForEach(Array(group.trips.enumerated()), id: \.element.stableKey) { index, trip in
                 if index > 0 { Divider().padding(.leading, 30) }
                 swipeRow(for: trip) {
-                    combinedStopRow(
-                        trip,
-                        isFirst: index == 0,
-                        isLast: index == group.trips.count - 1
-                    )
+                    combinedStopRow(trip, isFirst: index == 0, isLast: index == group.trips.count - 1)
                 }
             }
         }
@@ -244,15 +247,15 @@ struct EvTripsMapSection: View {
     ) -> some View {
         let previous = previousActiveTrip(before: trip)
         return EvTripSwipeRow(
-            tripID: trip.id,
+            tripKey: trip.stableKey,
             isExcluded: trip.excluded,
             isCombined: trip.chainedFromPrevious,
             canCombine: previous != nil,
             previousTripTitle: previous?.displayTitle,
-            openTripID: $openSwipeTripID,
-            onToggleExcluded: { Task { await toggleExcluded(trip) } },
-            onToggleCombined: { Task { await toggleCombined(trip) } },
-            onIgnorePlace: { Task { await ignorePlace(trip) } },
+            openTripKey: $openSwipeTripKey,
+            onToggleExcluded: { enqueueMutation(for: trip, .setExcluded(!trip.excluded)) },
+            onToggleCombined: { enqueueMutation(for: trip, .setCombined(!trip.chainedFromPrevious)) },
+            onIgnorePlace: { enqueueMutation(for: trip, .ignorePlace(label: trip.displayTitle)) },
             content: content
         )
     }
@@ -260,7 +263,7 @@ struct EvTripsMapSection: View {
     private func previousActiveTrip(before trip: EvTripForecast) -> EvTripForecast? {
         guard !trip.excluded, trip.skipReason == nil else { return nil }
         return vehicleTrips.last { other in
-            other.id != trip.id
+            other.stableKey != trip.stableKey
                 && other.vehicleJobId == trip.vehicleJobId
                 && other.date == trip.date
                 && !other.excluded
@@ -286,74 +289,84 @@ struct EvTripsMapSection: View {
         }
     }
 
-    private func toggleCombined(_ trip: EvTripForecast) async {
-        guard let api else { return }
-        let snapshot = trips
-        let targetChained = !trip.chainedFromPrevious
+    private func enqueueMutation(for trip: EvTripForecast, _ mutation: PendingTripMutation) {
+        let key = trip.stableKey
         errorMessage = nil
-        withAnimation(.snappy(duration: 0.25)) {
-            replaceLocalTrip(id: trip.id) { $0.with(chainedFromPrevious: targetChained) }
-        }
-        do {
-            let result = try await api.setEvTripChained(siteID: siteID, tripID: trip.id, chained: targetChained)
-            applyMutationResult(result)
-            if let reloadedStops = try? await api.fetchEvTransientMapStops(siteID: siteID, date: nil) {
-                stops = reloadedStops.stops
+        applyLocalMutation(key: key, mutation: mutation)
+        pendingMutations[key] = mutation
+        if !mutationQueueOrder.contains(key) { mutationQueueOrder.append(key) }
+        guard mutationTask == nil else { return }
+        mutationTask = Task { await drainMutationQueue() }
+    }
+
+    private func drainMutationQueue() async {
+        defer { mutationTask = nil }
+        guard let api else { return }
+        var latestForecast: EvCalendarForecast?
+        var shouldRefreshStops = false
+        while !mutationQueueOrder.isEmpty {
+            let key = mutationQueueOrder.removeFirst()
+            guard let mutation = pendingMutations.removeValue(forKey: key),
+                  let currentTrip = trips.first(where: { $0.stableKey == key })
+            else { continue }
+            do {
+                let result = try await executeMutation(api: api, tripID: currentTrip.id, mutation: mutation)
+                mergeServerTrips(result.trips)
+                if let forecast = result.forecast { latestForecast = forecast }
+                if case .setExcluded = mutation { /* activeMapStops filters locally */ } else {
+                    shouldRefreshStops = true
+                }
+            } catch {
+                errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not update trip."
+                await reloadTripsAndStops()
+                return
             }
-        } catch {
-            withAnimation(.snappy(duration: 0.25)) { trips = snapshot }
-            errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not update trip."
+        }
+        if let latestForecast {
+            ownForecastToken = latestForecast.generatedAt
+            onForecastUpdated(latestForecast)
+        }
+        if shouldRefreshStops,
+           let reloadedStops = try? await api.fetchEvTransientMapStops(siteID: siteID, date: nil) {
+            stops = reloadedStops.stops
         }
     }
 
-    private func toggleExcluded(_ trip: EvTripForecast) async {
-        guard let api else { return }
-        let snapshot = trips
-        let targetExcluded = !trip.excluded
-        errorMessage = nil
-        withAnimation(.snappy(duration: 0.25)) {
-            replaceLocalTrip(id: trip.id) { $0.with(excluded: targetExcluded) }
-        }
-        do {
-            let result = try await api.setEvTripExcluded(siteID: siteID, tripID: trip.id, excluded: targetExcluded)
-            applyMutationResult(result)
-        } catch {
-            withAnimation(.snappy(duration: 0.25)) { trips = snapshot }
-            errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not update trip."
+    private func executeMutation(
+        api: any EvCalendarAPI,
+        tripID: Int,
+        mutation: PendingTripMutation
+    ) async throws -> EvTripMutationResponse {
+        switch mutation {
+        case .setExcluded(let excluded):
+            try await api.setEvTripExcluded(siteID: siteID, tripID: tripID, excluded: excluded)
+        case .setCombined(let combined):
+            try await api.setEvTripChained(siteID: siteID, tripID: tripID, chained: combined)
+        case .ignorePlace(let label):
+            try await api.ignoreEvTripLocation(siteID: siteID, tripID: tripID, label: label)
         }
     }
 
-    private func ignorePlace(_ trip: EvTripForecast) async {
-        guard let api else { return }
-        let snapshot = trips
-        errorMessage = nil
-        withAnimation(.snappy(duration: 0.25)) {
-            replaceLocalTrip(id: trip.id) { $0.with(excluded: true, skipReason: "ignored_location") }
+    private func applyLocalMutation(key: String, mutation: PendingTripMutation) {
+        guard let index = trips.firstIndex(where: { $0.stableKey == key }) else { return }
+        switch mutation {
+        case .setExcluded(let excluded):
+            trips[index] = trips[index].with(excluded: excluded)
+        case .setCombined(let combined):
+            trips[index] = trips[index].with(chainedFromPrevious: combined)
+        case .ignorePlace:
+            trips[index] = trips[index].with(excluded: true, skipReason: "ignored_location")
         }
-        do {
-            let result = try await api.ignoreEvTripLocation(siteID: siteID, tripID: trip.id, label: trip.displayTitle)
-            applyMutationResult(result)
-            if let reloadedStops = try? await api.fetchEvTransientMapStops(siteID: siteID, date: nil) {
-                stops = reloadedStops.stops
+    }
+
+    private func mergeServerTrips(_ serverTrips: [EvTripForecast]) {
+        trips = serverTrips.map { trip in
+            guard let pending = pendingMutations[trip.stableKey] else { return trip }
+            switch pending {
+            case .setExcluded(let excluded): return trip.with(excluded: excluded)
+            case .setCombined(let combined): return trip.with(chainedFromPrevious: combined)
+            case .ignorePlace: return trip.with(excluded: true, skipReason: "ignored_location")
             }
-        } catch {
-            withAnimation(.snappy(duration: 0.25)) { trips = snapshot }
-            errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not ignore location."
-        }
-    }
-
-    private func replaceLocalTrip(id: Int, transform: (EvTripForecast) -> EvTripForecast) {
-        guard let index = trips.firstIndex(where: { $0.id == id }) else { return }
-        trips[index] = transform(trips[index])
-    }
-
-    private func applyMutationResult(_ result: EvTripMutationResponse) {
-        withAnimation(.snappy(duration: 0.2)) {
-            trips = result.trips
-        }
-        if let forecast = result.forecast {
-            ownForecastToken = forecast.generatedAt
-            onForecastUpdated(forecast)
         }
     }
 
