@@ -8,13 +8,12 @@ private enum PendingTripMutation {
     case ignorePlace(label: String)
 }
 
-/// Displays planned EV trips alongside an Apple MapKit map of the day's stops
+/// Displays planned EV trips in a native swipeable `List` below a pinned Apple MapKit map
 /// (DPLA Attachment 6 §2.4). Stop coordinates stay in transient view memory only.
 struct EvTripsMapSection: View {
     let api: (any EvCalendarAPI)?
     let siteID: String
     let focusedVehicleJobID: String?
-    var refreshToken: String = ""
     let onForecastUpdated: (EvCalendarForecast) -> Void
 
     @State private var trips: [EvTripForecast] = []
@@ -24,8 +23,6 @@ struct EvTripsMapSection: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var cameraPosition: MapCameraPosition = .automatic
-    @State private var openSwipeTripKey: String?
-    @State private var ownForecastToken: String?
     @State private var pendingMutations: [String: PendingTripMutation] = [:]
     @State private var mutationQueueOrder: [String] = []
     @State private var mutationTask: Task<Void, Never>?
@@ -56,35 +53,32 @@ struct EvTripsMapSection: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(spacing: 0) {
             if isLoading && trips.isEmpty {
                 ProgressView("Loading upcoming trips")
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if vehicleTrips.isEmpty {
-                Text("No upcoming trips for this car in the next 10 days.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                ContentUnavailableView(
+                    "No Upcoming Trips",
+                    systemImage: "car",
+                    description: Text("No trips for this car in the next 10 days.")
+                )
             } else {
-                if availableDates.count > 1 { dateChips }
-                if homeCoord != nil || !activeMapStops.isEmpty { mapCard }
-                tripListHeader
+                topMapHeader
                 tripList
             }
             if let errorMessage {
                 Text(errorMessage)
                     .font(.footnote)
                     .foregroundStyle(.red)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
             }
         }
-        .task(id: "\(siteID):\(refreshToken)") {
-            if let ownForecastToken, !refreshToken.isEmpty, refreshToken == ownForecastToken {
-                return
-            }
-            await reloadTripsAndStops()
-        }
+        .background(Color(.systemGroupedBackground))
+        .task(id: siteID) { await reloadTripsAndStops() }
         .onChange(of: focusedVehicleJobID) { _, _ in
             selectedDate = "all"
-            openSwipeTripKey = nil
             cameraPosition = .automatic
         }
         .onDisappear {
@@ -93,6 +87,16 @@ struct EvTripsMapSection: View {
             stops = []
             homeCoord = nil
         }
+    }
+
+    private var topMapHeader: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if availableDates.count > 1 { dateChips }
+            if homeCoord != nil || !activeMapStops.isEmpty { mapCard }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 8)
     }
 
     private var dateChips: some View {
@@ -110,7 +114,6 @@ struct EvTripsMapSection: View {
         let isSelected = selectedDate == id
         return Button {
             selectedDate = id
-            openSwipeTripKey = nil
             cameraPosition = .automatic
         } label: {
             Text(label)
@@ -143,65 +146,57 @@ struct EvTripsMapSection: View {
             }
         }
         .mapStyle(.standard)
-        .frame(height: 185)
+        .frame(height: 180)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .accessibilityLabel("Planned driving stops map")
     }
 
-    private var tripListHeader: some View {
-        Text("Swipe left to exclude · Swipe right to combine")
-            .font(.caption2)
-            .foregroundStyle(.tertiary)
-    }
-
     private var tripList: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(tripGroups) { group in
+        List {
+            ForEach(Array(tripGroups.enumerated()), id: \.element.id) { groupIndex, group in
                 if group.trips.count > 1 {
-                    combinedTripCard(group)
+                    Section {
+                        ForEach(Array(group.trips.enumerated()), id: \.element.stableKey) { index, trip in
+                            tripRowWithActions(trip) {
+                                combinedStopRow(trip, isFirst: index == 0, isLast: index == group.trips.count - 1)
+                            }
+                        }
+                    } header: {
+                        combinedGroupHeader(group)
+                    } footer: {
+                        if groupIndex == 0 { swipeHintFooter }
+                    }
                 } else if let trip = group.trips.first {
-                    standaloneTripCard(trip)
+                    Section {
+                        tripRowWithActions(trip) { standaloneTripRow(trip) }
+                    } footer: {
+                        if groupIndex == 0 { swipeHintFooter }
+                    }
                 }
             }
         }
+        .listStyle(.insetGrouped)
+        .listSectionSpacing(.compact)
     }
 
-    private func standaloneTripCard(_ trip: EvTripForecast) -> some View {
-        swipeRow(for: trip) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(trip.displayTitle)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(trip.excluded ? .secondary : .primary)
-                    .strikethrough(trip.excluded)
-                Text(trip.subtitle(isCombinedMember: false))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.secondary.opacity(0.08))
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+    private var swipeHintFooter: some View {
+        Text("Swipe left to exclude · Swipe right to combine with previous stop")
+            .font(.caption2)
+            .foregroundStyle(.secondary)
     }
 
-    private func combinedTripCard(_ group: EvTripGroup) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            combinedGroupHeader(group)
-            ForEach(Array(group.trips.enumerated()), id: \.element.stableKey) { index, trip in
-                if index > 0 { Divider().padding(.leading, 30) }
-                swipeRow(for: trip) {
-                    combinedStopRow(trip, isFirst: index == 0, isLast: index == group.trips.count - 1)
-                }
-            }
+    private func standaloneTripRow(_ trip: EvTripForecast) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(trip.displayTitle)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(trip.excluded ? .secondary : .primary)
+                .strikethrough(trip.excluded)
+            Text(trip.subtitle(isCombinedMember: false))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
         }
-        .background(Color.accentColor.opacity(0.06))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(Color.accentColor.opacity(0.22), lineWidth: 1)
-        )
+        .padding(.vertical, 2)
     }
 
     private func combinedGroupHeader(_ group: EvTripGroup) -> some View {
@@ -218,9 +213,7 @@ struct EvTripsMapSection: View {
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(Color.accentColor.opacity(0.08))
+        .textCase(nil)
     }
 
     private func combinedStopRow(_ trip: EvTripForecast, isFirst: Bool, isLast: Bool) -> some View {
@@ -234,29 +227,22 @@ struct EvTripsMapSection: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(Color.accentColor.opacity(0.04))
+        .padding(.vertical, 2)
     }
 
-    private func swipeRow<Content: View>(
-        for trip: EvTripForecast,
-        @ViewBuilder content: @escaping () -> Content
+    private func tripRowWithActions<Content: View>(
+        _ trip: EvTripForecast,
+        @ViewBuilder content: () -> Content
     ) -> some View {
-        let previous = previousActiveTrip(before: trip)
-        return EvTripSwipeRow(
-            tripKey: trip.stableKey,
-            isExcluded: trip.excluded,
-            isCombined: trip.chainedFromPrevious,
-            canCombine: previous != nil,
-            previousTripTitle: previous?.displayTitle,
-            openTripKey: $openSwipeTripKey,
-            onToggleExcluded: { enqueueMutation(for: trip, .setExcluded(!trip.excluded)) },
-            onToggleCombined: { enqueueMutation(for: trip, .setCombined(!trip.chainedFromPrevious)) },
-            onIgnorePlace: { enqueueMutation(for: trip, .ignorePlace(label: trip.displayTitle)) },
-            content: content
+        content().modifier(
+            EvTripRowActionsModifier(
+                trip: trip,
+                previousTripTitle: previousActiveTrip(before: trip)?.displayTitle,
+                onToggleExcluded: { enqueueMutation(for: trip, .setExcluded(!trip.excluded)) },
+                onToggleCombined: { enqueueMutation(for: trip, .setCombined(!trip.chainedFromPrevious)) },
+                onIgnorePlace: { enqueueMutation(for: trip, .ignorePlace(label: trip.displayTitle)) }
+            )
         )
     }
 
@@ -322,10 +308,7 @@ struct EvTripsMapSection: View {
                 return
             }
         }
-        if let latestForecast {
-            ownForecastToken = latestForecast.generatedAt
-            onForecastUpdated(latestForecast)
-        }
+        if let latestForecast { onForecastUpdated(latestForecast) }
         if shouldRefreshStops,
            let reloadedStops = try? await api.fetchEvTransientMapStops(siteID: siteID, date: nil) {
             stops = reloadedStops.stops

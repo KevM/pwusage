@@ -22,6 +22,7 @@ struct LoadTimingView: View {
     @State var isJobPickerPresented = false
     @State var isSolarForecastSheetPresented = false
     @State var isCalendarSettingsPresented = false
+    @State var isTripsSheetPresented = false
     @State var editingCarDraft: ProfileDraft?
     @State var carEditorError: String?
     /// True while Retry's fetch runs, so the button can't start a second one.
@@ -127,6 +128,7 @@ struct LoadTimingView: View {
             SolarForecastSettingsSheet(coordinator: coordinator, site: site)
         }
         .sheet(isPresented: $isCalendarSettingsPresented) { calendarSettingsSheet }
+        .sheet(isPresented: $isTripsSheetPresented) { tripsMapSheet }
         .sheet(item: $editingCarDraft) { draft in carProfileEditorSheet(draft) }
         .sheet(item: $detailsSnapshot) { snapshot in
             SmartShiftDetailsView(snapshot: snapshot, solarForecast: { await coordinator.solarForecastDiagnostics() })
@@ -168,7 +170,7 @@ struct LoadTimingView: View {
     var isPresentingSheet: Bool {
         isProfileSheetPresented || isCarSheetPresented || isJobPickerPresented
             || isSolarForecastSheetPresented || isCalendarSettingsPresented
-            || editingCarDraft != nil || detailsSnapshot != nil
+            || isTripsSheetPresented || editingCarDraft != nil || detailsSnapshot != nil
     }
 
     func refreshBatteryHoldWhileVisible() async {
@@ -294,6 +296,25 @@ struct LoadTimingView: View {
                         Button("Done") { isCalendarSettingsPresented = false }
                     }
                 }
+        }
+    }
+
+    private var tripsMapSheet: some View {
+        NavigationStack {
+            EvTripsMapSection(
+                api: coordinator.evCalendarAPI,
+                siteID: site.id,
+                focusedVehicleJobID: selectedProfile?.kind == .car ? selectedProfile?.id : nil
+            ) { updated in
+                Task { await coordinator.applyEvCalendarForecast(updated) }
+            }
+            .navigationTitle("Upcoming Trips")
+            .inlineNavigationTitle()
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { isTripsSheetPresented = false }
+                }
+            }
         }
     }
 

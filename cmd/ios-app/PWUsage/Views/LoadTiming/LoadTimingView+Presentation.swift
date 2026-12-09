@@ -93,6 +93,7 @@ extension LoadTimingView {
                         isPrimaryHeroCard: activeCalendarVehiclePlan != nil,
                         onOpenCarSettings: { openCarSettingsEditor() },
                         onOpenCalendarSettings: { isCalendarSettingsPresented = true },
+                        onOpenTrips: { isTripsSheetPresented = true },
                         onChargeConfirmed: { await profileStore.refresh() },
                         header: { carSummaryRow },
                         footer: {

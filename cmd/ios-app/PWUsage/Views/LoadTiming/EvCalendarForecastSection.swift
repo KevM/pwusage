@@ -10,11 +10,11 @@ struct EvCalendarForecastSection<Header: View, Footer: View>: View {
     let isPrimaryHeroCard: Bool
     let onOpenCarSettings: () -> Void
     let onOpenCalendarSettings: () -> Void
+    let onOpenTrips: () -> Void
     var onChargeConfirmed: (() async -> Void)?
     @ViewBuilder let header: () -> Header
     @ViewBuilder let footer: () -> Footer
 
-    @State private var showTrips = false
     @State private var isSyncing = false
 
     private var forecast: EvCalendarForecast? { coordinator.evCalendarForecast }
@@ -331,19 +331,28 @@ struct EvCalendarForecastSection<Header: View, Footer: View>: View {
         .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
     }
 
-    private func upcomingTripsDisclosure(_ forecast: EvCalendarForecast) -> some View {
-        DisclosureGroup("Upcoming trips & map", isExpanded: $showTrips) {
-            EvTripsMapSection(
-                api: coordinator.evCalendarAPI,
-                siteID: siteID,
-                focusedVehicleJobID: activeVehiclePlan?.vehicleJobId,
-                refreshToken: forecast.generatedAt
-            ) { updated in
-                Task { await coordinator.applyEvCalendarForecast(updated) }
+    private func upcomingTripsDisclosure(_: EvCalendarForecast) -> some View {
+        let tripCount = activeVehiclePlan?.dailyTotals.reduce(0) { $0 + $1.tripCount } ?? 0
+        return Button(action: onOpenTrips) {
+            HStack(spacing: 8) {
+                Label("Upcoming trips & map", systemImage: "map")
+                    .font(.subheadline.weight(.medium))
+                Spacer(minLength: 8)
+                if tripCount > 0 {
+                    Text("\(tripCount) \(tripCount == 1 ? "trip" : "trips")")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
             }
-            .padding(.top, 8)
+            .frame(minHeight: 40)
+            .contentShape(Rectangle())
         }
-        .font(.subheadline.weight(.medium))
+        .buttonStyle(.plain)
+        .foregroundStyle(.tint)
     }
 
     private func heroStatusTitle(for status: String) -> String {
