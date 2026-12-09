@@ -405,6 +405,7 @@ describe('syncSiteCalendars', () => {
         expect(deductions).toEqual([{
             vehicleJobId: 'car-1',
             socPct: 80,
+            unclampedSocPct: 80,
             recordedAt: now,
         }]);
     });
@@ -452,6 +453,7 @@ describe('syncSiteCalendars', () => {
         expect(deductions).toEqual([{
             vehicleJobId: 'car-1',
             socPct: 35,
+            unclampedSocPct: 35,
             recordedAt: now,
         }]);
     });
@@ -499,6 +501,7 @@ describe('syncSiteCalendars', () => {
         expect(deductions).toEqual([{
             vehicleJobId: 'car-1',
             socPct: 45,
+            unclampedSocPct: 45,
             recordedAt: now,
         }]);
     });

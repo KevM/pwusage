@@ -75,6 +75,8 @@ export interface FinishedTripForDeduction {
 export interface FinishedDriveDeduction {
     vehicleJobId: string;
     socPct: number;
+    /** Pre-clamp SoC trajectory (may be < 0) so unconfirmed charging reconciles against full driving deductions. */
+    unclampedSocPct: number;
     recordedAt: Date;
 }
 
@@ -263,7 +265,7 @@ export function computeFinishedDriveDeductions(params: {
             : fallbackAnchorMs;
         if (!Number.isFinite(anchorMs)) continue;
 
-        const baseSoc = latest?.socPct ?? car.initialStateOfCharge;
+        const baseSoc = latest ? (latest.unclampedSocPct ?? latest.socPct) : car.initialStateOfCharge;
         const seenEvents = new Set<string>();
         let tripBatteryKwh = 0;
         let countedTrips = 0;
@@ -312,9 +314,11 @@ export function computeFinishedDriveDeductions(params: {
         const dropPct = car.capacityKwh > 0 ? (totalBatteryKwh / car.capacityKwh) * 100 : 0;
         if (countedTrips === 0 && !hadExcludedFinishedTrip && dropPct < 0.5) continue;
 
+        const rawSocPct = roundTwo(baseSoc - dropPct);
         deductions.push({
             vehicleJobId: car.jobId,
-            socPct: Math.max(0, Math.min(100, roundTwo(baseSoc - dropPct))),
+            socPct: Math.max(0, Math.min(100, rawSocPct)),
+            unclampedSocPct: rawSocPct,
             recordedAt: params.now,
         });
     }
@@ -705,11 +709,12 @@ export class EvCalendarRepo {
                 id: string | number;
                 vehicle_job_id: string;
                 soc_pct: number | string;
+                unclamped_soc_pct: number | string | null;
                 source: VehicleSocSource;
                 confidence: VehicleSocConfidence;
                 recorded_at: Date;
             }>(
-                `SELECT DISTINCT ON (vehicle_job_id) id, vehicle_job_id, soc_pct, source, confidence, recorded_at
+                `SELECT DISTINCT ON (vehicle_job_id) id, vehicle_job_id, soc_pct, unclamped_soc_pct, source, confidence, recorded_at
                  FROM "VehicleSocSnapshot"
                  WHERE site_id = $1
                  ORDER BY vehicle_job_id, recorded_at DESC, id DESC`,
@@ -722,6 +727,7 @@ export class EvCalendarRepo {
                         id: Number(row.id),
                         vehicleJobId: row.vehicle_job_id,
                         socPct: Number(row.soc_pct),
+                        unclampedSocPct: numberOrNull(row.unclamped_soc_pct),
                         source: row.source,
                         confidence: row.confidence,
                         recordedAt: row.recorded_at.toISOString(),
@@ -785,6 +791,7 @@ export class EvCalendarRepo {
             for (const deduction of deductions) {
                 await insertVehicleSocSnapshot(client, siteId, deduction.vehicleJobId, {
                     socPct: deduction.socPct,
+                    unclampedSocPct: deduction.unclampedSocPct,
                     source: 'estimated_drift',
                     confidence: 'estimated',
                     recordedAt: deduction.recordedAt,

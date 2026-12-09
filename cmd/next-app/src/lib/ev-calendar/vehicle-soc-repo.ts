@@ -18,6 +18,8 @@ export interface VehicleSocSnapshot {
     id: number;
     vehicleJobId: string;
     socPct: number;
+    /** Pre-clamp SoC trajectory (may be < 0) so unconfirmed charging reconciles against full driving deductions. */
+    unclampedSocPct?: number | null;
     source: VehicleSocSource;
     confidence: VehicleSocConfidence;
     recordedAt: string;
@@ -32,6 +34,7 @@ export interface VehicleCurrentSoc {
 
 export interface RecordVehicleSocInput {
     socPct: number;
+    unclampedSocPct?: number | null;
     source: VehicleSocSource;
     confidence: VehicleSocConfidence;
     recordedAt: Date;
@@ -48,6 +51,7 @@ interface RawSnapshotRow {
     id: string | number;
     vehicle_job_id: string;
     soc_pct: number | string;
+    unclamped_soc_pct?: number | string | null;
     source: VehicleSocSource;
     confidence: VehicleSocConfidence;
     recorded_at: Date;
@@ -60,6 +64,9 @@ const mapRow = (row: RawSnapshotRow): VehicleSocSnapshot => ({
     id: Number(row.id),
     vehicleJobId: row.vehicle_job_id,
     socPct: Number(row.soc_pct),
+    unclampedSocPct: row.unclamped_soc_pct === null || row.unclamped_soc_pct === undefined
+        ? null
+        : Number(row.unclamped_soc_pct),
     source: row.source,
     confidence: row.confidence,
     recordedAt: row.recorded_at.toISOString(),
@@ -144,12 +151,15 @@ export async function insertVehicleSocSnapshot(
     if (!VEHICLE_SOC_SOURCES.includes(input.source)) throw new VehicleSocValidationError('Unknown charge source.');
     if (!VEHICLE_SOC_CONFIDENCES.includes(input.confidence)) throw new VehicleSocValidationError('Unknown charge confidence.');
     if (!Number.isFinite(input.recordedAt.getTime())) throw new VehicleSocValidationError('Invalid time.');
+    const unclamped = input.unclampedSocPct !== undefined && input.unclampedSocPct !== null && Number.isFinite(input.unclampedSocPct)
+        ? input.unclampedSocPct
+        : null;
     const res = await db.query<RawSnapshotRow>(
-        `INSERT INTO "VehicleSocSnapshot" (site_id, vehicle_job_id, soc_pct, source, confidence, recorded_at)
-         SELECT $1, $2, $3, $4, $5, $6
+        `INSERT INTO "VehicleSocSnapshot" (site_id, vehicle_job_id, soc_pct, unclamped_soc_pct, source, confidence, recorded_at)
+         SELECT $1, $2, $3, $4, $5, $6, $7
          WHERE EXISTS (SELECT 1 FROM "SiteLoadProfile" WHERE site_id = $1 AND id = $2 AND kind = 'car')
-         RETURNING id, vehicle_job_id, soc_pct, source, confidence, recorded_at`,
-        [siteId, vehicleJobId, input.socPct, input.source, input.confidence, input.recordedAt],
+         RETURNING id, vehicle_job_id, soc_pct, unclamped_soc_pct, source, confidence, recorded_at`,
+        [siteId, vehicleJobId, input.socPct, unclamped, input.source, input.confidence, input.recordedAt],
     );
     return res.rows[0] ? mapRow(res.rows[0]) : null;
 }
@@ -165,7 +175,7 @@ export class VehicleSocRepo {
     /** The most recent snapshot by recorded time, or null. */
     async latest(siteId: string, vehicleJobId: string): Promise<VehicleSocSnapshot | null> {
         const res = await this.db.query<RawSnapshotRow>(
-            `SELECT id, vehicle_job_id, soc_pct, source, confidence, recorded_at
+            `SELECT id, vehicle_job_id, soc_pct, unclamped_soc_pct, source, confidence, recorded_at
              FROM "VehicleSocSnapshot"
              WHERE site_id = $1 AND vehicle_job_id = $2
              ORDER BY recorded_at DESC, id DESC
@@ -178,7 +188,7 @@ export class VehicleSocRepo {
     /** Latest snapshot per car job on the site in one query. */
     async latestBySite(siteId: string): Promise<Map<string, VehicleSocSnapshot>> {
         const res = await this.db.query<RawSnapshotRow>(
-            `SELECT DISTINCT ON (vehicle_job_id) id, vehicle_job_id, soc_pct, source, confidence, recorded_at
+            `SELECT DISTINCT ON (vehicle_job_id) id, vehicle_job_id, soc_pct, unclamped_soc_pct, source, confidence, recorded_at
              FROM "VehicleSocSnapshot"
              WHERE site_id = $1
              ORDER BY vehicle_job_id, recorded_at DESC, id DESC`,
@@ -193,7 +203,7 @@ export class VehicleSocRepo {
      */
     async latestConfirmedAnchorsBySite(siteId: string): Promise<Map<string, VehicleSocSnapshot>> {
         const res = await this.db.query<RawSnapshotRow>(
-            `SELECT DISTINCT ON (vehicle_job_id) id, vehicle_job_id, soc_pct, source, confidence, recorded_at
+            `SELECT DISTINCT ON (vehicle_job_id) id, vehicle_job_id, soc_pct, unclamped_soc_pct, source, confidence, recorded_at
              FROM "VehicleSocSnapshot"
              WHERE site_id = $1 AND source <> 'estimated_drift'
              ORDER BY vehicle_job_id, recorded_at DESC, id DESC`,

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { SiteLoadProfile } from '../smart-shift-jobs';
+import { resolveCarDrivingSettings, type SiteLoadProfile } from '../smart-shift-jobs';
+import { computeFinishedDriveDeductions } from './ev-calendar-repo';
 import { detectCompletedEvCharge } from './ev-charge-detection';
-import type { VehicleCurrentSoc } from './vehicle-soc-repo';
+import type { VehicleCurrentSoc, VehicleSocSnapshot } from './vehicle-soc-repo';
 
 function makeCar(overrides: Partial<SiteLoadProfile> = {}): SiteLoadProfile {
     return {
@@ -386,5 +387,89 @@ describe('detectCompletedEvCharge', () => {
             { vehicleJobId: 'car-1', vehicleName: 'Car 1', estimatedSocPct: 55 },
             { vehicleJobId: 'car-2', vehicleName: 'Car 2', estimatedSocPct: 55 },
         ]);
+    });
+
+    it('preserves driving deficits below 0% until an unconfirmed home charge is reconciled', () => {
+        // 60 kWh car anchored at 20%, unconfirmed 10 wall-kWh charge (+15%), then 20 wall-kWh trip (-30%):
+        // intermediate snapshot clamps display socPct to 0% but keeps unclampedSocPct = -10%,
+        // so reconciling the unconfirmed charge suggests 5% (20% - 30% + 15%) rather than 15%.
+        const car: SiteLoadProfile = {
+            ...makeCar(),
+            id: 'car-1',
+            name: 'Car 1',
+            carSettings: {
+                capacityKwh: 60,
+                initialStateOfCharge: 20,
+                targetStateOfCharge: 80,
+                chargingLevel: 'level2',
+                efficiencyMiPerKwh: 3,
+                chargingEfficiency: 0.9,
+                dailyBaselineMiles: 0,
+            },
+        };
+        const anchorSnapshot: VehicleSocSnapshot = {
+            id: 1,
+            vehicleJobId: 'car-1',
+            socPct: 20,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: '2026-12-07T00:00:00Z',
+        };
+        const deductions = computeFinishedDriveDeductions({
+            cars: [{
+                jobId: 'car-1',
+                capacityKwh: 60,
+                initialStateOfCharge: 20,
+                driving: resolveCarDrivingSettings(car.carSettings!),
+            }],
+            latestSnapshots: new Map([['car-1', anchorSnapshot]]),
+            latestConfirmedAnchors: new Map([['car-1', anchorSnapshot]]),
+            finishedTrips: [{
+                eventUidHash: 'trip-1',
+                vehicleJobId: 'car-1',
+                startAt: new Date('2026-12-07T03:00:00Z'),
+                endAt: new Date('2026-12-07T05:00:00Z'),
+                estimatedWallKwh: 20,
+                excluded: false,
+                skipReason: null,
+            }],
+            earliestSubscriptionCreatedAt: new Date('2026-12-06T00:00:00Z'),
+            now: new Date('2026-12-07T06:00:00Z'),
+        });
+        expect(deductions).toHaveLength(1);
+        expect(deductions[0].socPct).toBe(0);
+        expect(deductions[0].unclampedSocPct).toBe(-10);
+
+        const driftSnapshot: VehicleSocSnapshot = {
+            id: 2,
+            vehicleJobId: 'car-1',
+            socPct: deductions[0].socPct,
+            unclampedSocPct: deductions[0].unclampedSocPct,
+            source: 'estimated_drift',
+            confidence: 'estimated',
+            recordedAt: deductions[0].recordedAt.toISOString(),
+        };
+        const watts = [
+            ...Array(6).fill(500),
+            ...Array(12).fill(10500), // 10 wall-kWh unconfirmed charge (01:30..02:30)
+            ...Array(6).fill(500),
+        ];
+        const rows = makeSeries('2026-12-07T01:00:00Z', watts);
+        const prompt = detectCompletedEvCharge({
+            rows,
+            cars: [car],
+            socByJob: new Map([
+                ['car-1', { socPct: 0, source: 'estimated_drift', confidence: 'estimated', recordedAt: driftSnapshot.recordedAt }],
+            ]),
+            confirmedAnchorByJob: new Map([
+                ['car-1', { recordedAt: anchorSnapshot.recordedAt, source: anchorSnapshot.source }],
+            ]),
+            rawSnapshotsByJob: new Map([['car-1', driftSnapshot]]),
+            dismissedEndedAt: null,
+            now: new Date('2026-12-07T06:00:00Z'),
+        });
+        expect(prompt).not.toBeNull();
+        expect(prompt?.addedWallKwh).toBe(10);
+        expect(prompt?.estimatedSocPct).toBe(5);
     });
 });

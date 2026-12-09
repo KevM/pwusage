@@ -217,7 +217,10 @@ export function detectCompletedEvCharge(params: {
         const settings = car.carSettings!;
         const driving = resolveCarDrivingSettings(settings);
         const rawSnapshot = params.rawSnapshotsByJob?.get(car.id) ?? null;
-        let unclampedCurrentSoc = params.socByJob.get(car.id)?.socPct ?? settings.initialStateOfCharge;
+        const rawBaseSoc = rawSnapshot
+            ? (rawSnapshot.unclampedSocPct ?? rawSnapshot.socPct)
+            : (params.socByJob.get(car.id)?.socPct ?? settings.initialStateOfCharge);
+        let unclampedCurrentSoc = rawBaseSoc;
         if (
             rawSnapshot
             && driving.dailyBaselineMiles > 0
@@ -231,7 +234,7 @@ export function detectCompletedEvCharge(params: {
                 : 0;
             if (elapsedDays > 0) {
                 const baselineDropPct = (((driving.dailyBaselineMiles * elapsedDays) / driving.efficiencyMiPerKwh) / settings.capacityKwh) * 100;
-                unclampedCurrentSoc = rawSnapshot.socPct - baselineDropPct;
+                unclampedCurrentSoc = rawBaseSoc - baselineDropPct;
             }
         }
         const totalAddedWallKwh = addedWallByCar.get(car.id) ?? runsForPrompt[0].addedWallKwh;

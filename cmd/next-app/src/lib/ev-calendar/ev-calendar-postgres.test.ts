@@ -68,6 +68,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         await applyMigration(pool, '_add_calendar_ev_forecast.sql');
         await applyMigration(pool, '_add_ev_detected_charge_dismissal.sql');
         await applyMigration(pool, '_add_trip_travel_boundaries.sql');
+        await applyMigration(pool, '_add_vehicle_soc_unclamped.sql');
         repo = new EvCalendarRepo(pool);
         soc = new VehicleSocRepo(pool);
     });
