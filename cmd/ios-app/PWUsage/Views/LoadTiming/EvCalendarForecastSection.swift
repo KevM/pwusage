@@ -9,6 +9,7 @@ struct EvCalendarForecastSection: View {
     let selectedProfile: LoadProfile?
     let onOpenCarEditor: () -> Void
     let onOpenCalendarSettings: () -> Void
+    var onChargeConfirmed: (() async -> Void)?
 
     @State private var showTrips = false
     @State private var isSyncing = false
@@ -146,11 +147,14 @@ struct EvCalendarForecastSection: View {
                 ForEach(detected.candidates) { candidate in
                     Button {
                         Task {
-                            await coordinator.confirmDetectedEvCharge(
+                            let confirmed = await coordinator.confirmDetectedEvCharge(
                                 vehicleJobID: candidate.vehicleJobId,
                                 socPct: candidate.estimatedSocPct,
                                 chargeEndedAt: detected.chargeEndedAt
                             )
+                            if confirmed {
+                                await onChargeConfirmed?()
+                            }
                         }
                     } label: {
                         Text("\(candidate.vehicleName) (~\(Int(candidate.estimatedSocPct.rounded()))%)")

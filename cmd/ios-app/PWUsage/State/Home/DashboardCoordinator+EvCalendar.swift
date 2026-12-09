@@ -60,8 +60,9 @@ extension DashboardCoordinator {
         await syncEvNotificationsIfNeeded()
     }
 
-    func confirmDetectedEvCharge(vehicleJobID: String, socPct: Double, chargeEndedAt: String) async {
-        guard canRequestAccountData, let evCalendarAPI else { return }
+    @discardableResult
+    func confirmDetectedEvCharge(vehicleJobID: String, socPct: Double, chargeEndedAt: String) async -> Bool {
+        guard canRequestAccountData, let evCalendarAPI else { return false }
         let siteID = selectedSiteID
         let generation = siteGeneration
         do {
@@ -71,11 +72,13 @@ extension DashboardCoordinator {
                 socPct: socPct,
                 chargeEndedAt: chargeEndedAt
             )
-            guard generation == siteGeneration, siteID == selectedSiteID else { return }
+            guard generation == siteGeneration, siteID == selectedSiteID else { return false }
             await applyEvCalendarForecast(forecast)
+            return true
         } catch {
-            guard generation == siteGeneration, siteID == selectedSiteID else { return }
+            guard generation == siteGeneration, siteID == selectedSiteID else { return false }
             evCalendarError = (error as? PWUsageAPIError)?.errorDescription ?? "Could not confirm charge."
+            return false
         }
     }
 

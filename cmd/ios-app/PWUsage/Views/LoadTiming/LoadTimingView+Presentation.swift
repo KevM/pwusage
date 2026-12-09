@@ -76,7 +76,8 @@ extension LoadTimingView {
                         siteID: site.id,
                         selectedProfile: selectedProfile,
                         onOpenCarEditor: { isCarSheetPresented = true },
-                        onOpenCalendarSettings: { isCalendarSettingsPresented = true }
+                        onOpenCalendarSettings: { isCalendarSettingsPresented = true },
+                        onChargeConfirmed: { await profileStore.refresh() }
                     )
                     SolarLocationInvitationCard(coordinator: coordinator)
                     metadata(response, usesSolar: state.evaluation?.projection == .forecast)
