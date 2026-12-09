@@ -37,6 +37,10 @@ export interface PlannedTrip {
     localDate: string;
     start: Temporal.ZonedDateTime;
     end: Temporal.ZonedDateTime;
+    /** Travel-adjusted time the car leaves home (or `start` when chained from a previous stop / skipped). */
+    departAt: Temporal.ZonedDateTime;
+    /** Travel-adjusted time the car returns home (or `end` when chained into the next stop / skipped). */
+    returnAt: Temporal.ZonedDateTime;
     displayTitle: string;
     /** Salted location hash, for "ignore this place"; never the address. */
     locationHash: string;
@@ -81,6 +85,8 @@ function plan(trip: CalendarTrip, fields: Partial<PlannedTrip>): PlannedTrip {
         localDate: trip.localDate,
         start: trip.start,
         end: trip.end,
+        departAt: trip.start,
+        returnAt: trip.end,
         displayTitle: trip.displayTitle,
         locationHash: trip.locationHash,
         distanceMiles: null,
@@ -151,11 +157,17 @@ export async function chainDailyTrips(trips: readonly CalendarTrip[], options: C
         const last = stops[stops.length - 1];
         if (last) last.meters += last.back.distanceMeters;
 
-        for (const stop of stops) {
+        for (let index = 0; index < stops.length; index += 1) {
+            const stop = stops[index];
             const miles = stop.meters / METERS_PER_MILE;
             const driving = options.drivingByJob.get(stop.trip.vehicleJobId);
             const kwh = driving ? drivingWallKwh(miles, driving) : null;
+            const outSeconds = Math.max(0, Math.ceil(stop.out.durationSeconds));
+            const backSeconds = Math.max(0, Math.ceil(stop.back.durationSeconds));
+            const returnsHome = index === stops.length - 1 || !stops[index + 1].chained;
             planned.push(plan(stop.trip, {
+                departAt: stop.chained ? stop.trip.start : stop.trip.start.subtract({ seconds: outSeconds }),
+                returnAt: returnsHome ? stop.trip.end.add({ seconds: backSeconds }) : stop.trip.end,
                 distanceMiles: round(miles, 1),
                 estimatedWallKwh: kwh === null ? null : round(kwh, 2),
                 chainedFromPrevious: stop.chained,

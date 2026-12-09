@@ -101,6 +101,10 @@ export interface TripForecast {
     date: string;
     startAt: string;
     endAt: string;
+    /** Travel-adjusted time the car leaves home (falls back to `startAt` when absent). */
+    departAt?: string | null;
+    /** Travel-adjusted time the car returns home (falls back to `endAt` when absent). */
+    returnAt?: string | null;
     displayTitle: string;
     distanceMiles: number | null;
     estimatedWallKwh: number | null;
@@ -159,6 +163,8 @@ interface RawTripRow {
     trip_date: string;
     start_at: Date;
     end_at: Date;
+    depart_at: Date | null;
+    return_at: Date | null;
     display_title: string;
     distance_miles: number | string | null;
     estimated_wall_kwh: number | string | null;
@@ -195,6 +201,8 @@ function mapTrip(row: RawTripRow): TripForecast {
         date: row.trip_date,
         startAt: row.start_at.toISOString(),
         endAt: row.end_at.toISOString(),
+        departAt: iso(row.depart_at),
+        returnAt: iso(row.return_at),
         displayTitle: row.display_title,
         distanceMiles: numberOrNull(row.distance_miles),
         estimatedWallKwh: numberOrNull(row.estimated_wall_kwh),
@@ -223,7 +231,7 @@ function validateMaxRoundTrip(value: unknown): number {
 const SUBSCRIPTION_COLUMNS = `id, site_id, label, url_host, encrypted_url, tagged_only, max_round_trip_miles,
     etag, last_modified, last_fetched_at, last_parsed_at, last_status, created_at, updated_at`;
 const TRIP_COLUMNS = `id, subscription_id, vehicle_job_id, event_uid_hash, to_char(trip_date, 'YYYY-MM-DD') AS trip_date,
-    start_at, end_at, display_title, distance_miles, estimated_wall_kwh, chained_from_previous, excluded, skip_reason`;
+    start_at, end_at, depart_at, return_at, display_title, distance_miles, estimated_wall_kwh, chained_from_previous, excluded, skip_reason`;
 const MS_PER_DAY = 86_400_000;
 const roundTwo = (value: number) => Math.round(value * 100) / 100;
 
@@ -374,6 +382,8 @@ async function insertTrips(client: PoolClient, siteId: string, subscriptionId: s
         trip_date: trip.localDate,
         start_at: trip.start.toInstant().toString(),
         end_at: trip.end.toInstant().toString(),
+        depart_at: trip.departAt.toInstant().toString(),
+        return_at: trip.returnAt.toInstant().toString(),
         display_title: trip.displayTitle,
         location_hash: trip.locationHash,
         distance_miles: trip.distanceMiles,
@@ -385,16 +395,16 @@ async function insertTrips(client: PoolClient, siteId: string, subscriptionId: s
     await client.query(
         `INSERT INTO "SiteCalendarTripForecast" (
            site_id, subscription_id, vehicle_job_id, event_uid_hash, trip_date, start_at, end_at,
-           display_title, location_hash, distance_miles, estimated_wall_kwh, chained_from_previous,
-           excluded, skip_reason)
+           depart_at, return_at, display_title, location_hash, distance_miles, estimated_wall_kwh,
+           chained_from_previous, excluded, skip_reason)
          SELECT $1, $2, t.vehicle_job_id, t.event_uid_hash, t.trip_date, t.start_at, t.end_at,
-           t.display_title, t.location_hash, t.distance_miles, t.estimated_wall_kwh,
-           t.chained_from_previous, t.excluded, t.skip_reason
+           t.depart_at, t.return_at, t.display_title, t.location_hash, t.distance_miles,
+           t.estimated_wall_kwh, t.chained_from_previous, t.excluded, t.skip_reason
          FROM jsonb_to_recordset($3::jsonb) AS t(
            vehicle_job_id text, event_uid_hash text, trip_date date, start_at timestamptz,
-           end_at timestamptz, display_title text, location_hash text, distance_miles double precision,
-           estimated_wall_kwh double precision, chained_from_previous boolean, excluded boolean,
-           skip_reason text)
+           end_at timestamptz, depart_at timestamptz, return_at timestamptz, display_title text,
+           location_hash text, distance_miles double precision, estimated_wall_kwh double precision,
+           chained_from_previous boolean, excluded boolean, skip_reason text)
          WHERE EXISTS (
            SELECT 1 FROM "SiteLoadProfile" p
            WHERE p.site_id = $1 AND p.id = t.vehicle_job_id AND p.kind = 'car')
@@ -576,12 +586,12 @@ export class EvCalendarRepo {
                 for (const forecast of forecasts) {
                     if (!forecast.trips) continue;
                     for (const trip of forecast.trips) {
-                        if (trip.end.epochMilliseconds <= pruning.now.getTime()) {
+                        if (trip.returnAt.epochMilliseconds <= pruning.now.getTime()) {
                             plannedFinished.push({
                                 eventUidHash: trip.eventUidHash,
                                 vehicleJobId: trip.vehicleJobId,
-                                startAt: new Date(trip.start.epochMilliseconds),
-                                endAt: new Date(trip.end.epochMilliseconds),
+                                startAt: new Date(trip.departAt.epochMilliseconds),
+                                endAt: new Date(trip.returnAt.epochMilliseconds),
                                 estimatedWallKwh: trip.estimatedWallKwh,
                                 excluded: trip.excluded,
                                 skipReason: trip.skipReason,
@@ -610,7 +620,7 @@ export class EvCalendarRepo {
                     );
                 } else {
                     const activeTrips = pruning
-                        ? trips.filter(trip => trip.end.epochMilliseconds > pruning.now.getTime())
+                        ? trips.filter(trip => trip.returnAt.epochMilliseconds > pruning.now.getTime())
                         : trips;
                     await client.query('DELETE FROM "SiteCalendarTripForecast" WHERE subscription_id = $1', [subscriptionId]);
                     await insertTrips(client, siteId, subscriptionId, activeTrips);
@@ -670,20 +680,23 @@ export class EvCalendarRepo {
         const finishedRes = await client.query<{
             event_uid_hash: string;
             vehicle_job_id: string;
-            start_at: Date;
-            end_at: Date;
+            depart_at: Date;
+            return_at: Date;
             estimated_wall_kwh: number | string | null;
             excluded: boolean;
             skip_reason: TripSkipReason | null;
         }>(
-            `SELECT event_uid_hash, vehicle_job_id, start_at, end_at, estimated_wall_kwh, excluded, skip_reason
+            `SELECT event_uid_hash, vehicle_job_id,
+                    COALESCE(depart_at, start_at) AS depart_at,
+                    COALESCE(return_at, end_at) AS return_at,
+                    estimated_wall_kwh, excluded, skip_reason
              FROM "SiteCalendarTripForecast"
-             WHERE site_id = $1 AND end_at <= $2`,
+             WHERE site_id = $1 AND COALESCE(return_at, end_at) <= $2`,
             [siteId, now],
         );
 
         const deletedRes = await client.query(
-            'DELETE FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND end_at <= $2',
+            'DELETE FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND COALESCE(return_at, end_at) <= $2',
             [siteId, now],
         );
 
@@ -750,8 +763,8 @@ export class EvCalendarRepo {
                 merged.set(`${row.event_uid_hash}:${row.vehicle_job_id}`, {
                     eventUidHash: row.event_uid_hash,
                     vehicleJobId: row.vehicle_job_id,
-                    startAt: row.start_at,
-                    endAt: row.end_at,
+                    startAt: row.depart_at,
+                    endAt: row.return_at,
                     estimatedWallKwh: numberOrNull(row.estimated_wall_kwh),
                     excluded: row.excluded,
                     skipReason: row.skip_reason,

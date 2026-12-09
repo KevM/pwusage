@@ -212,6 +212,22 @@ function projectPeriodBanks(params: {
     return banks;
 }
 
+/** Travel-adjusted departure time (seconds); falls back to event start when `departAt` is absent. */
+function tripAwayStartSec(trip: TripForecast): number {
+    const startSec = Math.floor(Date.parse(trip.startAt) / 1000);
+    if (!trip.departAt) return startSec;
+    const departSec = Math.floor(Date.parse(trip.departAt) / 1000);
+    return Number.isFinite(departSec) ? Math.min(departSec, startSec) : startSec;
+}
+
+/** Travel-adjusted home return time (seconds); falls back to event end when `returnAt` is absent. */
+function tripAwayEndSec(trip: TripForecast): number {
+    const endSec = Math.floor(Date.parse(trip.endAt) / 1000);
+    if (!trip.returnAt) return endSec;
+    const returnSec = Math.floor(Date.parse(trip.returnAt) / 1000);
+    return Number.isFinite(returnSec) ? Math.max(returnSec, endSec) : endSec;
+}
+
 function buildDailyDemands(params: {
     now: Temporal.Instant;
     timeZone: string;
@@ -231,7 +247,7 @@ function buildDailyDemands(params: {
     for (const trip of params.trips) {
         if (trip.vehicleJobId !== params.vehicleJobId) continue;
         if (trip.excluded || trip.skipReason !== null || trip.estimatedWallKwh === null) continue;
-        if (Date.parse(trip.endAt) <= nowMs) continue;
+        if (tripAwayEndSec(trip) * 1000 <= nowMs) continue;
         // Carry unfinished trips that started before today onto today's forecast demand.
         const effectiveDate = trip.date < todayStr ? todayStr : trip.date;
         const list = activeTripsByDate.get(effectiveDate) ?? [];
@@ -250,7 +266,7 @@ function buildDailyDemands(params: {
         const dayEndSec = Math.floor(dayEndZdt.epochMilliseconds / 1000);
 
         const dayTrips = [...(activeTripsByDate.get(date) ?? [])].sort(
-            (a, b) => Date.parse(a.startAt) - Date.parse(b.startAt) || Date.parse(a.endAt) - Date.parse(b.endAt),
+            (a, b) => tripAwayStartSec(a) - tripAwayStartSec(b) || tripAwayEndSec(a) - tripAwayEndSec(b),
         );
         const tripWallKwh = dayTrips.reduce((sum, t) => sum + (t.estimatedWallKwh ?? 0), 0);
         const tripBatteryKwh = tripWallKwh * params.chargingEfficiency;
@@ -266,13 +282,13 @@ function buildDailyDemands(params: {
         let firstDepartureSec = Math.max(nowSec, dayStartSec + 8 * 3600);
         if (dayTrips.length > 0) {
             const futureStarts = dayTrips
-                .map(t => Math.floor(Date.parse(t.startAt) / 1000))
+                .map(t => tripAwayStartSec(t))
                 .filter(startSec => startSec > nowSec);
             firstDepartureSec = futureStarts.length > 0 ? Math.min(...futureStarts) : nowSec;
         }
 
         const consumptionEvents: ConsumptionEvent[] = dayTrips.map(t => ({
-            atSec: Math.floor(Date.parse(t.endAt) / 1000),
+            atSec: tripAwayEndSec(t),
             batteryKwh: (t.estimatedWallKwh ?? 0) * params.chargingEfficiency,
         }));
         if (baselineBatteryKwh > 0) {
@@ -298,8 +314,8 @@ function buildDailyDemands(params: {
         for (const trip of dayTrips) {
             const currentBlock = blocks[blocks.length - 1];
             const prevTrip = currentBlock?.[currentBlock.length - 1];
-            const prevEndSec = prevTrip ? Math.floor(Date.parse(prevTrip.endAt) / 1000) : 0;
-            const startSec = Math.floor(Date.parse(trip.startAt) / 1000);
+            const prevEndSec = prevTrip ? tripAwayEndSec(prevTrip) : 0;
+            const startSec = tripAwayStartSec(trip);
             if (currentBlock && (trip.chainedFromPrevious || startSec <= prevEndSec + 300)) {
                 currentBlock.push(trip);
             } else {
@@ -316,11 +332,11 @@ function buildDailyDemands(params: {
             const blockWallKwh = block.reduce((sum, t) => sum + (t.estimatedWallKwh ?? 0), 0);
             const blockBatteryKwh = blockWallKwh * params.chargingEfficiency;
             const blockFutureStarts = block
-                .map(t => Math.floor(Date.parse(t.startAt) / 1000))
+                .map(t => tripAwayStartSec(t))
                 .filter(s => s > nowSec);
             const blockDepartureSec = blockFutureStarts.length > 0 ? Math.min(...blockFutureStarts) : nowSec;
             const blockEvents: ConsumptionEvent[] = block.map(t => ({
-                atSec: Math.floor(Date.parse(t.endAt) / 1000),
+                atSec: tripAwayEndSec(t),
                 batteryKwh: (t.estimatedWallKwh ?? 0) * params.chargingEfficiency,
             }));
             if (isLast && baselineBatteryKwh > 0) {
@@ -757,8 +773,8 @@ export function planVehicleCharges(params: {
     const rawAway = params.trips
         .filter(t => t.vehicleJobId === params.car.id && !t.excluded && t.skipReason === null)
         .map(t => ({
-            startSec: Math.floor(Date.parse(t.startAt) / 1000),
-            endSec: Math.floor(Date.parse(t.endAt) / 1000),
+            startSec: tripAwayStartSec(t),
+            endSec: tripAwayEndSec(t),
             chainedFromPrevious: t.chainedFromPrevious,
         }))
         .filter(interval => Number.isFinite(interval.startSec) && Number.isFinite(interval.endSec) && interval.endSec > interval.startSec)

@@ -1034,4 +1034,67 @@ describe('planVehicleCharges', () => {
         expect(Date.parse(plan.charge2!.startAt)).toBeGreaterThanOrEqual(morningEnd.getTime());
         expect(Date.parse(plan.charge2!.endAt)).toBeLessThanOrEqual(eveningStart.getTime());
     });
+
+    it('includes outbound and return travel time in vehicle-away boundaries and departure deadlines', () => {
+        // Sunday 20:00 local; Monday & Tuesday 08:00-17:00 events with 45-min drives each way.
+        const now = new Date('2026-12-07T04:00:00Z'); // Sun 20:00 PST
+        const monDepart = new Date('2026-12-07T15:15:00Z'); // Mon 07:15 PST
+        const monStart = new Date('2026-12-07T16:00:00Z');  // Mon 08:00 PST
+        const monEnd = new Date('2026-12-08T01:00:00Z');    // Mon 17:00 PST
+        const monReturn = new Date('2026-12-08T01:45:00Z'); // Mon 17:45 PST
+        const tueDepart = new Date('2026-12-08T15:15:00Z'); // Tue 07:15 PST
+        const tueStart = new Date('2026-12-08T16:00:00Z');  // Tue 08:00 PST
+        const tueEnd = new Date('2026-12-09T01:00:00Z');    // Tue 17:00 PST
+        const tueReturn = new Date('2026-12-09T01:45:00Z'); // Tue 17:45 PST
+
+        const mondayTrip: TripForecast = {
+            ...makeTrip(41, '2026-12-07', 8, 40),
+            startAt: monStart.toISOString(),
+            endAt: monEnd.toISOString(),
+            departAt: monDepart.toISOString(),
+            returnAt: monReturn.toISOString(),
+        };
+        const tuesdayTrip: TripForecast = {
+            ...makeTrip(42, '2026-12-08', 8, 20),
+            startAt: tueStart.toISOString(),
+            endAt: tueEnd.toISOString(),
+            departAt: tueDepart.toISOString(),
+            returnAt: tueReturn.toISOString(),
+        };
+        const soc: VehicleCurrentSoc = {
+            socPct: 50,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const plan = planVehicleCharges({
+            car: makeCar({
+                capacityKwh: 60,
+                initialStateOfCharge: 50,
+                targetStateOfCharge: 100,
+                comfortFloorPct: 20,
+                chargingLevel: 'level2',
+            }),
+            estimatedSoc: soc,
+            trips: [mondayTrip, tuesdayTrip],
+            timing: makeTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
+            timeZone: TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.charge1).not.toBeNull();
+        expect(plan.charge2).not.toBeNull();
+        // Charge 1 finishes before Monday's outbound departure (07:15), not event start (08:00).
+        expect(Date.parse(plan.charge1!.deadlineAt)).toBe(monDepart.getTime());
+        expect(Date.parse(plan.charge1!.endAt)).toBeLessThanOrEqual(monDepart.getTime());
+        // Charge 2 starts at or after Monday's return home (17:45), not event end (17:00).
+        expect(Date.parse(plan.charge2!.startAt)).toBeGreaterThanOrEqual(monReturn.getTime());
+        // Charge 2 finishes before Tuesday's outbound departure (07:15).
+        expect(Date.parse(plan.charge2!.deadlineAt)).toBe(tueDepart.getTime());
+        expect(Date.parse(plan.charge2!.endAt)).toBeLessThanOrEqual(tueDepart.getTime());
+    });
 });

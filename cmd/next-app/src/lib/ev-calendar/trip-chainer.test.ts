@@ -147,4 +147,21 @@ describe('chainDailyTrips', () => {
             ['work', 'At D', null, false, 'over_driving_limit'],
         ]);
     });
+
+    it('records travel-adjusted home departure and return boundaries for unchained and chained trips', async () => {
+        const { router } = fakeRouter();
+        // In fakeRouter, Home→A is 10 mi (1200 s = 20 min) and Home→B is 15 mi (1800 s = 30 min).
+        const planned = await chainDailyTrips([
+            trip('ioniq', 'A', '09:00', '10:00'),
+            trip('ioniq', 'B', '10:30', '11:30'), // chained from A (30 min gap < 90 min)
+            trip('ioniq', 'A', '15:00', '16:00'), // separate unchained run
+        ], { home: HOME, router, maxRoundTripMiles: 300, drivingByJob: driving });
+
+        expect(planned[0].departAt.toPlainTime().toString()).toBe('08:40:00');
+        expect(planned[0].returnAt.toPlainTime().toString()).toBe('10:00:00'); // chained into B
+        expect(planned[1].departAt.toPlainTime().toString()).toBe('10:30:00'); // chained from A
+        expect(planned[1].returnAt.toPlainTime().toString()).toBe('12:00:00'); // 30 min drive home from B
+        expect(planned[2].departAt.toPlainTime().toString()).toBe('14:40:00'); // 20 min drive out to A
+        expect(planned[2].returnAt.toPlainTime().toString()).toBe('16:20:00'); // 20 min drive home from A
+    });
 });
