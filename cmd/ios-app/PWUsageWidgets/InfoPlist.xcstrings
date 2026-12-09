@@ -8,6 +8,12 @@
             "state": "translated",
             "value": "Today's Energy"
           }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Heutige Energie"
+          }
         }
       },
       "extractionState": "manual"
