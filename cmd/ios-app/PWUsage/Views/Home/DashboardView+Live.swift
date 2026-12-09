@@ -38,7 +38,7 @@ extension DashboardView {
         } == true
         let isLoaded = livePhase(at: now) == .loaded
         return VStack(alignment: .leading, spacing: 12) {
-            sectionHeading("Live power")
+            sectionHeading(String(localized: "home.dashboard.section.livePower", defaultValue: "Live power"))
             Group {
                 if isLoaded, let power, let readings = liveReadings(now: now) {
                     StatusCard {

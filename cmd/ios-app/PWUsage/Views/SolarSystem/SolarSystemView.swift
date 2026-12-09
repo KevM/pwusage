@@ -282,7 +282,10 @@ struct SolarSystemView: View {
     /// The card's title, with Edit at the top right once a system is found, as Smart Shift's cards do.
     private func systemHeader(hasLayout: Bool) -> some View {
         HStack {
-            Text(hasLayout ? "System" : "Find Your Solar System")
+            let title = hasLayout
+                ? String(localized: "solar.system.header.system", defaultValue: "System")
+                : String(localized: "solar.system.header.findYourSystem", defaultValue: "Find Your Solar System")
+            Text(title)
             Spacer()
             if hasLayout {
                 Button("Edit") { isEditingLayout = true }
@@ -349,8 +352,10 @@ struct SolarSystemView: View {
         } header: {
             Text("Home Location")
         } footer: {
-            Text("Used to work out which way your panels face. Rounded to about 1 km and saved with your home, "
-                + "so everyone with access to it sees the same location.")
+            Text(String(localized: "solar.system.location.usedForFacing", defaultValue: """
+            Used to work out which way your panels face. Rounded to about 1 km and \
+            saved with your home, so everyone with access to it sees the same location.
+            """))
         }
     }
 
@@ -362,18 +367,18 @@ struct SolarSystemView: View {
 
     private var locationValue: String {
         switch locationState {
-        case .none: "Not set"
-        case .estimated: "Estimated"
-        case .exact: "Exact"
+        case .none: String(localized: "solar.system.location.notSet", defaultValue: "Not set")
+        case .estimated: String(localized: "solar.system.location.estimated", defaultValue: "Estimated")
+        case .exact: String(localized: "solar.system.location.exact", defaultValue: "Exact")
         }
     }
 
     /// A location action is always available, so a declined or failed attempt can be retried.
     private var locationButtonTitle: String {
         switch locationState {
-        case .none: "Add Location"
-        case .estimated: "Use My Exact Home Location"
-        case .exact: "Update Home Location"
+        case .none: String(localized: "solar.system.location.add", defaultValue: "Add Location")
+        case .estimated: String(localized: "solar.system.location.useExact", defaultValue: "Use My Exact Home Location")
+        case .exact: String(localized: "solar.system.location.updateHome", defaultValue: "Update Home Location")
         }
     }
 }

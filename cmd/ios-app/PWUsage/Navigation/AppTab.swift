@@ -12,10 +12,10 @@ enum AppTab: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .home: "Home"
-        case .bill: "Bill"
-        case .smartShift: "Smart Shift"
-        case .settings: "Settings"
+        case .home: String(localized: "app.tab.home", defaultValue: "Home")
+        case .bill: String(localized: "app.tab.bill", defaultValue: "Bill")
+        case .smartShift: String(localized: "app.tab.smartShift", defaultValue: "Smart Shift")
+        case .settings: String(localized: "app.tab.settings", defaultValue: "Settings")
         }
     }
 

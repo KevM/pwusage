@@ -226,7 +226,9 @@ struct BillView: View {
                                                   timeZoneIdentifier: timeZone, dateStyle: .short)
         return VStack(alignment: .leading, spacing: 3) {
             Text("Estimates cover energy charges and credits.")
-            Text("\(site.name) · Billing cycle \(cycleStart)–\(cycleEnd)")
+            Text(String(
+                localized: "bill.footer.siteCycle",
+                defaultValue: "\(site.name) · Billing cycle \(cycleStart)–\(cycleEnd)"))
             if let energyDataThrough = response.sources.energyDataThrough {
                 let through = DashboardPresentation.date(energyDataThrough, timeZoneIdentifier: timeZone,
                                                          dateStyle: .short, timeStyle: .short)

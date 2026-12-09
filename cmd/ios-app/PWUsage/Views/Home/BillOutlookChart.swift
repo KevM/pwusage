@@ -94,7 +94,12 @@ struct BillOutlookChart: View {
                     }
                     Text(
                         selection.date > history.observedThrough
-                            ? "Estimated from expected energy use" : "Estimated from recorded energy")
+                            ? String(
+                                localized: "bill.outlook.estimatedFromExpected",
+                                defaultValue: "Estimated from expected energy use")
+                            : String(
+                                localized: "bill.outlook.estimatedFromRecorded",
+                                defaultValue: "Estimated from recorded energy"))
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Button("Show totals so far") { selectedDate = nil }
                         .font(.caption)
@@ -112,8 +117,14 @@ struct BillOutlookChart: View {
         .background(SectionTheme.secondaryGroupedBackground, in: RoundedRectangle(cornerRadius: 20))
     }
     @ViewBuilder private var legends: some View {
-        legend("Recorded", dashed: false)
-        if !projected.isEmpty { legend("Estimated", dashed: true) }
+        legend(
+            String(localized: "bill.outlook.legend.recorded", defaultValue: "Recorded"),
+            dashed: false)
+        if !projected.isEmpty {
+            legend(
+                String(localized: "bill.outlook.legend.estimated", defaultValue: "Estimated"),
+                dashed: true)
+        }
     }
     private func legend(_ label: String, dashed: Bool) -> some View {
         HStack(spacing: 5) {
@@ -177,13 +188,17 @@ struct BillOutlookChart: View {
             EnergyBalanceBackdrop(timeRange: timeRange, balanceRange: balanceRange)
             ForEach(Array(recorded.enumerated()), id: \.offset) { _, point in
                 LineMark(x: .value("Date", point.date), y: .value("kWh", energy(point, key: period.key)),
-                         series: .value("Source", "Recorded"))
+                         series: .value(
+                             "Source",
+                             String(localized: "bill.outlook.legend.recorded", defaultValue: "Recorded")))
                     .foregroundStyle(Color.emphasis)
                     .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
             }
             ForEach(Array(projected.enumerated()), id: \.offset) { _, point in
                 LineMark(x: .value("Date", point.date), y: .value("kWh", energy(point, key: period.key)),
-                         series: .value("Source", "Estimated"))
+                         series: .value(
+                             "Source",
+                             String(localized: "bill.outlook.legend.estimated", defaultValue: "Estimated")))
                     .foregroundStyle(Color.emphasis).lineStyle(StrokeStyle(lineWidth: 2, dash: [4, 3]))
             }
             if now >= cycleStart && now < cycleEnd {

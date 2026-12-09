@@ -192,7 +192,7 @@ struct DashboardView: View {
             localized: "home.dashboard.todayHeading.lastVisit", defaultValue: "Last visit")
         let heading = coordinator.today.isRestored
             ? String(localized: "home.dashboard.todayHeading.energyDate", defaultValue: "Energy · \(restoredDate)")
-            : "Today so far"
+            : String(localized: "home.dashboard.todayHeading.soFar", defaultValue: "Today so far")
         return VStack(alignment: .leading, spacing: 12) {
             sectionHeading(heading)
             Group {
@@ -264,7 +264,8 @@ struct DashboardView: View {
 
     private var billNavigation: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionHeading("Current Bill")
+            sectionHeading(String(
+                localized: "home.dashboard.section.currentBill", defaultValue: "Current Bill"))
             Group {
                 if billPhase(at: .now) == .loaded, let bill {
                     billButton(bill)

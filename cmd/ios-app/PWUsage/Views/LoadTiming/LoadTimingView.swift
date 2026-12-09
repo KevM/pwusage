@@ -334,7 +334,9 @@ struct LoadTimingView: View {
                 response.currentBill.cycleStart, timeZoneIdentifier: timeZone, dateStyle: .short)
             let cycleEnd = DashboardPresentation.date(
                 response.currentBill.cycleEnd, timeZoneIdentifier: timeZone, dateStyle: .short)
-            Text("Billing cycle \(cycleStart) – \(cycleEnd)")
+            Text(String(
+                localized: "bill.footer.cycleRange",
+                defaultValue: "Billing cycle \(cycleStart) – \(cycleEnd)"))
             Text(LoadTimingPresentation.sourceTimeSummary(response.sources.energyDataThrough, timeZone: timeZone))
             let calculatedAt = DashboardPresentation.date(
                 response.sources.calculatedAt, timeZoneIdentifier: timeZone,

@@ -171,7 +171,7 @@ struct LocalizationTests {
         let plain = try keys(at: stringsURL)
         let plural = try keys(at: dictURL)
         let compiled = Set(plain).union(plural)
-        #expect(compiled.count == 1259)
+        #expect(compiled.count == 1284)
         #expect(compiled.contains("trmnl.deviceCountLabel"))
         #expect(compiled.contains("solar.healthScore.progress"))
         #expect(compiled.contains("batterySaver.accessory.title"))
