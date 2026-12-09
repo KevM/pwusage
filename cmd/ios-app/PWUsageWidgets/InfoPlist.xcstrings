@@ -1,6 +1,17 @@
 {
   "sourceLanguage": "en",
-  "strings" : {
+  "strings": {
+    "CFBundleDisplayName": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today's Energy"
+          }
+        }
+      },
+      "extractionState": "manual"
+    }
   },
-  "version" : "1.1"
+  "version": "1.1"
 }
