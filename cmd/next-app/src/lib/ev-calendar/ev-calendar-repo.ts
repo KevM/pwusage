@@ -594,7 +594,7 @@ export class EvCalendarRepo {
                             plannedFinished.push({
                                 eventUidHash: trip.eventUidHash,
                                 vehicleJobId: trip.vehicleJobId,
-                                startAt: new Date(trip.departAt.epochMilliseconds),
+                                startAt: new Date(trip.start.epochMilliseconds),
                                 endAt: new Date(trip.returnAt.epochMilliseconds),
                                 estimatedWallKwh: trip.estimatedWallKwh,
                                 excluded: trip.excluded,
@@ -684,14 +684,14 @@ export class EvCalendarRepo {
         const finishedRes = await client.query<{
             event_uid_hash: string;
             vehicle_job_id: string;
-            depart_at: Date;
+            start_at: Date;
             return_at: Date;
             estimated_wall_kwh: number | string | null;
             excluded: boolean;
             skip_reason: TripSkipReason | null;
         }>(
             `SELECT event_uid_hash, vehicle_job_id,
-                    COALESCE(depart_at, start_at) AS depart_at,
+                    start_at,
                     COALESCE(return_at, end_at) AS return_at,
                     estimated_wall_kwh, excluded, skip_reason
              FROM "SiteCalendarTripForecast"
@@ -769,7 +769,7 @@ export class EvCalendarRepo {
                 merged.set(`${row.event_uid_hash}:${row.vehicle_job_id}`, {
                     eventUidHash: row.event_uid_hash,
                     vehicleJobId: row.vehicle_job_id,
-                    startAt: row.depart_at,
+                    startAt: row.start_at,
                     endAt: row.return_at,
                     estimatedWallKwh: numberOrNull(row.estimated_wall_kwh),
                     excluded: row.excluded,

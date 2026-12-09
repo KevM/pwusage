@@ -58,7 +58,7 @@ struct EvChargeNotificationPlannerTests {
             deliveredCycleKeys: []
         )
         let req = try #require(planned.first)
-        #expect(req.cycleKey == "site-1:car-1:2026-12-08")
+        #expect(req.cycleKey == "site-1:car-1:2026-12-08T08:00")
         #expect(req.fireDate == formatter.date(from: "2026-12-07T21:00:00Z"))
         #expect(req.deepLinkURL.absoluteString == "pwusage://smart-shift?siteId=site-1&jobId=car-1")
         #expect(req.body.contains("31 kWh"))
@@ -145,5 +145,38 @@ struct EvChargeNotificationPlannerTests {
         let req = try #require(planned.first)
         #expect(req.body.contains("23:30"))
         #expect(req.body.contains("12,34"))
+    }
+
+    @Test("Distinguishes two separate charging cycles on the same calendar date")
+    func distinguishesSameDayChargingCycles() throws {
+        let morningForecast = makeForecast(
+            startAt: "2026-12-08T01:00:00Z",
+            deadlineAt: "2026-12-08T08:00:00Z"
+        )
+        let afternoonForecast = makeForecast(
+            startAt: "2026-12-08T13:00:00Z",
+            deadlineAt: "2026-12-08T18:00:00Z"
+        )
+        let morningNow = try #require(formatter.date(from: "2026-12-07T20:00:00Z"))
+        let morningReq = try #require(
+            EvChargeNotificationPlanner.planNotifications(
+                siteID: "site-1",
+                forecast: morningForecast,
+                now: morningNow,
+                deliveredCycleKeys: []
+            ).first
+        )
+
+        // Delivering the morning reminder must not suppress a separate afternoon cycle on the same date.
+        let afternoonNow = try #require(formatter.date(from: "2026-12-08T10:00:00Z"))
+        let afternoonPlanned = EvChargeNotificationPlanner.planNotifications(
+            siteID: "site-1",
+            forecast: afternoonForecast,
+            now: afternoonNow,
+            deliveredCycleKeys: [morningReq.cycleKey]
+        )
+        let afternoonReq = try #require(afternoonPlanned.first)
+        #expect(afternoonReq.cycleKey != morningReq.cycleKey)
+        #expect(afternoonReq.cycleKey == "site-1:car-1:2026-12-08T18:00")
     }
 }

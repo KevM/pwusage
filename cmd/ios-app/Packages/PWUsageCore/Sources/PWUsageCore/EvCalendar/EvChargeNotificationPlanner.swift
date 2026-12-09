@@ -105,8 +105,8 @@ public enum EvChargeNotificationPlanner {
         let timeUntilDeadline = deadlineAt.timeIntervalSince(context.now)
         guard timeUntilDeadline > 0, timeUntilDeadline <= deadlineHorizonSeconds else { return nil }
 
-        let dayKey = dayKeyString(deadlineAt, calendar: context.calendar)
-        let cycleKey = "\(context.siteID):\(vehicle.vehicleJobId):\(dayKey)"
+        let deadlineKey = cycleDeadlineKey(deadlineAt, calendar: context.calendar)
+        let cycleKey = "\(context.siteID):\(vehicle.vehicleJobId):\(deadlineKey)"
         guard !context.deliveredCycleKeys.contains(cycleKey) else { return nil }
 
         let sessionDuration = max(0, endAt.timeIntervalSince(startAt))
@@ -199,12 +199,14 @@ public enum EvChargeNotificationPlanner {
             + "Start charging \(whenPhrase) (\(charge.periodName))."
     }
 
-    private static func dayKeyString(_ date: Date, calendar: Calendar) -> String {
-        let comps = calendar.dateComponents([.year, .month, .day], from: date)
+    private static func cycleDeadlineKey(_ date: Date, calendar: Calendar) -> String {
+        let comps = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
         let year = comps.year ?? 0
         let month = comps.month ?? 0
         let day = comps.day ?? 0
-        return "\(pad4(year))-\(pad2(month))-\(pad2(day))"
+        let hour = comps.hour ?? 0
+        let minute = comps.minute ?? 0
+        return "\(pad4(year))-\(pad2(month))-\(pad2(day))T\(pad2(hour)):\(pad2(minute))"
     }
 
     private static func formatClock(_ date: Date, timeZone: TimeZone, locale: Locale) -> String {

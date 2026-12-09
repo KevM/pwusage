@@ -234,6 +234,7 @@ export async function getEvCalendarForecastForSite(
             billingCycleEndSec,
             timeZone: site.timezone,
             sharedBanksRef,
+            confirmedAnchor: confirmedAnchorsByJob.get(car.id) ?? null,
         }))
         : [];
 

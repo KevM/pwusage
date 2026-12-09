@@ -236,12 +236,25 @@ function buildDailyDemands(params: {
     efficiencyMiPerKwh: number;
     chargingEfficiency: number;
     dailyBaselineMiles: number;
+    /** Confirmed non-drift anchor (`source !== 'estimated_drift'`) so mid-trip corrections exclude the outbound leg. */
+    confirmedAnchorMs?: number;
 }): { dailyDemands: DayDemand[]; planningDemands: DayDemand[] } {
     const nowZdt = params.now.toZonedDateTimeISO(params.timeZone);
     const today = nowZdt.toPlainDate();
     const todayStr = today.toString();
     const nowMs = params.now.epochMilliseconds;
     const nowSec = Math.floor(nowMs / 1000);
+    const confirmedMs = params.confirmedAnchorMs ?? Number.NaN;
+    const effectiveTripWallKwh = (trip: TripForecast): number => {
+        const wallKwh = trip.estimatedWallKwh ?? 0;
+        const eventStartMs = Date.parse(trip.startAt);
+        const isMidTripCorrection =
+            Number.isFinite(confirmedMs)
+            && Number.isFinite(eventStartMs)
+            && confirmedMs > eventStartMs
+            && confirmedMs <= tripAwayEndSec(trip) * 1000;
+        return isMidTripCorrection ? wallKwh * 0.5 : wallKwh;
+    };
 
     const activeTripsByDate = new Map<string, TripForecast[]>();
     for (const trip of params.trips) {
@@ -268,7 +281,7 @@ function buildDailyDemands(params: {
         const dayTrips = [...(activeTripsByDate.get(date) ?? [])].sort(
             (a, b) => tripAwayStartSec(a) - tripAwayStartSec(b) || tripAwayEndSec(a) - tripAwayEndSec(b),
         );
-        const tripWallKwh = dayTrips.reduce((sum, t) => sum + (t.estimatedWallKwh ?? 0), 0);
+        const tripWallKwh = dayTrips.reduce((sum, t) => sum + effectiveTripWallKwh(t), 0);
         const tripBatteryKwh = tripWallKwh * params.chargingEfficiency;
 
         const remainingDayFraction = offset === 0
@@ -293,7 +306,7 @@ function buildDailyDemands(params: {
 
         const consumptionEvents: ConsumptionEvent[] = dayTrips.map(t => ({
             atSec: tripAwayEndSec(t),
-            batteryKwh: (t.estimatedWallKwh ?? 0) * params.chargingEfficiency,
+            batteryKwh: effectiveTripWallKwh(t) * params.chargingEfficiency,
         }));
         if (baselineBatteryKwh > 0) {
             consumptionEvents.push({ atSec: dayEndSec, batteryKwh: baselineBatteryKwh });
@@ -333,7 +346,7 @@ function buildDailyDemands(params: {
         for (let b = 0; b < blocks.length; b += 1) {
             const block = blocks[b];
             const isLast = b === blocks.length - 1;
-            const blockWallKwh = block.reduce((sum, t) => sum + (t.estimatedWallKwh ?? 0), 0);
+            const blockWallKwh = block.reduce((sum, t) => sum + effectiveTripWallKwh(t), 0);
             const blockBatteryKwh = blockWallKwh * params.chargingEfficiency;
             const blockFutureStarts = block
                 .map(t => tripAwayStartSec(t))
@@ -341,7 +354,7 @@ function buildDailyDemands(params: {
             const blockDepartureSec = blockFutureStarts.length > 0 ? Math.min(...blockFutureStarts) : nowSec;
             const blockEvents: ConsumptionEvent[] = block.map(t => ({
                 atSec: tripAwayEndSec(t),
-                batteryKwh: (t.estimatedWallKwh ?? 0) * params.chargingEfficiency,
+                batteryKwh: effectiveTripWallKwh(t) * params.chargingEfficiency,
             }));
             if (isLast && baselineBatteryKwh > 0) {
                 blockEvents.push({ atSec: dayEndSec, batteryKwh: baselineBatteryKwh });
@@ -667,6 +680,8 @@ export function planVehicleCharges(params: {
     timeZone: string;
     /** Optional mutable ref carrying remaining site export-cushion banks across multiple cars. */
     sharedBanksRef?: { current: Map<string, number> | null };
+    /** Latest confirmed non-drift anchor so mid-trip corrections survive intervening baseline drift. */
+    confirmedAnchor?: { recordedAt: string; source?: string } | null;
 }): VehicleChargePlanDTO {
     const settings = params.car.carSettings!;
     const driving = resolveCarDrivingSettings(settings);
@@ -695,6 +710,15 @@ export function planVehicleCharges(params: {
 
     const nowInstant = Temporal.Instant.fromEpochMilliseconds(params.now.getTime());
     const nowSec = Math.floor(params.now.getTime() / 1000);
+    const confirmedAnchorMs = (() => {
+        if (params.confirmedAnchor && (params.confirmedAnchor.source ?? 'manual') !== 'estimated_drift') {
+            return Date.parse(params.confirmedAnchor.recordedAt);
+        }
+        if (params.estimatedSoc.source !== 'estimated_drift') {
+            return Date.parse(params.estimatedSoc.recordedAt);
+        }
+        return Number.NaN;
+    })();
     const { dailyDemands, planningDemands: demands } = buildDailyDemands({
         now: nowInstant,
         timeZone: params.timeZone,
@@ -703,6 +727,7 @@ export function planVehicleCharges(params: {
         efficiencyMiPerKwh: driving.efficiencyMiPerKwh,
         chargingEfficiency: driving.chargingEfficiency,
         dailyBaselineMiles: driving.dailyBaselineMiles,
+        confirmedAnchorMs,
     });
 
     const dailyTotals: DailyDrivingTotalDTO[] = dailyDemands.map(d => ({
