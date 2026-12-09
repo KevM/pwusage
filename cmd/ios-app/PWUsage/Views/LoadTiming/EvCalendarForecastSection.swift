@@ -2,15 +2,17 @@ import PWUsageCore
 import SwiftUI
 import UserNotifications
 
-struct EvCalendarForecastSection: View {
+struct EvCalendarForecastSection<Header: View, Footer: View>: View {
     @Environment(\.locale) private var locale
     @ObservedObject var coordinator: DashboardCoordinator
     let siteID: String
     let selectedProfile: LoadProfile?
-    let onOpenCarEditor: () -> Void
+    let isPrimaryHeroCard: Bool
     let onOpenCarSettings: () -> Void
     let onOpenCalendarSettings: () -> Void
     var onChargeConfirmed: (() async -> Void)?
+    @ViewBuilder let header: () -> Header
+    @ViewBuilder let footer: () -> Footer
 
     @State private var showTrips = false
     @State private var isSyncing = false
@@ -23,31 +25,253 @@ struct EvCalendarForecastSection: View {
            let matched = forecast.vehicles.first(where: { $0.vehicleJobId == selectedProfile.id }) {
             return matched
         }
-        return forecast.vehicles.first
+        return selectedProfile?.kind == .car ? forecast.vehicles.first : nil
     }
 
     var body: some View {
         if let forecast {
-            if forecast.hasCalendars || forecast.detectedCharge != nil {
-                LoadTimingCard {
-                    VStack(alignment: .leading, spacing: 14) {
-                        headerRow(forecast)
-                        if let issue = firstCalendarIssue(in: forecast) {
-                            calendarIssueBanner(issue)
-                        }
-                        if let detected = forecast.detectedCharge {
-                            detectedChargeBanner(detected)
-                        }
-                        if let plan = activeVehiclePlan {
-                            vehiclePlanContent(plan, forecast: forecast)
-                        }
-                        if forecast.hasCalendars {
-                            upcomingTripsDisclosure(forecast)
-                        }
-                    }
-                }
+            if isPrimaryHeroCard, let plan = activeVehiclePlan {
+                unifiedHeroCard(plan, forecast: forecast)
+            } else if forecast.detectedCharge != nil || (selectedProfile?.kind == .car && forecast.hasCalendars) {
+                compactSecondaryCard(forecast)
             } else if selectedProfile?.kind == .car {
                 setupInvitationCard
+            }
+        }
+    }
+
+    private func unifiedHeroCard(_ plan: EvVehicleChargePlan, forecast: EvCalendarForecast) -> some View {
+        LoadTimingCard {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 8) {
+                    header()
+                    calendarToolbarButtons(hasCalendars: forecast.hasCalendars)
+                }
+                if let issue = firstCalendarIssue(in: forecast) {
+                    calendarIssueBanner(issue)
+                }
+                if let detected = forecast.detectedCharge {
+                    detectedChargeBanner(detected)
+                }
+                heroVerdict(plan, forecast: forecast)
+                notificationPromptIfNeeded(forecast)
+                if forecast.hasCalendars {
+                    Divider()
+                    upcomingTripsDisclosure(forecast)
+                }
+                footer()
+            }
+        }
+    }
+
+    private func compactSecondaryCard(_ forecast: EvCalendarForecast) -> some View {
+        LoadTimingCard {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Label("Calendar trips", systemImage: "calendar")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer(minLength: 8)
+                    calendarToolbarButtons(hasCalendars: forecast.hasCalendars)
+                }
+                if let issue = firstCalendarIssue(in: forecast) {
+                    calendarIssueBanner(issue)
+                }
+                if let detected = forecast.detectedCharge {
+                    detectedChargeBanner(detected)
+                }
+                if let plan = activeVehiclePlan {
+                    secondaryPlanNote(plan)
+                }
+                if forecast.hasCalendars, selectedProfile?.kind == .car {
+                    upcomingTripsDisclosure(forecast)
+                }
+            }
+        }
+    }
+
+    private func calendarToolbarButtons(hasCalendars: Bool) -> some View {
+        HStack(spacing: 12) {
+            if hasCalendars {
+                Button {
+                    Task {
+                        isSyncing = true
+                        await coordinator.refreshEvCalendarForecast(forceSync: true)
+                        isSyncing = false
+                    }
+                } label: {
+                    if isSyncing {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.subheadline)
+                    }
+                }
+                .accessibilityLabel("Sync EV calendars")
+                .disabled(isSyncing)
+            }
+            Button(action: onOpenCalendarSettings) {
+                Image(systemName: "calendar.badge.clock")
+                    .font(.subheadline)
+            }
+            .accessibilityLabel("EV Calendar settings")
+        }
+        .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder
+    private func heroVerdict(_ plan: EvVehicleChargePlan, forecast: EvCalendarForecast) -> some View {
+        if let charge1 = plan.charge1 {
+            VStack(alignment: .leading, spacing: 8) {
+                let headline = EvCalendarDateFormatting.plugInHeadline(
+                    charge1.startAt, timeZoneID: forecast.timeZone, locale: locale
+                )
+                Text(headline)
+                    .font(.title2.bold())
+                    .fixedSize(horizontal: false, vertical: true)
+
+                primaryMetricsLine(charge1, forecast: forecast)
+                primaryCoverageLine(charge1, forecast: forecast)
+
+                if let charge2 = plan.charge2 {
+                    followingChargeRow(charge2, forecast: forecast)
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(heroStatusTitle(for: plan.status))
+                    .font(.title2.bold())
+                Text(heroStatusSubtitle(for: plan.status))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func primaryMetricsLine(
+        _ session: EvPlannedChargeSession,
+        forecast: EvCalendarForecast
+    ) -> some View {
+        HStack(spacing: 6) {
+            Text("\(Int(session.fromSocPct.rounded()))% → \(Int(session.toSocPct.rounded()))%")
+            Text("·").foregroundStyle(.tertiary)
+            Text("+\(session.wallKwh.formatted(.number.precision(.fractionLength(0 ... 1)))) kWh")
+            Text("·").foregroundStyle(.tertiary)
+            Text("Est. \(DashboardPresentation.currency(session.estimatedCost, code: forecast.currencyCode))")
+            Spacer(minLength: 4)
+            if session.estimatedSavings >= 0.25 {
+                let saved = DashboardPresentation.currency(session.estimatedSavings, code: forecast.currencyCode)
+                Text("Saves \(saved)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.green)
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
+        .monospacedDigit()
+    }
+
+    private func primaryCoverageLine(
+        _ session: EvPlannedChargeSession,
+        forecast: EvCalendarForecast
+    ) -> some View {
+        HStack(spacing: 8) {
+            Text(session.periodName)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.tint)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Color.accentColor.opacity(0.12), in: Capsule())
+
+            if let day = EvCalendarDateFormatting.coveredThrough(session.coveredThroughDate, locale: locale) {
+                Text("Covers through \(day)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if session.usesExportCushion, session.exportCushionKwh > 0 {
+                let cushion = session.exportCushionKwh.formatted(.number.precision(.fractionLength(0 ... 1)))
+                Text("· \(cushion) kWh cushion")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func followingChargeRow(
+        _ session: EvPlannedChargeSession,
+        forecast: EvCalendarForecast
+    ) -> some View {
+        let time = EvCalendarDateFormatting.shortSessionTime(
+            session.startAt, timeZoneID: forecast.timeZone, locale: locale
+        )
+        let kwh = session.wallKwh.formatted(.number.precision(.fractionLength(0 ... 1)))
+        let cost = DashboardPresentation.currency(session.estimatedCost, code: forecast.currencyCode)
+        return HStack(spacing: 6) {
+            Text("Next")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Text(time)
+                .font(.caption.weight(.medium))
+            Text("· +\(kwh) kWh · \(cost)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    @ViewBuilder
+    private func notificationPromptIfNeeded(_ forecast: EvCalendarForecast) -> some View {
+        if forecast.hasCalendars, coordinator.evNotificationStatus == .notDetermined {
+            Button {
+                Task { await coordinator.enableEvChargeNotifications() }
+            } label: {
+                Label("Remind me before charging", systemImage: "bell.badge")
+                    .font(.subheadline)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+        }
+    }
+
+    @ViewBuilder
+    private func secondaryPlanNote(_ plan: EvVehicleChargePlan) -> some View {
+        if plan.status == "missing_efficiency" {
+            HStack(spacing: 10) {
+                Text("Set driving efficiency to estimate trip energy.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Button("Set Efficiency", action: onOpenCarSettings)
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.bordered)
+            }
+        } else if plan.status == "no_driving" {
+            Text("No trips with locations in the next 10 days.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var setupInvitationCard: some View {
+        LoadTimingCard {
+            HStack(spacing: 12) {
+                Image(systemName: "calendar.badge.plus")
+                    .font(.title3)
+                    .foregroundStyle(.tint)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Plan around your calendar")
+                        .font(.subheadline.weight(.semibold))
+                    Text("Link a calendar to schedule EV charging automatically.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                Button("Set Up", action: onOpenCalendarSettings)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
             }
         }
     }
@@ -61,96 +285,24 @@ struct EvCalendarForecastSection: View {
     }
 
     private func calendarIssueBanner(_ issue: EvCalendarSyncStatusPresentation.Summary) -> some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .center, spacing: 10) {
             Image(systemName: issue.systemImage)
                 .foregroundStyle(issue.color)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(issue.label)
-                    .font(.subheadline.weight(.semibold))
-                if let detail = issue.detail {
-                    Text(detail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
+            Text(issue.label)
+                .font(.caption.weight(.semibold))
             Spacer(minLength: 4)
             Button("Settings", action: onOpenCalendarSettings)
                 .font(.caption.weight(.semibold))
                 .buttonStyle(.bordered)
         }
-        .padding(12)
-        .background(issue.color.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private var setupInvitationCard: some View {
-        LoadTimingCard {
-            HStack(spacing: 12) {
-                Image(systemName: "calendar.badge.plus")
-                    .font(.title3)
-                    .foregroundStyle(.tint)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Plan charging around your calendar")
-                        .font(.subheadline.weight(.semibold))
-                    Text("Link an iCloud or Google calendar to plan your next two EV charges automatically.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 8)
-                Button("Set Up", action: onOpenCalendarSettings)
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-            }
-        }
-    }
-
-    private func headerRow(_ forecast: EvCalendarForecast) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 10) {
-                Label("EV Charging Plan", systemImage: "calendar.badge.clock")
-                    .font(.headline)
-                Spacer(minLength: 8)
-                if forecast.hasCalendars {
-                    Button {
-                        Task {
-                            isSyncing = true
-                            await coordinator.refreshEvCalendarForecast(forceSync: true)
-                            isSyncing = false
-                        }
-                    } label: {
-                        if isSyncing {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                        }
-                    }
-                    .accessibilityLabel("Sync EV calendars")
-                    .disabled(isSyncing)
-                }
-                Button(action: onOpenCalendarSettings) {
-                    Image(systemName: "slider.horizontal.3")
-                }
-                .accessibilityLabel("EV Calendar settings")
-            }
-            Text("Multi-day schedule from your calendar drives. Plug in at the suggested start time, "
-                + "or set your car's scheduled charge.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
+        .padding(10)
+        .background(issue.color.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func detectedChargeBanner(_ detected: EvDetectedChargePrompt) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(
-                "We noticed about \(detected.addedWallKwh.formatted(.number.precision(.fractionLength(0 ... 1)))) "
-                    + "kWh of EV charging"
-            )
-            .font(.subheadline.weight(.semibold))
-            Text("Confirm which car charged to update your forecast.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            Text("Detected ~\(detected.addedWallKwh.formatted(.number.precision(.fractionLength(0 ... 1)))) kWh charge")
+                .font(.subheadline.weight(.semibold))
             HStack(spacing: 8) {
                 ForEach(detected.candidates) { candidate in
                     Button {
@@ -160,9 +312,7 @@ struct EvCalendarForecastSection: View {
                                 socPct: candidate.estimatedSocPct,
                                 chargeEndedAt: detected.chargeEndedAt
                             )
-                            if confirmed {
-                                await onChargeConfirmed?()
-                            }
+                            if confirmed { await onChargeConfirmed?() }
                         }
                     } label: {
                         Text("\(candidate.vehicleName) (~\(Int(candidate.estimatedSocPct.rounded()))%)")
@@ -177,150 +327,8 @@ struct EvCalendarForecastSection: View {
                 .buttonStyle(.bordered)
             }
         }
-        .padding(12)
-        .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    @ViewBuilder
-    private func vehiclePlanContent(_ plan: EvVehicleChargePlan, forecast: EvCalendarForecast) -> some View {
-        HStack(spacing: 8) {
-            Button(action: onOpenCarEditor) {
-                HStack(spacing: 6) {
-                    Text(plan.vehicleName)
-                        .font(.subheadline.weight(.semibold))
-                    Text(
-                        "\(plan.estimatedSoc.confidence == "anchored" ? "" : "est. ")"
-                            + "\(Int(plan.estimatedSoc.socPct.rounded()))% → "
-                            + "\(Int(plan.targetStateOfCharge.rounded()))%"
-                    )
-                    .font(.subheadline)
-                    .monospacedDigit()
-                }
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.tint)
-            Spacer(minLength: 8)
-            Text(plan.estimatedSoc.confidence == "anchored" ? "Anchored" : "Estimated")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(Color.secondary.opacity(0.14), in: Capsule())
-        }
-
-        if let charge1 = plan.charge1 {
-            chargeSessionCard(title: "Next charge", session: charge1, forecast: forecast)
-            if let charge2 = plan.charge2 {
-                chargeSessionCard(title: "Following charge", session: charge2, forecast: forecast)
-            } else if let note = plan.avoidedChargeNote {
-                Text(note)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        } else {
-            emptyPlanView(plan)
-        }
-
-        if forecast.hasCalendars, coordinator.evNotificationStatus == .notDetermined {
-            Button {
-                Task { await coordinator.enableEvChargeNotifications() }
-            } label: {
-                Label("Remind me before cheap charging windows", systemImage: "bell.badge")
-                    .font(.subheadline)
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-        }
-    }
-
-    @ViewBuilder
-    private func emptyPlanView(_ plan: EvVehicleChargePlan) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(statusMessage(for: plan))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            if plan.status == "missing_efficiency" {
-                Button("Set Driving Efficiency", action: onOpenCarSettings)
-                    .font(.caption.weight(.semibold))
-                    .buttonStyle(.bordered)
-            } else if plan.status == "no_driving" {
-                Text("Events need a street address or place name in their Location field to count as drives.")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
-        }
-    }
-
-    private func chargeSessionCard(
-        title: String,
-        session: EvPlannedChargeSession,
-        forecast: EvCalendarForecast
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .center) {
-                Text(title)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Text(session.periodName)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.tint)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(Color.accentColor.opacity(0.12), in: Capsule())
-            }
-            HStack(alignment: .firstTextBaseline) {
-                let startTime = EvCalendarDateFormatting.sessionTime(
-                    session.startAt, timeZoneID: forecast.timeZone, locale: locale
-                )
-                Text("Plug in \(startTime)")
-                    .font(.subheadline.weight(.semibold))
-                Spacer(minLength: 8)
-                Text("+\(session.wallKwh.formatted(.number.precision(.fractionLength(0 ... 1)))) kWh")
-                    .font(.subheadline.weight(.semibold))
-                    .monospacedDigit()
-            }
-            chargeSessionMetaRow(session, forecast: forecast)
-            if let coveredDay = EvCalendarDateFormatting.coveredThrough(session.coveredThroughDate, locale: locale) {
-                Text("Covers planned driving through \(coveredDay)")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            if session.usesExportCushion, session.exportCushionKwh > 0 {
-                let cushion = session.exportCushionKwh.formatted(.number.precision(.fractionLength(0 ... 1)))
-                Text("Uses \(cushion) kWh from your export cushion")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(12)
-        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private func chargeSessionMetaRow(
-        _ session: EvPlannedChargeSession,
-        forecast: EvCalendarForecast
-    ) -> some View {
-        HStack(spacing: 8) {
-            Text("\(Int(session.fromSocPct.rounded()))% → \(Int(session.toSocPct.rounded()))%")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-            Text("·")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-            Text("Est. \(DashboardPresentation.currency(session.estimatedCost, code: forecast.currencyCode))")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-            if session.estimatedSavings >= 0.25 {
-                let saved = DashboardPresentation.currency(session.estimatedSavings, code: forecast.currencyCode)
-                Spacer(minLength: 4)
-                Text("Saves \(saved)")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.green)
-            }
-        }
+        .padding(10)
+        .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func upcomingTripsDisclosure(_ forecast: EvCalendarForecast) -> some View {
@@ -338,48 +346,21 @@ struct EvCalendarForecastSection: View {
         .font(.subheadline.weight(.medium))
     }
 
-    private func statusMessage(for plan: EvVehicleChargePlan) -> String {
-        switch plan.status {
-        case "covered":
-            "Enough charge for your next 10 days of planned driving."
-        case "no_driving":
-            "No calendar trips or daily baseline miles planned over the next 10 days."
-        case "missing_efficiency":
-            "Set this car's driving efficiency to estimate trip energy."
-        case "insufficient_time":
-            "Not enough time to charge before your next trip at this charging level. Start charging now if you can."
-        case "exceeds_capacity":
-            "Planned driving exceeds a full battery charge above your comfort floor. "
-                + "Plan a public fast charge along the way."
-        default:
-            "Calendar trips synced. Add a rate plan to schedule cheap charging windows."
+    private func heroStatusTitle(for status: String) -> String {
+        switch status {
+        case "covered": "No charge needed"
+        case "insufficient_time": "Plug in now"
+        case "exceeds_capacity": "Charge to 100%"
+        default: "Charging plan"
         }
     }
-}
 
-private enum EvCalendarDateFormatting {
-    static func sessionTime(_ iso: String, timeZoneID: String, locale: Locale) -> String {
-        let withFrac = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
-        let plain = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
-        guard let date = (try? withFrac.parse(iso)) ?? (try? plain.parse(iso)) else { return iso }
-        var style = Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale)
-        style.timeZone = TimeZone(identifier: timeZoneID) ?? .gmt
-        return style.format(date)
-    }
-
-    static func coveredThrough(_ isoDate: String, locale: Locale) -> String? {
-        let parts = isoDate.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3 else { return nil }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .gmt
-        var comps = DateComponents()
-        comps.year = parts[0]
-        comps.month = parts[1]
-        comps.day = parts[2]
-        comps.hour = 12
-        guard let date = calendar.date(from: comps) else { return nil }
-        var style = Date.FormatStyle(locale: locale).weekday(.abbreviated).month(.abbreviated).day()
-        style.timeZone = .gmt
-        return style.format(date)
+    private func heroStatusSubtitle(for status: String) -> String {
+        switch status {
+        case "covered": "Enough charge for your next 10 days of planned driving."
+        case "insufficient_time": "Tight window before your next trip at this charge level."
+        case "exceeds_capacity": "Planned trips exceed a full battery — plan a fast charge along the way."
+        default: "Add a rate plan to schedule cheap charging windows."
+        }
     }
 }

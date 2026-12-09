@@ -27,6 +27,19 @@ extension LoadTimingView {
         unavailableReason == .staleBalance && !refreshSettled && !billUnavailable
     }
 
+    /// When the selected car has a linked calendar with an active charging plan or status,
+    /// the EV calendar card replaces the generic Smart Shift card so the user sees one
+    /// unified recommendation instead of two competing suggested times.
+    var activeCalendarVehiclePlan: EvVehicleChargePlan? {
+        guard let selectedProfile, selectedProfile.kind == .car,
+              let forecast = coordinator.evCalendarForecast, forecast.hasCalendars,
+              let plan = forecast.vehicles.first(where: { $0.vehicleJobId == selectedProfile.id })
+        else { return nil }
+        let drivesHeadline = plan.charge1 != nil
+            || ["covered", "insufficient_time", "exceeds_capacity"].contains(plan.status)
+        return drivesHeadline ? plan : nil
+    }
+
     /// Jobs that haven't loaded skip the evaluation: there is nothing to evaluate until the list arrives.
     @ViewBuilder
     var screenContent: some View {
@@ -59,26 +72,33 @@ extension LoadTimingView {
                 ) {
                     loadingCard
                 } else {
-                    jobCard(state)
-                        // Reading the counter re-runs this pass after a scheduled refresh so the task re-arms.
-                        .onChange(of: staleRefreshes) { _, _ in }
-                        .task(id: SmartShiftPresentation.nextRefresh(
-                            comparison: state.evaluation?.result.comparison, now: state.now)) {
-                                guard let refresh = SmartShiftPresentation.nextRefresh(
-                                    comparison: state.evaluation?.result.comparison, now: state.now) else { return }
-                                // A second past the boundary, so the next pass sees it as passed.
-                                let delay = max(0, refresh.timeIntervalSinceNow) + 1
-                                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
-                                staleRefreshes &+= 1
-                        }
+                    if activeCalendarVehiclePlan == nil {
+                        jobCard(state)
+                            // Reading the counter re-runs this pass after a scheduled refresh so the task re-arms.
+                            .onChange(of: staleRefreshes) { _, _ in }
+                            .task(id: SmartShiftPresentation.nextRefresh(
+                                comparison: state.evaluation?.result.comparison, now: state.now)) {
+                                    guard let refresh = SmartShiftPresentation.nextRefresh(
+                                        comparison: state.evaluation?.result.comparison, now: state.now) else { return }
+                                    // A second past the boundary, so the next pass sees it as passed.
+                                    let delay = max(0, refresh.timeIntervalSinceNow) + 1
+                                    do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                                    staleRefreshes &+= 1
+                            }
+                    }
                     EvCalendarForecastSection(
                         coordinator: coordinator,
                         siteID: site.id,
                         selectedProfile: selectedProfile,
-                        onOpenCarEditor: { isCarSheetPresented = true },
+                        isPrimaryHeroCard: activeCalendarVehiclePlan != nil,
                         onOpenCarSettings: { openCarSettingsEditor() },
                         onOpenCalendarSettings: { isCalendarSettingsPresented = true },
-                        onChargeConfirmed: { await profileStore.refresh() }
+                        onChargeConfirmed: { await profileStore.refresh() },
+                        header: { carSummaryRow },
+                        footer: {
+                            jobRows(hint: state.hint)
+                            SmartShiftJobsOfflineNote(store: profileStore)
+                        }
                     )
                     SolarLocationInvitationCard(coordinator: coordinator)
                     metadata(response, usesSolar: state.evaluation?.projection == .forecast)

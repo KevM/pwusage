@@ -18,7 +18,8 @@ struct EvTripsMapSection: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var cameraPosition: MapCameraPosition = .automatic
-    @State private var ignoringTripID: Int?
+    @State private var openSwipeTripID: Int?
+    @State private var ownForecastToken: String?
 
     private var vehicleTrips: [EvTripForecast] {
         trips.filter { trip in
@@ -29,6 +30,10 @@ struct EvTripsMapSection: View {
 
     private var visibleTrips: [EvTripForecast] {
         vehicleTrips.filter { selectedDate == "all" || $0.date == selectedDate }
+    }
+
+    private var tripGroups: [EvTripGroup] {
+        EvTripGroup.group(visibleTrips)
     }
 
     private var availableDates: [String] {
@@ -57,6 +62,7 @@ struct EvTripsMapSection: View {
             } else {
                 if availableDates.count > 1 { dateChips }
                 if homeCoord != nil || !activeMapStops.isEmpty { mapCard }
+                tripListHeader
                 tripList
             }
             if let errorMessage {
@@ -65,13 +71,18 @@ struct EvTripsMapSection: View {
                     .foregroundStyle(.red)
             }
         }
-        .task(id: "\(siteID):\(refreshToken)") { await reloadTripsAndStops() }
+        .task(id: "\(siteID):\(refreshToken)") {
+            if let ownForecastToken, !refreshToken.isEmpty, refreshToken == ownForecastToken {
+                return
+            }
+            await reloadTripsAndStops()
+        }
         .onChange(of: focusedVehicleJobID) { _, _ in
             selectedDate = "all"
+            openSwipeTripID = nil
             cameraPosition = .automatic
         }
         .onDisappear {
-            // Transient map coordinates live only while the expanded view is shown.
             stops = []
             homeCoord = nil
         }
@@ -92,6 +103,7 @@ struct EvTripsMapSection: View {
         let isSelected = selectedDate == id
         return Button {
             selectedDate = id
+            openSwipeTripID = nil
             cameraPosition = .automatic
         } label: {
             Text(label)
@@ -124,74 +136,136 @@ struct EvTripsMapSection: View {
             }
         }
         .mapStyle(.standard)
-        .frame(height: 200)
+        .frame(height: 185)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .accessibilityLabel("Planned driving stops map")
     }
 
+    private var tripListHeader: some View {
+        Text("Swipe a trip to combine or exclude")
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
+    }
+
     private var tripList: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(visibleTrips) { trip in
-                tripRow(trip)
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(tripGroups) { group in
+                if group.trips.count > 1 {
+                    combinedTripCard(group)
+                } else if let trip = group.trips.first {
+                    standaloneTripCard(trip)
+                }
             }
         }
     }
 
-    private func tripRow(_ trip: EvTripForecast) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(trip.displayTitle)
-                        .font(.subheadline.weight(.medium))
-                        .strikethrough(trip.excluded)
-                    Text(tripMetricsLine(trip))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-                Spacer(minLength: 8)
-                Button(trip.excluded ? "Include" : "Exclude") {
-                    Task { await toggleExcluded(trip) }
-                }
-                .font(.caption.weight(.semibold))
-                .buttonStyle(.bordered)
-                .disabled(ignoringTripID == trip.id)
-            }
-            tripRowFooter(trip)
-        }
-        .padding(10)
-        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private func tripRowFooter(_ trip: EvTripForecast) -> some View {
-        HStack(spacing: 12) {
-            if let reason = trip.skipReason {
-                Text(reasonLabel(reason))
-                    .font(.caption2)
+    private func standaloneTripCard(_ trip: EvTripForecast) -> some View {
+        swipeRow(for: trip) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(trip.displayTitle)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(trip.excluded ? .secondary : .primary)
+                    .strikethrough(trip.excluded)
+                Text(trip.subtitle(isCombinedMember: false))
+                    .font(.caption)
                     .foregroundStyle(.secondary)
-            } else if canToggleChain(trip) {
-                Button {
-                    Task { await toggleChained(trip) }
-                } label: {
-                    Label(
-                        trip.chainedFromPrevious ? "Chained" : "Chain with previous",
-                        systemImage: "link"
+                    .monospacedDigit()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.secondary.opacity(0.08))
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func combinedTripCard(_ group: EvTripGroup) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            combinedGroupHeader(group)
+            ForEach(Array(group.trips.enumerated()), id: \.element.id) { index, trip in
+                if index > 0 { Divider().padding(.leading, 30) }
+                swipeRow(for: trip) {
+                    combinedStopRow(
+                        trip,
+                        isFirst: index == 0,
+                        isLast: index == group.trips.count - 1
                     )
-                    .font(.caption.weight(.medium))
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(trip.chainedFromPrevious ? Color.accentColor : Color.secondary)
-                .disabled(ignoringTripID == trip.id)
+            }
+        }
+        .background(Color.accentColor.opacity(0.06))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(Color.accentColor.opacity(0.22), lineWidth: 1)
+        )
+    }
+
+    private func combinedGroupHeader(_ group: EvTripGroup) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "point.topleft.down.to.point.bottomright.curvepath.fill")
+                .font(.caption2)
+                .foregroundStyle(.tint)
+            Text("Combined · \(group.trips.count) stops")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tint)
+            Spacer(minLength: 8)
+            Text(group.totalsLabel)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(Color.accentColor.opacity(0.08))
+    }
+
+    private func combinedStopRow(_ trip: EvTripForecast, isFirst: Bool, isLast: Bool) -> some View {
+        HStack(spacing: 10) {
+            EvTripRouteConnector(isFirst: isFirst, isLast: isLast)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(trip.displayTitle)
+                    .font(.subheadline.weight(.medium))
+                Text(trip.subtitle(isCombinedMember: true))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
             }
             Spacer(minLength: 0)
-            if !trip.excluded {
-                Button("Ignore place") {
-                    Task { await ignorePlace(trip) }
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .disabled(ignoringTripID == trip.id)
-            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(Color.accentColor.opacity(0.04))
+    }
+
+    private func swipeRow<Content: View>(
+        for trip: EvTripForecast,
+        @ViewBuilder content: @escaping () -> Content
+    ) -> some View {
+        let previous = previousActiveTrip(before: trip)
+        return EvTripSwipeRow(
+            tripID: trip.id,
+            isExcluded: trip.excluded,
+            isCombined: trip.chainedFromPrevious,
+            canCombine: previous != nil,
+            previousTripTitle: previous?.displayTitle,
+            openTripID: $openSwipeTripID,
+            onToggleExcluded: { Task { await toggleExcluded(trip) } },
+            onToggleCombined: { Task { await toggleCombined(trip) } },
+            onIgnorePlace: { Task { await ignorePlace(trip) } },
+            content: content
+        )
+    }
+
+    private func previousActiveTrip(before trip: EvTripForecast) -> EvTripForecast? {
+        guard !trip.excluded, trip.skipReason == nil else { return nil }
+        return vehicleTrips.last { other in
+            other.id != trip.id
+                && other.vehicleJobId == trip.vehicleJobId
+                && other.date == trip.date
+                && !other.excluded
+                && other.skipReason == nil
+                && other.startAt < trip.startAt
         }
     }
 
@@ -212,102 +286,78 @@ struct EvTripsMapSection: View {
         }
     }
 
-    private func canToggleChain(_ trip: EvTripForecast) -> Bool {
-        guard !trip.excluded, trip.skipReason == nil else { return false }
-        return vehicleTrips.contains { other in
-            other.id != trip.id
-                && other.vehicleJobId == trip.vehicleJobId
-                && other.date == trip.date
-                && !other.excluded
-                && other.skipReason == nil
-                && other.startAt < trip.startAt
-        }
-    }
-
-    private func toggleChained(_ trip: EvTripForecast) async {
+    private func toggleCombined(_ trip: EvTripForecast) async {
         guard let api else { return }
-        ignoringTripID = trip.id
-        defer { ignoringTripID = nil }
+        let snapshot = trips
+        let targetChained = !trip.chainedFromPrevious
+        errorMessage = nil
+        withAnimation(.snappy(duration: 0.25)) {
+            replaceLocalTrip(id: trip.id) { $0.with(chainedFromPrevious: targetChained) }
+        }
         do {
-            let result = try await api.setEvTripChained(
-                siteID: siteID,
-                tripID: trip.id,
-                chained: !trip.chainedFromPrevious
-            )
-            trips = result.trips
-            if let forecast = result.forecast { onForecastUpdated(forecast) }
-            let reloadedStops = try await api.fetchEvTransientMapStops(siteID: siteID, date: nil)
-            stops = reloadedStops.stops
+            let result = try await api.setEvTripChained(siteID: siteID, tripID: trip.id, chained: targetChained)
+            applyMutationResult(result)
+            if let reloadedStops = try? await api.fetchEvTransientMapStops(siteID: siteID, date: nil) {
+                stops = reloadedStops.stops
+            }
         } catch {
+            withAnimation(.snappy(duration: 0.25)) { trips = snapshot }
             errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not update trip."
         }
     }
 
     private func toggleExcluded(_ trip: EvTripForecast) async {
         guard let api else { return }
-        ignoringTripID = trip.id
-        defer { ignoringTripID = nil }
+        let snapshot = trips
+        let targetExcluded = !trip.excluded
+        errorMessage = nil
+        withAnimation(.snappy(duration: 0.25)) {
+            replaceLocalTrip(id: trip.id) { $0.with(excluded: targetExcluded) }
+        }
         do {
-            let result = try await api.setEvTripExcluded(siteID: siteID, tripID: trip.id, excluded: !trip.excluded)
-            trips = result.trips
-            if let forecast = result.forecast { onForecastUpdated(forecast) }
-            let reloadedStops = try await api.fetchEvTransientMapStops(siteID: siteID, date: nil)
-            stops = reloadedStops.stops
+            let result = try await api.setEvTripExcluded(siteID: siteID, tripID: trip.id, excluded: targetExcluded)
+            applyMutationResult(result)
         } catch {
+            withAnimation(.snappy(duration: 0.25)) { trips = snapshot }
             errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not update trip."
         }
     }
 
     private func ignorePlace(_ trip: EvTripForecast) async {
         guard let api else { return }
-        ignoringTripID = trip.id
-        defer { ignoringTripID = nil }
+        let snapshot = trips
+        errorMessage = nil
+        withAnimation(.snappy(duration: 0.25)) {
+            replaceLocalTrip(id: trip.id) { $0.with(excluded: true, skipReason: "ignored_location") }
+        }
         do {
             let result = try await api.ignoreEvTripLocation(siteID: siteID, tripID: trip.id, label: trip.displayTitle)
-            trips = result.trips
-            if let forecast = result.forecast { onForecastUpdated(forecast) }
-            let reloadedStops = try await api.fetchEvTransientMapStops(siteID: siteID, date: nil)
-            stops = reloadedStops.stops
+            applyMutationResult(result)
+            if let reloadedStops = try? await api.fetchEvTransientMapStops(siteID: siteID, date: nil) {
+                stops = reloadedStops.stops
+            }
         } catch {
+            withAnimation(.snappy(duration: 0.25)) { trips = snapshot }
             errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not ignore location."
         }
     }
 
-    private func tripMetricsLine(_ trip: EvTripForecast) -> String {
-        var parts = [shortDateLabel(trip.date)]
-        if let miles = trip.distanceMiles {
-            parts.append("\(miles.formatted(.number.precision(.fractionLength(0 ... 1)))) mi")
+    private func replaceLocalTrip(id: Int, transform: (EvTripForecast) -> EvTripForecast) {
+        guard let index = trips.firstIndex(where: { $0.id == id }) else { return }
+        trips[index] = transform(trips[index])
+    }
+
+    private func applyMutationResult(_ result: EvTripMutationResponse) {
+        withAnimation(.snappy(duration: 0.2)) {
+            trips = result.trips
         }
-        if let kwh = trip.estimatedWallKwh {
-            parts.append("\(kwh.formatted(.number.precision(.fractionLength(0 ... 1)))) kWh")
+        if let forecast = result.forecast {
+            ownForecastToken = forecast.generatedAt
+            onForecastUpdated(forecast)
         }
-        if trip.chainedFromPrevious { parts.append("Chained leg") }
-        return parts.joined(separator: " · ")
     }
 
     private func shortDateLabel(_ isoDate: String) -> String {
-        let parts = isoDate.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3 else { return isoDate }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .gmt
-        let components = DateComponents(
-            calendar: calendar, timeZone: .gmt,
-            year: parts[0], month: parts[1], day: parts[2], hour: 12
-        )
-        guard let date = calendar.date(from: components) else { return isoDate }
-        var style = Date.FormatStyle().weekday(.abbreviated).month(.abbreviated).day()
-        style.timeZone = .gmt
-        return style.format(date)
-    }
-
-    private func reasonLabel(_ reason: String) -> String {
-        switch reason {
-        case "ignored_location": "Ignored place"
-        case "exceeds_max_miles": "Skipped (over round-trip cap)"
-        case "untagged": "Skipped (tag required)"
-        case "geocode_failed": "Location couldn't be matched"
-        case "route_failed": "Route unavailable"
-        default: reason
-        }
+        EvCalendarDateFormatting.coveredThrough(isoDate, locale: .current) ?? isoDate
     }
 }
