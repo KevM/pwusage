@@ -28,11 +28,11 @@ async function applyMigration(pool: Pool, suffix: string): Promise<void> {
 }
 
 function planned(eventUidHash: string, overrides: Partial<PlannedTrip> = {}): PlannedTrip {
-    const start = Temporal.ZonedDateTime.from('2026-12-08T09:00:00-08:00[America/Los_Angeles]');
-    const end = start.add({ hours: 1 });
+    const start = overrides.start ?? Temporal.ZonedDateTime.from('2026-12-08T09:00:00-08:00[America/Los_Angeles]');
+    const end = overrides.end ?? start.add({ hours: 1 });
     return {
         subscriptionId: 'from-sync', vehicleJobId: 'ioniq', eventUidHash, localDate: '2026-12-08',
-        start, end, departAt: start, returnAt: end,
+        start, end, departAt: overrides.departAt ?? start, returnAt: overrides.returnAt ?? end,
         displayTitle: 'Soccer', locationHash: 'loc-hash', distanceMiles: 12.5, estimatedWallKwh: 3.97,
         chainedFromPrevious: false, excluded: false, skipReason: null, ...overrides,
     };
