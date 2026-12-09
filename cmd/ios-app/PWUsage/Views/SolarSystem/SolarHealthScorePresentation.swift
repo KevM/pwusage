@@ -130,9 +130,9 @@ struct SolarHealthScorePresentation: Equatable {
         let progress = String(
             localized: "solar.healthScore.progress",
             defaultValue: """
+            \(score.baseline.clearDays) \
             \(score.baseline.seasonsCovered, format: numberStyle) of \
-            \(4, format: numberStyle) seasons · \
-            \(score.baseline.clearDays) clear days
+            \(4, format: numberStyle) seasons · clear days
             """,
             locale: locale)
         if score.comparedMonths == 0 {

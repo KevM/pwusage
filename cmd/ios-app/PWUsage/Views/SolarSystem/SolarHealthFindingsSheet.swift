@@ -248,8 +248,7 @@ extension SolarHealthFinding {
         }
         return String(localized: "solar.health.findingConfidenceDays",
                       defaultValue: """
-                      \(confidenceText) · \
-                      \(clearDays) clear days
+                      \(clearDays) \(confidenceText) · clear days
                       """)
     }
 }

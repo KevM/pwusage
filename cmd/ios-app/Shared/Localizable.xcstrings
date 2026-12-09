@@ -19534,29 +19534,50 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$@ · %2$lld clear days"
+            "value": "%2$@ · %#@arg1@"
+          },
+          "substitutions": {
+            "arg1": {
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "new",
+                      "value": "%1$lld clear days"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "new",
+                      "value": "%1$lld clear days"
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ · %#@arg2@"
+            "value": "%2$@ · %#@arg1@"
           },
           "substitutions": {
-            "arg2": {
+            "arg1": {
               "formatSpecifier": "lld",
               "variations": {
                 "plural": {
                   "one": {
                     "stringUnit": {
                       "state": "translated",
-                      "value": "%2$lld klarer Tag"
+                      "value": "%1$lld klarer Tag"
                     }
                   },
                   "other": {
                     "stringUnit": {
                       "state": "translated",
-                      "value": "%2$lld klare Tage"
+                      "value": "%1$lld klare Tage"
                     }
                   }
                 }
@@ -20196,29 +20217,29 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$@ of %2$@ seasons · %3$lld clear days"
+            "value": "%2$@ of %3$@ seasons · %1$lld clear days"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ von %2$@ Jahreszeiten · %#@arg3@"
+            "value": "%2$@ von %3$@ Jahreszeiten · %#@arg1@"
           },
           "substitutions": {
-            "arg3": {
+            "arg1": {
               "formatSpecifier": "lld",
               "variations": {
                 "plural": {
                   "one": {
                     "stringUnit": {
                       "state": "translated",
-                      "value": "%3$lld klarer Tag"
+                      "value": "%1$lld klarer Tag"
                     }
                   },
                   "other": {
                     "stringUnit": {
                       "state": "translated",
-                      "value": "%3$lld klare Tage"
+                      "value": "%1$lld klare Tage"
                     }
                   }
                 }
