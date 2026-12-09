@@ -159,9 +159,12 @@ describe('chainDailyTrips', () => {
 
         expect(planned[0].departAt.toPlainTime().toString()).toBe('08:40:00');
         expect(planned[0].returnAt.toPlainTime().toString()).toBe('10:00:00'); // chained into B
+        expect(planned[0].returnWallKwh).toBe(0); // non-final chained stop has no return leg
         expect(planned[1].departAt.toPlainTime().toString()).toBe('08:40:00'); // inherits chain home departure
         expect(planned[1].returnAt.toPlainTime().toString()).toBe('12:00:00'); // 30 min drive home from B
+        expect(planned[1].returnWallKwh).toBeGreaterThan(0);
         expect(planned[2].departAt.toPlainTime().toString()).toBe('14:40:00'); // 20 min drive out to A
         expect(planned[2].returnAt.toPlainTime().toString()).toBe('16:20:00'); // 20 min drive home from A
+        expect(planned[2].returnWallKwh).toBeCloseTo((planned[2].estimatedWallKwh ?? 0) / 2, 1);
     });
 });

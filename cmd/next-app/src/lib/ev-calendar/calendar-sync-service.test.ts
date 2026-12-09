@@ -608,4 +608,54 @@ describe('syncSiteCalendars', () => {
             recordedAt: now,
         }]);
     });
+
+    it('deducts zero remaining energy for a non-final chained stop anchored mid-stop', () => {
+        // 60 kWh car manually anchored at 50% at 09:30 during a 09:00-10:00 non-final chained stop
+        // with 10 wall-kWh inbound driving and returnWallKwh = 0: no further driving occurs for this stop.
+        const now = new Date('2026-12-07T10:01:00Z');
+        const manualAnchor = {
+            id: 3,
+            vehicleJobId: 'car-1',
+            socPct: 50,
+            source: 'manual' as const,
+            confidence: 'anchored' as const,
+            recordedAt: '2026-12-07T09:30:00Z',
+        };
+        const deductions = computeFinishedDriveDeductions({
+            cars: [{
+                jobId: 'car-1',
+                capacityKwh: 60,
+                initialStateOfCharge: 50,
+                driving: {
+                    efficiencyMiPerKwh: 3,
+                    chargingEfficiency: 0.9,
+                    calendarTags: [],
+                    isDefaultCalendarCar: true,
+                    comfortFloorPct: 20,
+                    dailyBaselineMiles: 0,
+                },
+            }],
+            latestSnapshots: new Map([['car-1', manualAnchor]]),
+            latestConfirmedAnchors: new Map([['car-1', manualAnchor]]),
+            finishedTrips: [{
+                eventUidHash: 'trip-chain-1',
+                vehicleJobId: 'car-1',
+                startAt: new Date('2026-12-07T09:00:00Z'),
+                endAt: new Date('2026-12-07T10:00:00Z'),
+                estimatedWallKwh: 10,
+                returnWallKwh: 0,
+                excluded: false,
+                skipReason: null,
+            }],
+            earliestSubscriptionCreatedAt: new Date('2026-12-06T00:00:00Z'),
+            now,
+        });
+
+        expect(deductions).toEqual([{
+            vehicleJobId: 'car-1',
+            socPct: 50,
+            unclampedSocPct: 50,
+            recordedAt: now,
+        }]);
+    });
 });

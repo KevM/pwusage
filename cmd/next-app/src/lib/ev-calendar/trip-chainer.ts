@@ -47,6 +47,8 @@ export interface PlannedTrip {
     /** Driving attributed to this event (inbound leg, plus the drive home when it ends a run). */
     distanceMiles: number | null;
     estimatedWallKwh: number | null;
+    /** Return-leg wall kWh attributed to this stop (0 for non-final chained stops, null when skipped). */
+    returnWallKwh: number | null;
     chainedFromPrevious: boolean;
     excluded: boolean;
     skipReason: TripSkipReason | null;
@@ -91,6 +93,7 @@ function plan(trip: CalendarTrip, fields: Partial<PlannedTrip>): PlannedTrip {
         locationHash: trip.locationHash,
         distanceMiles: null,
         estimatedWallKwh: null,
+        returnWallKwh: null,
         chainedFromPrevious: false,
         excluded: false,
         skipReason: null,
@@ -170,11 +173,14 @@ export async function chainDailyTrips(trips: readonly CalendarTrip[], options: C
                 : stop.trip.start.subtract({ seconds: outSeconds });
             chainDepartAt = departAt;
             const returnsHome = index === stops.length - 1 || !stops[index + 1].chained;
+            const returnMiles = returnsHome ? stop.back.distanceMeters / METERS_PER_MILE : 0;
+            const returnKwh = driving ? drivingWallKwh(returnMiles, driving) : null;
             planned.push(plan(stop.trip, {
                 departAt,
                 returnAt: returnsHome ? stop.trip.end.add({ seconds: backSeconds }) : stop.trip.end,
                 distanceMiles: round(miles, 1),
                 estimatedWallKwh: kwh === null ? null : round(kwh, 2),
+                returnWallKwh: returnKwh === null ? null : round(returnKwh, 2),
                 chainedFromPrevious: stop.chained,
             }));
         }

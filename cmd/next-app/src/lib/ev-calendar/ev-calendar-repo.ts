@@ -68,6 +68,8 @@ export interface FinishedTripForDeduction {
     startAt?: Date;
     endAt: Date;
     estimatedWallKwh: number | null;
+    /** Return-leg wall kWh (0 for non-final chained stops); when present, replaces the 50% mid-trip fallback. */
+    returnWallKwh?: number | null;
     excluded: boolean;
     skipReason: TripSkipReason | null;
 }
@@ -110,6 +112,7 @@ export interface TripForecast {
     displayTitle: string;
     distanceMiles: number | null;
     estimatedWallKwh: number | null;
+    returnWallKwh?: number | null;
     chainedFromPrevious: boolean;
     excluded: boolean;
     skipReason: TripSkipReason | null;
@@ -170,6 +173,7 @@ interface RawTripRow {
     display_title: string;
     distance_miles: number | string | null;
     estimated_wall_kwh: number | string | null;
+    return_wall_kwh?: number | string | null;
     chained_from_previous: boolean;
     excluded: boolean;
     skip_reason: TripSkipReason | null;
@@ -208,6 +212,7 @@ function mapTrip(row: RawTripRow): TripForecast {
         displayTitle: row.display_title,
         distanceMiles: numberOrNull(row.distance_miles),
         estimatedWallKwh: numberOrNull(row.estimated_wall_kwh),
+        returnWallKwh: row.return_wall_kwh === undefined ? null : numberOrNull(row.return_wall_kwh),
         chainedFromPrevious: row.chained_from_previous,
         excluded: row.excluded,
         skipReason: row.skip_reason,
@@ -233,7 +238,7 @@ function validateMaxRoundTrip(value: unknown): number {
 const SUBSCRIPTION_COLUMNS = `id, site_id, label, url_host, encrypted_url, tagged_only, max_round_trip_miles,
     etag, last_modified, last_fetched_at, last_parsed_at, last_status, created_at, updated_at`;
 const TRIP_COLUMNS = `id, subscription_id, vehicle_job_id, event_uid_hash, to_char(trip_date, 'YYYY-MM-DD') AS trip_date,
-    start_at, end_at, depart_at, return_at, display_title, distance_miles, estimated_wall_kwh, chained_from_previous, excluded, skip_reason`;
+    start_at, end_at, depart_at, return_at, display_title, distance_miles, estimated_wall_kwh, return_wall_kwh, chained_from_previous, excluded, skip_reason`;
 const MS_PER_DAY = 86_400_000;
 const roundTwo = (value: number) => Math.round(value * 100) / 100;
 
@@ -299,8 +304,12 @@ export function computeFinishedDriveDeductions(params: {
                 && trip.startAt !== undefined
                 && confirmedMs > trip.startAt.getTime()
                 && confirmedMs <= endMs;
-            const remainingFraction = isMidTripCorrection ? 0.5 : 1;
-            tripBatteryKwh += trip.estimatedWallKwh * remainingFraction * car.driving.chargingEfficiency;
+            const remainingWallKwh = isMidTripCorrection
+                ? (trip.returnWallKwh !== undefined && trip.returnWallKwh !== null
+                    ? Math.min(trip.estimatedWallKwh, Math.max(0, trip.returnWallKwh))
+                    : trip.estimatedWallKwh * 0.5)
+                : trip.estimatedWallKwh;
+            tripBatteryKwh += remainingWallKwh * car.driving.chargingEfficiency;
             countedTrips += 1;
         }
 
@@ -396,6 +405,7 @@ async function insertTrips(client: PoolClient, siteId: string, subscriptionId: s
         location_hash: trip.locationHash,
         distance_miles: trip.distanceMiles,
         estimated_wall_kwh: trip.estimatedWallKwh,
+        return_wall_kwh: trip.returnWallKwh,
         chained_from_previous: trip.chainedFromPrevious,
         excluded: trip.excluded,
         skip_reason: trip.skipReason,
@@ -404,15 +414,16 @@ async function insertTrips(client: PoolClient, siteId: string, subscriptionId: s
         `INSERT INTO "SiteCalendarTripForecast" (
            site_id, subscription_id, vehicle_job_id, event_uid_hash, trip_date, start_at, end_at,
            depart_at, return_at, display_title, location_hash, distance_miles, estimated_wall_kwh,
-           chained_from_previous, excluded, skip_reason)
+           return_wall_kwh, chained_from_previous, excluded, skip_reason)
          SELECT $1, $2, t.vehicle_job_id, t.event_uid_hash, t.trip_date, t.start_at, t.end_at,
            t.depart_at, t.return_at, t.display_title, t.location_hash, t.distance_miles,
-           t.estimated_wall_kwh, t.chained_from_previous, t.excluded, t.skip_reason
+           t.estimated_wall_kwh, t.return_wall_kwh, t.chained_from_previous, t.excluded, t.skip_reason
          FROM jsonb_to_recordset($3::jsonb) AS t(
            vehicle_job_id text, event_uid_hash text, trip_date date, start_at timestamptz,
            end_at timestamptz, depart_at timestamptz, return_at timestamptz, display_title text,
            location_hash text, distance_miles double precision, estimated_wall_kwh double precision,
-           chained_from_previous boolean, excluded boolean, skip_reason text)
+           return_wall_kwh double precision, chained_from_previous boolean, excluded boolean,
+           skip_reason text)
          WHERE EXISTS (
            SELECT 1 FROM "SiteLoadProfile" p
            WHERE p.site_id = $1 AND p.id = t.vehicle_job_id AND p.kind = 'car')
@@ -621,6 +632,7 @@ export class EvCalendarRepo {
                                 startAt: new Date(trip.start.epochMilliseconds),
                                 endAt: new Date(trip.returnAt.epochMilliseconds),
                                 estimatedWallKwh: trip.estimatedWallKwh,
+                                returnWallKwh: trip.returnWallKwh,
                                 excluded: trip.excluded,
                                 skipReason: trip.skipReason,
                             });
@@ -711,13 +723,14 @@ export class EvCalendarRepo {
             start_at: Date;
             return_at: Date;
             estimated_wall_kwh: number | string | null;
+            return_wall_kwh: number | string | null;
             excluded: boolean;
             skip_reason: TripSkipReason | null;
         }>(
             `SELECT event_uid_hash, vehicle_job_id,
                     start_at,
                     COALESCE(return_at, end_at) AS return_at,
-                    estimated_wall_kwh, excluded, skip_reason
+                    estimated_wall_kwh, return_wall_kwh, excluded, skip_reason
              FROM "SiteCalendarTripForecast"
              WHERE site_id = $1 AND COALESCE(return_at, end_at) <= $2`,
             [siteId, now],
@@ -796,6 +809,7 @@ export class EvCalendarRepo {
                     startAt: row.start_at,
                     endAt: row.return_at,
                     estimatedWallKwh: numberOrNull(row.estimated_wall_kwh),
+                    returnWallKwh: numberOrNull(row.return_wall_kwh),
                     excluded: row.excluded,
                     skipReason: row.skip_reason,
                 });

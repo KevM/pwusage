@@ -3,7 +3,7 @@ import { readCurrentBilling } from '../current-billing-service';
 import { createEnergyRepo } from '../energy-repo-factory';
 import { loadHouseholdPatternForSite, toPlanningContextDTO } from '../household-pattern-service';
 import { SiteRepo } from '../site-repo';
-import type { SiteLoadProfile } from '../smart-shift-jobs';
+import { resolveCarDrivingSettings, type SiteLoadProfile } from '../smart-shift-jobs';
 import { SmartShiftJobsRepo } from '../smart-shift-jobs-repo';
 import type { SmartShiftLoadTimingDTO } from '../smart-shift-wasm';
 import { getSolarForecastForSite, MAXIMUM_USABLE_AGE_MS } from '../solar-forecast-service';
@@ -47,7 +47,8 @@ export interface EvCalendarForecastOptions {
     deps?: {
         siteRepo?: Pick<SiteRepo, 'getSite'>;
         jobsRepo?: Pick<SmartShiftJobsRepo, 'listOrSeed'>;
-        calendarRepo?: Pick<EvCalendarRepo, 'listSubscriptions' | 'listTripForecasts'>;
+        calendarRepo?: Pick<EvCalendarRepo, 'listSubscriptions' | 'listTripForecasts'>
+            & Partial<Pick<EvCalendarRepo, 'pruneFinishedTrips'>>;
         socRepo?: Pick<VehicleSocRepo, 'latestBySite' | 'getDismissedChargeEndedAt'>
             & Partial<Pick<VehicleSocRepo, 'latestConfirmedAnchorsBySite'>>;
         syncCalendars?: (siteId: string, deps?: CalendarSyncDeps, options?: { force?: boolean }) => Promise<unknown>;
@@ -125,6 +126,7 @@ export async function getEvCalendarForecastForSite(
     if (!site) return null;
 
     let subscriptions = await calendarRepo.listSubscriptions(siteId);
+    const jobs = await jobsRepo.listOrSeed(siteId);
     if (options.forceSync || (options.syncIfStale !== false && shouldSyncSubscriptions(subscriptions, now, site.timezone))) {
         try {
             await syncFn(siteId, undefined, options.forceSync ? { force: true } : undefined);
@@ -132,10 +134,24 @@ export async function getEvCalendarForecastForSite(
         } catch {
             // Transient sync failures still serve the latest cached forecast.
         }
+    } else if (subscriptions.length > 0 && typeof calendarRepo.pruneFinishedTrips === 'function') {
+        // Reconcile any completed cached trips into VehicleSocSnapshot even on cached-only reads
+        // (e.g. Bill Outlook with `syncIfStale: false`) so finished driving is never dropped silently.
+        const pruneCars = jobs
+            .filter(j => j.kind === 'car' && j.carSettings)
+            .map(j => ({
+                jobId: j.id,
+                capacityKwh: j.carSettings!.capacityKwh,
+                initialStateOfCharge: j.carSettings!.initialStateOfCharge,
+                driving: resolveCarDrivingSettings(j.carSettings!),
+                createdAt: j.createdAt ?? null,
+            }));
+        if (pruneCars.length > 0) {
+            await calendarRepo.pruneFinishedTrips(siteId, now, pruneCars);
+        }
     }
 
     const [
-        jobs,
         snapshotsByJob,
         confirmedAnchorsByJob,
         trips,
@@ -146,7 +162,6 @@ export async function getEvCalendarForecastForSite(
         recentRows,
     ] =
         await Promise.all([
-            jobsRepo.listOrSeed(siteId),
             socRepo.latestBySite(siteId),
             socRepo.latestConfirmedAnchorsBySite
                 ? socRepo.latestConfirmedAnchorsBySite(siteId)

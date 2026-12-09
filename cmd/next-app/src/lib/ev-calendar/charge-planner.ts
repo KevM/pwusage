@@ -253,7 +253,11 @@ function buildDailyDemands(params: {
             && Number.isFinite(eventStartMs)
             && confirmedMs > eventStartMs
             && confirmedMs <= tripAwayEndSec(trip) * 1000;
-        return isMidTripCorrection ? wallKwh * 0.5 : wallKwh;
+        if (!isMidTripCorrection) return wallKwh;
+        if (trip.returnWallKwh !== undefined && trip.returnWallKwh !== null) {
+            return Math.min(wallKwh, Math.max(0, trip.returnWallKwh));
+        }
+        return wallKwh * 0.5;
     };
 
     const activeTripsByDate = new Map<string, TripForecast[]>();

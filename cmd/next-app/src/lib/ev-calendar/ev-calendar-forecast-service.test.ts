@@ -7,6 +7,7 @@ describe('getEvCalendarForecastForSite', () => {
     it('returns headless-safe forecast with detected charge and no per-trip distances', async () => {
         const now = new Date('2026-12-07T16:00:00Z');
         const syncCalendars = vi.fn().mockResolvedValue({ status: 'ok', subscriptions: [] });
+        const pruneFinishedTrips = vi.fn(async () => 0);
         const jobs: SiteLoadProfile[] = [{
             id: 'car-1',
             name: 'Ioniq 5',
@@ -72,6 +73,7 @@ describe('getEvCalendarForecastForSite', () => {
                         excluded: false,
                         skipReason: null,
                     }],
+                    pruneFinishedTrips,
                 },
                 socRepo: {
                     latestBySite: async () => new Map([
@@ -157,6 +159,7 @@ describe('getEvCalendarForecastForSite', () => {
         });
 
         expect(syncCalendars).not.toHaveBeenCalled();
+        expect(pruneFinishedTrips).toHaveBeenCalledTimes(1);
         expect(forecast).not.toBeNull();
         expect(forecast!.hasCalendars).toBe(true);
         expect(forecast!.vehicles).toHaveLength(1);

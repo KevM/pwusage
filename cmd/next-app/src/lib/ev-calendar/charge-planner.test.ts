@@ -1339,4 +1339,39 @@ describe('planVehicleCharges', () => {
         expect(plan.status).toBe('covered');
         expect(plan.total10DayWallKwh).toBe(20);
     });
+
+    it('counts zero remaining demand in the live forecast for a non-final chained stop anchored mid-stop', () => {
+        const now = new Date('2026-12-07T09:30:00Z');
+        const chainedFirstStop: TripForecast = {
+            ...makeTrip(73, '2026-12-07', 9, 10),
+            startAt: '2026-12-07T09:00:00Z',
+            endAt: '2026-12-07T10:00:00Z',
+            returnWallKwh: 0,
+        };
+        const plan = planVehicleCharges({
+            car: makeCar({
+                capacityKwh: 60,
+                initialStateOfCharge: 50,
+                targetStateOfCharge: 80,
+                comfortFloorPct: 30,
+                chargingLevel: 'level2',
+            }),
+            estimatedSoc: {
+                socPct: 50,
+                source: 'manual',
+                confidence: 'anchored',
+                recordedAt: now.toISOString(),
+            },
+            trips: [chainedFirstStop],
+            timing: makeTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
+            timeZone: 'UTC',
+        });
+
+        expect(plan.status).toBe('no_driving');
+        expect(plan.total10DayWallKwh).toBe(0);
+    });
 });

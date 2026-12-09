@@ -34,6 +34,7 @@ function planned(eventUidHash: string, overrides: Partial<PlannedTrip> = {}): Pl
         subscriptionId: 'from-sync', vehicleJobId: 'ioniq', eventUidHash, localDate: '2026-12-08',
         start, end, departAt: overrides.departAt ?? start, returnAt: overrides.returnAt ?? end,
         displayTitle: 'Soccer', locationHash: 'loc-hash', distanceMiles: 12.5, estimatedWallKwh: 3.97,
+        returnWallKwh: null,
         chainedFromPrevious: false, excluded: false, skipReason: null, ...overrides,
     };
 }
@@ -69,6 +70,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         await applyMigration(pool, '_add_ev_detected_charge_dismissal.sql');
         await applyMigration(pool, '_add_trip_travel_boundaries.sql');
         await applyMigration(pool, '_add_vehicle_soc_unclamped.sql');
+        await applyMigration(pool, '_add_trip_return_wall_kwh.sql');
         repo = new EvCalendarRepo(pool);
         soc = new VehicleSocRepo(pool);
     });
