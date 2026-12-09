@@ -1374,4 +1374,51 @@ describe('planVehicleCharges', () => {
         expect(plan.status).toBe('no_driving');
         expect(plan.total10DayWallKwh).toBe(0);
     });
+
+    it('gives post-trip baseline demand an end-of-day deadline when an ongoing trip is affordable', () => {
+        // Noon UTC, 60 kWh car at 60% (36 kWh), 20% floor (12 kWh), ongoing 08:00-17:00 trip returning
+        // at 17:30 consuming 20 wall-kWh (18 battery-kWh -> 18 kWh left > 12 kWh floor), plus 60 baseline
+        // miles/day at 3 mi/kWh (10 battery-kWh remaining today -> 8 kWh < 12 kWh floor).
+        // Charging after returning home at 17:30 before midnight must be planned, not insufficient_time.
+        const now = new Date('2026-12-07T12:00:00Z');
+        const tripReturn = new Date('2026-12-07T17:30:00Z');
+        const dayEnd = new Date('2026-12-08T00:00:00Z');
+        const ongoingTrip: TripForecast = {
+            ...makeTrip(74, '2026-12-07', 8, 20),
+            startAt: '2026-12-07T08:00:00Z',
+            endAt: '2026-12-07T17:00:00Z',
+            departAt: '2026-12-07T07:30:00Z',
+            returnAt: tripReturn.toISOString(),
+        };
+        const plan = planVehicleCharges({
+            car: makeCar({
+                capacityKwh: 60,
+                initialStateOfCharge: 60,
+                targetStateOfCharge: 80,
+                comfortFloorPct: 20,
+                efficiencyMiPerKwh: 3,
+                dailyBaselineMiles: 60,
+                chargingLevel: 'level2',
+            }),
+            estimatedSoc: {
+                socPct: 60,
+                source: 'estimated_drift',
+                confidence: 'estimated',
+                recordedAt: '2026-12-07T07:00:00Z',
+            },
+            trips: [ongoingTrip],
+            timing: makeTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
+            timeZone: 'UTC',
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.charge1).not.toBeNull();
+        expect(Date.parse(plan.charge1!.startAt)).toBeGreaterThanOrEqual(tripReturn.getTime());
+        expect(Date.parse(plan.charge1!.endAt)).toBeLessThanOrEqual(dayEnd.getTime());
+        expect(Date.parse(plan.charge1!.deadlineAt)).toBe(dayEnd.getTime());
+    });
 });

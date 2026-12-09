@@ -343,13 +343,19 @@ function buildDailyDemands(params: {
                 blocks.push([trip]);
             }
         }
-        if (blocks.length <= 1) {
+        if (blocks.length === 0) {
+            planningDemands.push(fullDay);
+            continue;
+        }
+        const splitPostTripBaseline = baselineBatteryKwh > 0 && dayEndSec > nowSec;
+        if (blocks.length === 1 && !splitPostTripBaseline) {
             planningDemands.push(fullDay);
             continue;
         }
         for (let b = 0; b < blocks.length; b += 1) {
             const block = blocks[b];
             const isLast = b === blocks.length - 1;
+            const includeBaseline = isLast && !splitPostTripBaseline && baselineBatteryKwh > 0;
             const blockWallKwh = block.reduce((sum, t) => sum + effectiveTripWallKwh(t), 0);
             const blockBatteryKwh = blockWallKwh * params.chargingEfficiency;
             const blockFutureStarts = block
@@ -360,7 +366,7 @@ function buildDailyDemands(params: {
                 atSec: tripAwayEndSec(t),
                 batteryKwh: effectiveTripWallKwh(t) * params.chargingEfficiency,
             }));
-            if (isLast && baselineBatteryKwh > 0) {
+            if (includeBaseline) {
                 blockEvents.push({ atSec: dayEndSec, batteryKwh: baselineBatteryKwh });
             }
             blockEvents.sort((a, bEv) => a.atSec - bEv.atSec);
@@ -369,10 +375,22 @@ function buildDailyDemands(params: {
                 dayStartSec,
                 dayEndSec,
                 tripCount: block.length,
-                totalBatteryKwh: blockBatteryKwh + (isLast ? baselineBatteryKwh : 0),
-                totalWallKwh: blockWallKwh + (isLast ? baselineWallKwh : 0),
+                totalBatteryKwh: blockBatteryKwh + (includeBaseline ? baselineBatteryKwh : 0),
+                totalWallKwh: blockWallKwh + (includeBaseline ? baselineWallKwh : 0),
                 firstDepartureSec: blockDepartureSec,
                 consumptionEvents: blockEvents,
+            });
+        }
+        if (splitPostTripBaseline) {
+            planningDemands.push({
+                date,
+                dayStartSec,
+                dayEndSec,
+                tripCount: 0,
+                totalBatteryKwh: baselineBatteryKwh,
+                totalWallKwh: baselineWallKwh,
+                firstDepartureSec: dayEndSec,
+                consumptionEvents: [{ atSec: dayEndSec, batteryKwh: baselineBatteryKwh }],
             });
         }
     }
