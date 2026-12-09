@@ -3,7 +3,13 @@ import { Temporal } from '@js-temporal/polyfill';
 import type { SiteLoadProfile } from '../smart-shift-jobs';
 import { AppleMapsError } from './apple-maps-client';
 import { syncSiteCalendars, type CalendarSyncDeps } from './calendar-sync-service';
-import { computeFinishedDriveDeductions, type CalendarFetchRecord, type CalendarSubscriptionForSync, type TripForecast } from './ev-calendar-repo';
+import {
+    computeFinishedDriveDeductions,
+    mergeFinishedTripsForDeduction,
+    type CalendarFetchRecord,
+    type CalendarSubscriptionForSync,
+    type TripForecast,
+} from './ev-calendar-repo';
 import { IcsFetchError, type IcsFetchResult } from './ics-fetch';
 import { METERS_PER_MILE, type PlannedTrip, type TripRouter } from './trip-chainer';
 
@@ -653,6 +659,60 @@ describe('syncSiteCalendars', () => {
 
         expect(deductions).toEqual([{
             vehicleJobId: 'car-1',
+            socPct: 50,
+            unclampedSocPct: 50,
+            recordedAt: now,
+        }]);
+    });
+
+    it('preserves cached vehicle attribution for completed trips when default car or tags change', () => {
+        // Two 60 kWh cars at 80%; a 20 wall-kWh trip was cached under car-a, then default switched to car-b.
+        // Only car-a should be deducted (to 50%); car-b must not also be deducted for the same completed event.
+        const now = new Date('2026-12-07T18:00:00Z');
+        const finishedTrips = mergeFinishedTripsForDeduction(
+            [{
+                eventUidHash: 'event-1',
+                vehicleJobId: 'car-a',
+                startAt: new Date('2026-12-07T09:00:00Z'),
+                endAt: new Date('2026-12-07T10:00:00Z'),
+                estimatedWallKwh: 20,
+                excluded: false,
+                skipReason: null,
+            }],
+            [{
+                eventUidHash: 'event-1',
+                vehicleJobId: 'car-b',
+                startAt: new Date('2026-12-07T09:00:00Z'),
+                endAt: new Date('2026-12-07T10:00:00Z'),
+                estimatedWallKwh: 20,
+                excluded: false,
+                skipReason: null,
+            }],
+        );
+        const driving = {
+            efficiencyMiPerKwh: 3,
+            chargingEfficiency: 0.9,
+            calendarTags: [],
+            isDefaultCalendarCar: false,
+            comfortFloorPct: 20,
+            dailyBaselineMiles: 0,
+        };
+        const deductions = computeFinishedDriveDeductions({
+            cars: [
+                { jobId: 'car-a', capacityKwh: 60, initialStateOfCharge: 80, driving },
+                { jobId: 'car-b', capacityKwh: 60, initialStateOfCharge: 80, driving },
+            ],
+            latestSnapshots: new Map([
+                ['car-a', { id: 1, vehicleJobId: 'car-a', socPct: 80, source: 'manual', confidence: 'anchored', recordedAt: '2026-12-07T00:00:00Z' }],
+                ['car-b', { id: 2, vehicleJobId: 'car-b', socPct: 80, source: 'manual', confidence: 'anchored', recordedAt: '2026-12-07T00:00:00Z' }],
+            ]),
+            finishedTrips,
+            earliestSubscriptionCreatedAt: new Date('2026-12-06T00:00:00Z'),
+            now,
+        });
+
+        expect(deductions).toEqual([{
+            vehicleJobId: 'car-a',
             socPct: 50,
             unclampedSocPct: 50,
             recordedAt: now,

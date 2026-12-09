@@ -246,6 +246,31 @@ const MS_PER_DAY = 86_400_000;
 const roundTwo = (value: number) => Math.round(value * 100) / 100;
 
 /**
+ * Merges cached finished DB trips with newly planned finished trips for SoC deduction.
+ * When a completed event already existed in the cache under a previous vehicle attribution
+ * (e.g. before the user switched the default calendar car or edited tags), its cached vehicle
+ * attribution wins so the same historical drive is never deducted from a second car.
+ */
+export function mergeFinishedTripsForDeduction(
+    cached: readonly FinishedTripForDeduction[],
+    planned: readonly FinishedTripForDeduction[],
+): FinishedTripForDeduction[] {
+    const merged = new Map<string, FinishedTripForDeduction>();
+    const cachedEventHashes = new Set<string>();
+    for (const trip of cached) {
+        merged.set(`${trip.eventUidHash}:${trip.vehicleJobId}`, trip);
+        cachedEventHashes.add(trip.eventUidHash);
+    }
+    for (const trip of planned) {
+        const key = `${trip.eventUidHash}:${trip.vehicleJobId}`;
+        if (merged.has(key) || !cachedEventHashes.has(trip.eventUidHash)) {
+            merged.set(key, trip);
+        }
+    }
+    return [...merged.values()];
+}
+
+/**
  * Pure helper computing SoC deductions for finished trips and prorated `dailyBaselineMiles`
  * since each car's latest snapshot (or earliest calendar subscription if no snapshot exists yet).
  */
@@ -817,29 +842,23 @@ export class EvCalendarRepo {
                 ]),
             );
 
-            // Prefer newly planned finished trips over stale DB rows for the same event/car.
-            const merged = new Map<string, FinishedTripForDeduction>();
-            for (const row of finishedRes.rows) {
-                merged.set(`${row.event_uid_hash}:${row.vehicle_job_id}`, {
-                    eventUidHash: row.event_uid_hash,
-                    vehicleJobId: row.vehicle_job_id,
-                    startAt: row.start_at,
-                    endAt: row.return_at,
-                    estimatedWallKwh: numberOrNull(row.estimated_wall_kwh),
-                    returnWallKwh: numberOrNull(row.return_wall_kwh),
-                    excluded: row.excluded,
-                    skipReason: row.skip_reason,
-                });
-            }
-            for (const trip of plannedFinished) {
-                merged.set(`${trip.eventUidHash}:${trip.vehicleJobId}`, trip);
-            }
+            const cachedFinished: FinishedTripForDeduction[] = finishedRes.rows.map(row => ({
+                eventUidHash: row.event_uid_hash,
+                vehicleJobId: row.vehicle_job_id,
+                startAt: row.start_at,
+                endAt: row.return_at,
+                estimatedWallKwh: numberOrNull(row.estimated_wall_kwh),
+                returnWallKwh: numberOrNull(row.return_wall_kwh),
+                excluded: row.excluded,
+                skipReason: row.skip_reason,
+            }));
+            const finishedTrips = mergeFinishedTripsForDeduction(cachedFinished, plannedFinished);
 
             const deductions = computeFinishedDriveDeductions({
                 cars,
                 latestSnapshots,
                 latestConfirmedAnchors,
-                finishedTrips: [...merged.values()],
+                finishedTrips,
                 earliestSubscriptionCreatedAt,
                 now,
             });
