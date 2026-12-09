@@ -187,13 +187,14 @@ export function detectCompletedEvCharge(params: {
     });
     if (eligibleCars.length === 0) return null;
 
-    // With a single eligible car, every unconfirmed run belongs to it, so sum them in one prompt.
-    // With multiple eligible cars, attribute one run at a time (earliest unanchored run first) so
-    // confirming one car only consumes that session and leaves later sessions assignable to another car.
+    // On a single-car site, every unconfirmed run belongs to that car, so sum them in one prompt.
+    // On a multi-car site (even if only one car remains eligible after a manual update to another),
+    // attribute one run at a time (earliest unanchored run first) so confirming one car never
+    // bundles another car's session into it.
     const nextMultiCarRun = unconsumedRuns.find(run =>
         eligibleCars.some(car => runEnergyAfter(run, anchorMsByCar.get(car.id) ?? Number.NaN) >= MIN_ADDED_WALL_KWH),
     );
-    const runsForPrompt = eligibleCars.length === 1
+    const runsForPrompt = carJobs.length === 1
         ? unconsumedRuns
         : (nextMultiCarRun ? [nextMultiCarRun] : []);
     if (runsForPrompt.length === 0) return null;

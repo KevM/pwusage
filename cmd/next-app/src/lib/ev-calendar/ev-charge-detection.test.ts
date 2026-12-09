@@ -472,4 +472,54 @@ describe('detectCompletedEvCharge', () => {
         expect(prompt?.addedWallKwh).toBe(10);
         expect(prompt?.estimatedSocPct).toBe(5);
     });
+
+    it('keeps per-run attribution on a multi-car site even when only one car remains eligible', () => {
+        const watts = [
+            ...Array(6).fill(500),
+            ...Array(12).fill(10500), // Run 1 (00:30..01:30): 10 wall-kWh for car A
+            ...Array(12).fill(500),
+            ...Array(12).fill(10500), // Run 2 (02:30..03:30): 10 wall-kWh for car B
+            ...Array(6).fill(500),
+        ];
+        const rows = makeSeries('2026-12-07T00:00:00Z', watts);
+        const carA: SiteLoadProfile = {
+            ...makeCar(),
+            id: 'car-a',
+            name: 'Car A',
+            isSelected: true,
+            carSettings: {
+                capacityKwh: 60,
+                initialStateOfCharge: 20,
+                targetStateOfCharge: 80,
+                chargingLevel: 'level2',
+                efficiencyMiPerKwh: 3,
+                chargingEfficiency: 0.9,
+                dailyBaselineMiles: 0,
+            },
+        };
+        const carB: SiteLoadProfile = {
+            ...makeCar(),
+            id: 'car-b',
+            name: 'Car B',
+            isSelected: false,
+            carSettings: { ...carA.carSettings! },
+        };
+        // Car B was manually updated to 35% after Run 2, leaving only Car A eligible.
+        // Run 1 and Run 2 must still be prompted one run at a time (10 kWh -> 35%, not 20 kWh -> 50%).
+        const prompt = detectCompletedEvCharge({
+            rows,
+            cars: [carA, carB],
+            socByJob: new Map([
+                ['car-a', { socPct: 20, source: 'manual', confidence: 'anchored', recordedAt: '2026-12-06T23:00:00Z' }],
+                ['car-b', { socPct: 35, source: 'manual', confidence: 'anchored', recordedAt: '2026-12-07T04:00:00Z' }],
+            ]),
+            dismissedEndedAt: null,
+            now: new Date('2026-12-07T06:00:00Z'),
+        });
+        expect(prompt).not.toBeNull();
+        expect(prompt?.addedWallKwh).toBe(10);
+        expect(prompt?.candidates).toEqual([
+            { vehicleJobId: 'car-a', vehicleName: 'Car A', estimatedSocPct: 35 },
+        ]);
+    });
 });
