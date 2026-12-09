@@ -1224,4 +1224,44 @@ describe('planVehicleCharges', () => {
         expect(Date.parse(plan.charge1!.startAt)).toBeGreaterThanOrEqual(now.getTime());
         expect(Date.parse(plan.charge1!.endAt)).toBeLessThanOrEqual(dayEnd.getTime());
     });
+
+    it('keeps the car marked away after an earlier chained stop is pruned', () => {
+        // Chained 09:00-10:00 and 11:00-12:00 events; at 10:00 the first stop has been pruned,
+        // leaving only the second stop carrying the chain's original home departure (08:40).
+        const now = new Date('2026-12-07T10:00:00Z');
+        const chainedSecondStop: TripForecast = {
+            ...makeTrip(61, '2026-12-07', 11, 5),
+            startAt: '2026-12-07T11:00:00Z',
+            endAt: '2026-12-07T12:00:00Z',
+            departAt: '2026-12-07T08:40:00Z',
+            returnAt: '2026-12-07T12:20:00Z',
+            chainedFromPrevious: true,
+        };
+        const plan = planVehicleCharges({
+            car: makeCar({
+                capacityKwh: 60,
+                initialStateOfCharge: 25,
+                targetStateOfCharge: 30,
+                comfortFloorPct: 20,
+                chargingLevel: 'level2',
+            }),
+            estimatedSoc: {
+                socPct: 25,
+                source: 'manual',
+                confidence: 'anchored',
+                recordedAt: now.toISOString(),
+            },
+            trips: [chainedSecondStop],
+            timing: makeTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
+            timeZone: 'UTC',
+        });
+
+        // Car is still away from home until 12:20, so no home charge can be scheduled at 10:00.
+        expect(plan.status).toBe('insufficient_time');
+        expect(plan.charge1).toBeNull();
+    });
 });
