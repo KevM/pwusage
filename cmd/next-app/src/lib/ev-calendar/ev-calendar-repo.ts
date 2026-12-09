@@ -272,9 +272,16 @@ export function computeFinishedDriveDeductions(params: {
             if (trip.skipReason !== null || trip.estimatedWallKwh === null || trip.estimatedWallKwh <= 0) {
                 continue;
             }
-            // If the latest anchor was recorded while the event was already underway (after startAt),
+            // If a manual/measured anchor was recorded while the event was already underway (after startAt),
             // the outbound leg is already reflected in that anchor; deduct only the remaining return leg.
-            const remainingFraction = trip.startAt && anchorMs > trip.startAt.getTime() ? 0.5 : 1;
+            // Automatic `estimated_drift` snapshots only deduct baseline drift and finished trips, so
+            // they never include an in-progress trip's outbound leg.
+            const isMidTripCorrection =
+                latest !== null
+                && latest.source !== 'estimated_drift'
+                && trip.startAt !== undefined
+                && anchorMs > trip.startAt.getTime();
+            const remainingFraction = isMidTripCorrection ? 0.5 : 1;
             tripBatteryKwh += trip.estimatedWallKwh * remainingFraction * car.driving.chargingEfficiency;
             countedTrips += 1;
         }

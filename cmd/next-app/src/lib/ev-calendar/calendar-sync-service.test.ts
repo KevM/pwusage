@@ -455,4 +455,51 @@ describe('syncSiteCalendars', () => {
             recordedAt: now,
         }]);
     });
+
+    it('keeps full trip deduction when only an automatic estimated_drift snapshot was written mid-trip', () => {
+        const now = new Date('2026-12-07T18:00:00Z');
+        const deductions = computeFinishedDriveDeductions({
+            cars: [{
+                jobId: 'car-1',
+                capacityKwh: 60,
+                initialStateOfCharge: 80,
+                driving: {
+                    efficiencyMiPerKwh: 3,
+                    chargingEfficiency: 0.9,
+                    comfortFloorPct: 20,
+                    dailyBaselineMiles: 0,
+                    calendarTags: [],
+                    isDefaultCalendarCar: true,
+                },
+            }],
+            latestSnapshots: new Map([
+                ['car-1', {
+                    id: 2,
+                    vehicleJobId: 'car-1',
+                    socPct: 75,
+                    source: 'estimated_drift',
+                    confidence: 'estimated',
+                    recordedAt: '2026-12-07T12:00:00Z', // automatic mid-trip drift snapshot
+                }],
+            ]),
+            finishedTrips: [{
+                eventUidHash: 'round-trip',
+                vehicleJobId: 'car-1',
+                startAt: new Date('2026-12-07T08:00:00Z'),
+                endAt: new Date('2026-12-07T17:00:00Z'),
+                estimatedWallKwh: 20,
+                excluded: false,
+                skipReason: null,
+            }],
+            earliestSubscriptionCreatedAt: new Date('2026-12-01T00:00:00Z'),
+            now,
+        });
+
+        // Full 20 wall kWh * 0.9 = 18 kWh = 30% drop -> 75% - 30% = 45%
+        expect(deductions).toEqual([{
+            vehicleJobId: 'car-1',
+            socPct: 45,
+            recordedAt: now,
+        }]);
+    });
 });
