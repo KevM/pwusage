@@ -16,6 +16,7 @@ const {
     setTripExcludedMock,
     ignoreTripLocationMock,
     removeIgnoredLocationMock,
+    pruneFinishedTripsMock,
     syncSiteCalendarsMock,
     getTransientMapStopsMock,
     getForecastMock,
@@ -39,6 +40,7 @@ const {
     setTripExcludedMock: vi.fn(),
     ignoreTripLocationMock: vi.fn(),
     removeIgnoredLocationMock: vi.fn(),
+    pruneFinishedTripsMock: vi.fn(),
     syncSiteCalendarsMock: vi.fn(),
     getTransientMapStopsMock: vi.fn(),
     getForecastMock: vi.fn(),
@@ -63,6 +65,7 @@ vi.mock('@/lib/ev-calendar/ev-calendar-repo', async () => {
             listSubscriptions = listSubscriptionsMock;
             updateSubscription = updateSubscriptionMock;
             deleteSubscription = deleteSubscriptionMock;
+            pruneFinishedTrips = pruneFinishedTripsMock;
             hasSubscriptions = hasSubscriptionsMock;
             listIgnoredLocations = listIgnoredLocationsMock;
             listTripForecasts = listTripForecastsMock;
@@ -227,13 +230,30 @@ describe('ev-calendar site API routes', () => {
             id: 1, vehicleJobId: 'car1', socPct: 80, source: 'detected_charge', confidence: 'anchored', recordedAt: '2026-12-07T10:00:00Z',
         });
         jobsUpdateMock.mockResolvedValue({ id: 'car1' });
-        jobsListOrSeedMock.mockResolvedValue([{ id: 'car1' }]);
+        jobsListOrSeedMock.mockResolvedValue([{
+            id: 'car1',
+            kind: 'car',
+            carSettings: { capacityKwh: 60, initialStateOfCharge: 50, targetStateOfCharge: 80, chargingLevel: 'level2' },
+        }]);
+        getForecastMock.mockResolvedValueOnce({
+            siteId: 's1',
+            hasCalendars: true,
+            detectedCharge: {
+                vehicleJobId: 'car1',
+                vehicleName: 'Car 1',
+                addedWallKwh: 20,
+                estimatedSocPct: 80,
+                chargeEndedAt: '2026-12-07T10:00:00Z',
+                candidates: [{ vehicleJobId: 'car1', vehicleName: 'Car 1', estimatedSocPct: 80 }],
+            },
+        });
         const socRes = await POST_SOC(new NextRequest('https://example.test/api/site/s1/ev-calendar/soc', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ action: 'confirm_charge', vehicleJobId: 'car1', socPct: 80, chargeEndedAt: '2026-12-07T10:00:00Z' }),
         }), { params: Promise.resolve({ id: 's1' }) });
         expect(socRes.status).toBe(200);
+        expect(pruneFinishedTripsMock).toHaveBeenCalledTimes(1);
         expect(socRecordMock).toHaveBeenCalledWith('s1', 'car1', expect.objectContaining({
             socPct: 80, source: 'detected_charge', confidence: 'anchored',
         }));
@@ -254,5 +274,49 @@ describe('ev-calendar site API routes', () => {
         });
         expect(stopsRes.status).toBe(200);
         expect(getTransientMapStopsMock).toHaveBeenCalledWith('s1', '2026-12-08');
+    });
+
+    it('revalidates detected-charge confirmations server-side so stale client estimates cannot overwrite driving', async () => {
+        jobsListOrSeedMock.mockResolvedValue([{
+            id: 'car1',
+            kind: 'car',
+            carSettings: { capacityKwh: 60, initialStateOfCharge: 50, targetStateOfCharge: 80, chargingLevel: 'level2' },
+        }]);
+        jobsUpdateMock.mockResolvedValue({ id: 'car1' });
+        socRecordMock.mockResolvedValue({
+            id: 2, vehicleJobId: 'car1', socPct: 35, source: 'detected_charge', confidence: 'anchored', recordedAt: '2026-12-07T18:00:00Z',
+        });
+        // Client submits stale 65% from before a trip finished; server recomputes 35% after pruning.
+        getForecastMock.mockResolvedValueOnce({
+            siteId: 's1',
+            hasCalendars: true,
+            detectedCharge: {
+                vehicleJobId: 'car1',
+                vehicleName: 'Car 1',
+                addedWallKwh: 10,
+                estimatedSocPct: 35,
+                chargeEndedAt: '2026-12-07T10:00:00Z',
+                candidates: [{ vehicleJobId: 'car1', vehicleName: 'Car 1', estimatedSocPct: 35 }],
+            },
+        });
+        const res = await POST_SOC(new NextRequest('https://example.test/api/site/s1/ev-calendar/soc', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'confirm_charge', vehicleJobId: 'car1', socPct: 65, chargeEndedAt: '2026-12-07T10:00:00Z' }),
+        }), { params: Promise.resolve({ id: 's1' }) });
+        expect(res.status).toBe(200);
+        expect(socRecordMock).toHaveBeenCalledWith('s1', 'car1', expect.objectContaining({ socPct: 35 }));
+        expect(jobsUpdateMock).toHaveBeenCalledWith('s1', 'car1', { quickEditCarCharge: { current: 35 } });
+
+        // If the prompt is already gone (stale tab), no snapshot is written.
+        socRecordMock.mockClear();
+        getForecastMock.mockResolvedValueOnce({ siteId: 's1', hasCalendars: true, detectedCharge: null });
+        const staleRes = await POST_SOC(new NextRequest('https://example.test/api/site/s1/ev-calendar/soc', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'confirm_charge', vehicleJobId: 'car1', socPct: 65, chargeEndedAt: '2026-12-07T10:00:00Z' }),
+        }), { params: Promise.resolve({ id: 's1' }) });
+        expect(staleRes.status).toBe(200);
+        expect(socRecordMock).not.toHaveBeenCalled();
     });
 });

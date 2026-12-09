@@ -3,8 +3,9 @@ import { verifySiteAccess } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { isCrossOriginRequest } from '@/lib/request-security';
 import { getEvCalendarForecastForSite } from '@/lib/ev-calendar/ev-calendar-forecast-service';
+import { EvCalendarRepo } from '@/lib/ev-calendar/ev-calendar-repo';
 import { VehicleSocRepo, VehicleSocValidationError } from '@/lib/ev-calendar/vehicle-soc-repo';
-import { snapCarCharge } from '@/lib/smart-shift-jobs';
+import { resolveCarDrivingSettings, snapCarCharge } from '@/lib/smart-shift-jobs';
 import { SmartShiftJobsNotFoundError, SmartShiftJobsRepo } from '@/lib/smart-shift-jobs-repo';
 
 export const dynamic = 'force-dynamic';
@@ -36,6 +37,10 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
 
         const socRepo = new VehicleSocRepo();
         const jobsRepo = new SmartShiftJobsRepo();
+        const calendarRepo = new EvCalendarRepo();
+        const scheduleBackground = (fn: () => Promise<void>) => {
+            try { after(fn); } catch { /* Outside request lifecycle */ }
+        };
 
         try {
             if (body.action === 'dismiss_charge') {
@@ -73,10 +78,46 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                 return json({ error: 'Invalid time.' }, 400);
             }
 
-            // `socPct` reflects the car's current-time percentage (already drifted through `now`),
-            // so anchor the snapshot at `now` while consuming the detected charge at `chargeEndedAt`.
+            let effectiveSocPct = body.socPct;
+            let effectiveChargeEndedAt = chargeEndedAt;
+
+            if (body.action === 'confirm_charge') {
+                // Prune any trips that finished since the client rendered the prompt, then recompute
+                // the detected-charge proposal server-side so stale client estimates cannot overwrite
+                // intervening driving deductions.
+                const jobsBefore = await jobsRepo.listOrSeed(siteId);
+                const pruneCars = jobsBefore
+                    .filter(j => j.kind === 'car' && j.carSettings)
+                    .map(j => ({
+                        jobId: j.id,
+                        capacityKwh: j.carSettings!.capacityKwh,
+                        initialStateOfCharge: j.carSettings!.initialStateOfCharge,
+                        driving: resolveCarDrivingSettings(j.carSettings!),
+                        createdAt: j.createdAt ?? null,
+                    }));
+                if (pruneCars.length > 0 && typeof calendarRepo.pruneFinishedTrips === 'function') {
+                    await calendarRepo.pruneFinishedTrips(siteId, now, pruneCars);
+                }
+                const freshForecast = await getEvCalendarForecastForSite(siteId, {
+                    syncIfStale: false,
+                    now,
+                    scheduleBackground,
+                });
+                const detected = freshForecast?.detectedCharge ?? null;
+                const candidate = detected?.candidates.find(c => c.vehicleJobId === vehicleJobId) ?? null;
+                const endedMatches = !chargeEndedAt
+                    || (detected !== null && Date.parse(detected.chargeEndedAt) === chargeEndedAt.getTime());
+                if (!detected || !candidate || !endedMatches) {
+                    return json({ snapshot: null, jobs: jobsBefore, forecast: freshForecast }, 200);
+                }
+                effectiveSocPct = candidate.estimatedSocPct;
+                effectiveChargeEndedAt = new Date(detected.chargeEndedAt);
+            }
+
+            // `effectiveSocPct` reflects the car's current-time percentage (already drifted through `now`),
+            // so anchor the snapshot at `now` while consuming the detected charge at `effectiveChargeEndedAt`.
             const snapshot = await socRepo.record(siteId, vehicleJobId, {
-                socPct: body.socPct,
+                socPct: effectiveSocPct,
                 source,
                 confidence: 'anchored',
                 recordedAt: now,
@@ -84,24 +125,22 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
             if (!snapshot) return json({ error: 'Electric car job not found.' }, 404);
 
             // Supersede any uncorrected drift snapshots since the charge ended / anchor time.
-            await socRepo.supersedeDriftSnapshotsAfter(siteId, vehicleJobId, chargeEndedAt ?? now);
+            await socRepo.supersedeDriftSnapshotsAfter(siteId, vehicleJobId, effectiveChargeEndedAt ?? now);
             // Consume a confirmed detected charge site-wide so another car on the site isn't offered the same run.
             if (body.action === 'confirm_charge') {
-                await socRepo.dismissDetectedCharge(siteId, chargeEndedAt ?? now);
+                await socRepo.dismissDetectedCharge(siteId, effectiveChargeEndedAt ?? now);
             }
 
             // Sync quick-edit current charge slider to the confirmed/manual percentage.
             await jobsRepo.update(siteId, vehicleJobId, {
-                quickEditCarCharge: { current: snapCarCharge(body.socPct) },
+                quickEditCarCharge: { current: snapCarCharge(effectiveSocPct) },
             });
 
             const [jobs, forecast] = await Promise.all([
                 jobsRepo.listOrSeed(siteId),
                 getEvCalendarForecastForSite(siteId, {
                     syncIfStale: false,
-                    scheduleBackground: fn => {
-                        try { after(fn); } catch { /* Outside request lifecycle */ }
-                    },
+                    scheduleBackground,
                 }),
             ]);
             return json({ snapshot, jobs, forecast }, 200);
