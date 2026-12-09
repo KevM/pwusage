@@ -6,13 +6,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg\nof use"
+            "value": "%1$@\nof use"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg\ndes Verbrauchs"
+            "value": "%1$@\ndes Verbrauchs"
           }
         }
       }
@@ -22,13 +22,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg %2$arg"
+            "value": "%1$@ %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg %2$arg"
+            "value": "%1$@ %2$@"
           }
         }
       }
@@ -38,13 +38,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg by cycle end"
+            "value": "%1$@ by cycle end"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg bis zum Ende des Abrechnungszeitraums"
+            "value": "%1$@ bis zum Ende des Abrechnungszeitraums"
           }
         }
       }
@@ -54,13 +54,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg export cushion and import gap in kilowatt-hours"
+            "value": "%1$@ export cushion and import gap in kilowatt-hours"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg Exportpuffer und Importlücke in Kilowattstunden"
+            "value": "%1$@ Exportpuffer und Importlücke in Kilowattstunden"
           }
         }
       }
@@ -70,13 +70,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg h"
+            "value": "%1$lld h"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg Std."
+            "value": "%1$lld Std."
           }
         }
       }
@@ -86,13 +86,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg hours"
+            "value": "%1$lld hours"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg Stunden"
+            "value": "%1$lld Stunden"
           }
         }
       }
@@ -102,13 +102,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg kWh"
+            "value": "%1$@ kWh"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg kWh"
+            "value": "%1$@ kWh"
           }
         }
       }
@@ -118,13 +118,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg of use"
+            "value": "%1$@ of use"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg Verbrauch"
+            "value": "%1$@ Verbrauch"
           }
         }
       }
@@ -134,13 +134,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg percent"
+            "value": "%1$@ percent"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg Prozent"
+            "value": "%1$@ Prozent"
           }
         }
       }
@@ -150,13 +150,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg · %2$arg"
+            "value": "%1$@ · %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg · %2$arg"
+            "value": "%1$@ · %2$@"
           }
         }
       }
@@ -166,13 +166,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg · %2$arg%%"
+            "value": "%1$@ · %2$lld%%"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg · %2$arg%%"
+            "value": "%1$@ · %2$lld%%"
           }
         }
       }
@@ -182,13 +182,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg · Billing cycle %2$arg–%3$arg"
+            "value": "%1$@ · Billing cycle %2$@–%3$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg · Abrechnungszeitraum %2$arg–%3$arg"
+            "value": "%1$@ · Abrechnungszeitraum %2$@–%3$@"
           }
         }
       }
@@ -198,13 +198,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg × %2$arg W"
+            "value": "%1$lld × %2$lld W"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg × %2$arg W"
+            "value": "%1$lld × %2$lld W"
           }
         }
       }
@@ -214,13 +214,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg, %2$arg"
+            "value": "%1$@, %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg, %2$arg"
+            "value": "%1$@, %2$@"
           }
         }
       }
@@ -310,13 +310,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "About %1$arg kWh of this run could come from your solar."
+            "value": "About %1$@ kWh of this run could come from your solar."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Etwa %1$arg kWh dieses Laufs könnten von deiner Solaranlage kommen."
+            "value": "Etwa %1$@ kWh dieses Laufs könnten von deiner Solaranlage kommen."
           }
         }
       }
@@ -358,13 +358,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Actions for %1$arg"
+            "value": "Actions for %1$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aktionen für %1$arg"
+            "value": "Aktionen für %1$@"
           }
         }
       }
@@ -614,13 +614,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Adjust season boundary near %1$arg"
+            "value": "Adjust season boundary near %1$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Passe die Jahreszeitengrenze nahe %1$arg an"
+            "value": "Passe die Jahreszeitengrenze nahe %1$@ an"
           }
         }
       }
@@ -630,13 +630,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Adjust time near %1$arg"
+            "value": "Adjust time near %1$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Passe die Zeit nahe %1$arg an"
+            "value": "Passe die Zeit nahe %1$@ an"
           }
         }
       }
@@ -918,13 +918,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Billing cycle %1$arg – %2$arg"
+            "value": "Billing cycle %1$@ – %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abrechnungszeitraum %1$arg – %2$arg"
+            "value": "Abrechnungszeitraum %1$@ – %2$@"
           }
         }
       }
@@ -934,13 +934,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Buy %1$arg · Sell %2$arg"
+            "value": "Buy %1$@ · Sell %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kaufen %1$arg · Verkaufen %2$arg"
+            "value": "Kaufen %1$@ · Verkaufen %2$@"
           }
         }
       }
@@ -982,13 +982,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Calculated %1$arg"
+            "value": "Calculated %1$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Berechnet %1$arg"
+            "value": "Berechnet %1$@"
           }
         }
       }
@@ -1622,13 +1622,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Couldn’t load rate plans for %1$arg. Check your connection and try again."
+            "value": "Couldn’t load rate plans for %1$@. Check your connection and try again."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tarifpläne für %1$arg konnten nicht geladen werden. Prüfe deine Verbindung und versuche es erneut."
+            "value": "Tarifpläne für %1$@ konnten nicht geladen werden. Prüfe deine Verbindung und versuche es erneut."
           }
         }
       }
@@ -1734,13 +1734,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Current bill estimate, %1$arg"
+            "value": "Current bill estimate, %1$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aktuelle Rechnungsschätzung, %1$arg"
+            "value": "Aktuelle Rechnungsschätzung, %1$@"
           }
         }
       }
@@ -1846,13 +1846,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Delete %1$arg?"
+            "value": "Delete %1$@?"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg löschen?"
+            "value": "%1$@ löschen?"
           }
         }
       }
@@ -2310,13 +2310,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Energy through %1$arg"
+            "value": "Energy through %1$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Energie bis %1$arg"
+            "value": "Energie bis %1$@"
           }
         }
       }
@@ -2886,13 +2886,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Household pattern · %1$arg"
+            "value": "Household pattern · %1$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Haushaltsmuster · %1$arg"
+            "value": "Haushaltsmuster · %1$@"
           }
         }
       }
@@ -3670,13 +3670,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "No residential plans are listed for %1$arg."
+            "value": "No residential plans are listed for %1$@."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Für %1$arg sind keine Wohntarife aufgeführt."
+            "value": "Für %1$@ sind keine Wohntarife aufgeführt."
           }
         }
       }
@@ -3734,13 +3734,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "No utilities match “%1$arg”."
+            "value": "No utilities match “%1$@”."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Keine Versorger entsprechen „%1$arg“."
+            "value": "Keine Versorger entsprechen „%1$@“."
           }
         }
       }
@@ -4311,13 +4311,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Published rates since %1$arg"
+            "value": "Published rates since %1$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Veröffentlichte Tarife seit %1$arg"
+            "value": "Veröffentlichte Tarife seit %1$@"
           }
         }
       }
@@ -4455,13 +4455,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Rates (%1$arg per kWh)"
+            "value": "Rates (%1$@ per kWh)"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tarife (%1$arg pro kWh)"
+            "value": "Tarife (%1$@ pro kWh)"
           }
         }
       }
@@ -4487,13 +4487,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Rates are per %1$arg in %2$arg, on your site’s calendar."
+            "value": "Rates are per %1$@ in %2$@, on your site’s calendar."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tarife je %1$arg in %2$arg, nach dem Kalender deines Standorts."
+            "value": "Tarife je %1$@ in %2$@, nach dem Kalender deines Standorts."
           }
         }
       }
@@ -4583,13 +4583,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Remove %1$arg"
+            "value": "Remove %1$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg entfernen"
+            "value": "%1$@ entfernen"
           }
         }
       }
@@ -4599,13 +4599,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Remove %1$arg period"
+            "value": "Remove %1$@ period"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg-Zeit entfernen"
+            "value": "%1$@-Zeit entfernen"
           }
         }
       }
@@ -4791,13 +4791,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Saves your %1$arg Powerwall charge for when rates spike."
+            "value": "Saves your %1$@ Powerwall charge for when rates spike."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Speichert deine %1$arg Powerwall-Ladung für Zeiten hoher Tarife."
+            "value": "Speichert deine %1$@ Powerwall-Ladung für Zeiten hoher Tarife."
           }
         }
       }
@@ -4807,13 +4807,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Saving your Powerwall at %1$arg"
+            "value": "Saving your Powerwall at %1$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deine Powerwall wird bei %1$arg gespeichert"
+            "value": "Deine Powerwall wird bei %1$@ gespeichert"
           }
         }
       }
@@ -5111,13 +5111,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Shaded · %1$arg %2$arg"
+            "value": "Shaded · %1$@ %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verschattet · %1$arg %2$arg"
+            "value": "Verschattet · %1$@ %2$@"
           }
         }
       }
@@ -5431,13 +5431,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "So far, %1$arg"
+            "value": "So far, %1$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bisher, %1$arg"
+            "value": "Bisher, %1$@"
           }
         }
       }
@@ -5495,13 +5495,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Solar forecast · %1$arg"
+            "value": "Solar forecast · %1$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Solarprognose · %1$arg"
+            "value": "Solarprognose · %1$@"
           }
         }
       }
@@ -5575,13 +5575,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Source freshness: %1$arg"
+            "value": "Source freshness: %1$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aktualität der Quelle: %1$arg"
+            "value": "Aktualität der Quelle: %1$@"
           }
         }
       }
@@ -6185,13 +6185,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Turn On at %1$arg"
+            "value": "Turn On at %1$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Einschalten um %1$arg"
+            "value": "Einschalten um %1$@"
           }
         }
       }
@@ -6249,13 +6249,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Updating historical rates · %1$arg of %2$arg days"
+            "value": "Updating historical rates · %1$lld of %2$lld days"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Historische Tarife werden aktualisiert · %1$arg von %2$arg Tagen"
+            "value": "Historische Tarife werden aktualisiert · %1$lld von %2$lld Tagen"
           }
         }
       }
@@ -6281,13 +6281,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Use %1$arg"
+            "value": "Use %1$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg verwenden"
+            "value": "%1$@ verwenden"
           }
         }
       }
@@ -6393,13 +6393,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Version %1$arg or newer required"
+            "value": "Version %1$@ or newer required"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Version %1$arg oder neuer erforderlich"
+            "value": "Version %1$@ oder neuer erforderlich"
           }
         }
       }
@@ -7001,13 +7001,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg. Open Battery Saver."
+            "value": "%@. Open Battery Saver."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg. Battery Saver öffnen."
+            "value": "%@. Battery Saver öffnen."
           }
         }
       }
@@ -7481,13 +7481,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Scheduled to restore %arg. The timer runs for the full duration."
+            "value": "Scheduled to restore %@. The timer runs for the full duration."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wiederherstellung geplant für %arg. Der Timer läuft über die volle Dauer."
+            "value": "Wiederherstellung geplant für %@. Der Timer läuft über die volle Dauer."
           }
         }
       }
@@ -7532,13 +7532,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "As a safety limit, your original reserve is restored after eight hours (%arg)."
+            "value": "As a safety limit, your original reserve is restored after eight hours (%@)."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Als Sicherheitsgrenze wird deine ursprüngliche Notstromreserve nach acht Stunden wiederhergestellt (%arg)."
+            "value": "Als Sicherheitsgrenze wird deine ursprüngliche Notstromreserve nach acht Stunden wiederhergestellt (%@)."
           }
         }
       }
@@ -7566,13 +7566,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Battery Saver on, saving your Powerwall at %arg. Open Battery Saver."
+            "value": "Battery Saver on, saving your Powerwall at %@. Open Battery Saver."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Battery Saver ist eingeschaltet und spart deine Powerwall bei %arg. Battery Saver öffnen."
+            "value": "Battery Saver ist eingeschaltet und spart deine Powerwall bei %@. Battery Saver öffnen."
           }
         }
       }
@@ -7736,13 +7736,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "PWUsage last saved \"%1$arg\" from Tesla on %2$arg. Your Powerwall uses the plan in Tesla; PWUsage uses yours for bills and savings."
+            "value": "PWUsage last saved \"%1$@\" from Tesla on %2$@. Your Powerwall uses the plan in Tesla; PWUsage uses yours for bills and savings."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "PWUsage hat „%1$arg“ zuletzt von Tesla am %2$arg gespeichert. Deine Powerwall verwendet den Plan in Tesla; PWUsage verwendet deinen für Rechnungen und Einsparungen."
+            "value": "PWUsage hat „%1$@“ zuletzt von Tesla am %2$@ gespeichert. Deine Powerwall verwendet den Plan in Tesla; PWUsage verwendet deinen für Rechnungen und Einsparungen."
           }
         }
       }
@@ -7753,13 +7753,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "PWUsage last saved its plan from Tesla on %arg. Your Powerwall uses the plan in Tesla; PWUsage uses yours for bills and savings."
+            "value": "PWUsage last saved its plan from Tesla on %@. Your Powerwall uses the plan in Tesla; PWUsage uses yours for bills and savings."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "PWUsage hat seinen Plan zuletzt am %arg von Tesla gespeichert. Deine Powerwall verwendet den Plan in Tesla; PWUsage verwendet deinen für Rechnungen und Einsparungen."
+            "value": "PWUsage hat seinen Plan zuletzt am %@ von Tesla gespeichert. Deine Powerwall verwendet den Plan in Tesla; PWUsage verwendet deinen für Rechnungen und Einsparungen."
           }
         }
       }
@@ -7770,13 +7770,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "\"%arg\" is the plan PWUsage last saved from Tesla. Your Powerwall uses the plan in Tesla; PWUsage uses yours for bills and savings."
+            "value": "\"%@\" is the plan PWUsage last saved from Tesla. Your Powerwall uses the plan in Tesla; PWUsage uses yours for bills and savings."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "„%arg“ ist der Plan, den PWUsage zuletzt von Tesla gespeichert hat. Deine Powerwall verwendet den Plan in Tesla; PWUsage verwendet deinen für Rechnungen und Einsparungen."
+            "value": "„%@“ ist der Plan, den PWUsage zuletzt von Tesla gespeichert hat. Deine Powerwall verwendet den Plan in Tesla; PWUsage verwendet deinen für Rechnungen und Einsparungen."
           }
         }
       }
@@ -7889,13 +7889,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg · %2$arg"
+            "value": "%1$@ · %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg · %2$arg"
+            "value": "%1$@ · %2$@"
           }
         }
       }
@@ -8042,13 +8042,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg / kWh"
+            "value": "%@ / kWh"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg / kWh"
+            "value": "%@ / kWh"
           }
         }
       }
@@ -8093,13 +8093,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Export cushion · %arg"
+            "value": "Export cushion · %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exportpuffer · %arg"
+            "value": "Exportpuffer · %@"
           }
         }
       }
@@ -8110,13 +8110,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Import gap · %arg"
+            "value": "Import gap · %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Importlücke · %arg"
+            "value": "Importlücke · %@"
           }
         }
       }
@@ -8182,13 +8182,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "about %arg"
+            "value": "about %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "etwa %arg"
+            "value": "etwa %@"
           }
         }
       }
@@ -8216,13 +8216,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "By %arg"
+            "value": "By %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bis %arg"
+            "value": "Bis %@"
           }
         }
       }
@@ -8301,13 +8301,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Rates rise about %1$@ a year, the pace of your rate plans since %2$arg"
+            "value": "Rates rise about %1$@ a year, the pace of your rate plans since %2$lld"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Tarife steigen um etwa %1$@ pro Jahr, im Tempo deiner Tarifpläne seit %2$arg"
+            "value": "Die Tarife steigen um etwa %1$@ pro Jahr, im Tempo deiner Tarifpläne seit %2$lld"
           }
         }
       }
@@ -8352,13 +8352,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Rates stay flat, in line with your rate plans since %arg"
+            "value": "Rates stay flat, in line with your rate plans since %lld"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Tarife bleiben unverändert, im Einklang mit deinen Tarifplänen seit %arg"
+            "value": "Die Tarife bleiben unverändert, im Einklang mit deinen Tarifplänen seit %lld"
           }
         }
       }
@@ -8492,13 +8492,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Paid off around %arg"
+            "value": "Paid off around %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bezahlt um %arg"
+            "value": "Bezahlt um %@"
           }
         }
       }
@@ -8526,13 +8526,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg of %2$arg"
+            "value": "%1$@ of %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg von %2$arg"
+            "value": "%1$@ von %2$@"
           }
         }
       }
@@ -8543,13 +8543,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg of %2$arg, since %3$arg"
+            "value": "%1$@ of %2$@, since %3$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg von %2$arg, seit %3$arg"
+            "value": "%1$@ von %2$@, seit %3$@"
           }
         }
       }
@@ -8560,13 +8560,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "around %arg"
+            "value": "around %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "um %arg"
+            "value": "um %@"
           }
         }
       }
@@ -8577,13 +8577,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "paid off around %arg"
+            "value": "paid off around %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "bezahlt um %arg"
+            "value": "bezahlt um %@"
           }
         }
       }
@@ -8594,13 +8594,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Paid back %1$arg of %2$arg"
+            "value": "Paid back %1$@ of %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zurückgezahlt %1$arg von %2$arg"
+            "value": "Zurückgezahlt %1$@ von %2$@"
           }
         }
       }
@@ -8666,13 +8666,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Savings before %arg aren’t in your history yet."
+            "value": "Savings before %@ aren’t in your history yet."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Einsparungen vor %arg sind noch nicht in deinem Verlauf."
+            "value": "Einsparungen vor %@ sind noch nicht in deinem Verlauf."
           }
         }
       }
@@ -8785,13 +8785,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg · prices days without a plan"
+            "value": "%@ · prices days without a plan"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg · bepreist Tage ohne Plan"
+            "value": "%@ · bepreist Tage ohne Plan"
           }
         }
       }
@@ -8989,13 +8989,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Your %arg plan’s public rates can estimate days without a rate plan."
+            "value": "Your %@ plan’s public rates can estimate days without a rate plan."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die öffentlichen Tarife deines %arg-Plans können Tage ohne Tarifplan schätzen."
+            "value": "Die öffentlichen Tarife deines %@-Plans können Tage ohne Tarifplan schätzen."
           }
         }
       }
@@ -9057,13 +9057,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "These estimated rates started %arg and may be out of date. Add your rate plan for a better figure."
+            "value": "These estimated rates started %@ and may be out of date. Add your rate plan for a better figure."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Diese geschätzten Tarife begannen am %arg und können veraltet sein. Füge deinen Tarifplan für einen besseren Wert hinzu."
+            "value": "Diese geschätzten Tarife begannen am %@ und können veraltet sein. Füge deinen Tarifplan für einen besseren Wert hinzu."
           }
         }
       }
@@ -9091,13 +9091,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Your Tesla rate plan may be out of date: newer public rates took effect %arg. Check your bill, then change PWUsage’s plan, or update the plan in the Tesla app and sync."
+            "value": "Your Tesla rate plan may be out of date: newer public rates took effect %@. Check your bill, then change PWUsage’s plan, or update the plan in the Tesla app and sync."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dein Tesla-Tarifplan ist möglicherweise veraltet: Neuere öffentliche Tarife traten am %arg in Kraft. Prüfe deine Rechnung, ändere dann den Plan in PWUsage, oder aktualisiere den Plan in der Tesla-App und synchronisiere."
+            "value": "Dein Tesla-Tarifplan ist möglicherweise veraltet: Neuere öffentliche Tarife traten am %@ in Kraft. Prüfe deine Rechnung, ändere dann den Plan in PWUsage, oder aktualisiere den Plan in der Tesla-App und synchronisiere."
           }
         }
       }
@@ -9210,13 +9210,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg weekdays must cover all 24 hours without gaps or overlaps."
+            "value": "%@ weekdays must cover all 24 hours without gaps or overlaps."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg Werktage müssen alle 24 Stunden ohne Lücken oder Überschneidungen abdecken."
+            "value": "%@ Werktage müssen alle 24 Stunden ohne Lücken oder Überschneidungen abdecken."
           }
         }
       }
@@ -9227,13 +9227,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg weekdays needs at least one rate period."
+            "value": "%@ weekdays needs at least one rate period."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg Werktage benötigen mindestens eine Tarifzeit."
+            "value": "%@ Werktage benötigen mindestens eine Tarifzeit."
           }
         }
       }
@@ -9244,13 +9244,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg weekdays contains a zero-length rate period."
+            "value": "%@ weekdays contains a zero-length rate period."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg Werktage enthalten eine Tarifzeit mit Länge null."
+            "value": "%@ Werktage enthalten eine Tarifzeit mit Länge null."
           }
         }
       }
@@ -9261,13 +9261,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg weekends must cover all 24 hours without gaps or overlaps."
+            "value": "%@ weekends must cover all 24 hours without gaps or overlaps."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg Wochenenden müssen alle 24 Stunden ohne Lücken oder Überschneidungen abdecken."
+            "value": "%@ Wochenenden müssen alle 24 Stunden ohne Lücken oder Überschneidungen abdecken."
           }
         }
       }
@@ -9278,13 +9278,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg weekends needs at least one rate period."
+            "value": "%@ weekends needs at least one rate period."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg Wochenenden benötigen mindestens eine Tarifzeit."
+            "value": "%@ Wochenenden benötigen mindestens eine Tarifzeit."
           }
         }
       }
@@ -9295,13 +9295,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg weekends contains a zero-length rate period."
+            "value": "%@ weekends contains a zero-length rate period."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg Wochenenden enthalten eine Tarifzeit mit Länge null."
+            "value": "%@ Wochenenden enthalten eine Tarifzeit mit Länge null."
           }
         }
       }
@@ -9329,13 +9329,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg – %2$arg"
+            "value": "%1$@ – %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg – %2$arg"
+            "value": "%1$@ – %2$@"
           }
         }
       }
@@ -9346,13 +9346,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Another rate plan is already named \"%arg\". Choose a different name."
+            "value": "Another rate plan is already named \"%@\". Choose a different name."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ein anderer Tarifplan heißt bereits „%arg“. Wähle einen anderen Namen."
+            "value": "Ein anderer Tarifplan heißt bereits „%@“. Wähle einen anderen Namen."
           }
         }
       }
@@ -9397,13 +9397,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg: enter a valid Buy rate (0 to $10.00, up to 5 decimal places)."
+            "value": "%@: enter a valid Buy rate (0 to $10.00, up to 5 decimal places)."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg: Gib einen gültigen Einkaufstarif ein (0 bis 10,00 $, bis zu 5 Dezimalstellen)."
+            "value": "%@: Gib einen gültigen Einkaufstarif ein (0 bis 10,00 $, bis zu 5 Dezimalstellen)."
           }
         }
       }
@@ -9431,13 +9431,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg: enter a valid Sell rate (0 to $10.00, up to 5 decimal places)."
+            "value": "%@: enter a valid Sell rate (0 to $10.00, up to 5 decimal places)."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg: Gib einen gültigen Verkaufstarif ein (0 bis 10,00 $, bis zu 5 Dezimalstellen)."
+            "value": "%@: Gib einen gültigen Verkaufstarif ein (0 bis 10,00 $, bis zu 5 Dezimalstellen)."
           }
         }
       }
@@ -9550,13 +9550,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Since %arg"
+            "value": "Since %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seit %arg"
+            "value": "Seit %@"
           }
         }
       }
@@ -9567,13 +9567,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg · since %2$arg"
+            "value": "%1$@ · since %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg · seit %2$arg"
+            "value": "%1$@ · seit %2$@"
           }
         }
       }
@@ -9686,13 +9686,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg/kWh"
+            "value": "%@/kWh"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg/kWh"
+            "value": "%@/kWh"
           }
         }
       }
@@ -9856,13 +9856,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "One price all day, like %arg"
+            "value": "One price all day, like %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ein Preis den ganzen Tag, wie %arg"
+            "value": "Ein Preis den ganzen Tag, wie %@"
           }
         }
       }
@@ -9873,13 +9873,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Off-Peak and Peak prices, like %1$arg and %2$arg"
+            "value": "Off-Peak and Peak prices, like %1$@ and %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Off-Peak- und Peak-Preise, wie %1$arg und %2$arg"
+            "value": "Off-Peak- und Peak-Preise, wie %1$@ und %2$@"
           }
         }
       }
@@ -10009,13 +10009,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Your system has been running since %arg. Want help finding the rate plans you’ve been on?"
+            "value": "Your system has been running since %@. Want help finding the rate plans you’ve been on?"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deine Anlage läuft seit %arg. Möchtest du Hilfe, die Tarifpläne zu finden, bei denen du warst?"
+            "value": "Deine Anlage läuft seit %@. Möchtest du Hilfe, die Tarifpläne zu finden, bei denen du warst?"
           }
         }
       }
@@ -10026,13 +10026,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg · %2$arg"
+            "value": "%1$@ · %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg · %2$arg"
+            "value": "%1$@ · %2$@"
           }
         }
       }
@@ -10043,13 +10043,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg plan codes"
+            "value": "%@ plan codes"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg Plancodes"
+            "value": "%@ Plancodes"
           }
         }
       }
@@ -10060,13 +10060,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg · Peak %2$arg"
+            "value": "%1$@ · Peak %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg · Peak %2$arg"
+            "value": "%1$@ · Peak %2$@"
           }
         }
       }
@@ -10077,13 +10077,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Off-Peak %1$arg · Peak %2$arg"
+            "value": "Off-Peak %1$@ · Peak %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Off-Peak %1$arg · Peak %2$arg"
+            "value": "Off-Peak %1$@ · Peak %2$@"
           }
         }
       }
@@ -10094,13 +10094,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Before %1$arg, had you been on %2$arg since %3$arg?"
+            "value": "Before %1$@, had you been on %2$@ since %3$@?"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Warst du vor %1$arg seit %3$arg bei %2$arg?"
+            "value": "Warst du vor %1$@ seit %3$@ bei %2$@?"
           }
         }
       }
@@ -10111,13 +10111,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "What kind of rate plan were you on in %arg?"
+            "value": "What kind of rate plan were you on in %@?"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Welche Art von Tarifplan hattest du in %arg?"
+            "value": "Welche Art von Tarifplan hattest du in %@?"
           }
         }
       }
@@ -10145,13 +10145,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Which plan were you on in %arg?"
+            "value": "Which plan were you on in %@?"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bei welchem Plan warst du in %arg?"
+            "value": "Bei welchem Plan warst du in %@?"
           }
         }
       }
@@ -10179,13 +10179,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "What kind of rate plan were you on before %arg?"
+            "value": "What kind of rate plan were you on before %@?"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Welche Art von Tarifplan hattest du vor %arg?"
+            "value": "Welche Art von Tarifplan hattest du vor %@?"
           }
         }
       }
@@ -10213,13 +10213,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Which plan were you on before %arg?"
+            "value": "Which plan were you on before %@?"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bei welchem Plan warst du vor %arg?"
+            "value": "Bei welchem Plan warst du vor %@?"
           }
         }
       }
@@ -10230,13 +10230,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Have you been on %1$arg since %2$arg?"
+            "value": "Have you been on %1$@ since %2$@?"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Warst du seit %2$arg bei %1$arg?"
+            "value": "Warst du seit %2$@ bei %1$@?"
           }
         }
       }
@@ -10247,13 +10247,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "When did you switch to %arg?"
+            "value": "When did you switch to %@?"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wann bist du zu %arg gewechselt?"
+            "value": "Wann bist du zu %@ gewechselt?"
           }
         }
       }
@@ -10298,13 +10298,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Your rate plans since %arg"
+            "value": "Your rate plans since %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deine Tarifpläne seit %arg"
+            "value": "Deine Tarifpläne seit %@"
           }
         }
       }
@@ -10468,13 +10468,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg – %2$arg"
+            "value": "%1$@ – %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg – %2$arg"
+            "value": "%1$@ – %2$@"
           }
         }
       }
@@ -10519,13 +10519,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "These dates have no plan of their own, so bills use %arg for them now."
+            "value": "These dates have no plan of their own, so bills use %@ for them now."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Diese Daten haben keinen eigenen Plan, daher verwenden Rechnungen jetzt %arg für sie."
+            "value": "Diese Daten haben keinen eigenen Plan, daher verwenden Rechnungen jetzt %@ für sie."
           }
         }
       }
@@ -10587,13 +10587,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Replaces %arg"
+            "value": "Replaces %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ersetzt %arg"
+            "value": "Ersetzt %@"
           }
         }
       }
@@ -10638,13 +10638,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg stays for these dates."
+            "value": "%@ stays for these dates."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg bleibt für diese Daten."
+            "value": "%@ bleibt für diese Daten."
           }
         }
       }
@@ -10689,13 +10689,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "From %arg, ongoing"
+            "value": "From %@, ongoing"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ab %arg, fortlaufend"
+            "value": "Ab %@, fortlaufend"
           }
         }
       }
@@ -10706,13 +10706,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg – %2$arg"
+            "value": "%1$@ – %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg – %2$arg"
+            "value": "%1$@ – %2$@"
           }
         }
       }
@@ -10723,13 +10723,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg → %2$arg"
+            "value": "%1$@ → %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg → %2$arg"
+            "value": "%1$@ → %2$@"
           }
         }
       }
@@ -10757,13 +10757,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg %2$arg"
+            "value": "%1$@ %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg %2$arg"
+            "value": "%1$@ %2$@"
           }
         }
       }
@@ -10774,13 +10774,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Bills and savings estimates from %arg will be recalculated in the background."
+            "value": "Bills and savings estimates from %@ will be recalculated in the background."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rechnungen und Einsparungsschätzungen ab %arg werden im Hintergrund neu berechnet."
+            "value": "Rechnungen und Einsparungsschätzungen ab %@ werden im Hintergrund neu berechnet."
           }
         }
       }
@@ -10859,13 +10859,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg from Tesla is kept, so you can restore it later."
+            "value": "%@ from Tesla is kept, so you can restore it later."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg von Tesla wird aufbewahrt, sodass du ihn später wiederherstellen kannst."
+            "value": "%@ von Tesla wird aufbewahrt, sodass du ihn später wiederherstellen kannst."
           }
         }
       }
@@ -10876,13 +10876,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Restores %arg, the Tesla plan saved for these dates."
+            "value": "Restores %@, the Tesla plan saved for these dates."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stellt %arg wieder her, den für diese Daten gespeicherten Tesla-Plan."
+            "value": "Stellt %@ wieder her, den für diese Daten gespeicherten Tesla-Plan."
           }
         }
       }
@@ -10910,13 +10910,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg %2$@ – %3$arg %4$@"
+            "value": "%1$@ %2$@ – %3$@ %4$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg %2$@ – %3$arg %4$@"
+            "value": "%1$@ %2$@ – %3$@ %4$@"
           }
         }
       }
@@ -10927,13 +10927,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg · %2$arg"
+            "value": "%1$@ · %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg · %2$arg"
+            "value": "%1$@ · %2$@"
           }
         }
       }
@@ -10961,13 +10961,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg – %2$arg"
+            "value": "%1$@ – %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg – %2$arg"
+            "value": "%1$@ – %2$@"
           }
         }
       }
@@ -11012,13 +11012,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Chosen by %arg"
+            "value": "Chosen by %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gewählt von %arg"
+            "value": "Gewählt von %@"
           }
         }
       }
@@ -11131,13 +11131,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Verified by %arg"
+            "value": "Verified by %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bestätigt von %arg"
+            "value": "Bestätigt von %@"
           }
         }
       }
@@ -11199,13 +11199,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg – %2$arg"
+            "value": "%1$@ – %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg – %2$arg"
+            "value": "%1$@ – %2$@"
           }
         }
       }
@@ -11216,13 +11216,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg · Uses nearest prior plan"
+            "value": "%@ · Uses nearest prior plan"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg · Verwendet den nächsten vorherigen Plan"
+            "value": "%@ · Verwendet den nächsten vorherigen Plan"
           }
         }
       }
@@ -11250,13 +11250,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg – %2$arg"
+            "value": "%1$@ – %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg – %2$arg"
+            "value": "%1$@ – %2$@"
           }
         }
       }
@@ -11267,13 +11267,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg – %2$arg"
+            "value": "%1$@ – %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg – %2$arg"
+            "value": "%1$@ – %2$@"
           }
         }
       }
@@ -11284,13 +11284,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "about %arg"
+            "value": "about %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "etwa %arg"
+            "value": "etwa %@"
           }
         }
       }
@@ -11318,13 +11318,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Solar %1$arg · Powerwall and your rate plan %2$arg"
+            "value": "Solar %1$@ · Powerwall and your rate plan %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Solar %1$arg · Powerwall und dein Tarifplan %2$arg"
+            "value": "Solar %1$@ · Powerwall und dein Tarifplan %2$@"
           }
         }
       }
@@ -11352,13 +11352,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "We don’t have your fixed comparison plan for %arg, so those days aren’t counted."
+            "value": "We don’t have your fixed comparison plan for %@, so those days aren’t counted."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wir haben deinen Festpreis-Vergleichstarif für %arg nicht, daher werden diese Tage nicht gezählt."
+            "value": "Wir haben deinen Festpreis-Vergleichstarif für %@ nicht, daher werden diese Tage nicht gezählt."
           }
         }
       }
@@ -11369,13 +11369,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Your fixed comparison plan starts %arg, so earlier days aren’t counted."
+            "value": "Your fixed comparison plan starts %@, so earlier days aren’t counted."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dein Festpreis-Vergleichstarif beginnt am %arg, daher werden frühere Tage nicht gezählt."
+            "value": "Dein Festpreis-Vergleichstarif beginnt am %@, daher werden frühere Tage nicht gezählt."
           }
         }
       }
@@ -11386,13 +11386,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "We don’t have your rate plan for %arg, so those days aren’t counted."
+            "value": "We don’t have your rate plan for %@, so those days aren’t counted."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wir haben deinen Tarifplan für %arg nicht, daher werden diese Tage nicht gezählt."
+            "value": "Wir haben deinen Tarifplan für %@ nicht, daher werden diese Tage nicht gezählt."
           }
         }
       }
@@ -11420,13 +11420,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Your system cost %arg this cycle"
+            "value": "Your system cost %@ this cycle"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deine Anlage kostete %arg in diesem Abrechnungszeitraum"
+            "value": "Deine Anlage kostete %@ in diesem Abrechnungszeitraum"
           }
         }
       }
@@ -11437,13 +11437,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Your system saved %arg this cycle"
+            "value": "Your system saved %@ this cycle"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deine Anlage sparte %arg in diesem Abrechnungszeitraum"
+            "value": "Deine Anlage sparte %@ in diesem Abrechnungszeitraum"
           }
         }
       }
@@ -11454,13 +11454,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$@ days between %2$arg and %3$arg"
+            "value": "%1$@ days between %2$@ and %3$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ Tage zwischen %2$arg und %3$arg"
+            "value": "%1$@ Tage zwischen %2$@ und %3$@"
           }
         }
       }
@@ -11471,13 +11471,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg to %2$arg"
+            "value": "%1$@ to %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg bis %2$arg"
+            "value": "%1$@ bis %2$@"
           }
         }
       }
@@ -11488,13 +11488,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg and %2$arg"
+            "value": "%1$@ and %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg und %2$arg"
+            "value": "%1$@ und %2$@"
           }
         }
       }
@@ -11539,13 +11539,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "On a fixed rate plan, your system would have cost %arg"
+            "value": "On a fixed rate plan, your system would have cost %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bei einem Festpreisplan hätte deine Anlage %arg gekostet"
+            "value": "Bei einem Festpreisplan hätte deine Anlage %@ gekostet"
           }
         }
       }
@@ -11556,13 +11556,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "On a fixed rate plan, your system would have saved %arg"
+            "value": "On a fixed rate plan, your system would have saved %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bei einem Festpreisplan hätte deine Anlage %arg gespart"
+            "value": "Bei einem Festpreisplan hätte deine Anlage %@ gespart"
           }
         }
       }
@@ -11573,13 +11573,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Your system cost %arg"
+            "value": "Your system cost %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deine Anlage kostete %arg"
+            "value": "Deine Anlage kostete %@"
           }
         }
       }
@@ -11590,13 +11590,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Your system saved %arg"
+            "value": "Your system saved %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deine Anlage sparte %arg"
+            "value": "Deine Anlage sparte %@"
           }
         }
       }
@@ -11675,13 +11675,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Moving about %1$arg of use from %2$arg, where %3$arg %4$arg, to %5$arg, where %6$arg %7$arg."
+            "value": "Moving about %1$@ of use from %2$@, where %3$@ %4$@, to %5$@, where %6$@ %7$@."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verschiebt etwa %1$arg Verbrauch von %2$arg, wo %3$arg %4$arg, zu %5$arg, wo %6$arg %7$arg."
+            "value": "Verschiebt etwa %1$@ Verbrauch von %2$@, wo %3$@ %4$@, zu %5$@, wo %6$@ %7$@."
           }
         }
       }
@@ -11692,13 +11692,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "about %arg"
+            "value": "about %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "etwa %arg"
+            "value": "etwa %@"
           }
         }
       }
@@ -11743,13 +11743,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Run heavy energy use in %arg"
+            "value": "Run heavy energy use in %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Führe schweren Energieverbrauch in %arg aus"
+            "value": "Führe schweren Energieverbrauch in %@ aus"
           }
         }
       }
@@ -11760,13 +11760,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Could save %arg"
+            "value": "Could save %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Könnte %arg sparen"
+            "value": "Könnte %@ sparen"
           }
         }
       }
@@ -11777,13 +11777,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Tesla will store %1$arg buy as %2$arg (negative prices become zero)."
+            "value": "Tesla will store %1$@ buy as %2$@ (negative prices become zero)."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tesla wird %1$arg Einkauf als %2$arg speichern (negative Preise werden zu null)."
+            "value": "Tesla wird %1$@ Einkauf als %2$@ speichern (negative Preise werden zu null)."
           }
         }
       }
@@ -11794,13 +11794,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Tesla will store %1$arg export as %2$arg (negative prices become zero)."
+            "value": "Tesla will store %1$@ export as %2$@ (negative prices become zero)."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tesla wird %1$arg Export als %2$arg speichern (negative Preise werden zu null)."
+            "value": "Tesla wird %1$@ Export als %2$@ speichern (negative Preise werden zu null)."
           }
         }
       }
@@ -11811,13 +11811,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Tesla will store %1$arg buy as %2$arg (raised to match the %3$arg export rate)."
+            "value": "Tesla will store %1$@ buy as %2$@ (raised to match the %3$@ export rate)."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tesla wird %1$arg Einkauf als %2$arg speichern (angehoben auf den %3$arg-Exporttarif)."
+            "value": "Tesla wird %1$@ Einkauf als %2$@ speichern (angehoben auf den %3$@-Exporttarif)."
           }
         }
       }
@@ -12049,13 +12049,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Tesla didn't accept this plan: %arg. Nothing changed on your Powerwall."
+            "value": "Tesla didn't accept this plan: %@. Nothing changed on your Powerwall."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tesla hat diesen Plan nicht akzeptiert: %arg. An deiner Powerwall wurde nichts geändert."
+            "value": "Tesla hat diesen Plan nicht akzeptiert: %@. An deiner Powerwall wurde nichts geändert."
           }
         }
       }
@@ -12168,13 +12168,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Connected %arg"
+            "value": "Connected %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verbunden %arg"
+            "value": "Verbunden %@"
           }
         }
       }
@@ -12185,13 +12185,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Created %arg"
+            "value": "Created %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Erstellt %arg"
+            "value": "Erstellt %@"
           }
         }
       }
@@ -12202,13 +12202,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Last used %arg"
+            "value": "Last used %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zuletzt verwendet %arg"
+            "value": "Zuletzt verwendet %@"
           }
         }
       }
@@ -12253,13 +12253,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg %2$arg"
+            "value": "%1$@ %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg %2$arg"
+            "value": "%1$@ %2$@"
           }
         }
       }
@@ -12270,13 +12270,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "App details from %arg"
+            "value": "App details from %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "App-Details von %arg"
+            "value": "App-Details von %@"
           }
         }
       }
@@ -12338,13 +12338,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Today: Solar %1$arg, Home %2$arg"
+            "value": "Today: Solar %1$@, Home %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Heute: Solar %1$arg, Zuhause %2$arg"
+            "value": "Heute: Solar %1$@, Zuhause %2$@"
           }
         }
       }
@@ -12389,13 +12389,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Battery %1$@%%, %2$arg"
+            "value": "Battery %1$@%%, %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Akku %1$@%%, %2$arg"
+            "value": "Akku %1$@%%, %2$@"
           }
         }
       }
@@ -12406,13 +12406,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Battery --, %arg"
+            "value": "Battery --, %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Akku --, %arg"
+            "value": "Akku --, %@"
           }
         }
       }
@@ -12474,13 +12474,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Battery %arg, flow unknown"
+            "value": "Battery %@, flow unknown"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Akku %arg, Fluss unbekannt"
+            "value": "Akku %@, Fluss unbekannt"
           }
         }
       }
@@ -12491,13 +12491,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg – %2$arg"
+            "value": "%1$@ – %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg – %2$arg"
+            "value": "%1$@ – %2$@"
           }
         }
       }
@@ -13348,13 +13348,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg. %2$arg"
+            "value": "%1$@. %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg. %2$arg"
+            "value": "%1$@. %2$@"
           }
         }
       }
@@ -13365,13 +13365,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Battery %1$arg, charging %2$arg"
+            "value": "Battery %1$@, charging %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Akku %1$arg, wird geladen %2$arg"
+            "value": "Akku %1$@, wird geladen %2$@"
           }
         }
       }
@@ -13382,13 +13382,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Battery %1$arg, discharging %2$arg"
+            "value": "Battery %1$@, discharging %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Akku %1$arg, wird entladen %2$arg"
+            "value": "Akku %1$@, wird entladen %2$@"
           }
         }
       }
@@ -13399,13 +13399,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "+%arg"
+            "value": "+%@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "+%arg"
+            "value": "+%@"
           }
         }
       }
@@ -13416,13 +13416,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "−%arg"
+            "value": "−%@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "−%arg"
+            "value": "−%@"
           }
         }
       }
@@ -13433,13 +13433,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Battery %arg"
+            "value": "Battery %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Akku %arg"
+            "value": "Akku %@"
           }
         }
       }
@@ -13467,13 +13467,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg %2$arg"
+            "value": "%1$@ %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg %2$arg"
+            "value": "%1$@ %2$@"
           }
         }
       }
@@ -13484,13 +13484,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg %2$arg"
+            "value": "%1$@ %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg %2$arg"
+            "value": "%1$@ %2$@"
           }
         }
       }
@@ -13501,13 +13501,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg per kilowatt-hour"
+            "value": "%@ per kilowatt-hour"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg pro Kilowattstunde"
+            "value": "%@ pro Kilowattstunde"
           }
         }
       }
@@ -13620,13 +13620,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg/kWh"
+            "value": "%@/kWh"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg/kWh"
+            "value": "%@/kWh"
           }
         }
       }
@@ -13671,13 +13671,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg, %2$arg, %3$arg"
+            "value": "%1$@, %2$@, %3$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg, %2$arg, %3$arg"
+            "value": "%1$@, %2$@, %3$@"
           }
         }
       }
@@ -13688,13 +13688,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg, %2$arg"
+            "value": "%1$@, %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg, %2$arg"
+            "value": "%1$@, %2$@"
           }
         }
       }
@@ -14096,13 +14096,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Energy · %arg"
+            "value": "Energy · %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Energie · %arg"
+            "value": "Energie · %@"
           }
         }
       }
@@ -14147,13 +14147,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg. %2$arg %3$arg"
+            "value": "%1$@. %2$@ %3$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg. %2$arg %3$arg"
+            "value": "%1$@. %2$@ %3$@"
           }
         }
       }
@@ -14164,13 +14164,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg, loading"
+            "value": "%@, loading"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg, wird geladen"
+            "value": "%@, wird geladen"
           }
         }
       }
@@ -14504,13 +14504,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg · %2$arg → %3$arg"
+            "value": "%1$@ · %2$@ → %3$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg · %2$arg → %3$arg"
+            "value": "%1$@ · %2$@ → %3$@"
           }
         }
       }
@@ -14521,13 +14521,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg, charge now %2$@ percent, charging to %3$@ percent"
+            "value": "%1$@, charge now %2$@ percent, charging to %3$@ percent"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg, jetzt laden %2$@ Prozent, laden bis %3$@ Prozent"
+            "value": "%1$@, jetzt laden %2$@ Prozent, laden bis %3$@ Prozent"
           }
         }
       }
@@ -14538,13 +14538,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg · %2$@ kWh battery"
+            "value": "%1$@ · %2$@ kWh battery"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg · %2$@ kWh Akku"
+            "value": "%1$@ · %2$@ kWh Akku"
           }
         }
       }
@@ -14555,13 +14555,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg · %2$@ kWh"
+            "value": "%1$@ · %2$@ kWh"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg · %2$@ kWh"
+            "value": "%1$@ · %2$@ kWh"
           }
         }
       }
@@ -14572,13 +14572,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg, %2$@ kilowatt-hours to the battery, about %3$@ kilowatt-hours from the wall, Level 1"
+            "value": "%1$@, %2$@ kilowatt-hours to the battery, about %3$@ kilowatt-hours from the wall, Level 1"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg, %2$@ Kilowattstunden in den Akku, etwa %3$@ Kilowattstunden aus der Steckdose, Stufe 1"
+            "value": "%1$@, %2$@ Kilowattstunden in den Akku, etwa %3$@ Kilowattstunden aus der Steckdose, Stufe 1"
           }
         }
       }
@@ -14589,13 +14589,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg, %2$@ kilowatt-hours to the battery, about %3$@ kilowatt-hours from the wall, Level 2"
+            "value": "%1$@, %2$@ kilowatt-hours to the battery, about %3$@ kilowatt-hours from the wall, Level 2"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg, %2$@ Kilowattstunden in den Akku, etwa %3$@ Kilowattstunden aus der Steckdose, Stufe 2"
+            "value": "%1$@, %2$@ Kilowattstunden in den Akku, etwa %3$@ Kilowattstunden aus der Steckdose, Stufe 2"
           }
         }
       }
@@ -14606,13 +14606,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg, %2$@ kilowatt-hours, %3$@ hours"
+            "value": "%1$@, %2$@ kilowatt-hours, %3$@ hours"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg, %2$@ Kilowattstunden, %3$@ Stunden"
+            "value": "%1$@, %2$@ Kilowattstunden, %3$@ Stunden"
           }
         }
       }
@@ -14657,13 +14657,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Refresh unavailable · %arg"
+            "value": "Refresh unavailable · %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aktualisierung nicht verfügbar · %arg"
+            "value": "Aktualisierung nicht verfügbar · %@"
           }
         }
       }
@@ -14674,13 +14674,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Energy usage through %arg"
+            "value": "Energy usage through %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Energieverbrauch bis %arg"
+            "value": "Energieverbrauch bis %@"
           }
         }
       }
@@ -15335,13 +15335,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg downloaded"
+            "value": "%@ downloaded"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg heruntergeladen"
+            "value": "%@ heruntergeladen"
           }
         }
       }
@@ -15352,13 +15352,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg downloaded, %2$@ clear"
+            "value": "%1$@ downloaded, %2$@ clear"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg heruntergeladen, %2$@ klar"
+            "value": "%1$@ heruntergeladen, %2$@ klar"
           }
         }
       }
@@ -15407,13 +15407,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg, %2$arg confidence."
+            "value": "%1$@, %2$@ confidence."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg, %2$arg Zuversicht."
+            "value": "%1$@, %2$@ Zuversicht."
           }
         }
       }
@@ -15424,13 +15424,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "facing %1$arg, tilted %2$@ degrees"
+            "value": "facing %1$@, tilted %2$@ degrees"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ausrichtung %1$arg, Neigung %2$@ Grad"
+            "value": "Ausrichtung %1$@, Neigung %2$@ Grad"
           }
         }
       }
@@ -15441,13 +15441,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg, %2$arg, %3$arg confidence."
+            "value": "%1$@, %2$@, %3$@ confidence."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg, %2$arg, %3$arg Zuversicht."
+            "value": "%1$@, %2$@, %3$@ Zuversicht."
           }
         }
       }
@@ -15458,13 +15458,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg, %2$arg, %3$arg, %4$arg confidence."
+            "value": "%1$@, %2$@, %3$@, %4$@ confidence."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg, %2$arg, %3$arg, %4$arg Zuversicht."
+            "value": "%1$@, %2$@, %3$@, %4$@ Zuversicht."
           }
         }
       }
@@ -15475,13 +15475,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg, %2$arg, %3$arg confidence."
+            "value": "%1$@, %2$@, %3$@ confidence."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg, %2$arg, %3$arg Zuversicht."
+            "value": "%1$@, %2$@, %3$@ Zuversicht."
           }
         }
       }
@@ -15492,13 +15492,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "main group facing %1$arg, tilted %2$@ degrees"
+            "value": "main group facing %1$@, tilted %2$@ degrees"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hauptgruppe Ausrichtung %1$arg, Neigung %2$@ Grad"
+            "value": "Hauptgruppe Ausrichtung %1$@, Neigung %2$@ Grad"
           }
         }
       }
@@ -15722,13 +15722,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Continues after %arg."
+            "value": "Continues after %@."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wird fortgesetzt nach %arg."
+            "value": "Wird fortgesetzt nach %@."
           }
         }
       }
@@ -15739,13 +15739,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Tesla is limiting requests. Continues after %arg."
+            "value": "Tesla is limiting requests. Continues after %@."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tesla begrenzt Anfragen. Wird fortgesetzt nach %arg."
+            "value": "Tesla begrenzt Anfragen. Wird fortgesetzt nach %@."
           }
         }
       }
@@ -15909,13 +15909,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg %2$arg."
+            "value": "%1$@ %2$@."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg %2$arg."
+            "value": "%1$@ %2$@."
           }
         }
       }
@@ -15926,13 +15926,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg. %2$arg."
+            "value": "%1$@. %2$@."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg. %2$arg."
+            "value": "%1$@. %2$@."
           }
         }
       }
@@ -15943,13 +15943,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg. %2$arg. %3$arg."
+            "value": "%1$@. %2$@. %3$@."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg. %2$arg. %3$arg."
+            "value": "%1$@. %2$@. %3$@."
           }
         }
       }
@@ -15960,13 +15960,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg. %2$arg."
+            "value": "%1$@. %2$@."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg. %2$arg."
+            "value": "%1$@. %2$@."
           }
         }
       }
@@ -15977,13 +15977,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg."
+            "value": "%@."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg."
+            "value": "%@."
           }
         }
       }
@@ -16011,13 +16011,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Battery %arg"
+            "value": "Battery %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Akku %arg"
+            "value": "Akku %@"
           }
         }
       }
@@ -16130,13 +16130,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Home use %arg"
+            "value": "Home use %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verbrauch zu Hause %arg"
+            "value": "Verbrauch zu Hause %@"
           }
         }
       }
@@ -16164,13 +16164,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "peak %arg"
+            "value": "peak %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Spitze %arg"
+            "value": "Spitze %@"
           }
         }
       }
@@ -16334,13 +16334,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Safety stop %arg"
+            "value": "Safety stop %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sicherheitsstopp %arg"
+            "value": "Sicherheitsstopp %@"
           }
         }
       }
@@ -16385,13 +16385,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Stops %arg"
+            "value": "Stops %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stoppt %arg"
+            "value": "Stoppt %@"
           }
         }
       }
@@ -16402,13 +16402,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Stops %1$arg · display ends %2$arg"
+            "value": "Stops %1$@ · display ends %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stoppt %1$arg · Anzeige endet %2$arg"
+            "value": "Stoppt %1$@ · Anzeige endet %2$@"
           }
         }
       }
@@ -16470,13 +16470,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "battery %arg"
+            "value": "battery %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Akku %arg"
+            "value": "Akku %@"
           }
         }
       }
@@ -16572,13 +16572,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Estimated net cost %arg"
+            "value": "Estimated net cost %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Geschätzte Nettokosten %arg"
+            "value": "Geschätzte Nettokosten %@"
           }
         }
       }
@@ -16606,13 +16606,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Stale · %arg"
+            "value": "Stale · %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Veraltet · %arg"
+            "value": "Veraltet · %@"
           }
         }
       }
@@ -16776,13 +16776,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Import charges %1$arg. Export credits %2$arg. Netted by rate period."
+            "value": "Import charges %1$@. Export credits %2$@. Netted by rate period."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Importkosten %1$arg. Exportgutschriften %2$arg. Auf Tarifzeiten verrechnet."
+            "value": "Importkosten %1$@. Exportgutschriften %2$@. Auf Tarifzeiten verrechnet."
           }
         }
       }
@@ -16793,13 +16793,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Import %1$arg · Export %2$arg"
+            "value": "Import %1$@ · Export %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Import %1$arg · Export %2$arg"
+            "value": "Import %1$@ · Export %2$@"
           }
         }
       }
@@ -16810,13 +16810,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Updated %arg"
+            "value": "Updated %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aktualisiert %arg"
+            "value": "Aktualisiert %@"
           }
         }
       }
@@ -16827,13 +16827,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Stale. Updated %arg"
+            "value": "Stale. Updated %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Veraltet. Aktualisiert %arg"
+            "value": "Veraltet. Aktualisiert %@"
           }
         }
       }
@@ -16929,13 +16929,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "It's bought at %arg."
+            "value": "It's bought at %@."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Es wird zum %arg gekauft."
+            "value": "Es wird zum %@ gekauft."
           }
         }
       }
@@ -16946,13 +16946,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg: %2$arg. This job adds nothing here."
+            "value": "%1$@: %2$@. This job adds nothing here."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg: %2$arg. Dieser Verbraucher trägt hier nichts bei."
+            "value": "%1$@: %2$@. Dieser Verbraucher trägt hier nichts bei."
           }
         }
       }
@@ -16963,13 +16963,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg: %2$arg without this job, %3$arg with it."
+            "value": "%1$@: %2$@ without this job, %3$@ with it."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg: %2$arg ohne diesen Verbraucher, %3$arg mit ihm."
+            "value": "%1$@: %2$@ ohne diesen Verbraucher, %3$@ mit ihm."
           }
         }
       }
@@ -16980,13 +16980,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "It uses the bank, which costs only the %arg credit."
+            "value": "It uses the bank, which costs only the %@ credit."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Es nutzt das Guthaben, das nur die %arg-Gutschrift kostet."
+            "value": "Es nutzt das Guthaben, das nur die %@-Gutschrift kostet."
           }
         }
       }
@@ -16997,13 +16997,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "It uses the bank, then buys the rest at %arg."
+            "value": "It uses the bank, then buys the rest at %@."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Es nutzt das Guthaben und kauft den Rest zum %arg."
+            "value": "Es nutzt das Guthaben und kauft den Rest zum %@."
           }
         }
       }
@@ -17048,13 +17048,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg: save about %2$arg by waiting"
+            "value": "%1$@: save about %2$@ by waiting"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg: spare etwa %2$arg, wenn du wartest"
+            "value": "%1$@: spare etwa %2$@, wenn du wartest"
           }
         }
       }
@@ -17201,13 +17201,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg bank is %2$arg now, projecting %3$arg by %4$arg (bill date), %5$arg after this charge."
+            "value": "%1$@ bank is %2$@ now, projecting %3$@ by %4$@ (bill date), %5$@ after this charge."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg-Guthaben beträgt jetzt %2$arg, voraussichtlich %3$arg bis %4$arg (Rechnungsdatum), %5$arg nach dieser Ladung."
+            "value": "%1$@-Guthaben beträgt jetzt %2$@, voraussichtlich %3$@ bis %4$@ (Rechnungsdatum), %5$@ nach dieser Ladung."
           }
         }
       }
@@ -17218,13 +17218,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg bank is %2$arg now, projecting %3$arg by %4$arg, %5$arg after this charge."
+            "value": "%1$@ bank is %2$@ now, projecting %3$@ by %4$@, %5$@ after this charge."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg-Guthaben beträgt jetzt %2$arg, voraussichtlich %3$arg bis %4$arg, %5$arg nach dieser Ladung."
+            "value": "%1$@-Guthaben beträgt jetzt %2$@, voraussichtlich %3$@ bis %4$@, %5$@ nach dieser Ladung."
           }
         }
       }
@@ -17235,13 +17235,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg bank is %2$arg now, projecting %3$arg by %4$arg, when rates or plans change, %5$arg after this charge."
+            "value": "%1$@ bank is %2$@ now, projecting %3$@ by %4$@, when rates or plans change, %5$@ after this charge."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg-Guthaben beträgt jetzt %2$arg, voraussichtlich %3$arg bis %4$arg, wenn sich Tarife oder Pläne ändern, %5$arg nach dieser Ladung."
+            "value": "%1$@-Guthaben beträgt jetzt %2$@, voraussichtlich %3$@ bis %4$@, wenn sich Tarife oder Pläne ändern, %5$@ nach dieser Ladung."
           }
         }
       }
@@ -17252,13 +17252,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg %2$arg"
+            "value": "%1$@ %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg %2$arg"
+            "value": "%1$@ %2$@"
           }
         }
       }
@@ -17269,13 +17269,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$@ kWh bought × %2$arg"
+            "value": "%1$@ kWh bought × %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ kWh gekauft × %2$arg"
+            "value": "%1$@ kWh gekauft × %2$@"
           }
         }
       }
@@ -17286,13 +17286,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$@ kWh from your bank × %2$arg credit"
+            "value": "%1$@ kWh from your bank × %2$@ credit"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ kWh aus deinem Guthaben × %2$arg Gutschrift"
+            "value": "%1$@ kWh aus deinem Guthaben × %2$@ Gutschrift"
           }
         }
       }
@@ -17303,13 +17303,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "kWh owed or banked by %arg"
+            "value": "kWh owed or banked by %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "kWh geschuldet oder gutgeschrieben bis %arg"
+            "value": "kWh geschuldet oder gutgeschrieben bis %@"
           }
         }
       }
@@ -17337,13 +17337,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "All %arg"
+            "value": "All %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alle %arg"
+            "value": "Alle %@"
           }
         }
       }
@@ -17354,13 +17354,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg and %2$arg"
+            "value": "%1$@ and %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg und %2$arg"
+            "value": "%1$@ und %2$@"
           }
         }
       }
@@ -17371,13 +17371,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Mostly %arg"
+            "value": "Mostly %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Meist %arg"
+            "value": "Meist %@"
           }
         }
       }
@@ -18027,13 +18027,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg now would be cheaper if the sun holds, but a cloudy week could leave %2$arg more than %3$arg kWh short by %4$arg, so it isn't suggested."
+            "value": "%1$@ now would be cheaper if the sun holds, but a cloudy week could leave %2$@ more than %3$@ kWh short by %4$@, so it isn't suggested."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg jetzt wäre günstiger, wenn die Sonne hält, aber eine bewölkte Woche könnte %2$arg mehr als %3$arg kWh bis %4$arg fehlen lassen, daher wird es nicht vorgeschlagen."
+            "value": "%1$@ jetzt wäre günstiger, wenn die Sonne hält, aber eine bewölkte Woche könnte %2$@ mehr als %3$@ kWh bis %4$@ fehlen lassen, daher wird es nicht vorgeschlagen."
           }
         }
       }
@@ -18044,13 +18044,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg %2$arg would be cheaper if the sun holds, but a cloudy week could leave %3$arg more than %4$arg kWh short by %5$arg, so it isn't suggested."
+            "value": "%1$@ %2$@ would be cheaper if the sun holds, but a cloudy week could leave %3$@ more than %4$@ kWh short by %5$@, so it isn't suggested."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg %2$arg wäre günstiger, wenn die Sonne hält, aber eine bewölkte Woche könnte %3$arg mehr als %4$arg kWh bis %5$arg fehlen lassen, daher wird es nicht vorgeschlagen."
+            "value": "%1$@ %2$@ wäre günstiger, wenn die Sonne hält, aber eine bewölkte Woche könnte %3$@ mehr als %4$@ kWh bis %5$@ fehlen lassen, daher wird es nicht vorgeschlagen."
           }
         }
       }
@@ -18112,13 +18112,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Save about %1$arg by starting %2$arg"
+            "value": "Save about %1$@ by starting %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Spare etwa %1$arg mit einem Start %2$arg"
+            "value": "Spare etwa %1$@ mit einem Start %2$@"
           }
         }
       }
@@ -18129,13 +18129,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Save %arg"
+            "value": "Save %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Spare %arg"
+            "value": "Spare %@"
           }
         }
       }
@@ -18146,13 +18146,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "The least risky time, but a cloudy week could still leave %arg short"
+            "value": "The least risky time, but a cloudy week could still leave %@ short"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die risikoärmste Zeit, aber eine bewölkte Woche könnte trotzdem %arg fehlen lassen"
+            "value": "Die risikoärmste Zeit, aber eine bewölkte Woche könnte trotzdem %@ fehlen lassen"
           }
         }
       }
@@ -18163,13 +18163,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "About %1$arg more than now, but it won't leave %2$arg short"
+            "value": "About %1$@ more than now, but it won't leave %2$@ short"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Etwa %1$arg mehr als jetzt, aber es wird %2$arg nichts fehlen lassen"
+            "value": "Etwa %1$@ mehr als jetzt, aber es wird %2$@ nichts fehlen lassen"
           }
         }
       }
@@ -18197,13 +18197,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "About %arg cheaper than now"
+            "value": "About %@ cheaper than now"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Etwa %arg günstiger als jetzt"
+            "value": "Etwa %@ günstiger als jetzt"
           }
         }
       }
@@ -18214,13 +18214,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg now"
+            "value": "%@ now"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg jetzt"
+            "value": "%@ jetzt"
           }
         }
       }
@@ -18231,13 +18231,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg %2$arg"
+            "value": "%1$@ %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg %2$arg"
+            "value": "%1$@ %2$@"
           }
         }
       }
@@ -18282,13 +18282,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg now"
+            "value": "%@ now"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg jetzt"
+            "value": "%@ jetzt"
           }
         }
       }
@@ -18333,13 +18333,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "at %arg"
+            "value": "at %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "um %arg"
+            "value": "um %@"
           }
         }
       }
@@ -18350,13 +18350,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "At %arg"
+            "value": "At %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Um %arg"
+            "value": "Um %@"
           }
         }
       }
@@ -18367,13 +18367,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Tomorrow at %arg"
+            "value": "Tomorrow at %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Morgen um %arg"
+            "value": "Morgen um %@"
           }
         }
       }
@@ -18384,13 +18384,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "tomorrow at %arg"
+            "value": "tomorrow at %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "morgen um %arg"
+            "value": "morgen um %@"
           }
         }
       }
@@ -18401,13 +18401,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Starting %arg costs less than starting now."
+            "value": "Starting %@ costs less than starting now."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ein Start um %arg kostet weniger als ein Start jetzt."
+            "value": "Ein Start um %@ kostet weniger als ein Start jetzt."
           }
         }
       }
@@ -18418,13 +18418,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Starting now puts more of it in %1$arg, where you have %2$@ kWh banked. Run %3$arg so less of it lands there."
+            "value": "Starting now puts more of it in %1$@, where you have %2$@ kWh banked. Run %3$@ so less of it lands there."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ein Start jetzt legt mehr davon in %1$arg, wo %2$@ kWh gutgeschrieben sind. Laufe %3$arg, damit weniger davon dort landet."
+            "value": "Ein Start jetzt legt mehr davon in %1$@, wo %2$@ kWh gutgeschrieben sind. Laufe %3$@, damit weniger davon dort landet."
           }
         }
       }
@@ -18435,13 +18435,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Starting now puts more of it in %1$arg, where you have no bank. Run %2$arg so less of it lands there."
+            "value": "Starting now puts more of it in %1$@, where you have no bank. Run %2$@ so less of it lands there."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ein Start jetzt legt mehr davon in %1$arg, wo kein Guthaben ist. Laufe %2$arg, damit weniger davon dort landet."
+            "value": "Ein Start jetzt legt mehr davon in %1$@, wo kein Guthaben ist. Laufe %2$@, damit weniger davon dort landet."
           }
         }
       }
@@ -18452,13 +18452,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "It's %1$arg, and your %2$arg bank covers all of this run."
+            "value": "It's %1$@, and your %2$@ bank covers all of this run."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Es ist %1$arg, und dein %2$arg-Guthaben deckt diesen Lauf vollständig ab."
+            "value": "Es ist %1$@, und dein %2$@-Guthaben deckt diesen Lauf vollständig ab."
           }
         }
       }
@@ -18469,13 +18469,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "It's %1$arg, and your %2$arg bank covers most of this run."
+            "value": "It's %1$@, and your %2$@ bank covers most of this run."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Es ist %1$arg, und dein %2$arg-Guthaben deckt den größten Teil dieses Laufs ab."
+            "value": "Es ist %1$@, und dein %2$@-Guthaben deckt den größten Teil dieses Laufs ab."
           }
         }
       }
@@ -18486,13 +18486,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "It's %1$arg, and your %2$arg bank covers some of this run."
+            "value": "It's %1$@, and your %2$@ bank covers some of this run."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Es ist %1$arg, und dein %2$arg-Guthaben deckt einen Teil dieses Laufs ab."
+            "value": "Es ist %1$@, und dein %2$@-Guthaben deckt einen Teil dieses Laufs ab."
           }
         }
       }
@@ -18503,13 +18503,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "It's %arg, and your banks cover all of this run."
+            "value": "It's %@, and your banks cover all of this run."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Es ist %arg, und deine Guthaben decken diesen Lauf vollständig ab."
+            "value": "Es ist %@, und deine Guthaben decken diesen Lauf vollständig ab."
           }
         }
       }
@@ -18520,13 +18520,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "It's %arg, and your banks cover most of this run."
+            "value": "It's %@, and your banks cover most of this run."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Es ist %arg, und deine Guthaben decken den größten Teil dieses Laufs ab."
+            "value": "Es ist %@, und deine Guthaben decken den größten Teil dieses Laufs ab."
           }
         }
       }
@@ -18537,13 +18537,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "It's %arg, and your banks cover some of this run."
+            "value": "It's %@, and your banks cover some of this run."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Es ist %arg, und deine Guthaben decken einen Teil dieses Laufs ab."
+            "value": "Es ist %@, und deine Guthaben decken einen Teil dieses Laufs ab."
           }
         }
       }
@@ -18554,13 +18554,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "It's %arg; this run is bought at the full rate."
+            "value": "It's %@; this run is bought at the full rate."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Es ist %arg; dieser Lauf wird zum vollen Tarif gekauft."
+            "value": "Es ist %@; dieser Lauf wird zum vollen Tarif gekauft."
           }
         }
       }
@@ -18571,13 +18571,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg it's bought at the %2$arg rate of %3$arg."
+            "value": "%1$@ it's bought at the %2$@ rate of %3$@."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg wird er zum %2$arg-Tarif von %3$arg gekauft."
+            "value": "%1$@ wird er zum %2$@-Tarif von %3$@ gekauft."
           }
         }
       }
@@ -18588,13 +18588,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg it's mostly bought at the %2$arg rate of %3$arg."
+            "value": "%1$@ it's mostly bought at the %2$@ rate of %3$@."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg wird er meist zum %2$arg-Tarif von %3$arg gekauft."
+            "value": "%1$@ wird er meist zum %2$@-Tarif von %3$@ gekauft."
           }
         }
       }
@@ -18605,13 +18605,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg it uses your %2$arg bank, giving up %3$arg in credit."
+            "value": "%1$@ it uses your %2$@ bank, giving up %3$@ in credit."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg nutzt er dein %2$arg-Guthaben und gibt %3$arg Gutschrift auf."
+            "value": "%1$@ nutzt er dein %2$@-Guthaben und gibt %3$@ Gutschrift auf."
           }
         }
       }
@@ -18622,13 +18622,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg it mostly uses your %2$arg bank, giving up %3$arg in credit."
+            "value": "%1$@ it mostly uses your %2$@ bank, giving up %3$@ in credit."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg nutzt er meist dein %2$arg-Guthaben und gibt %3$arg Gutschrift auf."
+            "value": "%1$@ nutzt er meist dein %2$@-Guthaben und gibt %3$@ Gutschrift auf."
           }
         }
       }
@@ -18639,13 +18639,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg it mostly uses your %2$arg bank, projected at %3$arg kWh by %4$arg, giving up %5$arg in credit."
+            "value": "%1$@ it mostly uses your %2$@ bank, projected at %3$@ kWh by %4$@, giving up %5$@ in credit."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg nutzt er meist dein %2$arg-Guthaben, voraussichtlich %3$arg kWh bis %4$arg, und gibt %5$arg Gutschrift auf."
+            "value": "%1$@ nutzt er meist dein %2$@-Guthaben, voraussichtlich %3$@ kWh bis %4$@, und gibt %5$@ Gutschrift auf."
           }
         }
       }
@@ -18656,13 +18656,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg it uses your %2$arg bank, projected at %3$arg kWh by %4$arg, giving up %5$arg in credit."
+            "value": "%1$@ it uses your %2$@ bank, projected at %3$@ kWh by %4$@, giving up %5$@ in credit."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg nutzt er dein %2$arg-Guthaben, voraussichtlich %3$arg kWh bis %4$arg, und gibt %5$arg Gutschrift auf."
+            "value": "%1$@ nutzt er dein %2$@-Guthaben, voraussichtlich %3$@ kWh bis %4$@, und gibt %5$@ Gutschrift auf."
           }
         }
       }
@@ -18673,13 +18673,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Starting now runs during %1$arg, where you have %2$@ kWh banked, so it's bought at %3$arg."
+            "value": "Starting now runs during %1$@, where you have %2$@ kWh banked, so it's bought at %3$@."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ein Start jetzt läuft während %1$arg, wo %2$@ kWh gutgeschrieben sind, daher wird er zu %3$arg gekauft."
+            "value": "Ein Start jetzt läuft während %1$@, wo %2$@ kWh gutgeschrieben sind, daher wird er zu %3$@ gekauft."
           }
         }
       }
@@ -18690,13 +18690,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Starting now runs during %1$arg, where you have %2$@ kWh banked, so most of it is bought at %3$arg."
+            "value": "Starting now runs during %1$@, where you have %2$@ kWh banked, so most of it is bought at %3$@."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ein Start jetzt läuft während %1$arg, wo %2$@ kWh gutgeschrieben sind, daher wird der größte Teil zu %3$arg gekauft."
+            "value": "Ein Start jetzt läuft während %1$@, wo %2$@ kWh gutgeschrieben sind, daher wird der größte Teil zu %3$@ gekauft."
           }
         }
       }
@@ -18707,13 +18707,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Starting now runs during %1$arg, where you have no bank, so it's bought at %2$arg."
+            "value": "Starting now runs during %1$@, where you have no bank, so it's bought at %2$@."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ein Start jetzt läuft während %1$arg, wo kein Guthaben ist, daher wird er zu %2$arg gekauft."
+            "value": "Ein Start jetzt läuft während %1$@, wo kein Guthaben ist, daher wird er zu %2$@ gekauft."
           }
         }
       }
@@ -18724,13 +18724,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Starting now runs during %1$arg, where you have no bank, so most of it is bought at %2$arg."
+            "value": "Starting now runs during %1$@, where you have no bank, so most of it is bought at %2$@."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ein Start jetzt läuft während %1$arg, wo kein Guthaben ist, daher wird der größte Teil zu %2$arg gekauft."
+            "value": "Ein Start jetzt läuft während %1$@, wo kein Guthaben ist, daher wird der größte Teil zu %2$@ gekauft."
           }
         }
       }
@@ -18741,13 +18741,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Starting now runs into %1$arg, where you have %2$@ kWh banked, so it's bought at %3$arg."
+            "value": "Starting now runs into %1$@, where you have %2$@ kWh banked, so it's bought at %3$@."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ein Start jetzt läuft in %1$arg hinein, wo %2$@ kWh gutgeschrieben sind, daher wird er zu %3$arg gekauft."
+            "value": "Ein Start jetzt läuft in %1$@ hinein, wo %2$@ kWh gutgeschrieben sind, daher wird er zu %3$@ gekauft."
           }
         }
       }
@@ -18758,13 +18758,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Starting now runs into %1$arg, where you have %2$@ kWh banked, so most of it is bought at %3$arg."
+            "value": "Starting now runs into %1$@, where you have %2$@ kWh banked, so most of it is bought at %3$@."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ein Start jetzt läuft in %1$arg hinein, wo %2$@ kWh gutgeschrieben sind, daher wird der größte Teil zu %3$arg gekauft."
+            "value": "Ein Start jetzt läuft in %1$@ hinein, wo %2$@ kWh gutgeschrieben sind, daher wird der größte Teil zu %3$@ gekauft."
           }
         }
       }
@@ -18775,13 +18775,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Starting now runs into %1$arg, where you have no bank, so it's bought at %2$arg."
+            "value": "Starting now runs into %1$@, where you have no bank, so it's bought at %2$@."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ein Start jetzt läuft in %1$arg hinein, wo kein Guthaben ist, daher wird er zu %2$arg gekauft."
+            "value": "Ein Start jetzt läuft in %1$@ hinein, wo kein Guthaben ist, daher wird er zu %2$@ gekauft."
           }
         }
       }
@@ -18792,13 +18792,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Starting now runs into %1$arg, where you have no bank, so most of it is bought at %2$arg."
+            "value": "Starting now runs into %1$@, where you have no bank, so most of it is bought at %2$@."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ein Start jetzt läuft in %1$arg hinein, wo kein Guthaben ist, daher wird der größte Teil zu %2$arg gekauft."
+            "value": "Ein Start jetzt läuft in %1$@ hinein, wo kein Guthaben ist, daher wird der größte Teil zu %2$@ gekauft."
           }
         }
       }
@@ -18809,13 +18809,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Starting now uses your %1$arg bank, giving up %2$arg in credit."
+            "value": "Starting now uses your %1$@ bank, giving up %2$@ in credit."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ein Start jetzt nutzt dein %1$arg-Guthaben und gibt %2$arg Gutschrift auf."
+            "value": "Ein Start jetzt nutzt dein %1$@-Guthaben und gibt %2$@ Gutschrift auf."
           }
         }
       }
@@ -18826,13 +18826,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg %2$arg"
+            "value": "%1$@ %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg %2$arg"
+            "value": "%1$@ %2$@"
           }
         }
       }
@@ -18843,13 +18843,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Starting now would draw on your %1$arg bank, which a cloudy week could leave more than %2$arg kWh short by %3$arg."
+            "value": "Starting now would draw on your %1$@ bank, which a cloudy week could leave more than %2$@ kWh short by %3$@."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ein Start jetzt würde dein %1$arg-Guthaben beanspruchen, dem eine bewölkte Woche bis %3$arg mehr als %2$arg kWh fehlen lassen könnte."
+            "value": "Ein Start jetzt würde dein %1$@-Guthaben beanspruchen, dem eine bewölkte Woche bis %3$@ mehr als %2$@ kWh fehlen lassen könnte."
           }
         }
       }
@@ -18860,13 +18860,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg · %2$arg"
+            "value": "%1$@ · %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg · %2$arg"
+            "value": "%1$@ · %2$@"
           }
         }
       }
@@ -18877,13 +18877,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Back to %arg"
+            "value": "Back to %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zurück bis %arg"
+            "value": "Zurück bis %@"
           }
         }
       }
@@ -18894,13 +18894,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "All available history is loaded, back to %arg."
+            "value": "All available history is loaded, back to %@."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Der gesamte verfügbare Verlauf ist geladen, zurück bis %arg."
+            "value": "Der gesamte verfügbare Verlauf ist geladen, zurück bis %@."
           }
         }
       }
@@ -18945,13 +18945,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Loaded back to %arg."
+            "value": "Loaded back to %@."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Geladen zurück bis %arg."
+            "value": "Geladen zurück bis %@."
           }
         }
       }
@@ -18962,13 +18962,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg loaded"
+            "value": "%@ loaded"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg geladen"
+            "value": "%@ geladen"
           }
         }
       }
@@ -19030,13 +19030,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg %2$arg"
+            "value": "%1$@ %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg %2$arg"
+            "value": "%1$@ %2$@"
           }
         }
       }
@@ -19081,13 +19081,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Waiting for Tesla, then loading continues. %arg"
+            "value": "Waiting for Tesla, then loading continues. %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wird auf Tesla gewartet, dann geht das Laden weiter. %arg"
+            "value": "Wird auf Tesla gewartet, dann geht das Laden weiter. %@"
           }
         }
       }
@@ -19098,13 +19098,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Automatic forecast from %arg"
+            "value": "Automatic forecast from %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Automatische Prognose von %arg"
+            "value": "Automatische Prognose von %@"
           }
         }
       }
@@ -19132,13 +19132,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg-facing about %2$@ kW"
+            "value": "%1$@-facing about %2$@ kW"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg-Ausrichtung, etwa %2$@ kW"
+            "value": "%1$@-Ausrichtung, etwa %2$@ kW"
           }
         }
       }
@@ -19289,13 +19289,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg%2$@%% / yr"
+            "value": "%1$@%2$@%% / yr"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg%2$@%% / Jahr"
+            "value": "%1$@%2$@%% / Jahr"
           }
         }
       }
@@ -19416,13 +19416,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Clean · recovered %arg"
+            "value": "Clean · recovered %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sauber · %arg wiederhergestellt"
+            "value": "Sauber · %@ wiederhergestellt"
           }
         }
       }
@@ -19595,13 +19595,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg – %2$arg"
+            "value": "%1$@ – %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg – %2$arg"
+            "value": "%1$@ – %2$@"
           }
         }
       }
@@ -19752,13 +19752,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg (grown)"
+            "value": "%@ (grown)"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg (gewachsen)"
+            "value": "%@ (gewachsen)"
           }
         }
       }
@@ -19888,13 +19888,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Weather through %arg"
+            "value": "Weather through %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wetter bis %arg"
+            "value": "Wetter bis %@"
           }
         }
       }
@@ -20066,13 +20066,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$@ of its %2$arg rating · healthy range %3$@–%4$@"
+            "value": "%1$@ of its %2$@ rating · healthy range %3$@–%4$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ seiner %2$arg Nennleistung · gesunder Bereich %3$@–%4$@"
+            "value": "%1$@ seiner %2$@ Nennleistung · gesunder Bereich %3$@–%4$@"
           }
         }
       }
@@ -20100,13 +20100,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Learning your system · %arg"
+            "value": "Learning your system · %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deine Anlage wird kennengelernt · %arg"
+            "value": "Deine Anlage wird kennengelernt · %@"
           }
         }
       }
@@ -20185,13 +20185,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "As new, your system made about %1$@ kWh on a clear day like %2$arg; yours made %3$@ kWh."
+            "value": "As new, your system made about %1$@ kWh on a clear day like %2$@; yours made %3$@ kWh."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Als neu hätte deine Anlage an einem klaren Tag wie %2$arg etwa %1$@ kWh erzeugt; deine Anlage erzeugte %3$@ kWh."
+            "value": "Als neu hätte deine Anlage an einem klaren Tag wie %2$@ etwa %1$@ kWh erzeugt; deine Anlage erzeugte %3$@ kWh."
           }
         }
       }
@@ -20202,13 +20202,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Expected %1$@ kWh on a clear day like %2$arg; yours made %3$@ kWh."
+            "value": "Expected %1$@ kWh on a clear day like %2$@; yours made %3$@ kWh."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Erwartet %1$@ kWh an einem klaren Tag wie %2$arg; deine Anlage erzeugte %3$@ kWh."
+            "value": "Erwartet %1$@ kWh an einem klaren Tag wie %2$@; deine Anlage erzeugte %3$@ kWh."
           }
         }
       }
@@ -20326,13 +20326,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg · facing %2$arg"
+            "value": "%1$@ · facing %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg · Ausrichtung %2$arg"
+            "value": "%1$@ · Ausrichtung %2$@"
           }
         }
       }
@@ -20377,13 +20377,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg %2$arg"
+            "value": "%1$@ %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg %2$arg"
+            "value": "%1$@ %2$@"
           }
         }
       }
@@ -20411,13 +20411,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg · %2$arg"
+            "value": "%1$@ · %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg · %2$arg"
+            "value": "%1$@ · %2$@"
           }
         }
       }
@@ -20496,13 +20496,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg %2$@°"
+            "value": "%1$@ %2$@°"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg %2$@°"
+            "value": "%1$@ %2$@°"
           }
         }
       }
@@ -20513,13 +20513,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg, %2$arg"
+            "value": "%1$@, %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg, %2$arg"
+            "value": "%1$@, %2$@"
           }
         }
       }
@@ -20649,13 +20649,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg, %2$arg"
+            "value": "%1$@, %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg, %2$arg"
+            "value": "%1$@, %2$@"
           }
         }
       }
@@ -20683,13 +20683,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Your production implies about %1$arg from panels rated %2$arg. A healthy system usually makes 60–90%%."
+            "value": "Your production implies about %1$@ from panels rated %2$@. A healthy system usually makes 60–90%%."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deine Produktion lässt etwa %1$arg aus Panels mit %2$arg Nennleistung erwarten. Eine gesunde Anlage erzeugt meist 60–90%%."
+            "value": "Deine Produktion lässt etwa %1$@ aus Panels mit %2$@ Nennleistung erwarten. Eine gesunde Anlage erzeugt meist 60–90%%."
           }
         }
       }
@@ -20921,13 +20921,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg · Night"
+            "value": "%@ · Night"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg · Nacht"
+            "value": "%@ · Nacht"
           }
         }
       }
@@ -20938,13 +20938,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%arg · Shaded"
+            "value": "%@ · Shaded"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg · Verschattet"
+            "value": "%@ · Verschattet"
           }
         }
       }
@@ -21057,13 +21057,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Week of %1$arg: %2$arg"
+            "value": "Week of %1$@: %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Woche vom %1$arg: %2$arg"
+            "value": "Woche vom %1$@: %2$@"
           }
         }
       }
@@ -21108,13 +21108,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg · Screen %2$@ of %3$@"
+            "value": "%1$@ · Screen %2$@ of %3$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg · Bildschirm %2$@ von %3$@"
+            "value": "%1$@ · Bildschirm %2$@ von %3$@"
           }
         }
       }
@@ -21125,13 +21125,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Connected %arg"
+            "value": "Connected %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verbunden %arg"
+            "value": "Verbunden %@"
           }
         }
       }
@@ -21142,13 +21142,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Device %arg"
+            "value": "Device %@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gerät %arg"
+            "value": "Gerät %@"
           }
         }
       }
@@ -21503,13 +21503,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Delete %arg? This cannot be undone."
+            "value": "Delete %@? This cannot be undone."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%arg löschen? Dies kann nicht rückgängig gemacht werden."
+            "value": "%@ löschen? Dies kann nicht rückgängig gemacht werden."
           }
         }
       }
