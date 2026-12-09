@@ -718,7 +718,7 @@ describe('syncSiteCalendars', () => {
             recordedAt: now,
         }]);
 
-        // Stage 2: after event-1 is pruned and recorded as processed, re-planning with an empty cache
+        // Stage 2: after event-1 is pruned and recorded as processed for car-a, re-planning with an empty cache
         // under car-b must not deduct event-1 from car-b either.
         const stage2Trips = mergeFinishedTripsForDeduction(
             [],
@@ -731,8 +731,55 @@ describe('syncSiteCalendars', () => {
                 excluded: false,
                 skipReason: null,
             }],
-            new Set(['event-1']),
+            [{ eventUidHash: 'event-1', vehicleJobId: 'car-a' }],
         );
         expect(stage2Trips).toEqual([]);
+    });
+
+    it('preserves cached deductions for a second car sharing an event that finishes later', () => {
+        // Event tags both car-a (chained, finished at 10:00 and pruned at 10:05) and car-b (returns home at 10:30).
+        // When pruning at 10:35, car-a is already processed, car-b is still in the cache, and a newly reassigned
+        // car-c in planned must still be blocked.
+        const carBCached = {
+            eventUidHash: 'shared-event',
+            vehicleJobId: 'car-b',
+            startAt: new Date('2026-12-07T09:00:00Z'),
+            endAt: new Date('2026-12-07T10:30:00Z'),
+            estimatedWallKwh: 18,
+            excluded: false,
+            skipReason: null,
+        };
+        const merged = mergeFinishedTripsForDeduction(
+            [carBCached],
+            [
+                {
+                    eventUidHash: 'shared-event',
+                    vehicleJobId: 'car-a',
+                    startAt: new Date('2026-12-07T09:00:00Z'),
+                    endAt: new Date('2026-12-07T10:00:00Z'),
+                    estimatedWallKwh: 12,
+                    excluded: false,
+                    skipReason: null,
+                },
+                {
+                    ...carBCached,
+                    estimatedWallKwh: 19,
+                },
+                {
+                    eventUidHash: 'shared-event',
+                    vehicleJobId: 'car-c',
+                    startAt: new Date('2026-12-07T09:00:00Z'),
+                    endAt: new Date('2026-12-07T10:30:00Z'),
+                    estimatedWallKwh: 19,
+                    excluded: false,
+                    skipReason: null,
+                },
+            ],
+            [{ eventUidHash: 'shared-event', vehicleJobId: 'car-a' }],
+        );
+
+        expect(merged).toHaveLength(1);
+        expect(merged[0]?.vehicleJobId).toBe('car-b');
+        expect(merged[0]?.estimatedWallKwh).toBe(19);
     });
 });

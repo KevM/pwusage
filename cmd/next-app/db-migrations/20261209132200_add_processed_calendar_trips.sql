@@ -8,8 +8,9 @@
 CREATE TABLE IF NOT EXISTS "SiteProcessedCalendarTrip" (
   site_id TEXT NOT NULL REFERENCES "Site"(id) ON DELETE CASCADE,
   event_uid_hash TEXT NOT NULL,
+  vehicle_job_id TEXT NOT NULL,
   processed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY (site_id, event_uid_hash)
+  PRIMARY KEY (site_id, event_uid_hash, vehicle_job_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_site_processed_calendar_trip_processed_at

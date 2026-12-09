@@ -247,26 +247,36 @@ const roundTwo = (value: number) => Math.round(value * 100) / 100;
 
 /**
  * Merges cached finished DB trips with newly planned finished trips for SoC deduction.
- * When a completed event already existed in the cache under a previous vehicle attribution
- * (e.g. before the user switched the default calendar car or edited tags), its cached vehicle
- * attribution wins so the same historical drive is never deducted from a second car.
+ * - Cached rows are only skipped if that exact `(eventUidHash, vehicleJobId)` was already processed,
+ *   so when two cars share an event and finish at different times (e.g. one chained, one returning
+ *   home), pruning the first car never suppresses the second car's still-cached deduction.
+ * - Planned rows for an event already owned in the cache or already processed for another car are
+ *   skipped so switching default car or editing tags never deducts a historical event from a newly
+ *   assigned vehicle.
  */
 export function mergeFinishedTripsForDeduction(
     cached: readonly FinishedTripForDeduction[],
     planned: readonly FinishedTripForDeduction[],
-    processedEventHashes?: ReadonlySet<string>,
+    processedTrips?: ReadonlyArray<{ eventUidHash: string; vehicleJobId: string }>,
 ): FinishedTripForDeduction[] {
+    const processedKeys = new Set<string>();
+    const processedEvents = new Set<string>();
+    for (const p of processedTrips ?? []) {
+        processedKeys.add(`${p.eventUidHash}:${p.vehicleJobId}`);
+        processedEvents.add(p.eventUidHash);
+    }
     const merged = new Map<string, FinishedTripForDeduction>();
     const cachedEventHashes = new Set<string>();
     for (const trip of cached) {
-        if (processedEventHashes?.has(trip.eventUidHash)) continue;
-        merged.set(`${trip.eventUidHash}:${trip.vehicleJobId}`, trip);
+        const key = `${trip.eventUidHash}:${trip.vehicleJobId}`;
+        if (processedKeys.has(key)) continue;
+        merged.set(key, trip);
         cachedEventHashes.add(trip.eventUidHash);
     }
     for (const trip of planned) {
-        if (processedEventHashes?.has(trip.eventUidHash)) continue;
         const key = `${trip.eventUidHash}:${trip.vehicleJobId}`;
-        if (merged.has(key) || !cachedEventHashes.has(trip.eventUidHash)) {
+        if (processedKeys.has(key)) continue;
+        if (merged.has(key) || (!cachedEventHashes.has(trip.eventUidHash) && !processedEvents.has(trip.eventUidHash))) {
             merged.set(key, trip);
         }
     }
@@ -845,11 +855,14 @@ export class EvCalendarRepo {
                 ]),
             );
 
-            const processedRes = await client.query<{ event_uid_hash: string }>(
-                'SELECT event_uid_hash FROM "SiteProcessedCalendarTrip" WHERE site_id = $1',
+            const processedRes = await client.query<{ event_uid_hash: string; vehicle_job_id: string }>(
+                'SELECT event_uid_hash, vehicle_job_id FROM "SiteProcessedCalendarTrip" WHERE site_id = $1',
                 [siteId],
             );
-            const processedEventHashes = new Set(processedRes.rows.map(row => row.event_uid_hash));
+            const processedTrips = processedRes.rows.map(row => ({
+                eventUidHash: row.event_uid_hash,
+                vehicleJobId: row.vehicle_job_id,
+            }));
             const cachedFinished: FinishedTripForDeduction[] = finishedRes.rows.map(row => ({
                 eventUidHash: row.event_uid_hash,
                 vehicleJobId: row.vehicle_job_id,
@@ -860,7 +873,7 @@ export class EvCalendarRepo {
                 excluded: row.excluded,
                 skipReason: row.skip_reason,
             }));
-            const finishedTrips = mergeFinishedTripsForDeduction(cachedFinished, plannedFinished, processedEventHashes);
+            const finishedTrips = mergeFinishedTripsForDeduction(cachedFinished, plannedFinished, processedTrips);
 
             const deductions = computeFinishedDriveDeductions({
                 cars,
@@ -879,13 +892,21 @@ export class EvCalendarRepo {
                     recordedAt: deduction.recordedAt,
                 });
             }
-            const newlyProcessed = [...new Set(finishedTrips.map(t => t.eventUidHash))];
+            const newlyProcessed = [
+                ...new Map(finishedTrips.map(t => [`${t.eventUidHash}:${t.vehicleJobId}`, t] as const)).values(),
+            ];
             if (newlyProcessed.length > 0) {
                 await client.query(
-                    `INSERT INTO "SiteProcessedCalendarTrip" (site_id, event_uid_hash, processed_at)
-                     SELECT $1, hash, $3 FROM unnest($2::text[]) AS hash
-                     ON CONFLICT (site_id, event_uid_hash) DO NOTHING`,
-                    [siteId, newlyProcessed, now],
+                    `INSERT INTO "SiteProcessedCalendarTrip" (site_id, event_uid_hash, vehicle_job_id, processed_at)
+                     SELECT $1, hash, job_id, $4
+                     FROM unnest($2::text[], $3::text[]) AS t(hash, job_id)
+                     ON CONFLICT (site_id, event_uid_hash, vehicle_job_id) DO NOTHING`,
+                    [
+                        siteId,
+                        newlyProcessed.map(t => t.eventUidHash),
+                        newlyProcessed.map(t => t.vehicleJobId),
+                        now,
+                    ],
                 );
             }
             const retentionCutoff = new Date(now.getTime() - 7 * MS_PER_DAY);
