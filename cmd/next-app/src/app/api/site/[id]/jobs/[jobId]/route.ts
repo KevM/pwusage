@@ -60,7 +60,13 @@ export function PATCH(req: NextRequest, context: { params: Promise<{ id: string;
             };
             const job = await repo.update(siteId, jobId, patch);
             if (job.kind === 'car') {
-                await syncEvCalendarAfterJobChange({ siteId, previousJob, updatedJob: job, patch }).catch(() => undefined);
+                await syncEvCalendarAfterJobChange({
+                    siteId,
+                    previousJob,
+                    previousJobs: beforeJobs,
+                    updatedJob: job,
+                    patch,
+                }).catch(() => undefined);
             }
             const jobs = await repo.listOrSeed(siteId);
             if (req.nextUrl.searchParams.get('includeSmartShift') === '1') {

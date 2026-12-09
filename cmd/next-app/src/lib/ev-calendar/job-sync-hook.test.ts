@@ -142,9 +142,18 @@ describe('syncEvCalendarAfterJobChange', () => {
             carSettings: { ...previous.carSettings!, dailyBaselineMiles: 30 },
         };
 
+        const otherCar: SiteLoadProfile = {
+            ...baseCar,
+            id: 'car-2',
+            name: 'Bolt',
+            isSelected: false,
+            carSettings: { ...baseCar.carSettings!, initialStateOfCharge: 60 },
+        };
+
         await syncEvCalendarAfterJobChange({
             siteId: 'site-1',
             previousJob: previous,
+            previousJobs: [previous, otherCar],
             updatedJob: updated,
             patch: { carSettings: updated.carSettings },
         });
@@ -152,7 +161,10 @@ describe('syncEvCalendarAfterJobChange', () => {
         expect(pruneFinishedTripsMock).toHaveBeenCalledWith(
             'site-1',
             expect.any(Date),
-            [expect.objectContaining({ jobId: 'car-1', initialStateOfCharge: 80 })],
+            [
+                expect.objectContaining({ jobId: 'car-1', initialStateOfCharge: 80 }),
+                expect.objectContaining({ jobId: 'car-2', initialStateOfCharge: 60 }),
+            ],
         );
         expect(recordSocMock).toHaveBeenCalledWith('site-1', 'car-1', expect.objectContaining({
             socPct: 80,

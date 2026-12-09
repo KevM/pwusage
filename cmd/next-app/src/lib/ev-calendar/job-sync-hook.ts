@@ -1,5 +1,6 @@
 import type { SiteLoadProfile, UpdateJobInput } from '../smart-shift-jobs';
 import { carDrivingSettingsChanged, resolveCarDrivingSettings } from '../smart-shift-jobs';
+import { SmartShiftJobsRepo } from '../smart-shift-jobs-repo';
 import { syncSiteCalendars } from './calendar-sync-service';
 import { EvCalendarRepo } from './ev-calendar-repo';
 import { resolveVehicleCurrentSoc, VehicleSocRepo } from './vehicle-soc-repo';
@@ -29,11 +30,12 @@ function baselineDriftSettingsChanged(
 export async function syncEvCalendarAfterJobChange(params: {
     siteId: string;
     previousJob?: SiteLoadProfile | null;
+    previousJobs?: readonly SiteLoadProfile[];
     updatedJob?: SiteLoadProfile | null;
     patch?: UpdateJobInput;
     carCountDelta?: boolean;
 }): Promise<void> {
-    const { siteId, previousJob, updatedJob, patch, carCountDelta } = params;
+    const { siteId, previousJob, previousJobs, updatedJob, patch, carCountDelta } = params;
     const now = new Date();
     const socRepo = new VehicleSocRepo();
     const calendarRepo = new EvCalendarRepo();
@@ -56,13 +58,25 @@ export async function syncEvCalendarAfterJobChange(params: {
             && baselineDriftSettingsChanged(previousJob.carSettings, updatedJob.carSettings)
         ) {
             if (typeof calendarRepo.pruneFinishedTrips === 'function') {
-                await calendarRepo.pruneFinishedTrips(siteId, now, [{
-                    jobId: previousJob.id,
-                    capacityKwh: previousJob.carSettings.capacityKwh,
-                    initialStateOfCharge: previousJob.carSettings.initialStateOfCharge,
-                    driving: resolveCarDrivingSettings(previousJob.carSettings),
-                    createdAt: previousJob.createdAt ?? previousJob.updatedAt ?? null,
-                }]).catch(() => undefined);
+                const allJobs = previousJobs
+                    ?? (await new SmartShiftJobsRepo().list(siteId).catch(() => [previousJob]))
+                        .map(job => (job.id === previousJob.id ? previousJob : job));
+                const pruneCars = allJobs
+                    .filter((job): job is SiteLoadProfile & { carSettings: NonNullable<SiteLoadProfile['carSettings']> } =>
+                        job.kind === 'car' && Boolean(job.carSettings))
+                    .map(job => {
+                        const effective = job.id === previousJob.id ? previousJob : job;
+                        return {
+                            jobId: effective.id,
+                            capacityKwh: effective.carSettings!.capacityKwh,
+                            initialStateOfCharge: effective.carSettings!.initialStateOfCharge,
+                            driving: resolveCarDrivingSettings(effective.carSettings!),
+                            createdAt: effective.createdAt ?? effective.updatedAt ?? null,
+                        };
+                    });
+                if (pruneCars.length > 0) {
+                    await calendarRepo.pruneFinishedTrips(siteId, now, pruneCars).catch(() => undefined);
+                }
             }
             const latest = typeof socRepo.latest === 'function'
                 ? await socRepo.latest(siteId, updatedJob.id)
