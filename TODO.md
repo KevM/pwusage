@@ -124,6 +124,18 @@ language, Spanish the planned fast follow (Puerto Rico VPP fleet).
 - [ ] **Ship German (`de`) end to end:** Shared String Catalog plumbing, presentation-layer
   conversion to stable keys, formatting/RTL fixes, glossary approval, full `de` translations,
   then German App Store metadata/screenshots.
+  - App Store metadata drafts under `metadata/` (`app-info/de-DE.json`, `version/1.0.0/de-DE.json`)
+    are **local drafts only** — nothing has been pushed to App Store Connect (`asc` auth was
+    unavailable in the sandbox at draft time, so no en-US source could be pulled).
+  - Release sequence: resolve the app ID by bundle ID (`fm.rodeo.pwusage`, as in
+    `.github/workflows/ios-screenshots.yml`), then `asc metadata pull --app <id> --version 1.0.0
+    --platform IOS --dir ./metadata` → diff the de drafts against the pulled en-US (confirm the
+    `1.0.0` version segment matches the pulled dir; native-review wording polish then) →
+    `asc metadata validate --dir ./metadata --output table` → `asc metadata push … --dry-run`
+    → review the plan → push.
+  - Screenshots: Task 12 German captures at `/private/tmp/pwusage-qa/shots/de-default/` are
+    ephemeral (`/tmp`) — copy them to durable storage or regenerate before release. The fastlane
+    screenshots lane captures en-US only (see `cmd/ios-app/README.md` → App Store screenshots).
 - [ ] **Spanish follow-up (`es`):** translation-only on the same stable keys once German ships.
   Scope Puerto Rico first, then neutral/Mexican review; add `es` to `knownRegions` and the
   App Store listing. Revisit timing from `es`-locale install share after the German launch.
