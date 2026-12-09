@@ -710,11 +710,13 @@ export function planVehicleCharges(params: {
 
     const nowInstant = Temporal.Instant.fromEpochMilliseconds(params.now.getTime());
     const nowSec = Math.floor(params.now.getTime() / 1000);
+    const isDirectMeasurement = (source?: string) =>
+        source !== 'estimated_drift' && source !== 'detected_charge';
     const confirmedAnchorMs = (() => {
-        if (params.confirmedAnchor && (params.confirmedAnchor.source ?? 'manual') !== 'estimated_drift') {
+        if (params.confirmedAnchor && isDirectMeasurement(params.confirmedAnchor.source ?? 'manual')) {
             return Date.parse(params.confirmedAnchor.recordedAt);
         }
-        if (params.estimatedSoc.source !== 'estimated_drift') {
+        if (isDirectMeasurement(params.estimatedSoc.source)) {
             return Date.parse(params.estimatedSoc.recordedAt);
         }
         return Number.NaN;

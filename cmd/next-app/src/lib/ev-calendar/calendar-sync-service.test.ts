@@ -558,4 +558,54 @@ describe('syncSiteCalendars', () => {
         // 49.31% - 15% (half trip) - 3.47% (5h baseline drift) = 30.84% (not 15.84%)
         expect(deductions[0].socPct).toBeCloseTo(30.84, 1);
     });
+
+    it('keeps full trip deduction when a detected_charge confirmation is recorded mid-trip', () => {
+        // 60 kWh car at 50%, 10 wall-kWh home charge confirmed at noon (+15% -> 65%) during an
+        // 08:00-17:00 trip consuming 20 wall-kWh: detected_charge does not include outbound driving,
+        // so full 30% trip deduction applies -> 65% - 30% = 35% (not 50%).
+        const now = new Date('2026-12-07T18:00:00Z');
+        const detectedConfirm = {
+            id: 2,
+            vehicleJobId: 'car-1',
+            socPct: 65,
+            source: 'detected_charge' as const,
+            confidence: 'anchored' as const,
+            recordedAt: '2026-12-07T12:00:00Z',
+        };
+        const deductions = computeFinishedDriveDeductions({
+            cars: [{
+                jobId: 'car-1',
+                capacityKwh: 60,
+                initialStateOfCharge: 50,
+                driving: {
+                    efficiencyMiPerKwh: 3,
+                    chargingEfficiency: 0.9,
+                    calendarTags: [],
+                    isDefaultCalendarCar: true,
+                    comfortFloorPct: 20,
+                    dailyBaselineMiles: 0,
+                },
+            }],
+            latestSnapshots: new Map([['car-1', detectedConfirm]]),
+            latestConfirmedAnchors: new Map([['car-1', detectedConfirm]]),
+            finishedTrips: [{
+                eventUidHash: 'trip-1',
+                vehicleJobId: 'car-1',
+                startAt: new Date('2026-12-07T08:00:00Z'),
+                endAt: new Date('2026-12-07T17:00:00Z'),
+                estimatedWallKwh: 20,
+                excluded: false,
+                skipReason: null,
+            }],
+            earliestSubscriptionCreatedAt: new Date('2026-12-06T00:00:00Z'),
+            now,
+        });
+
+        expect(deductions).toEqual([{
+            vehicleJobId: 'car-1',
+            socPct: 35,
+            unclampedSocPct: 35,
+            recordedAt: now,
+        }]);
+    });
 });

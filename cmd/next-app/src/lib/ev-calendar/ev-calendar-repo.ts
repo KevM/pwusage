@@ -286,9 +286,13 @@ export function computeFinishedDriveDeductions(params: {
             }
             // If a manual/measured anchor was recorded while the event was already underway (after startAt),
             // the outbound leg is already reflected in that anchor; deduct only the remaining return leg.
-            // Check the latest non-drift anchor so intervening baseline-drift syncs do not lose the correction.
-            const confirmed = params.latestConfirmedAnchors?.get(car.jobId)
-                ?? (latest && latest.source !== 'estimated_drift' ? latest : null);
+            // Exclude `estimated_drift` and `detected_charge`, neither of which accounts for unfinished trips.
+            const isDirectMeasurement = (source: VehicleSocSource) =>
+                source !== 'estimated_drift' && source !== 'detected_charge';
+            const confirmedCandidate = params.latestConfirmedAnchors?.get(car.jobId) ?? latest;
+            const confirmed = confirmedCandidate && isDirectMeasurement(confirmedCandidate.source)
+                ? confirmedCandidate
+                : null;
             const confirmedMs = confirmed ? Date.parse(confirmed.recordedAt) : Number.NaN;
             const isMidTripCorrection =
                 Number.isFinite(confirmedMs)
@@ -745,7 +749,7 @@ export class EvCalendarRepo {
             }>(
                 `SELECT DISTINCT ON (vehicle_job_id) id, vehicle_job_id, soc_pct, source, confidence, recorded_at
                  FROM "VehicleSocSnapshot"
-                 WHERE site_id = $1 AND source <> 'estimated_drift'
+                 WHERE site_id = $1 AND source NOT IN ('estimated_drift', 'detected_charge')
                  ORDER BY vehicle_job_id, recorded_at DESC, id DESC`,
                 [siteId],
             );

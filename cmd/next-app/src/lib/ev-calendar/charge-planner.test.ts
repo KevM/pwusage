@@ -1301,4 +1301,42 @@ describe('planVehicleCharges', () => {
         expect(plan.total10DayWallKwh).toBe(10);
         expect(plan.charge1).toBeNull();
     });
+
+    it('keeps full trip demand in the live forecast when a detected_charge confirmation is recorded mid-trip', () => {
+        const now = new Date('2026-12-07T12:00:00Z');
+        const ongoingTrip: TripForecast = {
+            ...makeTrip(72, '2026-12-07', 8, 20),
+            startAt: '2026-12-07T08:00:00Z',
+            endAt: '2026-12-07T17:00:00Z',
+        };
+        const plan = planVehicleCharges({
+            car: makeCar({
+                capacityKwh: 60,
+                initialStateOfCharge: 50,
+                targetStateOfCharge: 80,
+                comfortFloorPct: 30,
+                chargingLevel: 'level2',
+            }),
+            estimatedSoc: {
+                socPct: 65,
+                source: 'detected_charge',
+                confidence: 'anchored',
+                recordedAt: now.toISOString(),
+            },
+            confirmedAnchor: {
+                recordedAt: now.toISOString(),
+                source: 'detected_charge',
+            },
+            trips: [ongoingTrip],
+            timing: makeTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
+            timeZone: 'UTC',
+        });
+
+        expect(plan.status).toBe('covered');
+        expect(plan.total10DayWallKwh).toBe(20);
+    });
 });
