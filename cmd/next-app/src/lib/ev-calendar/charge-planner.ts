@@ -1010,8 +1010,6 @@ export function planVehicleCharges(params: {
                 charge2BatteryKwh = charge2WallKwh * driving.chargingEfficiency;
             }
         }
-        const fromSoc2 = Math.max(0, (batteryAtD2BeforeCharge / settings.capacityKwh) * 100);
-        const toSoc2 = Math.min(100, fromSoc2 + (charge2BatteryKwh / settings.capacityKwh) * 100);
         const secondWindow = charge2FeasibleByCapacity
             ? findBestWindow({
                 earliestStartSec: charge2EarliestSec,
@@ -1025,6 +1023,11 @@ export function planVehicleCharges(params: {
                 awayIntervals,
             })
             : null;
+        const batteryAtCharge2Start = secondWindow
+            ? batteryAtTime(demands, currentBatteryKwh + bigAddBatteryKwh, secondWindow.best.startSec)
+            : batteryAtD2BeforeCharge;
+        const fromSoc2 = Math.max(0, (batteryAtCharge2Start / settings.capacityKwh) * 100);
+        const toSoc2 = Math.min(100, fromSoc2 + (charge2BatteryKwh / settings.capacityKwh) * 100);
 
         commitBanks(secondWindow ? secondWindow.best.remainingBanks : bigWindow.best.remainingBanks);
         return {
@@ -1165,7 +1168,12 @@ export function planVehicleCharges(params: {
             const batteryAtSmall1Start = batteryAtTime(demands, currentBatteryKwh, small1Window.best.startSec);
             const fromSoc1Small = Math.max(0, (batteryAtSmall1Start / settings.capacityKwh) * 100);
             const toSoc1Small = Math.min(100, fromSoc1Small + (smallAddBatteryKwh / settings.capacityKwh) * 100);
-            const fromSoc2 = Math.max(0, (batteryAtD2Small / settings.capacityKwh) * 100);
+            const batteryAtSmall2Start = batteryAtTime(
+                demands,
+                currentBatteryKwh + smallAddBatteryKwh,
+                small2Window.best.startSec,
+            );
+            const fromSoc2 = Math.max(0, (batteryAtSmall2Start / settings.capacityKwh) * 100);
             const toSoc2 = Math.min(100, fromSoc2 + (small2BatteryKwh / settings.capacityKwh) * 100);
             commitBanks(small2Window.best.remainingBanks);
             return {

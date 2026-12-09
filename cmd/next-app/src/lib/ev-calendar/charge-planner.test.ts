@@ -1097,4 +1097,96 @@ describe('planVehicleCharges', () => {
         expect(Date.parse(plan.charge2!.deadlineAt)).toBe(tueDepart.getTime());
         expect(Date.parse(plan.charge2!.endAt)).toBeLessThanOrEqual(tueDepart.getTime());
     });
+
+    it('calculates Charge 2 SoC percentages at its selected start time when scheduled before intervening driving', () => {
+        // UTC on Dec 6; 60 kWh car at 50%, 80% target, 20% floor; Dec 7-9 morning trips (25/5/10 wall-kWh);
+        // rates drop after the Dec 7 morning trip so Charge 2 is scheduled on Dec 7 at 09:00 before Dec 8's trip.
+        const now = new Date('2026-12-06T12:00:00Z');
+        const rateDropSec = Math.floor(Date.parse('2026-12-07T09:00:00Z') / 1000);
+        const horizonEndSec = Math.floor(Date.parse('2026-12-20T00:00:00Z') / 1000);
+        const timing: SmartShiftLoadTimingDTO = {
+            hasTariff: true,
+            hasCycleData: true,
+            activeIsCheapest: false,
+            periods: [
+                { name: 'ON_PEAK', basis: 'buy', cycleNetExportKwh: 0, isActive: true, buyRate: 0.40, sellRate: 0.05 },
+                { name: 'OFF_PEAK', basis: 'buy', cycleNetExportKwh: 0, isActive: false, buyRate: 0.10, sellRate: 0.05 },
+            ],
+            pricingPeriods: [
+                { name: 'ON_PEAK', basis: 'buy', cycleNetExportKwh: 0, isActive: true, buyRate: 0.40, sellRate: 0.05 },
+                { name: 'OFF_PEAK', basis: 'buy', cycleNetExportKwh: 0, isActive: false, buyRate: 0.10, sellRate: 0.05 },
+            ],
+            tariffTimeline: [
+                {
+                    start: Math.floor(now.getTime() / 1000),
+                    end: rateDropSec,
+                    periodKey: 'ON_PEAK',
+                    name: 'On-Peak',
+                    buyRate: 0.40,
+                    sellRate: 0.05,
+                },
+                {
+                    start: rateDropSec,
+                    end: horizonEndSec,
+                    periodKey: 'OFF_PEAK',
+                    name: 'Off-Peak',
+                    buyRate: 0.10,
+                    sellRate: 0.05,
+                },
+            ],
+            nextCheaper: null,
+            nextCheaperPhrase: null,
+            nextStartPhraseByKey: {},
+        };
+
+        const trips: TripForecast[] = [
+            {
+                ...makeTrip(51, '2026-12-07', 8, 25),
+                startAt: '2026-12-07T08:00:00Z',
+                endAt: '2026-12-07T09:00:00Z',
+            },
+            {
+                ...makeTrip(52, '2026-12-08', 8, 5),
+                startAt: '2026-12-08T08:00:00Z',
+                endAt: '2026-12-08T09:00:00Z',
+            },
+            {
+                ...makeTrip(53, '2026-12-09', 8, 10),
+                startAt: '2026-12-09T08:00:00Z',
+                endAt: '2026-12-09T09:00:00Z',
+            },
+        ];
+
+        const plan = planVehicleCharges({
+            car: makeCar({
+                capacityKwh: 60,
+                initialStateOfCharge: 50,
+                targetStateOfCharge: 80,
+                comfortFloorPct: 20,
+                chargingLevel: 'level2',
+            }),
+            estimatedSoc: {
+                socPct: 50,
+                source: 'manual',
+                confidence: 'anchored',
+                recordedAt: now.toISOString(),
+            },
+            trips,
+            timing,
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: horizonEndSec,
+            timeZone: 'UTC',
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.mode).toBe('two_charges');
+        expect(plan.charge2).not.toBeNull();
+        expect(Date.parse(plan.charge2!.startAt)).toBe(Date.parse('2026-12-07T09:00:00Z'));
+        // At Dec 7 09:00, Dec 8's 5 wall-kWh (4.5 battery-kWh = 7.5%) trip has not happened yet,
+        // so SoC is 27.5% -> 42.5% (rounded to 28% -> 43%), not 20% -> 35%.
+        expect(plan.charge2!.fromSocPct).toBe(28);
+        expect(plan.charge2!.toSocPct).toBe(43);
+    });
 });
