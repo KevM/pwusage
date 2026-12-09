@@ -32,13 +32,30 @@ export function PATCH(
         const tripId = Number(rawTripId);
         if (!Number.isInteger(tripId) || tripId <= 0) return json({ error: 'Invalid trip id.' }, 400);
 
-        const body = (await req.json().catch(() => null)) as { excluded?: unknown } | null;
-        if (!body || typeof body !== 'object' || typeof body.excluded !== 'boolean') {
+        const body = (await req.json().catch(() => null)) as {
+            excluded?: unknown;
+            chainOverride?: unknown;
+        } | null;
+        const hasExcluded = body !== null && typeof body === 'object' && body.excluded !== undefined;
+        const hasChainOverride = body !== null && typeof body === 'object' && body.chainOverride !== undefined;
+        if (!hasExcluded && !hasChainOverride) {
+            return json({ error: 'Provide excluded or chainOverride.' }, 400);
+        }
+        if (hasExcluded && typeof body.excluded !== 'boolean') {
             return json({ error: 'excluded must be true or false.' }, 400);
+        }
+        if (hasChainOverride && body.chainOverride !== null && typeof body.chainOverride !== 'boolean') {
+            return json({ error: 'chainOverride must be true, false, or null.' }, 400);
         }
 
         const repo = new EvCalendarRepo();
-        const updated = await repo.setTripExcluded(siteId, tripId, body.excluded);
+        let updated = true;
+        if (hasExcluded) {
+            updated = await repo.setTripExcluded(siteId, tripId, body.excluded as boolean);
+        }
+        if (updated && hasChainOverride) {
+            updated = await repo.setTripChainOverride(siteId, tripId, body.chainOverride as boolean | null);
+        }
         if (!updated) return json({ error: 'Trip not found.' }, 404);
 
         clearTransientMapStops(siteId);

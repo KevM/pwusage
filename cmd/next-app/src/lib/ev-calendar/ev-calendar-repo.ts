@@ -114,6 +114,7 @@ export interface TripForecast {
     estimatedWallKwh: number | null;
     returnWallKwh?: number | null;
     chainedFromPrevious: boolean;
+    chainOverride?: boolean | null;
     excluded: boolean;
     skipReason: TripSkipReason | null;
 }
@@ -175,6 +176,7 @@ interface RawTripRow {
     estimated_wall_kwh: number | string | null;
     return_wall_kwh?: number | string | null;
     chained_from_previous: boolean;
+    chain_override?: boolean | null;
     excluded: boolean;
     skip_reason: TripSkipReason | null;
 }
@@ -214,6 +216,7 @@ function mapTrip(row: RawTripRow): TripForecast {
         estimatedWallKwh: numberOrNull(row.estimated_wall_kwh),
         returnWallKwh: row.return_wall_kwh === undefined ? null : numberOrNull(row.return_wall_kwh),
         chainedFromPrevious: row.chained_from_previous,
+        chainOverride: row.chain_override ?? null,
         excluded: row.excluded,
         skipReason: row.skip_reason,
     };
@@ -238,7 +241,7 @@ function validateMaxRoundTrip(value: unknown): number {
 const SUBSCRIPTION_COLUMNS = `id, site_id, label, url_host, encrypted_url, tagged_only, max_round_trip_miles,
     etag, last_modified, last_fetched_at, last_parsed_at, last_status, created_at, updated_at`;
 const TRIP_COLUMNS = `id, subscription_id, vehicle_job_id, event_uid_hash, to_char(trip_date, 'YYYY-MM-DD') AS trip_date,
-    start_at, end_at, depart_at, return_at, display_title, distance_miles, estimated_wall_kwh, return_wall_kwh, chained_from_previous, excluded, skip_reason`;
+    start_at, end_at, depart_at, return_at, display_title, distance_miles, estimated_wall_kwh, return_wall_kwh, chained_from_previous, chain_override, excluded, skip_reason`;
 const MS_PER_DAY = 86_400_000;
 const roundTwo = (value: number) => Math.round(value * 100) / 100;
 
@@ -342,6 +345,8 @@ export function computeFinishedDriveDeductions(params: {
 export interface SiteForecastBasis {
     /** `${eventUidHash}:${vehicleJobId}` of every trip the user excluded on the site. */
     excludedKeys: ReadonlySet<string>;
+    /** `${eventUidHash}:${vehicleJobId}` -> true (force chain) or false (force separate). */
+    chainOverrides?: ReadonlyMap<string, boolean>;
     ignoredLocationHashes: ReadonlySet<string>;
     /** The site's calendars and their settings revision (`id:updated_at`, sorted). */
     calendars: string;
@@ -352,6 +357,10 @@ type Queryable = Pick<Pool, 'query'> | PoolClient;
 async function readForecastBasis(db: Queryable, siteId: string): Promise<SiteForecastBasis> {
     const excluded = await db.query<{ event_uid_hash: string; vehicle_job_id: string }>(
         'SELECT event_uid_hash, vehicle_job_id FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND excluded',
+        [siteId],
+    );
+    const chainRows = await db.query<{ event_uid_hash: string; vehicle_job_id: string; chain_override: boolean }>(
+        'SELECT event_uid_hash, vehicle_job_id, chain_override FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND chain_override IS NOT NULL',
         [siteId],
     );
     const ignored = await db.query<{ normalized_location_hash: string }>(
@@ -365,6 +374,7 @@ async function readForecastBasis(db: Queryable, siteId: string): Promise<SiteFor
     );
     return {
         excludedKeys: new Set(excluded.rows.map(r => `${r.event_uid_hash}:${r.vehicle_job_id}`)),
+        chainOverrides: new Map(chainRows.rows.map(r => [`${r.event_uid_hash}:${r.vehicle_job_id}`, r.chain_override])),
         ignoredLocationHashes: new Set(ignored.rows.map(r => r.normalized_location_hash)),
         calendars: calendars.rows.map(r => r.revision).join(','),
     };
@@ -389,6 +399,11 @@ async function writeFetchRecord(db: Queryable, subscriptionId: string, record: C
 }
 
 const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every(value => b.has(value));
+const sameBoolMap = (a?: ReadonlyMap<string, boolean>, b?: ReadonlyMap<string, boolean>) => {
+    const left = a ?? new Map<string, boolean>();
+    const right = b ?? new Map<string, boolean>();
+    return left.size === right.size && [...left.entries()].every(([k, v]) => right.get(k) === v);
+};
 
 /** Inserts planned trips; trips for a non-car or deleted job are dropped rather than failing the batch. */
 async function insertTrips(client: PoolClient, siteId: string, subscriptionId: string, trips: readonly PlannedTrip[]): Promise<void> {
@@ -407,6 +422,7 @@ async function insertTrips(client: PoolClient, siteId: string, subscriptionId: s
         estimated_wall_kwh: trip.estimatedWallKwh,
         return_wall_kwh: trip.returnWallKwh,
         chained_from_previous: trip.chainedFromPrevious,
+        chain_override: trip.chainOverride ?? null,
         excluded: trip.excluded,
         skip_reason: trip.skipReason,
     }));
@@ -414,15 +430,15 @@ async function insertTrips(client: PoolClient, siteId: string, subscriptionId: s
         `INSERT INTO "SiteCalendarTripForecast" (
            site_id, subscription_id, vehicle_job_id, event_uid_hash, trip_date, start_at, end_at,
            depart_at, return_at, display_title, location_hash, distance_miles, estimated_wall_kwh,
-           return_wall_kwh, chained_from_previous, excluded, skip_reason)
+           return_wall_kwh, chained_from_previous, chain_override, excluded, skip_reason)
          SELECT $1, $2, t.vehicle_job_id, t.event_uid_hash, t.trip_date, t.start_at, t.end_at,
            t.depart_at, t.return_at, t.display_title, t.location_hash, t.distance_miles,
-           t.estimated_wall_kwh, t.return_wall_kwh, t.chained_from_previous, t.excluded, t.skip_reason
+           t.estimated_wall_kwh, t.return_wall_kwh, t.chained_from_previous, t.chain_override, t.excluded, t.skip_reason
          FROM jsonb_to_recordset($3::jsonb) AS t(
            vehicle_job_id text, event_uid_hash text, trip_date date, start_at timestamptz,
            end_at timestamptz, depart_at timestamptz, return_at timestamptz, display_title text,
            location_hash text, distance_miles double precision, estimated_wall_kwh double precision,
-           return_wall_kwh double precision, chained_from_previous boolean, excluded boolean,
+           return_wall_kwh double precision, chained_from_previous boolean, chain_override boolean, excluded boolean,
            skip_reason text)
          WHERE EXISTS (
            SELECT 1 FROM "SiteLoadProfile" p
@@ -614,6 +630,7 @@ export class EvCalendarRepo {
             if (
                 current.calendars !== basis.calendars
                 || !sameSet(current.excludedKeys, basis.excludedKeys)
+                || !sameBoolMap(current.chainOverrides, basis.chainOverrides)
                 || !sameSet(current.ignoredLocationHashes, basis.ignoredLocationHashes)
             ) {
                 await client.query('ROLLBACK');
@@ -867,6 +884,27 @@ export class EvCalendarRepo {
                 `UPDATE "SiteCalendarTripForecast" SET excluded = $5, updated_at = now()
                  WHERE site_id = $1 AND subscription_id = $2 AND event_uid_hash = $3 AND vehicle_job_id = $4`,
                 [siteId, key.subscription_id, key.event_uid_hash, key.vehicle_job_id, excluded],
+            );
+            return (res.rowCount ?? 0) > 0;
+        });
+    }
+
+    /**
+     * Forces a trip to chain from the previous same-day stop (`true`), separate (`false`),
+     * or return to automatic chaining (`null`). Applied by (event, car) so it survives re-syncs.
+     */
+    async setTripChainOverride(siteId: string, tripId: number, chainOverride: boolean | null): Promise<boolean> {
+        const trip = await this.db.query<{ subscription_id: string; event_uid_hash: string; vehicle_job_id: string }>(
+            'SELECT subscription_id, event_uid_hash, vehicle_job_id FROM "SiteCalendarTripForecast" WHERE site_id = $1 AND id = $2',
+            [siteId, tripId],
+        );
+        const key = trip.rows[0];
+        if (!key) return false;
+        return this.withSiteEditLock(siteId, async client => {
+            const res = await client.query(
+                `UPDATE "SiteCalendarTripForecast" SET chain_override = $5, updated_at = now()
+                 WHERE site_id = $1 AND subscription_id = $2 AND event_uid_hash = $3 AND vehicle_job_id = $4`,
+                [siteId, key.subscription_id, key.event_uid_hash, key.vehicle_job_id, chainOverride],
             );
             return (res.rowCount ?? 0) > 0;
         });

@@ -55,6 +55,10 @@ private final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCale
         EvTripMutationResponse(trips: [], forecast: forecast)
     }
 
+    func setEvTripChained(siteID _: String, tripID _: Int, chained _: Bool) async throws -> EvTripMutationResponse {
+        EvTripMutationResponse(trips: [], forecast: forecast)
+    }
+
     func ignoreEvTripLocation(
         siteID _: String,
         tripID _: Int,

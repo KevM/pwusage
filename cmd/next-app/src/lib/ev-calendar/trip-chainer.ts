@@ -50,6 +50,8 @@ export interface PlannedTrip {
     /** Return-leg wall kWh attributed to this stop (0 for non-final chained stops, null when skipped). */
     returnWallKwh: number | null;
     chainedFromPrevious: boolean;
+    /** User override: true = force chain from previous stop, false = force return home, null = automatic. */
+    chainOverride?: boolean | null;
     excluded: boolean;
     skipReason: TripSkipReason | null;
 }
@@ -62,6 +64,8 @@ export interface ChainOptions {
     drivingByJob: ReadonlyMap<string, ResolvedCarDrivingSettings>;
     /** `${eventUidHash}:${vehicleJobId}` keys the user excluded; they are kept but not driven. */
     excludedKeys?: ReadonlySet<string>;
+    /** `${eventUidHash}:${vehicleJobId}` -> true (force chain) or false (force separate). */
+    chainOverrides?: ReadonlyMap<string, boolean>;
 }
 
 export const tripKey = (trip: { eventUidHash: string; vehicleJobId: string }) => `${trip.eventUidHash}:${trip.vehicleJobId}`;
@@ -95,6 +99,7 @@ function plan(trip: CalendarTrip, fields: Partial<PlannedTrip>): PlannedTrip {
         estimatedWallKwh: null,
         returnWallKwh: null,
         chainedFromPrevious: false,
+        chainOverride: null,
         excluded: false,
         skipReason: null,
         ...fields,
@@ -146,9 +151,11 @@ export async function chainDailyTrips(trips: readonly CalendarTrip[], options: C
             }
             const gapSeconds = previous.trip.end.until(stop.trip.start, { largestUnit: 'seconds' }).seconds;
             const homeAndBackSeconds = previous.back.durationSeconds + stop.out.durationSeconds;
-            const direct = gapSeconds < CHAIN_GAP_MINUTES * 60 || gapSeconds < homeAndBackSeconds
-                ? await leg(previous.at, stop.at)
-                : null;
+            const override = options.chainOverrides?.get(tripKey(stop.trip));
+            const shouldChain = override !== undefined
+                ? override
+                : (gapSeconds < CHAIN_GAP_MINUTES * 60 || gapSeconds < homeAndBackSeconds);
+            const direct = shouldChain ? await leg(previous.at, stop.at) : null;
             if (direct) {
                 stop.meters += direct.distanceMeters;
                 stop.chained = true;
@@ -182,6 +189,7 @@ export async function chainDailyTrips(trips: readonly CalendarTrip[], options: C
                 estimatedWallKwh: kwh === null ? null : round(kwh, 2),
                 returnWallKwh: returnKwh === null ? null : round(returnKwh, 2),
                 chainedFromPrevious: stop.chained,
+                chainOverride: options.chainOverrides?.get(tripKey(stop.trip)) ?? null,
             }));
         }
     }

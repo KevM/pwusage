@@ -167,4 +167,37 @@ describe('chainDailyTrips', () => {
         expect(planned[2].returnAt.toPlainTime().toString()).toBe('16:20:00'); // 20 min drive home from A
         expect(planned[2].returnWallKwh).toBeCloseTo((planned[2].estimatedWallKwh ?? 0) / 2, 1);
     });
+
+    it('honors manual chainOverrides to force chaining across long gaps or separate short gaps', async () => {
+        const { router } = fakeRouter();
+        const first = trip('ioniq', 'A', '09:00', '10:00');
+        const second = trip('ioniq', 'B', '14:00', '15:00'); // 4-hour gap (normally unchained)
+        const forcedChain = await chainDailyTrips([first, second], {
+            home: HOME,
+            router,
+            maxRoundTripMiles: 300,
+            drivingByJob: driving,
+            chainOverrides: new Map([[`${second.eventUidHash}:${second.vehicleJobId}`, true]]),
+        });
+        // Home→A 10, A→B 5 + B→Home 15 = 30 miles total (chained) instead of 20 + 30 = 50 miles.
+        expect(summary(forcedChain)).toEqual([
+            ['ioniq', 'At A', 10, false, null],
+            ['ioniq', 'At B', 20, true, null],
+        ]);
+        expect(forcedChain[1].chainOverride).toBe(true);
+
+        const closeSecond = trip('ioniq', 'B', '10:30', '11:30'); // 30-min gap (normally chained)
+        const forcedSeparate = await chainDailyTrips([first, closeSecond], {
+            home: HOME,
+            router,
+            maxRoundTripMiles: 300,
+            drivingByJob: driving,
+            chainOverrides: new Map([[`${closeSecond.eventUidHash}:${closeSecond.vehicleJobId}`, false]]),
+        });
+        expect(summary(forcedSeparate)).toEqual([
+            ['ioniq', 'At A', 20, false, null],
+            ['ioniq', 'At B', 30, false, null],
+        ]);
+        expect(forcedSeparate[1].chainOverride).toBe(false);
+    });
 });

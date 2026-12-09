@@ -8,6 +8,7 @@ protocol EvCalendarAPI: AnyObject {
     func fetchEvCalendarTrips(siteID: String) async throws -> EvCalendarTripsResponse
     func fetchEvTransientMapStops(siteID: String, date: String?) async throws -> EvTransientMapStopsResponse
     func setEvTripExcluded(siteID: String, tripID: Int, excluded: Bool) async throws -> EvTripMutationResponse
+    func setEvTripChained(siteID: String, tripID: Int, chained: Bool) async throws -> EvTripMutationResponse
     func ignoreEvTripLocation(siteID: String, tripID: Int, label: String?) async throws -> EvTripMutationResponse
     func addEvIgnoredLocation(siteID: String, location: String, label: String?) async throws -> EvTripMutationResponse
     func removeEvIgnoredLocation(siteID: String, ignoredID: Int) async throws -> EvTripMutationResponse
@@ -65,6 +66,12 @@ extension PWUsageAPI {
     func setEvTripExcluded(siteID: String, tripID: Int, excluded: Bool) async throws -> EvTripMutationResponse {
         let url = try makeSiteURL(siteID: siteID, suffix: "ev-calendar/trips/\(tripID)")
         let req = try jsonRequest(url: url, method: "PATCH", body: TripExcludedBody(excluded: excluded))
+        return try await decodeJSON(req)
+    }
+
+    func setEvTripChained(siteID: String, tripID: Int, chained: Bool) async throws -> EvTripMutationResponse {
+        let url = try makeSiteURL(siteID: siteID, suffix: "ev-calendar/trips/\(tripID)")
+        let req = try jsonRequest(url: url, method: "PATCH", body: TripChainBody(chainOverride: chained))
         return try await decodeJSON(req)
     }
 
@@ -194,6 +201,7 @@ extension PWUsageAPI {
 
 private struct SyncBody: Encodable { let force: Bool }
 private struct TripExcludedBody: Encodable { let excluded: Bool }
+private struct TripChainBody: Encodable { let chainOverride: Bool }
 private struct IgnoreTripBody: Encodable { let tripId: Int; let label: String? }
 private struct IgnorePlaceBody: Encodable { let location: String; let label: String? }
 

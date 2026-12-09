@@ -157,25 +157,42 @@ struct EvTripsMapSection: View {
                 .buttonStyle(.bordered)
                 .disabled(ignoringTripID == trip.id)
             }
-            HStack(spacing: 12) {
-                if let reason = trip.skipReason {
-                    Text(reasonLabel(reason))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                if !trip.excluded {
-                    Button("Ignore place") {
-                        Task { await ignorePlace(trip) }
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .disabled(ignoringTripID == trip.id)
-                }
-            }
+            tripRowFooter(trip)
         }
         .padding(10)
         .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func tripRowFooter(_ trip: EvTripForecast) -> some View {
+        HStack(spacing: 12) {
+            if let reason = trip.skipReason {
+                Text(reasonLabel(reason))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } else if canToggleChain(trip) {
+                Button {
+                    Task { await toggleChained(trip) }
+                } label: {
+                    Label(
+                        trip.chainedFromPrevious ? "Chained" : "Chain with previous",
+                        systemImage: "link"
+                    )
+                    .font(.caption.weight(.medium))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(trip.chainedFromPrevious ? Color.accentColor : Color.secondary)
+                .disabled(ignoringTripID == trip.id)
+            }
+            Spacer(minLength: 0)
+            if !trip.excluded {
+                Button("Ignore place") {
+                    Task { await ignorePlace(trip) }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .disabled(ignoringTripID == trip.id)
+            }
+        }
     }
 
     private func reloadTripsAndStops() async {
@@ -192,6 +209,37 @@ struct EvTripsMapSection: View {
             cameraPosition = .automatic
         } catch {
             errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not load upcoming trips."
+        }
+    }
+
+    private func canToggleChain(_ trip: EvTripForecast) -> Bool {
+        guard !trip.excluded, trip.skipReason == nil else { return false }
+        return vehicleTrips.contains { other in
+            other.id != trip.id
+                && other.vehicleJobId == trip.vehicleJobId
+                && other.date == trip.date
+                && !other.excluded
+                && other.skipReason == nil
+                && other.startAt < trip.startAt
+        }
+    }
+
+    private func toggleChained(_ trip: EvTripForecast) async {
+        guard let api else { return }
+        ignoringTripID = trip.id
+        defer { ignoringTripID = nil }
+        do {
+            let result = try await api.setEvTripChained(
+                siteID: siteID,
+                tripID: trip.id,
+                chained: !trip.chainedFromPrevious
+            )
+            trips = result.trips
+            if let forecast = result.forecast { onForecastUpdated(forecast) }
+            let reloadedStops = try await api.fetchEvTransientMapStops(siteID: siteID, date: nil)
+            stops = reloadedStops.stops
+        } catch {
+            errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not update trip."
         }
     }
 

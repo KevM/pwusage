@@ -323,6 +323,7 @@ export async function syncSiteCalendars(
                 maxRoundTripMiles: trip => limits.get(trip.subscriptionId)!,
                 drivingByJob,
                 excludedKeys: basis.excludedKeys,
+                chainOverrides: basis.chainOverrides,
             });
         } catch (error) {
             if (!(error instanceof AppleMapsError)) throw error;
