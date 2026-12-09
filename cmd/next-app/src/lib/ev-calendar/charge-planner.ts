@@ -279,12 +279,16 @@ function buildDailyDemands(params: {
             : 0;
         const baselineWallKwh = baselineBatteryKwh / params.chargingEfficiency;
 
-        let firstDepartureSec = Math.max(nowSec, dayStartSec + 8 * 3600);
+        let firstDepartureSec = dayStartSec + 8 * 3600;
         if (dayTrips.length > 0) {
             const futureStarts = dayTrips
                 .map(t => tripAwayStartSec(t))
                 .filter(startSec => startSec > nowSec);
             firstDepartureSec = futureStarts.length > 0 ? Math.min(...futureStarts) : nowSec;
+        } else if (firstDepartureSec <= nowSec) {
+            // Remaining baseline-only driving today is spread across the rest of the day, so keep
+            // a future end-of-day deadline instead of collapsing the charging window to zero.
+            firstDepartureSec = Math.max(nowSec, dayEndSec);
         }
 
         const consumptionEvents: ConsumptionEvent[] = dayTrips.map(t => ({
@@ -793,9 +797,10 @@ export function planVehicleCharges(params: {
     // If SoC is already below the comfort floor and today's default departure time has passed with
     // no remaining trips today, plan a recovery charge before the next trip day (or tomorrow morning).
     let d1DeadlineSec = demands[d1Index].firstDepartureSec;
-    if (d1Index === 0 && params.estimatedSoc.socPct < driving.comfortFloorPct && d1DeadlineSec <= nowSec) {
+    if (d1Index === 0 && params.estimatedSoc.socPct < driving.comfortFloorPct && demands[0].tripCount === 0) {
         const nextTripDay = demands.find((d, idx) => idx > 0 && d.tripCount > 0);
-        d1DeadlineSec = nextTripDay ? nextTripDay.firstDepartureSec : demands[0].dayEndSec + 8 * 3600;
+        const recoveryDeadline = nextTripDay ? nextTripDay.firstDepartureSec : demands[0].dayEndSec + 8 * 3600;
+        d1DeadlineSec = Math.max(d1DeadlineSec, recoveryDeadline);
     }
     const batteryBeforeD1 = currentBatteryKwh - demands.slice(0, d1Index).reduce((s, d) => s + d.totalBatteryKwh, 0);
     const minNeededForD1Battery = Math.max(0, floorKwh - (batteryBeforeD1 - demands[d1Index].totalBatteryKwh));

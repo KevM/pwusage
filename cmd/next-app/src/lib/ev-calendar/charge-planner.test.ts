@@ -1189,4 +1189,39 @@ describe('planVehicleCharges', () => {
         expect(plan.charge2!.fromSocPct).toBe(28);
         expect(plan.charge2!.toSocPct).toBe(43);
     });
+
+    it('keeps a future end-of-day deadline for remaining baseline-only driving after 08:00', () => {
+        const now = new Date('2026-12-06T12:00:00Z'); // noon UTC, after 08:00 default departure
+        const dayEnd = new Date('2026-12-07T00:00:00Z');
+        const plan = planVehicleCharges({
+            car: makeCar({
+                capacityKwh: 60,
+                initialStateOfCharge: 25,
+                targetStateOfCharge: 80,
+                comfortFloorPct: 20,
+                efficiencyMiPerKwh: 3,
+                dailyBaselineMiles: 30,
+                chargingLevel: 'level2',
+            }),
+            estimatedSoc: {
+                socPct: 25,
+                source: 'manual',
+                confidence: 'anchored',
+                recordedAt: now.toISOString(),
+            },
+            trips: [],
+            timing: makeTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
+            timeZone: 'UTC',
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.charge1).not.toBeNull();
+        expect(Date.parse(plan.charge1!.deadlineAt)).toBe(dayEnd.getTime());
+        expect(Date.parse(plan.charge1!.startAt)).toBeGreaterThanOrEqual(now.getTime());
+        expect(Date.parse(plan.charge1!.endAt)).toBeLessThanOrEqual(dayEnd.getTime());
+    });
 });
