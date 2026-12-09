@@ -7358,7 +7358,7 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Checking again in %@ minutes"
+            "value": "Checking again in %lld minutes"
           }
         },
         "de": {
@@ -8144,7 +8144,7 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%@ days left"
+            "value": "%lld days left"
           }
         },
         "de": {
@@ -8454,7 +8454,7 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Not within %@ years"
+            "value": "Not within %lld years"
           }
         },
         "de": {
@@ -8611,7 +8611,7 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "not within %@ years"
+            "value": "not within %lld years"
           }
         },
         "de": {
@@ -12543,7 +12543,7 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "stale · updated %@ days ago"
+            "value": "stale · updated %lld days ago"
           }
         },
         "de": {
@@ -12582,7 +12582,7 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "stale · updated %@ hr ago"
+            "value": "stale · updated %lld hr ago"
           }
         },
         "de": {
@@ -12639,7 +12639,7 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "stale · updated %@ min ago"
+            "value": "stale · updated %lld min ago"
           }
         },
         "de": {
@@ -12696,7 +12696,7 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "updated %@ days ago"
+            "value": "updated %lld days ago"
           }
         },
         "de": {
@@ -12735,7 +12735,7 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "updated %@ hr ago"
+            "value": "updated %lld hr ago"
           }
         },
         "de": {
@@ -12792,7 +12792,7 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "updated %@ min ago"
+            "value": "updated %lld min ago"
           }
         },
         "de": {
@@ -12831,7 +12831,7 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Stale · updated %@ days ago"
+            "value": "Stale · updated %lld days ago"
           }
         },
         "de": {
@@ -12869,7 +12869,7 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Stale · updated %@ hr ago"
+            "value": "Stale · updated %lld hr ago"
           }
         },
         "de": {
@@ -12924,7 +12924,7 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Stale · updated %@ min ago"
+            "value": "Stale · updated %lld min ago"
           }
         },
         "de": {
@@ -12979,7 +12979,7 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Updated %@ days ago"
+            "value": "Updated %lld days ago"
           }
         },
         "de": {
@@ -13017,7 +13017,7 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Updated %@ hr ago"
+            "value": "Updated %lld hr ago"
           }
         },
         "de": {
@@ -13072,7 +13072,7 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "Updated %@ min ago"
+            "value": "Updated %lld min ago"
           }
         },
         "de": {
@@ -15369,7 +15369,7 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%@ days"
+            "value": "%lld days"
           }
         },
         "de": {
@@ -15508,8 +15508,29 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "new",
-            "value": "%arg panel groups"
+            "state": "translated",
+            "value": "%#@arg1@"
+          },
+          "substitutions": {
+            "arg1": {
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%2$@ panel group"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%2$@ panel groups"
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "de": {
@@ -15525,13 +15546,13 @@
                   "one": {
                     "stringUnit": {
                       "state": "translated",
-                      "value": "%1$lld Panelgruppe"
+                      "value": "%2$@ Panelgruppe"
                     }
                   },
                   "other": {
                     "stringUnit": {
                       "state": "translated",
-                      "value": "%1$lld Panelgruppen"
+                      "value": "%2$@ Panelgruppen"
                     }
                   }
                 }
@@ -19161,13 +19182,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$@ panel faces: %2$arg"
+            "value": "%1$lld panel faces: %2$@"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%#@arg1@: %2$arg"
+            "value": "%#@arg1@: %2$@"
           },
           "substitutions": {
             "arg1": {
@@ -19284,7 +19305,7 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%@ clear days"
+            "value": "%lld clear days"
           }
         },
         "de": {
@@ -19322,7 +19343,7 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%@ days loaded"
+            "value": "%lld days loaded"
           }
         },
         "de": {
@@ -19513,13 +19534,13 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$arg · %2$@ clear days"
+            "value": "%1$@ · %2$lld clear days"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$arg · %#@arg2@"
+            "value": "%1$@ · %#@arg2@"
           },
           "substitutions": {
             "arg2": {
@@ -19602,7 +19623,7 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%@ rain/snow days"
+            "value": "%lld rain/snow days"
           }
         },
         "de": {
@@ -19861,7 +19882,7 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%@ years"
+            "value": "%lld years"
           }
         },
         "de": {
@@ -19899,7 +19920,7 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%@ years loaded"
+            "value": "%lld years loaded"
           }
         },
         "de": {
@@ -20175,7 +20196,7 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%1$@ of %2$@ seasons · %3$@ clear days"
+            "value": "%1$@ of %2$@ seasons · %3$lld clear days"
           }
         },
         "de": {
@@ -21114,7 +21135,7 @@
         "en": {
           "stringUnit": {
             "state": "new",
-            "value": "%@ devices"
+            "value": "%lld devices"
           }
         },
         "de": {

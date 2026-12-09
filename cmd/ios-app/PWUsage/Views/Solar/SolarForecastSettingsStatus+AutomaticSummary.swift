@@ -30,7 +30,7 @@ extension SolarForecastSettingsStatus {
             lines.append(String(
                 localized: "solar.forecast.panelFaces",
                 defaultValue: """
-                \(layout.planes.count, format: .number.grouping(.never)) panel faces: \
+                \(layout.planes.count) panel faces: \
                 \(faces.joined(separator: ", "))
                 """))
             lines.append(layout.confidence == .high

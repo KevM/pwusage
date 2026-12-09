@@ -7,7 +7,7 @@ enum PaybackPresentation {
         let years = PaybackCalculator.horizonYears
         return String(localized: "bill.payback.neverText",
                       defaultValue: """
-                      not within \(years, format: .number.grouping(.never).precision(.fractionLength(0))) years
+                      not within \(years) years
                       """,
                       locale: locale)
     }
@@ -41,7 +41,7 @@ enum PaybackPresentation {
             return String(
                 localized: "bill.payback.breakEvenLine.notWithinHorizon",
                 defaultValue: """
-                Not within \(years, format: .number.grouping(.never).precision(.fractionLength(0))) years
+                Not within \(years) years
                 """)
         case let .needsFullYear(countedDays):
             let minimum = PaybackCalculator.minimumCountedDays

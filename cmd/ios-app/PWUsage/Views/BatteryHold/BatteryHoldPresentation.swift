@@ -157,7 +157,7 @@ enum BatteryHoldPresentation {
         }
         let minutes = Int(ceil(remaining / 60))
         return String(localized: "batterySaver.nextCheck.minutes",
-                      defaultValue: "Checking again in \(minutes, format: .number.grouping(.never)) minutes")
+                      defaultValue: "Checking again in \(minutes) minutes")
     }
 
     static func toolbarReserve(state: BatteryHoldState, at now: Date) -> String? {

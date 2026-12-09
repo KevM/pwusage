@@ -136,7 +136,7 @@ enum TrmnlPresentation {
 
     static func deviceCountLabel(_ count: Int) -> String {
         String(localized: "trmnl.deviceCountLabel",
-               defaultValue: "\(count, format: .number.grouping(.never)) devices")
+               defaultValue: "\(count) devices")
     }
 
     static func name(for device: TrmnlDevice) -> String {

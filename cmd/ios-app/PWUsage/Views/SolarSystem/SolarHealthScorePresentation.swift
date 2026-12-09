@@ -132,7 +132,7 @@ struct SolarHealthScorePresentation: Equatable {
             defaultValue: """
             \(score.baseline.seasonsCovered, format: numberStyle) of \
             \(4, format: numberStyle) seasons · \
-            \(score.baseline.clearDays, format: numberStyle) clear days
+            \(score.baseline.clearDays) clear days
             """,
             locale: locale)
         if score.comparedMonths == 0 {

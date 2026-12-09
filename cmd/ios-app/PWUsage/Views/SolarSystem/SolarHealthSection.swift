@@ -174,7 +174,7 @@ struct SolarHealthSection: View {
             } else {
                 value = String(localized: "solar.health.yearsLoaded",
                                defaultValue: """
-                               \(change.years.count, format: .number.grouping(.never)) years loaded
+                               \(change.years.count) years loaded
                                """)
             }
         } else {
@@ -275,7 +275,7 @@ private struct SolarHistoryAnalyzedRow: View {
         let resultDays = healthResult?.years.reduce(0) { $0 + $1.clearDays }
         let clearCount = resultDays ?? report.dailyRatios.count
         return String(localized: "solar.health.clearDaysCount",
-                      defaultValue: "\(clearCount, format: .number.grouping(.never)) clear days")
+                      defaultValue: "\(clearCount) clear days")
     }
 
     private var detailParts: [String] {
@@ -293,16 +293,16 @@ private struct SolarHistoryAnalyzedRow: View {
         } else if !report.changeOverTime.years.isEmpty {
             let count = report.changeOverTime.years.count
             parts.append(String(localized: "solar.health.yearsCount",
-                                defaultValue: "\(count, format: .number.grouping(.never)) years"))
+                                defaultValue: "\(count) years"))
         }
         if snapshot == nil, let days = deepHistory?.status.daysLoaded, days > 0 {
             parts.append(String(localized: "solar.health.daysLoaded",
-                                defaultValue: "\(days, format: .number.grouping(.never)) days loaded"))
+                                defaultValue: "\(days) days loaded"))
         }
         if let precipDays = healthResult?.precipitationDays, precipDays > 0 {
             parts.append(String(localized: "solar.health.precipitationDays",
                                 defaultValue: """
-                                \(precipDays, format: .number.grouping(.never)) rain/snow days
+                                \(precipDays) rain/snow days
                                 """))
         }
         if let through = snapshot?.weatherThrough {

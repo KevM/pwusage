@@ -77,26 +77,26 @@ extension DashboardPresentation {
         case .minutes(let minutes, isStale: true):
             return String(
                 localized: "home.dashboard.freshness.staleMinutesAgo",
-                defaultValue: "Stale · updated \(minutes, format: .number.precision(.fractionLength(0))) min ago")
+                defaultValue: "Stale · updated \(minutes) min ago")
         case .minutes(let minutes, isStale: false):
             return String(localized: "home.dashboard.freshness.updatedMinutesAgo",
-                          defaultValue: "Updated \(minutes, format: .number.precision(.fractionLength(0))) min ago")
+                          defaultValue: "Updated \(minutes) min ago")
         case .hours(let hours, isStale: true):
             return String(localized: "home.dashboard.freshness.staleHoursAgo",
                           defaultValue: """
-                          Stale · updated \(hours, format: .number.precision(.fractionLength(0))) hr ago
+                          Stale · updated \(hours) hr ago
                           """)
         case .hours(let hours, isStale: false):
             return String(localized: "home.dashboard.freshness.updatedHoursAgo",
-                          defaultValue: "Updated \(hours, format: .number.precision(.fractionLength(0))) hr ago")
+                          defaultValue: "Updated \(hours) hr ago")
         case .days(let days, isStale: true):
             return String(localized: "home.dashboard.freshness.staleDaysAgo",
                           defaultValue: """
-                          Stale · updated \(days, format: .number.precision(.fractionLength(0))) days ago
+                          Stale · updated \(days) days ago
                           """)
         case .days(let days, isStale: false):
             return String(localized: "home.dashboard.freshness.updatedDaysAgo",
-                          defaultValue: "Updated \(days, format: .number.precision(.fractionLength(0))) days ago")
+                          defaultValue: "Updated \(days) days ago")
         }
     }
 
@@ -121,27 +121,27 @@ extension DashboardPresentation {
         case .minutes(let minutes, isStale: true):
             return String(localized: "home.dashboard.freshness.lower.staleMinutesAgo",
                           defaultValue: """
-                          stale · updated \(minutes, format: .number.precision(.fractionLength(0))) min ago
+                          stale · updated \(minutes) min ago
                           """)
         case .minutes(let minutes, isStale: false):
             return String(localized: "home.dashboard.freshness.lower.updatedMinutesAgo",
-                          defaultValue: "updated \(minutes, format: .number.precision(.fractionLength(0))) min ago")
+                          defaultValue: "updated \(minutes) min ago")
         case .hours(let hours, isStale: true):
             return String(localized: "home.dashboard.freshness.lower.staleHoursAgo",
                           defaultValue: """
-                          stale · updated \(hours, format: .number.precision(.fractionLength(0))) hr ago
+                          stale · updated \(hours) hr ago
                           """)
         case .hours(let hours, isStale: false):
             return String(localized: "home.dashboard.freshness.lower.updatedHoursAgo",
-                          defaultValue: "updated \(hours, format: .number.precision(.fractionLength(0))) hr ago")
+                          defaultValue: "updated \(hours) hr ago")
         case .days(let days, isStale: true):
             return String(localized: "home.dashboard.freshness.lower.staleDaysAgo",
                           defaultValue: """
-                          stale · updated \(days, format: .number.precision(.fractionLength(0))) days ago
+                          stale · updated \(days) days ago
                           """)
         case .days(let days, isStale: false):
             return String(localized: "home.dashboard.freshness.lower.updatedDaysAgo",
-                          defaultValue: "updated \(days, format: .number.precision(.fractionLength(0))) days ago")
+                          defaultValue: "updated \(days) days ago")
         }
     }
 

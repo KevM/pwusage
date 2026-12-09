@@ -33,7 +33,7 @@ enum BillOutlookPresentation {
             return String(localized: "bill.outlook.daysLeft.endsToday", defaultValue: "Ends today")
         }
         return String(localized: "bill.outlook.daysLeft.remaining",
-                      defaultValue: "\(days, format: .number.grouping(.never).precision(.fractionLength(0))) days left")
+                      defaultValue: "\(days) days left")
     }
     static func projectionLabel(projectedEnd: Date, cycleEnd: Date, timeZone: String,
                                 locale: Locale = .current) -> String {

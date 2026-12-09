@@ -230,7 +230,9 @@ struct SiteHistoryPresentation: Equatable {
         let confidence = confidenceWord(layout.confidence, locale: locale)
         let groups = layout.planes.count > 1
             ? String(localized: "settings.siteHistory.describe.panelGroups",
-                     defaultValue: "\(spelled(layout.planes.count, locale: locale)) panel groups",
+                     defaultValue: """
+                     \(layout.planes.count) \(spelled(layout.planes.count, locale: locale)) panel groups
+                     """,
                      locale: locale)
             : nil
         let facing = layout.planes.max(by: { $0.dcKwp < $1.dcKwp }).map { main in
@@ -295,7 +297,7 @@ struct SiteHistoryPresentation: Equatable {
 
     static func days(_ count: Int, locale: Locale = .current) -> String {
         String(localized: "settings.siteHistory.days",
-               defaultValue: "\(count, format: .number.locale(locale)) days",
+               defaultValue: "\(count) days",
                locale: locale)
     }
 
