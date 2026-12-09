@@ -2,8 +2,9 @@
 """Audit every String(localized:) call site in PWUsage/ and Shared/.
 
 Purpose: prove each presentation-layer site uses a stable dotted key with an English
-defaultValue, so Task 11 can fill the String Catalogs by key. Run before the Task 11
-translation fill and again after it.
+defaultValue, so the String Catalogs can be filled by key. Run after any edit that
+adds String(localized:) sites; source-catalog parity (placeholder/en-de completeness)
+is localization-verify.py's job.
 
 Usage (from the repository root):
     python3 cmd/ios-app/localization-audit.py
@@ -12,8 +13,9 @@ Call sites are parsed with paren balancing (string literals and interpolations a
 skipped correctly). A site is a violation when its literal key has no dot, contains a
 space, or the call has no defaultValue:. Non-literal sites (a LocalizedStringResource
 passed through, e.g. the Battery Hold headline) are listed, not flagged. Exit code is
-non-zero when any violation is found. SwiftUI Text literals are out of scope: they
-auto-extract in Task 11.
+non-zero when any violation is found. SwiftUI Text literals are out of scope here:
+they were extracted into the catalogs by xcstringstool and filled in Task 11, so
+they arrive already keyed; this audit covers only explicit String(localized:) sites.
 """
 
 import re
