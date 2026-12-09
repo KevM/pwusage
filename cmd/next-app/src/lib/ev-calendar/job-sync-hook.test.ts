@@ -2,23 +2,33 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
     recordSocMock,
+    latestSocMock,
     hasSubscriptionsMock,
+    pruneFinishedTripsMock,
     syncSiteCalendarsMock,
 } = vi.hoisted(() => ({
     recordSocMock: vi.fn(),
+    latestSocMock: vi.fn(),
     hasSubscriptionsMock: vi.fn(),
+    pruneFinishedTripsMock: vi.fn(),
     syncSiteCalendarsMock: vi.fn(),
 }));
 
-vi.mock('./vehicle-soc-repo', () => ({
-    VehicleSocRepo: class {
-        record = recordSocMock;
-    },
-}));
+vi.mock('./vehicle-soc-repo', async () => {
+    const actual = await vi.importActual<typeof import('./vehicle-soc-repo')>('./vehicle-soc-repo');
+    return {
+        ...actual,
+        VehicleSocRepo: class {
+            record = recordSocMock;
+            latest = latestSocMock;
+        },
+    };
+});
 
 vi.mock('./ev-calendar-repo', () => ({
     EvCalendarRepo: class {
         hasSubscriptions = hasSubscriptionsMock;
+        pruneFinishedTrips = pruneFinishedTripsMock;
     },
 }));
 
@@ -56,7 +66,9 @@ describe('syncEvCalendarAfterJobChange', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         recordSocMock.mockResolvedValue({});
+        latestSocMock.mockResolvedValue(null);
         hasSubscriptionsMock.mockResolvedValue(true);
+        pruneFinishedTripsMock.mockResolvedValue(0);
         syncSiteCalendarsMock.mockResolvedValue({ status: 'ok' });
     });
 
@@ -112,5 +124,41 @@ describe('syncEvCalendarAfterJobChange', () => {
         });
 
         expect(syncSiteCalendarsMock).not.toHaveBeenCalled();
+    });
+
+    it('reconciles previous baseline settings and writes a boundary snapshot before applying new baseline mileage', async () => {
+        const previous: SiteLoadProfile = {
+            ...baseCar,
+            carSettings: {
+                ...baseCar.carSettings!,
+                capacityKwh: 60,
+                initialStateOfCharge: 80,
+                efficiencyMiPerKwh: 3,
+                dailyBaselineMiles: 0,
+            },
+        };
+        const updated: SiteLoadProfile = {
+            ...previous,
+            carSettings: { ...previous.carSettings!, dailyBaselineMiles: 30 },
+        };
+
+        await syncEvCalendarAfterJobChange({
+            siteId: 'site-1',
+            previousJob: previous,
+            updatedJob: updated,
+            patch: { carSettings: updated.carSettings },
+        });
+
+        expect(pruneFinishedTripsMock).toHaveBeenCalledWith(
+            'site-1',
+            expect.any(Date),
+            [expect.objectContaining({ jobId: 'car-1', initialStateOfCharge: 80 })],
+        );
+        expect(recordSocMock).toHaveBeenCalledWith('site-1', 'car-1', expect.objectContaining({
+            socPct: 80,
+            source: 'estimated_drift',
+            confidence: 'estimated',
+        }));
+        expect(syncSiteCalendarsMock).toHaveBeenCalledWith('site-1', undefined, { force: true });
     });
 });

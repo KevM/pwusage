@@ -111,16 +111,19 @@ public enum EvChargeNotificationPlanner {
 
         let sessionDuration = max(0, endAt.timeIntervalSince(startAt))
         let latestFeasibleStart = min(deadlineAt, deadlineAt.addingTimeInterval(-sessionDuration))
+        // Keep reminders at or before the priced session's start so quiet-hours deferral never
+        // advertises the original off-peak savings after that tariff window has passed.
+        let latestPricedFireDate = min(startAt, latestFeasibleStart)
         let preferred = max(
             context.now.addingTimeInterval(minimumLeadFromNowSeconds),
             startAt.addingTimeInterval(-leadTimeSeconds)
         )
         let adjusted = adjustForQuietHours(
             preferred,
-            latestFireDate: latestFeasibleStart,
+            latestFireDate: latestPricedFireDate,
             context: context
         )
-        guard let fireDate = adjusted, fireDate <= latestFeasibleStart, fireDate < deadlineAt else { return nil }
+        guard let fireDate = adjusted, fireDate <= latestPricedFireDate, fireDate < deadlineAt else { return nil }
 
         let body = makeBody(
             vehicle: vehicle, charge: charge, startAt: startAt, fireDate: fireDate, context: context

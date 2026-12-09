@@ -122,6 +122,38 @@ struct EvChargeNotificationPlannerTests {
         #expect(planned.isEmpty)
     }
 
+    @Test("Skips reminder when quiet-hours deferral would fire after the priced charging window")
+    func skipsQuietHoursDeferralPastPricedWindow() throws {
+        // Recommended 23:00..00:00 off-peak session before 10:00 departure; at 21:30 the 21:00
+        // pre-quiet slot has passed and deferring to 07:00 would miss the priced window entirely.
+        let charge1 = EvPlannedChargeSession(
+            startAt: "2026-12-07T23:00:00Z", endAt: "2026-12-08T00:00:00Z", deadlineAt: "2026-12-08T10:00:00Z",
+            wallKwh: 10, fromSocPct: 60, toSocPct: 75, periodName: "Off-Peak",
+            estimatedCost: 1.20, baselineCost: 3.90, estimatedSavings: 2.70,
+            usesExportCushion: false, exportCushionKwh: 0, gridKwh: 10, coveredThroughDate: "2026-12-08"
+        )
+        let base = makeForecast(startAt: "2026-12-07T23:00:00Z", deadlineAt: "2026-12-08T10:00:00Z")
+        let vehicle = EvVehicleChargePlan(
+            vehicleJobId: "car-1", vehicleName: "Model Y", capacityKwh: 75,
+            targetStateOfCharge: 80, comfortFloorPct: 20,
+            estimatedSoc: base.vehicles[0].estimatedSoc,
+            status: "planned", total10DayWallKwh: 10, coveredDays: 10,
+            dailyTotals: base.vehicles[0].dailyTotals, charge1: charge1
+        )
+        let forecast = EvCalendarForecast(
+            siteId: base.siteId, timeZone: "UTC", currencyCode: "USD", hasCalendars: true,
+            subscriptions: [], vehicles: [vehicle], billSummary: base.billSummary, generatedAt: base.generatedAt
+        )
+        let now = try #require(formatter.date(from: "2026-12-07T21:30:00Z"))
+        let planned = EvChargeNotificationPlanner.planNotifications(
+            siteID: "site-1",
+            forecast: forecast,
+            now: now,
+            deliveredCycleKeys: []
+        )
+        #expect(planned.isEmpty)
+    }
+
     @Test("Formats notification currency and clock time using the user's locale")
     func formatsCurrencyAndTimeWithLocale() throws {
         let base = makeForecast(
