@@ -4,8 +4,8 @@ import { Temporal } from '@js-temporal/polyfill';
 // Fastmail) without a dependency. Unknown properties are ignored; malformed events are dropped
 // rather than failing the whole calendar.
 
-/** Hard cap on VEVENTs read from one calendar; the rest are ignored. */
-export const ICS_MAX_EVENTS = 5_000;
+/** Hard cap on retained VEVENTs (upcoming or recurring) read from one calendar; the rest are ignored. */
+export const ICS_MAX_EVENTS = 10_000;
 
 export interface IcsProperty {
     /** Uppercase property name. */
@@ -159,6 +159,38 @@ function attendeeFrom(property: IcsProperty): IcsAttendee {
     };
 }
 
+function normalizeLocationText(raw: string): string {
+    return raw
+        .replace(/\s*\r?\n+\s*/g, ', ')
+        .replace(/,\s*,+/g, ', ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function extractLocation(properties: IcsProperty[]): string {
+    const locProp = properties.find(p => p.name === 'LOCATION');
+    const direct = locProp ? normalizeLocationText(unescapeText(locProp.value)) : '';
+    if (direct) return direct;
+    const structured = properties.find(p => p.name === 'X-APPLE-STRUCTURED-LOCATION');
+    if (!structured) return '';
+    const address = structured.params['X-ADDRESS']
+        ? normalizeLocationText(unescapeText(structured.params['X-ADDRESS']))
+        : '';
+    if (address) return address;
+    const title = structured.params['X-TITLE']
+        ? normalizeLocationText(unescapeText(structured.params['X-TITLE']))
+        : '';
+    return title;
+}
+
+function isClearlyBeforeWindow(event: IcsEvent, cutoffDate: Temporal.PlainDate): boolean {
+    if (event.rrule || event.rdates.length > 0 || event.recurrenceId) return false;
+    const endOrStart = event.dtend ?? (!event.duration ? event.dtstart : null);
+    if (!endOrStart) return false;
+    const eventDate = endOrStart.kind === 'date' ? endOrStart.date : endOrStart.local.toPlainDate();
+    return Temporal.PlainDate.compare(eventDate, cutoffDate) < 0;
+}
+
 function buildEvent(properties: IcsProperty[]): IcsEvent | null {
     const first = (name: string) => properties.find(p => p.name === name);
     const uid = first('UID')?.value.trim();
@@ -177,7 +209,7 @@ function buildEvent(properties: IcsProperty[]): IcsEvent | null {
         uid,
         summary: text('SUMMARY'),
         description: text('DESCRIPTION'),
-        location: text('LOCATION'),
+        location: extractLocation(properties),
         status: first('STATUS')?.value.trim().toUpperCase() ?? null,
         transp: first('TRANSP')?.value.trim().toUpperCase() ?? null,
         dtstart,
@@ -192,16 +224,29 @@ function buildEvent(properties: IcsProperty[]): IcsEvent | null {
     };
 }
 
+export interface IcsParseOptions {
+    /**
+     * When set, non-recurring events that ended well before this instant are discarded while
+     * scanning so long-lived calendars (iCloud, Google, Outlook) do not hit `ICS_MAX_EVENTS`
+     * on historical entries before reaching upcoming events.
+     */
+    windowStart?: Temporal.Instant;
+}
+
 /**
  * Reads every top-level VEVENT. Nested components (VALARM) are skipped so their properties never
  * leak into the event. Raw text is not retained beyond the returned fields.
  */
-export function parseIcs(text: string): IcsParseResult {
+export function parseIcs(text: string, options: IcsParseOptions = {}): IcsParseResult {
     const events: IcsEvent[] = [];
     let malformed = 0;
     let truncated = false;
     let current: IcsProperty[] | null = null;
     let nestedDepth = 0;
+    // Use a 2-day buffer before windowStart so any timezone offset (up to UTC±14) is safely preserved.
+    const cutoffDate = options.windowStart
+        ? options.windowStart.toZonedDateTimeISO('UTC').toPlainDate().subtract({ days: 2 })
+        : null;
     for (const line of unfoldLines(text)) {
         if (!line) continue;
         const property = parseContentLine(line);
@@ -226,8 +271,13 @@ export function parseIcs(text: string): IcsParseResult {
             }
             if (property.value.trim().toUpperCase() === 'VEVENT') {
                 const event = buildEvent(current);
-                if (event) events.push(event);
-                else malformed += 1;
+                if (event) {
+                    if (!cutoffDate || !isClearlyBeforeWindow(event, cutoffDate)) {
+                        events.push(event);
+                    }
+                } else {
+                    malformed += 1;
+                }
                 current = null;
             }
             continue;

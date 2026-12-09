@@ -273,7 +273,7 @@ export async function syncSiteCalendars(
     const expanded = loaded().flatMap(subscription => {
         const result = fetched.get(subscription.id)!;
         if (result.kind !== 'body') return [];
-        const parsed = parseIcs(result.body);
+        const parsed = parseIcs(result.body, { windowStart: window.start });
         return [{ subscription, parsed, expansion: expandEvents(parsed.events, window) }];
     });
     const limits = new Map(subscriptions.map(s => [s.id, s.maxRoundTripMiles]));

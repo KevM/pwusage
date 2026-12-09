@@ -3,6 +3,7 @@ import SwiftUI
 import UserNotifications
 
 struct EvCalendarForecastSection: View {
+    @Environment(\.locale) private var locale
     @ObservedObject var coordinator: DashboardCoordinator
     let siteID: String
     let selectedProfile: LoadProfile?
@@ -27,8 +28,11 @@ struct EvCalendarForecastSection: View {
         if let forecast {
             if forecast.hasCalendars || forecast.detectedCharge != nil {
                 LoadTimingCard {
-                    VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 14) {
                         headerRow(forecast)
+                        if let issue = firstCalendarIssue(in: forecast) {
+                            calendarIssueBanner(issue)
+                        }
                         if let detected = forecast.detectedCharge {
                             detectedChargeBanner(detected)
                         }
@@ -46,21 +50,54 @@ struct EvCalendarForecastSection: View {
         }
     }
 
+    private func firstCalendarIssue(in forecast: EvCalendarForecast) -> EvCalendarSyncStatusPresentation.Summary? {
+        for sub in forecast.subscriptions {
+            let summary = EvCalendarSyncStatusPresentation.summary(for: sub.lastStatus)
+            if summary.isProblem { return summary }
+        }
+        return nil
+    }
+
+    private func calendarIssueBanner(_ issue: EvCalendarSyncStatusPresentation.Summary) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: issue.systemImage)
+                .foregroundStyle(issue.color)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(issue.label)
+                    .font(.subheadline.weight(.semibold))
+                if let detail = issue.detail {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 4)
+            Button("Settings", action: onOpenCalendarSettings)
+                .font(.caption.weight(.semibold))
+                .buttonStyle(.bordered)
+        }
+        .padding(12)
+        .background(issue.color.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+    }
+
     private var setupInvitationCard: some View {
         LoadTimingCard {
             HStack(spacing: 12) {
                 Image(systemName: "calendar.badge.plus")
+                    .font(.title3)
                     .foregroundStyle(.tint)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Plan charging around your calendar")
                         .font(.subheadline.weight(.semibold))
-                    Text("Link a calendar to schedule the next two EV charges automatically.")
+                    Text("Link an iCloud or Google calendar to plan your next two EV charges automatically.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
                 Button("Set Up", action: onOpenCalendarSettings)
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
             }
         }
     }
@@ -80,6 +117,7 @@ struct EvCalendarForecastSection: View {
                 } label: {
                     if isSyncing {
                         ProgressView()
+                            .controlSize(.small)
                     } else {
                         Image(systemName: "arrow.clockwise")
                     }
@@ -135,36 +173,40 @@ struct EvCalendarForecastSection: View {
     private func vehiclePlanContent(_ plan: EvVehicleChargePlan, forecast: EvCalendarForecast) -> some View {
         HStack(spacing: 8) {
             Button(action: onOpenCarEditor) {
-                Text(
-                    "\(plan.vehicleName) · est. \(Int(plan.estimatedSoc.socPct.rounded()))% → "
-                        + "\(Int(plan.targetStateOfCharge.rounded()))%"
-                )
-                .font(.subheadline.weight(.medium))
-                .monospacedDigit()
+                HStack(spacing: 6) {
+                    Text(plan.vehicleName)
+                        .font(.subheadline.weight(.semibold))
+                    Text(
+                        "\(plan.estimatedSoc.confidence == "anchored" ? "" : "est. ")"
+                            + "\(Int(plan.estimatedSoc.socPct.rounded()))% → "
+                            + "\(Int(plan.targetStateOfCharge.rounded()))%"
+                    )
+                    .font(.subheadline)
+                    .monospacedDigit()
+                }
             }
             .buttonStyle(.plain)
             .foregroundStyle(.tint)
             Spacer(minLength: 8)
             Text(plan.estimatedSoc.confidence == "anchored" ? "Anchored" : "Estimated")
                 .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
                 .background(Color.secondary.opacity(0.14), in: Capsule())
         }
 
         if let charge1 = plan.charge1 {
-            chargeSessionCard(title: "Charge 1", session: charge1, forecast: forecast)
+            chargeSessionCard(title: "Next charge", session: charge1, forecast: forecast)
             if let charge2 = plan.charge2 {
-                chargeSessionCard(title: "Charge 2 (lookahead)", session: charge2, forecast: forecast)
+                chargeSessionCard(title: "Following charge", session: charge2, forecast: forecast)
             } else if let note = plan.avoidedChargeNote {
                 Text(note)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         } else {
-            Text(statusMessage(for: plan))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+            emptyPlanView(plan)
         }
 
         if forecast.hasCalendars, coordinator.evNotificationStatus == .notDetermined {
@@ -173,8 +215,27 @@ struct EvCalendarForecastSection: View {
             } label: {
                 Label("Remind me before cheap charging windows", systemImage: "bell.badge")
                     .font(.subheadline)
+                    .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
+        }
+    }
+
+    @ViewBuilder
+    private func emptyPlanView(_ plan: EvVehicleChargePlan) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(statusMessage(for: plan))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            if plan.status == "missing_efficiency" {
+                Button("Set Driving Efficiency", action: onOpenCarEditor)
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.bordered)
+            } else if plan.status == "no_driving" {
+                Text("Events need a street address or place name in their Location field to count as drives.")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
         }
     }
 
@@ -183,38 +244,55 @@ struct EvCalendarForecastSection: View {
         session: EvPlannedChargeSession,
         forecast: EvCalendarForecast
     ) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center) {
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
                 Spacer()
-                Text(session.periodName).font(.caption.weight(.semibold)).foregroundStyle(.tint)
+                Text(session.periodName)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tint)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(Color.accentColor.opacity(0.12), in: Capsule())
             }
-            Text(
-                "\(formatSessionTime(session.startAt, timeZoneID: forecast.timeZone)) · "
-                    + "+\(session.wallKwh.formatted(.number.precision(.fractionLength(0 ... 1)))) kWh · "
-                    + "\(Int(session.fromSocPct.rounded()))% → \(Int(session.toSocPct.rounded()))%"
-            )
-            .font(.subheadline.weight(.medium))
-            .monospacedDigit()
+            HStack(alignment: .firstTextBaseline) {
+                Text(formatSessionTime(session.startAt, timeZoneID: forecast.timeZone))
+                    .font(.subheadline.weight(.semibold))
+                Spacer(minLength: 8)
+                Text("+\(session.wallKwh.formatted(.number.precision(.fractionLength(0 ... 1)))) kWh")
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+            }
             HStack(spacing: 8) {
+                Text("\(Int(session.fromSocPct.rounded()))% → \(Int(session.toSocPct.rounded()))%")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                Text("·")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
                 Text("Est. \(DashboardPresentation.currency(session.estimatedCost, code: forecast.currencyCode))")
                     .font(.caption)
+                    .foregroundStyle(.secondary)
                     .monospacedDigit()
                 if session.estimatedSavings >= 0.25 {
                     let saved = DashboardPresentation.currency(session.estimatedSavings, code: forecast.currencyCode)
-                    Text("Saves \(saved) vs before driving")
-                        .font(.caption)
+                    Spacer(minLength: 4)
+                    Text("Saves \(saved)")
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(.green)
                 }
             }
             if session.usesExportCushion, session.exportCushionKwh > 0 {
                 let cushion = session.exportCushionKwh.formatted(.number.precision(.fractionLength(0 ... 1)))
-                Text("Uses \(cushion) kWh solar export cushion")
+                Text("Uses \(cushion) kWh from your export cushion")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(10)
+        .padding(12)
         .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
     }
 
@@ -239,7 +317,7 @@ struct EvCalendarForecastSection: View {
         case "no_driving":
             "No calendar trips or daily baseline miles planned over the next 10 days."
         case "missing_efficiency":
-            "Set this car's driving efficiency in Manage Jobs to estimate trip energy."
+            "Set this car's driving efficiency to estimate trip energy."
         case "insufficient_time":
             "Not enough time to charge before your next trip at this charging level. Start charging now if you can."
         case "exceeds_capacity":
@@ -251,15 +329,11 @@ struct EvCalendarForecastSection: View {
     }
 
     private func formatSessionTime(_ iso: String, timeZoneID: String) -> String {
-        let withFrac = ISO8601DateFormatter()
-        withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        guard let date = withFrac.date(from: iso) ?? plain.date(from: iso) else { return iso }
-        let fmt = DateFormatter()
-        fmt.timeZone = TimeZone(identifier: timeZoneID) ?? .gmt
-        fmt.dateStyle = .short
-        fmt.timeStyle = .short
-        return fmt.string(from: date)
+        let withFrac = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        let plain = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
+        guard let date = (try? withFrac.parse(iso)) ?? (try? plain.parse(iso)) else { return iso }
+        var style = Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale)
+        style.timeZone = TimeZone(identifier: timeZoneID) ?? .gmt
+        return style.format(date)
     }
 }

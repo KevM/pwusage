@@ -52,7 +52,7 @@ struct EvTripsMapSection: View {
                     .foregroundStyle(.secondary)
             } else {
                 if availableDates.count > 1 { dateChips }
-                mapCard
+                if homeCoord != nil || !activeMapStops.isEmpty { mapCard }
                 tripList
             }
             if let errorMessage {
@@ -230,13 +230,18 @@ struct EvTripsMapSection: View {
     }
 
     private func shortDateLabel(_ isoDate: String) -> String {
-        let parser = DateFormatter()
-        parser.locale = Locale(identifier: "en_US_POSIX")
-        parser.dateFormat = "yyyy-MM-dd"
-        guard let parsed = parser.date(from: isoDate) else { return isoDate }
-        let out = DateFormatter()
-        out.dateFormat = "EEE MMM d"
-        return out.string(from: parsed)
+        let parts = isoDate.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return isoDate }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let components = DateComponents(
+            calendar: calendar, timeZone: .gmt,
+            year: parts[0], month: parts[1], day: parts[2], hour: 12
+        )
+        guard let date = calendar.date(from: components) else { return isoDate }
+        var style = Date.FormatStyle().weekday(.abbreviated).month(.abbreviated).day()
+        style.timeZone = .gmt
+        return style.format(date)
     }
 
     private func reasonLabel(_ reason: String) -> String {

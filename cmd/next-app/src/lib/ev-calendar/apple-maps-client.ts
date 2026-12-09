@@ -168,11 +168,33 @@ export function createAppleMapsClient(options: AppleMapsClientOptions): AppleMap
 
     return {
         async geocode(query, near) {
-            const params = new URLSearchParams({ q: query, lang: 'en-US' });
-            if (near) params.set('searchLocation', coordinate(near));
-            const body = await getJson(`/v1/geocode?${params}`) as { results?: unknown };
-            const first = Array.isArray(body.results) ? body.results[0] as { coordinate?: unknown } | undefined : undefined;
-            return first ? readLatLng(first.coordinate) : null;
+            const cleaned = query
+                .replace(/\s*\r?\n+\s*/g, ', ')
+                .replace(/,\s*,+/g, ', ')
+                .replace(/\s+/g, ' ')
+                .trim();
+            if (!cleaned) return null;
+            const lookup = async (q: string): Promise<LatLng | null> => {
+                const params = new URLSearchParams({ q, lang: 'en-US' });
+                if (near) params.set('searchLocation', coordinate(near));
+                const body = await getJson(`/v1/geocode?${params}`) as { results?: unknown };
+                const first = Array.isArray(body.results)
+                    ? body.results[0] as { coordinate?: unknown } | undefined
+                    : undefined;
+                return first ? readLatLng(first.coordinate) : null;
+            };
+            const direct = await lookup(cleaned);
+            if (direct) return direct;
+            // Apple/Google/Outlook calendars frequently prepend a custom place title before the
+            // street address ("Dentist Office, 123 Main St, Austin, TX"). Retry with the address tail.
+            const commaIdx = cleaned.indexOf(',');
+            if (commaIdx > 0) {
+                const addressTail = cleaned.slice(commaIdx + 1).trim();
+                if (addressTail.length >= 5) {
+                    return lookup(addressTail);
+                }
+            }
+            return null;
         },
 
         async etas(origin, destinations) {

@@ -1,7 +1,66 @@
 import PWUsageCore
 import SwiftUI
 
+/// Maps server-reported calendar sync statuses (`EvCalendarSubscription.lastStatus`) into
+/// calm, actionable user-facing copy shared by Settings and Smart Shift.
+enum EvCalendarSyncStatusPresentation {
+    struct Summary {
+        let label: String
+        let detail: String?
+        let systemImage: String
+        let color: Color
+        let isProblem: Bool
+    }
+
+    static func summary(for status: String?) -> Summary {
+        switch status {
+        case "ok", "not_modified":
+            Summary(label: "Synced", detail: nil, systemImage: "checkmark.circle.fill", color: .green, isProblem: false)
+        case "no_home_location":
+            warning("Home address needed", "Add your home address in Site Settings to calculate drive distances.")
+        case "no_cars":
+            warning("EV setup needed", "Add an electric car with driving efficiency in Smart Shift → Manage Jobs.")
+        case "maps_unavailable":
+            warning("Routing unavailable", "Apple Maps routing is not configured on this server.")
+        case "too_large":
+            failure("Calendar too large", "This feed exceeded the size limit. Try linking a smaller calendar.")
+        case "not_calendar":
+            failure("Not an .ics feed", "Link did not return a calendar file. Check that you copied the iCal link.")
+        case "http_error", "network", "timeout", "too_many_redirects", "blocked_address":
+            failure("Could not reach calendar", "Check that the link is still active and reachable via HTTPS.")
+        case "maps_rate_limited", "maps_error":
+            Summary(
+                label: "Routing temporarily busy", detail: "Will retry on the next refresh.",
+                systemImage: "clock.badge.exclamationmark", color: .orange, isProblem: true
+            )
+        case nil:
+            Summary(label: "Pending sync", detail: nil, systemImage: "clock", color: .secondary, isProblem: false)
+        default:
+            warning("Sync issue", "Tap Sync to try again.")
+        }
+    }
+
+    private static func warning(_ label: String, _ detail: String) -> Summary {
+        Summary(
+            label: label, detail: detail,
+            systemImage: "exclamationmark.triangle.fill", color: .orange, isProblem: true
+        )
+    }
+
+    private static func failure(_ label: String, _ detail: String) -> Summary {
+        Summary(label: label, detail: detail, systemImage: "xmark.circle.fill", color: .red, isProblem: true)
+    }
+
+    static func formatError(_ error: Error, fallback: String) -> String {
+        if case PWUsageAPIError.requestRejected(statusCode: 404, _) = error {
+            return "EV Calendar API (404) is not available on this server yet."
+        }
+        return (error as? PWUsageAPIError)?.errorDescription ?? fallback
+    }
+}
+
 struct EvCalendarSettingsView: View {
+    @Environment(\.locale) private var locale
     @ObservedObject var coordinator: DashboardCoordinator
     let siteID: String
 
@@ -19,8 +78,13 @@ struct EvCalendarSettingsView: View {
 
     var body: some View {
         Form {
+            if !subscriptions.isEmpty {
+                subscriptionsSection
+            }
             addCalendarSection
-            subscriptionsSection
+            if subscriptions.isEmpty {
+                subscriptionsSection
+            }
             ignoredLocationsSection
         }
         .navigationTitle("EV Calendars")
@@ -28,8 +92,16 @@ struct EvCalendarSettingsView: View {
         .toolbar {
             if !subscriptions.isEmpty {
                 ToolbarItem(placement: .primaryAction) {
-                    Button("Sync") { Task { await syncNow() } }
-                        .disabled(isSaving)
+                    Button {
+                        Task { await syncNow() }
+                    } label: {
+                        if isSaving {
+                            ProgressView()
+                        } else {
+                            Text("Sync")
+                        }
+                    }
+                    .disabled(isSaving)
                 }
             }
         }
@@ -37,13 +109,13 @@ struct EvCalendarSettingsView: View {
     }
 
     private var addCalendarSection: some View {
-        Section("Add Calendar (.ics)") {
-            TextField("Label (e.g. Personal, Work)", text: $labelInput)
-            TextField("https://... or webcal://...", text: $urlInput)
+        Section {
+            TextField("Label (e.g. Personal, Family)", text: $labelInput)
+            TextField("https:// or webcal:// calendar link", text: $urlInput)
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-            Toggle("Tagged events only", isOn: $taggedOnly)
+            Toggle("Only events with a car #tag", isOn: $taggedOnly)
             Stepper(value: $maxRoundTripMiles, in: 20 ... 1000, step: 20) {
                 HStack {
                     Text("Max round trip")
@@ -53,24 +125,43 @@ struct EvCalendarSettingsView: View {
                         .monospacedDigit()
                 }
             }
-            Button("Add Calendar") {
+            Button {
                 Task { await addSubscription() }
+            } label: {
+                HStack(spacing: 8) {
+                    if isSaving {
+                        ProgressView()
+                    }
+                    Text(isSaving ? "Adding & Syncing…" : "Add Calendar")
+                }
+                .frame(maxWidth: .infinity)
             }
             .disabled(isSaving || urlInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             if let errorMessage {
-                Text(errorMessage)
+                Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
                     .font(.footnote)
                     .foregroundStyle(.red)
             }
+        } header: {
+            Text("Add Calendar (.ics)")
+        } footer: {
+            Text(
+                "Works with iCloud (Public Calendar link), Google Calendar (Secret address in iCal format), "
+                    + "Outlook, and Fastmail. Links are encrypted at rest and never shown again."
+            )
         }
     }
 
     private var subscriptionsSection: some View {
         Section("Linked Calendars") {
             if isLoading && subscriptions.isEmpty {
-                ProgressView()
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Loading calendars…")
+                        .foregroundStyle(.secondary)
+                }
             } else if subscriptions.isEmpty {
-                Text("No calendar feeds linked yet. Your secret .ics URL is stored encrypted and never shown again.")
+                Text("No calendars linked yet. Add an .ics feed above so Smart Shift can plan around upcoming drives.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
@@ -82,38 +173,48 @@ struct EvCalendarSettingsView: View {
     }
 
     private func subscriptionRow(_ sub: EvCalendarSubscription) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
+        let statusInfo = EvCalendarSyncStatusPresentation.summary(for: sub.lastStatus)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(sub.label.isEmpty ? sub.urlHost : sub.label)
                         .font(.subheadline.weight(.semibold))
-                    Text(sub.urlHost)
+                    Text("\(sub.urlHost) · Max \(Int(sub.maxRoundTripMiles)) mi")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                Spacer()
-                Toggle("", isOn: Binding(
-                    get: { sub.taggedOnly },
-                    set: { next in Task { await updateTaggedOnly(sub, taggedOnly: next) } }
-                ))
-                .labelsHidden()
-                .accessibilityLabel("Tagged events only for \(sub.label)")
+                Spacer(minLength: 8)
+                Label(statusInfo.label, systemImage: statusInfo.systemImage)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(statusInfo.color)
             }
-            HStack {
-                Text(sub.taggedOnly ? "Tagged events only" : "All events with a place")
+            if let detail = statusInfo.detail {
+                Text(detail)
                     .font(.caption)
+                    .foregroundStyle(statusInfo.color)
+            } else if let fetched = sub.lastFetchedAt, let formatted = formatTimestamp(fetched) {
+                Text("Last checked \(formatted)")
+                    .font(.caption2)
                     .foregroundStyle(.secondary)
+            }
+            Toggle("Tagged events only", isOn: Binding(
+                get: { sub.taggedOnly },
+                set: { next in Task { await updateTaggedOnly(sub, taggedOnly: next) } }
+            ))
+            .font(.footnote)
+            HStack {
                 Spacer()
-                Button("Remove", role: .destructive) {
+                Button("Remove Calendar", role: .destructive) {
                     Task { await deleteSubscription(sub) }
                 }
-                .font(.caption)
+                .font(.caption.weight(.medium))
             }
         }
+        .padding(.vertical, 2)
     }
 
     private var ignoredLocationsSection: some View {
-        Section("Ignored Places") {
+        Section {
             HStack {
                 TextField("Add place or address to ignore", text: $newIgnoredPlace)
                 Button("Add") { Task { await addIgnoredLocation() } }
@@ -135,7 +236,18 @@ struct EvCalendarSettingsView: View {
                     }
                 }
             }
+        } header: {
+            Text("Ignored Places")
+        } footer: {
+            Text("Events at ignored places are skipped automatically without storing raw addresses.")
         }
+    }
+
+    private func formatTimestamp(_ iso: String) -> String? {
+        let withFrac = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        let plain = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
+        guard let date = (try? withFrac.parse(iso)) ?? (try? plain.parse(iso)) else { return nil }
+        return date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale))
     }
 
     private func load() async {
@@ -147,13 +259,14 @@ struct EvCalendarSettingsView: View {
             subscriptions = response.subscriptions
             ignoredLocations = response.ignoredLocations
         } catch {
-            errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not load calendars."
+            errorMessage = EvCalendarSyncStatusPresentation.formatError(error, fallback: "Could not load calendars.")
         }
     }
 
     private func syncNow() async {
         isSaving = true
         defer { isSaving = false }
+        errorMessage = nil
         await coordinator.refreshEvCalendarForecast(forceSync: true)
         await load()
     }
@@ -176,7 +289,7 @@ struct EvCalendarSettingsView: View {
             labelInput = ""
             await coordinator.refreshEvCalendarForecast(forceSync: false, bypassCooldown: true)
         } catch {
-            errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not add calendar."
+            errorMessage = EvCalendarSyncStatusPresentation.formatError(error, fallback: "Could not add calendar.")
         }
     }
 
@@ -193,7 +306,7 @@ struct EvCalendarSettingsView: View {
             subscriptions = result.subscriptions
             await coordinator.refreshEvCalendarForecast(forceSync: false, bypassCooldown: true)
         } catch {
-            errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not update calendar."
+            errorMessage = EvCalendarSyncStatusPresentation.formatError(error, fallback: "Could not update calendar.")
         }
     }
 
@@ -203,7 +316,7 @@ struct EvCalendarSettingsView: View {
             subscriptions = try await api.deleteEvCalendarSubscription(siteID: siteID, subscriptionID: sub.id)
             await coordinator.refreshEvCalendarForecast(forceSync: false, bypassCooldown: true)
         } catch {
-            errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not remove calendar."
+            errorMessage = EvCalendarSyncStatusPresentation.formatError(error, fallback: "Could not remove calendar.")
         }
     }
 
@@ -219,7 +332,9 @@ struct EvCalendarSettingsView: View {
             if let forecast = result.forecast { await coordinator.applyEvCalendarForecast(forecast) }
             newIgnoredPlace = ""
         } catch {
-            errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not add ignored place."
+            errorMessage = EvCalendarSyncStatusPresentation.formatError(
+                error, fallback: "Could not add ignored place."
+            )
         }
     }
 
@@ -230,7 +345,9 @@ struct EvCalendarSettingsView: View {
             if let list = result.ignoredLocations { ignoredLocations = list }
             if let forecast = result.forecast { await coordinator.applyEvCalendarForecast(forecast) }
         } catch {
-            errorMessage = (error as? PWUsageAPIError)?.errorDescription ?? "Could not remove ignored place."
+            errorMessage = EvCalendarSyncStatusPresentation.formatError(
+                error, fallback: "Could not remove ignored place."
+            )
         }
     }
 }
