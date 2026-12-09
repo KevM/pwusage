@@ -189,6 +189,20 @@ The formatter and linter now agree on trailing commas (`.swiftformat` sets
 - **CI**: iOS CI runs on a GitHub-hosted macOS runner for PRs marked ready for review or manually
   via `workflow_dispatch`.
 
+## Localization catalogs
+
+- 585 arg-free dotted keys are marked `extractionState: "manual"` solely so `generate-symbols` emits
+  symbols (the tool errors on `%arg` entries; the 250 `%arg` keys stay `extracted_with_value`). The
+  generated `Localizable.*` symbols are intentionally **unused** in code today — do not adopt them
+  without a dedicated task, and do not flip manual entries back.
+- Re-running `xcstringstool extract` must use the copy-first `--append` flow (plan Task 11 Step 0)
+  and preserve manual entries.
+- `en.lproj` carries only manual keys; other en strings fall back to call-site `defaultValue`/literal
+  keys. `de.lproj` carries all translations. Editing en text means editing **both** the call-site
+  `defaultValue` and the catalog en value.
+- Plural-driving arguments must be bare numeric and arg1 — see catalog comments on the `panelGroups`,
+  `progress`, and `findingConfidenceDays` keys.
+
 ## Device signing
 
 - Preserve `DEVELOPMENT_TEAM: 6HQGHHRK87` in `cmd/ios-app/project.yml`. The user explicitly wants

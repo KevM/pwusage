@@ -246,6 +246,7 @@ extension SolarHealthFinding {
             confidenceText = String(localized: "solar.health.findingConfidence.confident",
                                     defaultValue: "Confident")
         }
+        // Plural arg order is contractual — see catalog comment on solar.health.findingConfidenceDays.
         return String(localized: "solar.health.findingConfidenceDays",
                       defaultValue: """
                       \(clearDays) \(confidenceText) · clear days

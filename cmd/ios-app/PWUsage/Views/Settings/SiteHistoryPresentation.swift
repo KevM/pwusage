@@ -228,6 +228,7 @@ struct SiteHistoryPresentation: Equatable {
                           """,
                           locale: locale)
         let confidence = confidenceWord(layout.confidence, locale: locale)
+        // Plural arg order is contractual — see catalog comment on settings.siteHistory.describe.panelGroups.
         let groups = layout.planes.count > 1
             ? String(localized: "settings.siteHistory.describe.panelGroups",
                      defaultValue: """

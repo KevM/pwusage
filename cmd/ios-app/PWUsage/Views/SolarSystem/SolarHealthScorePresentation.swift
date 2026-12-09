@@ -127,6 +127,7 @@ struct SolarHealthScorePresentation: Equatable {
         guard score.isProvisional else {
             return (percentHeadline(score: score, percentStyle: percentStyle, locale: locale), nil)
         }
+        // Plural arg order is contractual — see catalog comment on solar.healthScore.progress.
         let progress = String(
             localized: "solar.healthScore.progress",
             defaultValue: """

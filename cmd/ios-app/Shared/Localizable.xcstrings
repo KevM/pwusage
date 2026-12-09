@@ -15560,7 +15560,8 @@
             }
           }
         }
-      }
+      },
+      "comment": "Arg1 = bare numeric panel-group count (drives %#@arg1@ plural selection, must stay first); arg2 = spelled-out count string displayed (\"one\"/\"two\"/German spelled equivalent). Do not reorder or drop args — reintroduces the garbage/crash class fixed in fed0570b/b16a7dd6."
     },
     "settings.siteHistory.describe.size": {
       "extractionState": "manual",
@@ -19585,7 +19586,8 @@
             }
           }
         }
-      }
+      },
+      "comment": "Arg1 = clear-days count (bare Int, drives %#@arg1@ plural selection, must stay first); arg2 = confidence text. En uses substitutions form with identical one/other because plain-en extracted_with_value compiles absent from en.lproj (fallback garbles) — do not simplify back to plain en."
     },
     "solar.health.historyRange": {
       "extractionState": "extracted_with_value",
@@ -20247,7 +20249,8 @@
             }
           }
         }
-      }
+      },
+      "comment": "Arg1 = clear-days count (bare Int, drives %#@arg1@ plural selection, must stay first); arg2/arg3 = formatted season counts. En plain form compiles present (manual) — do not reorder."
     },
     "solar.healthScore.restartNote": {
       "extractionState": "manual",

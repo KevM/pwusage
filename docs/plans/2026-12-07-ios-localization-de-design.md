@@ -116,7 +116,7 @@ concepts translate. **This table is proposed — owner approves/edits before the
 | import gap | Importlücke | Antonym of export cushion |
 | bank / banked / owed (Smart Shift) | Guthaben / gutgeschrieben / geschuldet | "12 kWh Guthaben", "12 kWh geschuldet" |
 | rate plan | Tarifplan | Voice doc bans "tariff" in English; *Tarif* is the natural German word |
-| rate period / Peak / Off-Peak | Tarifzeit / Spitzenlast / Schwachlast | Period names come from the user's Tesla plan — translate only generic UI mentions |
+| rate period / Peak / Off-Peak | Tarifzeit / Spitzenlast / Schwachlast | Period names come from the user's Tesla plan — translate only generic UI mentions (as shipped: Peak/Off-Peak stayed English as plan-data period names; only generic "rate period" = Tarifzeit translated) |
 | billing cycle | Abrechnungszeitraum | |
 | Home / home use | Zuhause / Verbrauch zu Hause | Tile label stays short: "Zuhause" |
 | backup reserve | Notstromreserve | Tesla's own German term is *Notstromreserve* |
