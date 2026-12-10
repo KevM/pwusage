@@ -176,6 +176,18 @@ NEXT_PUBLIC_APP_URL=https://<forwarder domain>          # what Tesla redirects t
 `DEV_PUBLIC_ORIGIN` is ignored in production. Without it, live reload and
 cookie-authenticated writes are refused on that address.
 
+Use a local database so PR pushes cannot wipe your data or sign-in. The migrations need
+Supabase's extensions, so run `supabase db start` (Docker), not a plain Postgres. After
+signing in once, copy your own sites from Dev:
+
+```bash
+npm run sandbox:seed               # needs DATABASE_URL (local) and DEV_DATABASE_URL
+npm run sandbox:seed -- --replace  # again, discarding sandbox changes to those sites
+```
+
+It never touches the sandbox's sign-in, copies no one else's sites, and reads archived
+history with the signed-in `wrangler` CLI.
+
 
 Solar Health and Savings replay tests use the same JSON fixtures as the native
 PWUsageCore tests. The Savings bridge uses the mobile history route's five-minute
