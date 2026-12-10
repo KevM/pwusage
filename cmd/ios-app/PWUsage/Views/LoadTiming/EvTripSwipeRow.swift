@@ -114,9 +114,6 @@ struct EvTripGroup: Identifiable {
 }
 
 extension EvTripForecast {
-    /// Stable identity across server re-syncs (where DB auto-increment `id` changes on `DELETE + INSERT`).
-    var stableKey: String { "\(eventUidHash):\(vehicleJobId)" }
-
     func subtitle(isCombinedMember: Bool, locale: Locale = .current) -> String {
         let dateLabel = EvCalendarDateFormatting.coveredThrough(date, locale: locale) ?? date
         if excluded { return "\(dateLabel) · Excluded" }

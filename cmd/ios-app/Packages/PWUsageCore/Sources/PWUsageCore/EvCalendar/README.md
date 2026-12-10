@@ -5,6 +5,10 @@ Pure-Foundation domain for the calendar-driven EV charging forecast:
 - `EvCalendarContracts`: wire models mirroring `/api/site/[id]/ev-calendar/*` (subscriptions with masked host only, Next-2-Charges plan, Bill Outlook summary, transient map stops, and trip overrides).
 - `CarDrivingUnits`: conversions and presets between canonical `mi/kWh` and `Wh/mi`, `km/kWh`, `kWh/100km`, plus `#tag` normalization.
 - `EvChargeNotificationPlanner`: pure local-notification scheduling rules (48-hour `D1` window, quiet hours, once-per-charge-cycle dedupe, per-charge/day totals only, Smart Shift deep link).
+- `EvPlanSnapshot` / `EvSavedTrip`: the last forecast and a trimmed trip list, saved so the page opens without a wait. Saved without `detectedCharge`; trips hold no distance, kWh or coordinates. `isUsable(for:now:)` says whether a car's saved plan can still be shown.
+- `EvForecastState` and `SmartShiftAnswerSource.resolve`: which answer a job shows (server plan, on-device estimate, or waiting). A car matches its plan by `vehicleJobId == job.id` only.
+- `EvTripSummary`: the next three planned trips and the planned / location-not-found counts.
+- `EvTripForecast.stableKey`: the one trip-identity rule, shared by saved trips and the app's rows.
 
 **App side**
 

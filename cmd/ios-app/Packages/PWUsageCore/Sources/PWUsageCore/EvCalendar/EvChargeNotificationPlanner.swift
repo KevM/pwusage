@@ -222,7 +222,7 @@ public enum EvChargeNotificationPlanner {
         amount.formatted(.currency(code: currencyCode.uppercased()).locale(locale))
     }
 
-    private static func parseISO(_ value: String) -> Date? {
+    static func parseISO(_ value: String) -> Date? {
         let withFractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
         if let parsed = try? withFractional.parse(value) { return parsed }
         return try? Date.ISO8601FormatStyle(includingFractionalSeconds: false).parse(value)
