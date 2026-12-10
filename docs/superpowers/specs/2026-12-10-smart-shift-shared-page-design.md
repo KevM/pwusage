@@ -1,6 +1,6 @@
 # Smart Shift: one shared page for every job (iOS)
 
-Date: 2026-12-10 · Status: awaiting owner approval
+Date: 2026-12-10 · Status: approved 2026-12-10
 
 Mockups (open in a browser; sample data): [portrait](assets/smart-shift-shared-page/portrait.html) ·
 [landscape](assets/smart-shift-shared-page/landscape.html) ·
