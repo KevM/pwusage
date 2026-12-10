@@ -9,6 +9,16 @@ enum DayChartSeries: String, CaseIterable {
     case grid = "Grid"
     case battery = "Battery"
 
+    /// Localized display name; `rawValue` stays the internal series identity.
+    var displayTitle: String {
+        switch self {
+        case .solar: DashboardPresentation.PowerSource.solar.title
+        case .usage: DashboardPresentation.PowerSource.home.title
+        case .grid: DashboardPresentation.PowerSource.grid.title
+        case .battery: DashboardPresentation.PowerSource.battery.title
+        }
+    }
+
     var color: Color {
         switch self {
         case .solar: TodayEnergyMetric.solar.tint
@@ -115,7 +125,7 @@ struct DayEnergyChart: View {
         if let forecast = readout.forecast {
             HStack(spacing: 4) {
                 Circle().fill(DayChartSeries.solar.color.opacity(0.5)).frame(width: 6, height: 6)
-                Text("Forecast").foregroundStyle(.secondary)
+                Text(String(localized: "day.forecastLabel", defaultValue: "Forecast")).foregroundStyle(.secondary)
                 Text(forecast)
             }
             .lineLimit(1)
@@ -127,7 +137,7 @@ struct DayEnergyChart: View {
         ForEach(values, id: \.series) { value in
             HStack(spacing: 4) {
                 Circle().fill(value.series.color).frame(width: 6, height: 6)
-                Text(value.series.rawValue).foregroundStyle(.secondary)
+                Text(value.series.displayTitle).foregroundStyle(.secondary)
                 Text(value.text)
             }
             .lineLimit(1)

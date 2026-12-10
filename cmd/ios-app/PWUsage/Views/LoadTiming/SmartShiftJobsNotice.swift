@@ -1,3 +1,4 @@
+import Foundation
 import PWUsageCore
 import SwiftUI
 
@@ -9,9 +10,19 @@ enum SmartShiftJobsNotice: Equatable {
     /// The fetch failed and there is no saved list.
     case unavailable
 
-    static let offlineMessage = "Showing saved jobs. Changes need a connection."
-    static let unavailableTitle = "Can't load your jobs"
-    static let unavailableDetail = "Check your connection and try again."
+    static var offlineMessage: String {
+        String(localized: "smartShift.jobsNotice.offlineMessage",
+               defaultValue: "Showing saved jobs. Changes need a connection.")
+    }
+
+    static var unavailableTitle: String {
+        String(localized: "smartShift.jobsNotice.unavailableTitle", defaultValue: "Can't load your jobs")
+    }
+
+    static var unavailableDetail: String {
+        String(localized: "smartShift.jobsNotice.unavailableDetail",
+               defaultValue: "Check your connection and try again.")
+    }
 
     static func from(_ state: JobsLoadState) -> SmartShiftJobsNotice {
         switch state {

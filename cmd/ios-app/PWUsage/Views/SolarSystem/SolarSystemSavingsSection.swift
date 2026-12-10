@@ -66,7 +66,9 @@ struct SolarSystemSavingsSection: View {
     @ViewBuilder
     private func readyRows(year: SavingsFigures, lifetime: SavingsFigures) -> some View {
         if year.daysWithData > 0 {
-            periodBlock(title: "Past Year", figures: year, alwaysShowCoverage: false)
+            periodBlock(
+                title: String(localized: "solar.savings.pastYear", defaultValue: "Past Year"),
+                figures: year, alwaysShowCoverage: false)
         }
         if SavingsPresentation.showsCard(lifetime) {
             periodBlock(

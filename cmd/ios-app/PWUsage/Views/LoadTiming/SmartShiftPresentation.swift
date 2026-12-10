@@ -45,28 +45,81 @@ enum SmartShiftPresentation {
         return ([comparison.recommendedStart] + comparison.periodSwitches).filter { $0 > now }.min()
     }
 
-    static let noForecastNote = "Solar forecasts aren't available for this home, so banks are shown as they stand now."
-    static let noForecastHistoryNote =
-        "Solar forecasts aren't available for this home, so banks follow your last four weeks."
-    static let detailsTitle = "How this is worked out"
-    static let barHint = "Tap a bar to see what it means."
-    static let checkingSolarNote = "Checking today's solar…"
-    static let unobservedBalanceNote = "Some rate periods have no bank yet, so they're priced at the full rate."
+    static var noForecastNote: String {
+        String(localized: "smartShift.notes.noForecast",
+               defaultValue: "Solar forecasts aren't available for this home, so banks are shown as they stand now.")
+    }
 
-    static let refreshFailedMessage =
-        "The latest refresh failed, so this saved estimate may be old and "
-            + "no recommendation is offered."
-    static let staleMessage =
-        "Energy observations are older than one hour or have no valid source time, "
-            + "so no recommendation is offered."
-    static let missingRatePlanMessage = "Add a Rate Plan so Smart Shift can compare costs."
-    static let incompleteBalanceMessage = "Some rate periods or bank data are missing, so costs can't be compared."
-    static let billingCycleMessage =
-        "This job would continue beyond the current billing cycle, "
-            + "so its current bank can't be used for the estimate."
-    static let tooLongMessage = "This job is longer than the time Smart Shift can compare right now."
-    static let noEnergyMessage = "This car is already at its target charge, so no energy is needed right now."
-    static let cannotCompareMessage = "Smart Shift can't compare start times for this job right now."
+    static var noForecastHistoryNote: String {
+        String(localized: "smartShift.notes.noForecastHistory",
+               defaultValue: "Solar forecasts aren't available for this home, so banks follow your last four weeks.")
+    }
+
+    static var detailsTitle: String {
+        String(localized: "smartShift.detailsTitle", defaultValue: "How this is worked out")
+    }
+
+    static var barHint: String {
+        String(localized: "smartShift.barHint", defaultValue: "Tap a bar to see what it means.")
+    }
+
+    static var checkingSolarNote: String {
+        String(localized: "smartShift.notes.checkingSolar", defaultValue: "Checking today's solar…")
+    }
+
+    static var unobservedBalanceNote: String {
+        String(localized: "smartShift.notes.unobservedBalance",
+               defaultValue: "Some rate periods have no bank yet, so they're priced at the full rate.")
+    }
+
+    static var refreshFailedMessage: String {
+        String(localized: "smartShift.blocked.refreshFailed",
+               defaultValue: """
+               The latest refresh failed, so this saved estimate may be old and \
+               no recommendation is offered.
+               """)
+    }
+
+    static var staleMessage: String {
+        String(localized: "smartShift.blocked.stale",
+               defaultValue: """
+               Energy observations are older than one hour or have no valid source time, \
+               so no recommendation is offered.
+               """)
+    }
+
+    static var missingRatePlanMessage: String {
+        String(localized: "smartShift.blocked.missingRatePlan",
+               defaultValue: "Add a Rate Plan so Smart Shift can compare costs.")
+    }
+
+    static var incompleteBalanceMessage: String {
+        String(localized: "smartShift.blocked.incompleteBalance",
+               defaultValue: "Some rate periods or bank data are missing, so costs can't be compared.")
+    }
+
+    static var billingCycleMessage: String {
+        String(localized: "smartShift.blocked.billingCycle",
+               defaultValue: """
+               This job would continue beyond the current billing cycle, \
+               so its current bank can't be used for the estimate.
+               """)
+    }
+
+    static var tooLongMessage: String {
+        String(localized: "smartShift.blocked.tooLong",
+               defaultValue: "This job is longer than the time Smart Shift can compare right now.")
+    }
+
+    static var noEnergyMessage: String {
+        String(localized: "smartShift.blocked.noEnergy",
+               defaultValue: "This car is already at its target charge, so no energy is needed right now.")
+    }
+
+    static var cannotCompareMessage: String {
+        String(localized: "smartShift.blocked.cannotCompare",
+               defaultValue: "Smart Shift can't compare start times for this job right now.")
+    }
 
     static func make(profile: LoadProfile?, result: LoadTimingForecastEstimator.Result,
                      forecast: ForecastAvailability, refreshUnavailable: Bool,

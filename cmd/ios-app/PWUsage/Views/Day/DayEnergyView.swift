@@ -57,10 +57,13 @@ struct DayEnergyView: View {
     }
 
     private func arrow(_ symbol: String, label: String) -> some View {
-        Button {} label: { Image(systemName: symbol) }
-            .accessibilityLabel(label)
-            .hidden()
-            .accessibilityHidden(true)
+        Button {} label: {
+            Image(systemName: symbol)
+                .flipsForRightToLeftLayoutDirection(true)
+        }
+        .accessibilityLabel(label)
+        .hidden()
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder private func totals(_ totals: DayEnergyTotals) -> some View {

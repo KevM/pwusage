@@ -16,15 +16,17 @@ enum BatteryHoldActivityPresentation {
     static let safetyStopNotice: TimeInterval = 60 * 60
 
     /// One short line under the figures. Warnings are drawn in orange with a symbol.
-    struct Status: Equatable {
-        let text: String
+    struct Status {
+        let text: LocalizedStringResource
         let isWarning: Bool
     }
 
     /// The live charge as a whole number, shown in the fill's green. The fill uses the unrounded value.
     static func batteryText(_ state: State) -> String? {
         guard let percent = state.batteryPercent, percent.isFinite else { return nil }
-        return "\(Int(min(max(percent, 0), 100).rounded()))%"
+        let rounded = Int(min(max(percent, 0), 100).rounded())
+        return String(localized: "shared.batteryHold.batteryPercent",
+                      defaultValue: "\(rounded, format: .number.precision(.fractionLength(0)))%")
     }
 
     /// The current home load from the last check. The overdue state covers its age.
@@ -37,22 +39,34 @@ enum BatteryHoldActivityPresentation {
     static func peakText(_ state: State) -> String? {
         guard let home = homeLoadText(state), let peak = state.peakLoadW, peak.isFinite,
               peak > (state.homeLoadW ?? 0), kilowatts(peak) != home else { return nil }
-        return "peak \(kilowatts(peak))"
+        return String(localized: "shared.batteryHold.peakLoad",
+                      defaultValue: "peak \(kilowatts(peak))")
     }
 
     static func isRestoring(_ state: State) -> Bool {
         state.status == .active && (state.phase == .restoring || state.restoreReason != nil)
     }
 
-    static func headline(_ state: State) -> String {
+    static func headline(_ state: State) -> LocalizedStringResource {
         switch state.status {
         case .active:
-            isRestoring(state)
-                ? "Restoring \(state.originalReserve)% backup reserve"
-                : "Saving your Powerwall at \(state.targetReserve)%"
-        case .restored: "Backup reserve restored to \(state.originalReserve)%"
-        case .cancelled: "Battery Saver stopped"
-        case .ended, .unknown: "Battery Saver ended"
+            if isRestoring(state) {
+                return LocalizedStringResource(
+                    "shared.batteryHold.headline.restoring",
+                    defaultValue: "Restoring \(state.originalReserve, format: .number)% backup reserve")
+            }
+            return LocalizedStringResource(
+                "shared.batteryHold.headline.saving",
+                defaultValue: "Saving your Powerwall at \(state.targetReserve, format: .number)%")
+        case .restored:
+            return LocalizedStringResource(
+                "shared.batteryHold.headline.restored",
+                defaultValue: "Backup reserve restored to \(state.originalReserve, format: .number)%")
+        case .cancelled:
+            return LocalizedStringResource("shared.batteryHold.headline.cancelled",
+                                           defaultValue: "Battery Saver stopped")
+        case .ended, .unknown:
+            return LocalizedStringResource("shared.batteryHold.headline.ended", defaultValue: "Battery Saver ended")
         }
     }
 
@@ -67,29 +81,44 @@ enum BatteryHoldActivityPresentation {
     }
 
     private static func nonActiveStatus(_ state: State) -> Status? {
-        let info = { (text: String) in Status(text: text, isWarning: false) }
+        let info = { (text: LocalizedStringResource) in Status(text: text, isWarning: false) }
         switch state.status {
         case .restored:
             return restoredStatus(state.restoreReason)
         case .cancelled:
-            let detail = state.cancelledObservedReserve.map { "Backup reserve set to \($0)% outside pwusage" }
-                ?? "Backup reserve changed outside pwusage"
-            return info(detail)
+            if let reserve = state.cancelledObservedReserve {
+                return info(LocalizedStringResource(
+                    "shared.batteryHold.status.cancelledReserveSet",
+                    defaultValue: "Backup reserve set to \(reserve, format: .number)% outside pwusage"))
+            }
+            return info(LocalizedStringResource("shared.batteryHold.status.cancelledReserveChanged",
+                                                defaultValue: "Backup reserve changed outside pwusage"))
         case .ended, .unknown:
-            return info("Open pwusage for details")
+            return info(LocalizedStringResource("shared.batteryHold.status.openForDetails",
+                                                defaultValue: "Open pwusage for details"))
         case .active:
             return nil
         }
     }
 
     private static func restoredStatus(_ reason: State.RestoreReason?) -> Status? {
-        let info = { (text: String) in Status(text: text, isWarning: false) }
+        let info = { (text: LocalizedStringResource) in Status(text: text, isWarning: false) }
         switch reason {
-        case .loadEnded: return info("Home use dropped")
-        case .noLoadDetected: return info("No job detected")
-        case .manual: return info("Stopped in pwusage")
-        case .safetyTimeout: return info("8-hour safety limit")
-        case .timerElapsed: return info("Stop time reached")
+        case .loadEnded:
+            return info(LocalizedStringResource("shared.batteryHold.status.homeUseDropped",
+                                                defaultValue: "Home use dropped"))
+        case .noLoadDetected:
+            return info(LocalizedStringResource("shared.batteryHold.status.noJobDetected",
+                                                defaultValue: "No job detected"))
+        case .manual:
+            return info(LocalizedStringResource("shared.batteryHold.status.stoppedInPwusage",
+                                                defaultValue: "Stopped in pwusage"))
+        case .safetyTimeout:
+            return info(LocalizedStringResource("shared.batteryHold.status.safetyLimit",
+                                                defaultValue: "8-hour safety limit"))
+        case .timerElapsed:
+            return info(LocalizedStringResource("shared.batteryHold.status.stopTimeReached",
+                                                defaultValue: "Stop time reached"))
         default: return nil
         }
     }
@@ -100,14 +129,31 @@ enum BatteryHoldActivityPresentation {
         isStale: Bool,
         now: Date
     ) -> Status? {
-        let info = { (text: String) in Status(text: text, isWarning: false) }
-        if isStale { return Status(text: "Update overdue", isWarning: true) }
-        if isRestoring(state) { return info("Confirming with Tesla") }
+        let info = { (text: LocalizedStringResource) in Status(text: text, isWarning: false) }
+        if isStale {
+            return Status(text: LocalizedStringResource("shared.batteryHold.status.updateOverdue",
+                                                        defaultValue: "Update overdue"),
+                          isWarning: true)
+        }
+        if isRestoring(state) {
+            return info(LocalizedStringResource("shared.batteryHold.status.restoring",
+                                                defaultValue: "Confirming with Tesla"))
+        }
         switch state.phase {
-        case .waitingForData: return Status(text: "Usage data delayed", isWarning: true)
-        case .checkFailed: return Status(text: "Last check failed", isWarning: true)
-        case .confirmingEnd: return info("Home use dropped, confirming")
-        case nil where state.mode == .auto: return info("Waiting for first check")
+        case .waitingForData:
+            return Status(text: LocalizedStringResource("shared.batteryHold.status.usageDataDelayed",
+                                                        defaultValue: "Usage data delayed"),
+                          isWarning: true)
+        case .checkFailed:
+            return Status(text: LocalizedStringResource("shared.batteryHold.status.lastCheckFailed",
+                                                        defaultValue: "Last check failed"),
+                          isWarning: true)
+        case .confirmingEnd:
+            return info(LocalizedStringResource("shared.batteryHold.status.homeUseDroppedConfirming",
+                                                defaultValue: "Home use dropped, confirming"))
+        case nil where state.mode == .auto:
+            return info(LocalizedStringResource("shared.batteryHold.status.waitingForFirstCheck",
+                                                defaultValue: "Waiting for first check"))
         default: break
         }
         return deadline(attributes, state, now: now).map(info)
@@ -116,20 +162,31 @@ enum BatteryHoldActivityPresentation {
     /// A fixed hold's stop time is its plan, so it always shows. Auto's safety stop
     /// rarely matters early, so it shows only in the last hour. Reaching either is
     /// not proof of restoration.
-    private static func deadline(_ attributes: BatteryHoldActivityAttributes, _ state: State, now: Date) -> String? {
+    private static func deadline(_ attributes: BatteryHoldActivityAttributes, _ state: State,
+                                 now: Date) -> LocalizedStringResource? {
         let zone = timeZone(attributes)
         let time = clock(state.safetyExpiresAt, timeZone: zone, now: now)
         guard state.mode == .timer else {
-            return state.safetyExpiresAt.timeIntervalSince(now) <= safetyStopNotice ? "Safety stop \(time)" : nil
+            return state.safetyExpiresAt.timeIntervalSince(now) <= safetyStopNotice
+                ? LocalizedStringResource("shared.batteryHold.status.safetyStop",
+                                          defaultValue: "Safety stop \(time)")
+                : nil
         }
         // Apple ends a standard Live Activity after eight hours; a longer fixed hold keeps running.
         let displayEnd = attributes.activityStartedAt.addingTimeInterval(BatteryHoldActivityAttributes.displayLimit)
-        guard state.safetyExpiresAt > displayEnd else { return "Stops \(time)" }
-        return "Stops \(time) · display ends \(clock(displayEnd, timeZone: zone, now: now))"
+        guard state.safetyExpiresAt > displayEnd else {
+            return LocalizedStringResource("shared.batteryHold.status.stopsAt",
+                                           defaultValue: "Stops \(time)")
+        }
+        let endTime = clock(displayEnd, timeZone: zone, now: now)
+        return LocalizedStringResource("shared.batteryHold.status.stopsDisplayEnds",
+                                       defaultValue: "Stops \(time) · display ends \(endTime)")
     }
 
     static func kilowatts(_ watts: Double) -> String {
-        "\((max(0, watts) / 1000).formatted(.number.precision(.fractionLength(1)))) kW"
+        let value = max(0, watts) / 1000
+        return String(localized: "shared.batteryHold.kilowatts",
+                      defaultValue: "\(value, format: .number.precision(.fractionLength(1))) kW")
     }
 
     static func timeZone(_ attributes: BatteryHoldActivityAttributes) -> TimeZone {

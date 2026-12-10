@@ -15,7 +15,18 @@ enum DashboardPresentation {
     enum PowerSource: String, CaseIterable, Identifiable {
         case solar, home, grid, battery
         var id: Self { self }
-        var title: String { rawValue.capitalized }
+        var title: String {
+            switch self {
+            case .solar:
+                String(localized: "home.dashboard.powerSource.solar", defaultValue: "Solar")
+            case .home:
+                String(localized: "home.dashboard.powerSource.home", defaultValue: "Home")
+            case .grid:
+                String(localized: "home.dashboard.powerSource.grid", defaultValue: "Grid")
+            case .battery:
+                String(localized: "home.dashboard.powerSource.battery", defaultValue: "Battery")
+            }
+        }
     }
 
     enum PowerRole: Equatable {
@@ -53,38 +64,7 @@ enum DashboardPresentation {
             (.solar, readings.solarPower), (.home, readings.loadPower),
             (.grid, readings.gridPower), (.battery, readings.batteryPower)
         ]
-        let cards = sources.map { source, watts -> PowerCard in
-            guard isCurrent, watts.isFinite else {
-                return PowerCard(id: source, watts: watts.isFinite ? abs(watts) : nil,
-                                 role: .unknown, detail: "Flow unknown")
-            }
-            let role: PowerRole
-            let detail: String
-            switch source {
-            case .solar, .home:
-                if watts < 0 {
-                    role = .unknown
-                    detail = "Flow unknown"
-                } else if watts == 0 {
-                    role = .idle
-                    detail = "Idle"
-                } else {
-                    role = source == .solar ? .supplying : .receiving
-                    detail = source == .solar ? "Producing" : "Using"
-                }
-            case .grid, .battery:
-                if abs(watts) <= 50 {
-                    role = .idle
-                    detail = "Idle"
-                } else {
-                    role = watts > 0 ? .supplying : .receiving
-                    detail = source == .grid
-                        ? (watts > 0 ? "Importing" : "Exporting")
-                        : (watts > 0 ? "Discharging" : "Charging")
-                }
-            }
-            return PowerCard(id: source, watts: abs(watts), role: role, detail: detail)
-        }
+        let cards = sources.map { powerCard(source: $0.0, watts: $0.1, isCurrent: isCurrent) }
         var result = PowerFlow(supplying: cards.filter { $0.role == .supplying },
                                receiving: cards.filter { $0.role == .receiving })
         // Inactive cards occupy spare slots, but their placement never assigns a flow role.
@@ -96,6 +76,47 @@ enum DashboardPresentation {
             }
         }
         return result
+    }
+
+    private static func powerCard(source: PowerSource, watts: Double, isCurrent: Bool) -> PowerCard {
+        let flowUnknown = String(localized: "home.dashboard.powerFlow.flowUnknown", defaultValue: "Flow unknown")
+        guard isCurrent, watts.isFinite else {
+            return PowerCard(id: source, watts: watts.isFinite ? abs(watts) : nil,
+                             role: .unknown, detail: flowUnknown)
+        }
+        let idle = String(localized: "home.dashboard.powerFlow.idle", defaultValue: "Idle")
+        let role: PowerRole
+        let detail: String
+        switch source {
+        case .solar, .home:
+            if watts < 0 {
+                role = .unknown
+                detail = flowUnknown
+            } else if watts == 0 {
+                role = .idle
+                detail = idle
+            } else {
+                role = source == .solar ? .supplying : .receiving
+                detail = source == .solar
+                    ? String(localized: "home.dashboard.powerFlow.producing", defaultValue: "Producing")
+                    : String(localized: "home.dashboard.powerFlow.using", defaultValue: "Using")
+            }
+        case .grid, .battery:
+            if abs(watts) <= 50 {
+                role = .idle
+                detail = idle
+            } else {
+                role = watts > 0 ? .supplying : .receiving
+                detail = source == .grid
+                    ? (watts > 0
+                        ? String(localized: "home.dashboard.powerFlow.importing", defaultValue: "Importing")
+                        : String(localized: "home.dashboard.powerFlow.exporting", defaultValue: "Exporting"))
+                    : (watts > 0
+                        ? String(localized: "home.dashboard.powerFlow.discharging", defaultValue: "Discharging")
+                        : String(localized: "home.dashboard.powerFlow.charging", defaultValue: "Charging"))
+            }
+        }
+        return PowerCard(id: source, watts: abs(watts), role: role, detail: detail)
     }
 
     struct LoadTimingSummary: Equatable {
@@ -119,12 +140,11 @@ enum DashboardPresentation {
         return .idle
     }
 
-    /// The charge bands and the charging bolt, kept here rather than on the view so
-    /// the mapping is unit-testable. A `nil` charge is an unknown reading, not a
-    /// full battery: it draws the blank outline, matching the TRMNL renderer, which
-    /// renders an unfilled battery when `soc` is null. The charging bolt is omitted
-    /// for the same reason — a bolt beside a blank battery asserts flow that the
-    /// blank fill denies.
+    /// The charge bands and the charging bolt, kept here rather than on the view so the mapping is
+    /// unit-testable. A `nil` charge is an unknown reading, not a full battery: it draws the blank
+    /// outline, matching the TRMNL renderer (unfilled when `soc` is null). The charging bolt is
+    /// omitted for the same reason — a bolt beside a blank battery asserts flow that the blank
+    /// fill denies.
     static func batterySymbol(powerWatts: Double, stateOfCharge: Double?) -> String {
         guard let stateOfCharge else { return "battery.0percent" }
         let isCharging = batteryDirection(powerWatts: powerWatts) == .charging
@@ -140,6 +160,8 @@ enum DashboardPresentation {
         return isCharging && level == "100percent" ? "battery.100percent.bolt" : "battery.\(level)"
     }
 
+    /// Server-uppercase names (`OFF_PEAK`) become English display casing mirroring the web;
+    /// deferred to the Task 10 glossary decision — test-locked, do not change logic.
     static func tariffPeriodTitle(_ name: String) -> String {
         guard !name.isEmpty,
               name.utf8.allSatisfy({ (65 ... 90).contains($0) || $0 == 95 }) else {
@@ -152,22 +174,34 @@ enum DashboardPresentation {
     }
 
     static func batteryDescription(stateOfCharge: Double?, powerWatts: Double) -> String {
-        let charge = stateOfCharge.map { "\(Int($0.rounded()))%" } ?? "--"
         let direction: String
         switch batteryDirection(powerWatts: powerWatts) {
-        case .charging: direction = "Charging"
-        case .discharging: direction = "Discharging"
-        case .idle: direction = "Idle"
+        case .charging:
+            direction = String(localized: "home.dashboard.batteryDirection.charging", defaultValue: "Charging")
+        case .discharging:
+            direction = String(localized: "home.dashboard.batteryDirection.discharging", defaultValue: "Discharging")
+        case .idle:
+            direction = String(localized: "home.dashboard.batteryDirection.idle", defaultValue: "Idle")
         }
-        return "Battery \(charge), \(direction)"
+        guard let stateOfCharge else {
+            return String(localized: "home.dashboard.batteryDescriptionUnknownCharge",
+                          defaultValue: "Battery --, \(direction)")
+        }
+        let percent = Int(stateOfCharge.rounded())
+        return String(localized: "home.dashboard.batteryDescription",
+                      defaultValue: "Battery \(percent, format: .number.precision(.fractionLength(0)))%, \(direction)")
     }
 
     static func power(_ watts: Double) -> String {
         let magnitude = abs(watts)
         if magnitude >= 1_000 {
-            return String(format: "%.1f kW", watts / 1_000)
+            let kilowatts = watts / 1_000
+            return String(localized: "home.dashboard.powerKilowatts",
+                          defaultValue: "\(kilowatts, format: .number.precision(.fractionLength(1))) kW")
         }
-        return "\(Int(watts.rounded())) W"
+        let rounded = Int(watts.rounded())
+        return String(localized: "home.dashboard.powerWatts",
+                      defaultValue: "\(rounded, format: .number.precision(.fractionLength(0))) W")
     }
 
     static func energy(_ kWh: Double) -> String {
@@ -175,42 +209,93 @@ enum DashboardPresentation {
     }
 
     static func currency(_ amount: Double?, code: String, locale: Locale = .current) -> String {
-        guard let amount else { return "Unavailable" }
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .currency
-        formatter.currencyCode = code
-        formatter.locale = locale
-        return formatter.string(for: amount) ?? "\(amount) \(code)"
+        guard let amount else {
+            return String(localized: "home.dashboard.unavailable", defaultValue: "Unavailable", locale: locale)
+        }
+        return amount.formatted(.currency(code: code).locale(locale))
     }
 
     static func loadRate(_ amountPerKwh: Double?, code: String, locale: Locale = .current) -> String {
-        guard let amountPerKwh else { return "Unavailable" }
-        if code == "USD" {
-            return "\(loadRateInCents(amountPerKwh, locale: locale))"
+        guard let amountPerKwh else {
+            return String(localized: "home.dashboard.unavailable", defaultValue: "Unavailable", locale: locale)
         }
-        return "\(currency(amountPerKwh, code: code, locale: locale))/kWh"
+        if code == "USD" {
+            return loadRateInCents(amountPerKwh, locale: locale)
+        }
+        let rate = currency(amountPerKwh, code: code, locale: locale)
+        return String(localized: "home.dashboard.loadRatePerKilowattHour",
+                      defaultValue: "\(rate)/kWh", locale: locale)
+    }
+
+    /// The one-decimal energy magnitude, pre-rounded half away from zero to match the
+    /// `NumberFormatter` rounding this replaced; FormatStyle alone rounds half to even.
+    private static func roundedEnergy(_ kWh: Double) -> Double {
+        (abs(kWh) * 10).rounded() / 10
     }
 
     static func liveLoadBalance(_ cycleNetExportKwh: Double?, locale: Locale = .current) -> String {
-        guard let cycleNetExportKwh else { return "No bank yet" }
-        let status = cycleNetExportKwh > 0 ? "Banked" : (cycleNetExportKwh < 0 ? "Owed" : "Even")
-        return "\(status) \(loadEnergyNumber(abs(cycleNetExportKwh), locale: locale)) kWh"
+        guard let cycleNetExportKwh else {
+            return String(localized: "home.dashboard.noBankYet", defaultValue: "No bank yet", locale: locale)
+        }
+        let magnitude = roundedEnergy(cycleNetExportKwh)
+        if cycleNetExportKwh > 0 {
+            return String(localized: "home.dashboard.liveLoadBalance.banked",
+                          defaultValue: "Banked \(magnitude, format: .number.precision(.fractionLength(1))) kWh",
+                          locale: locale)
+        }
+        if cycleNetExportKwh < 0 {
+            return String(localized: "home.dashboard.liveLoadBalance.owed",
+                          defaultValue: "Owed \(magnitude, format: .number.precision(.fractionLength(1))) kWh",
+                          locale: locale)
+        }
+        return String(localized: "home.dashboard.liveLoadBalance.even",
+                      defaultValue: "Even \(magnitude, format: .number.precision(.fractionLength(1))) kWh",
+                      locale: locale)
     }
 
     static func liveLoadBalanceAccessibilityLabel(_ cycleNetExportKwh: Double?, locale: Locale = .current) -> String {
-        guard let cycleNetExportKwh else { return "No bank yet" }
-        let status = cycleNetExportKwh > 0 ? "Banked" : (cycleNetExportKwh < 0 ? "Owed" : "Even")
-        return "\(status) \(loadEnergyNumber(abs(cycleNetExportKwh), locale: locale)) kilowatt-hours"
+        guard let cycleNetExportKwh else {
+            return String(localized: "home.dashboard.noBankYet", defaultValue: "No bank yet", locale: locale)
+        }
+        let magnitude = roundedEnergy(cycleNetExportKwh)
+        if cycleNetExportKwh > 0 {
+            return String(
+                localized: "home.dashboard.liveLoadBalance.bankedAccessibility",
+                defaultValue: "Banked \(magnitude, format: .number.precision(.fractionLength(1))) kilowatt-hours",
+                locale: locale)
+        }
+        if cycleNetExportKwh < 0 {
+            return String(
+                localized: "home.dashboard.liveLoadBalance.owedAccessibility",
+                defaultValue: "Owed \(magnitude, format: .number.precision(.fractionLength(1))) kilowatt-hours",
+                locale: locale)
+        }
+        return String(
+            localized: "home.dashboard.liveLoadBalance.evenAccessibility",
+            defaultValue: "Even \(magnitude, format: .number.precision(.fractionLength(1))) kilowatt-hours",
+            locale: locale)
     }
 
     static func loadRateAccessibilityLabel(_ amountPerKwh: Double?, code: String, locale: Locale = .current) -> String {
-        guard let amountPerKwh else { return "Cost per kilowatt-hour unavailable" }
-        if code == "USD" {
-            let cents = loadRateInCents(amountPerKwh, locale: locale)
-                .replacingOccurrences(of: "¢/kWh", with: "")
-            return "\(cents) \(cents == "1" ? "cent" : "cents") per kilowatt-hour"
+        guard let amountPerKwh else {
+            return String(localized: "home.dashboard.loadRateAccessibilityUnavailable",
+                          defaultValue: "Cost per kilowatt-hour unavailable", locale: locale)
         }
-        return "\(currency(amountPerKwh, code: code, locale: locale)) per kilowatt-hour"
+        if code == "USD" {
+            let (value, usesTenths) = loadRateCents(amountPerKwh)
+            if usesTenths {
+                let format = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0 ... 1))
+                return String(localized: "home.dashboard.loadRateAccessibility.usdTenths",
+                              defaultValue: "\(value, format: format) cents per kilowatt-hour", locale: locale)
+            }
+            return String(
+                localized: "home.dashboard.loadRateAccessibility.usdWhole",
+                defaultValue: "\(value, format: .number.precision(.fractionLength(0))) cents per kilowatt-hour",
+                locale: locale)
+        }
+        let rate = currency(amountPerKwh, code: code, locale: locale)
+        return String(localized: "home.dashboard.loadRateAccessibility.currency",
+                      defaultValue: "\(rate) per kilowatt-hour", locale: locale)
     }
 
     static func loadTimingSummary(
@@ -220,42 +305,61 @@ enum DashboardPresentation {
         locale: Locale = .current
     ) -> LoadTimingSummary {
         guard hasTariff else {
-            return LoadTimingSummary(
-                title: "Smart Shift unavailable",
-                rate: nil,
-                balance: nil,
-                message: "No rate plan is set up",
-                accessibilityLabel: "Smart Shift unavailable. No rate plan is set up"
-            )
+            return unavailableLoadTimingSummary(
+                message: String(localized: "home.dashboard.loadTimingSummary.noRatePlan",
+                                defaultValue: "No rate plan is set up", locale: locale),
+                accessibilityLabel: String(
+                    localized: "home.dashboard.loadTimingSummary.unavailableNoRatePlan",
+                    defaultValue: "Smart Shift unavailable. No rate plan is set up", locale: locale),
+                locale: locale)
         }
         guard let timing else {
-            return LoadTimingSummary(
-                title: "Smart Shift unavailable",
-                rate: nil,
-                balance: nil,
-                message: "No live summary is available",
-                accessibilityLabel: "Smart Shift unavailable. No live summary is available"
-            )
+            return unavailableLoadTimingSummary(
+                message: String(localized: "home.dashboard.loadTimingSummary.noLiveSummary",
+                                defaultValue: "No live summary is available", locale: locale),
+                accessibilityLabel: String(
+                    localized: "home.dashboard.loadTimingSummary.unavailableNoLiveSummary",
+                    defaultValue: "Smart Shift unavailable. No live summary is available", locale: locale),
+                locale: locale)
         }
 
         let title = tariffPeriodTitle(timing.periodName)
         let isUnobserved = timing.basis == "unobserved"
         let rateValue = isUnobserved ? timing.buyRate : timing.marginalCost
         let rate = currencyCode.map { loadRate(rateValue, code: $0, locale: locale) }
+        let noBankYet = String(localized: "home.dashboard.noBankYet", defaultValue: "No bank yet", locale: locale)
         let balance = isUnobserved
-            ? "No bank yet"
-            : (timing.balanceKwh.map { liveLoadBalance($0, locale: locale) } ?? "No bank data")
+            ? noBankYet
+            : (timing.balanceKwh.map { liveLoadBalance($0, locale: locale) }
+                ?? String(localized: "home.dashboard.loadTimingSummary.noBankData",
+                          defaultValue: "No bank data", locale: locale))
         let spokenRate = currencyCode.map { loadRateAccessibilityLabel(rateValue, code: $0, locale: locale) }
-        let label = [title, spokenRate,
-                     isUnobserved
-                         ? "No bank yet"
-                         : liveLoadBalanceAccessibilityLabel(timing.balanceKwh, locale: locale)]
-            .compactMap(\.self)
-            .joined(separator: ", ")
+        let spokenBalance = isUnobserved
+            ? noBankYet
+            : liveLoadBalanceAccessibilityLabel(timing.balanceKwh, locale: locale)
+        let label: String
+        if let spokenRate {
+            label = String(localized: "home.dashboard.loadTimingSummary.accessibilityLabel",
+                           defaultValue: "\(title), \(spokenRate), \(spokenBalance)", locale: locale)
+        } else {
+            label = String(localized: "home.dashboard.loadTimingSummary.accessibilityLabelNoRate",
+                           defaultValue: "\(title), \(spokenBalance)", locale: locale)
+        }
         let isBanked = !isUnobserved && (timing.balanceKwh ?? 0) > 0
         return LoadTimingSummary(title: title, rate: rate, balance: balance,
                                  message: nil, accessibilityLabel: label,
                                  isBanked: isBanked)
+    }
+
+    private static func unavailableLoadTimingSummary(message: String, accessibilityLabel: String,
+                                                     locale: Locale) -> LoadTimingSummary {
+        LoadTimingSummary(
+            title: String(localized: "home.dashboard.loadTimingSummary.unavailableTitle",
+                          defaultValue: "Smart Shift unavailable", locale: locale),
+            rate: nil,
+            balance: nil,
+            message: message,
+            accessibilityLabel: accessibilityLabel)
     }
 
     static func hasActiveTariff(label: String?) -> Bool {
@@ -264,98 +368,32 @@ enum DashboardPresentation {
         return !normalized.isEmpty && normalized.caseInsensitiveCompare("Unknown") != .orderedSame
     }
 
-    static func loadRateInCents(_ amountPerKwh: Double?, locale: Locale = .current) -> String {
-        guard let amountPerKwh else { return "Cost unavailable/kWh" }
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        // Snap away float noise (0.485 * 100 = 48.499…) before rounding for display.
+    /// The rate in cents, snapped away from float noise (0.485 * 100 = 48.499…) and pre-rounded
+    /// (half away from zero, as the formatter this replaced did) to the precision it displays at:
+    /// tenths under 10¢ (3.6¢ vs 4.4¢), whole cents from 10¢ up, decided on the tenths-rounded
+    /// value so 9.96¢ reads "10¢", not "10.0¢". Internal so `+LoadRate` (its own file) can share it.
+    static func loadRateCents(_ amountPerKwh: Double) -> (value: Double, usesTenths: Bool) {
         let cents = (amountPerKwh * 100 * 1_000_000).rounded() / 1_000_000
-        // Glanceable precision: one decimal under 10¢ keeps cheap periods distinguishable
-        // (3.6¢ vs 4.4¢); whole cents from 10¢ up. Decide on the tenths-rounded value so
-        // 9.96¢ reads "10¢", not "10.0¢".
         let usesTenths = abs((cents * 10).rounded() / 10) < 10
-        formatter.minimumFractionDigits = 0
-        formatter.maximumFractionDigits = usesTenths ? 1 : 0
-        formatter.roundingMode = .halfUp
-        formatter.locale = locale
-        let fallback = String(format: usesTenths ? "%.1f" : "%.0f", locale: locale, cents)
-        return "\(formatter.string(for: cents) ?? fallback)¢/kWh"
+        let value = usesTenths ? (cents * 10).rounded() / 10 : cents.rounded()
+        return (value, usesTenths)
     }
 
-    private static func loadEnergyNumber(_ kWh: Double, locale: Locale = .current) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.minimumFractionDigits = 1
-        formatter.maximumFractionDigits = 1
-        formatter.roundingMode = .halfUp
-        formatter.locale = locale
-        return formatter.string(for: kWh) ?? String(format: "%.1f", locale: locale, kWh)
-    }
-
-    /// Home stays quiet for ordinary 15–30 minute summary lag. No shared timestamp
-    /// implies that independently sampled power, charge, energy and bill are equally fresh.
-    static func homeNeedsRefresh(
-        _ sources: [Date?], energySources: [Date?] = [], awaitingEnergy: Bool = false, now: Date = .now
-    ) -> Bool {
-        let readings = sources + (awaitingEnergy ? energySources.filter { $0 != nil } : energySources)
-        return readings.contains { isOverAnHourOld($0, now: now) }
-    }
-
-    private static func isOverAnHourOld(_ source: Date?, now: Date) -> Bool {
-        guard let source else { return true }
-        let age = now.timeIntervalSince(source)
-        return age < 0 || age > 60 * 60
-    }
-
-    /// An import outcome matters only while energy is missing or over an hour old,
-    /// so a repeated pull or a brief failure leaves recent readings unannotated.
-    static func historyRefreshMessage(
-        _ status: MobileHistoryRefreshStatus?,
-        isUnavailable: Bool, energySources: [Date?], now: Date = .now
-    ) -> String? {
-        guard energySources.contains(where: { isOverAnHourOld($0, now: now) }) else { return nil }
-        switch isUnavailable ? .failed : status {
-        case .pending: return "Today’s energy is still updating."
-        case .failed: return "Today’s energy could not be refreshed. Pull down to try again."
-        case .throttled: return "Today’s energy was checked recently. Try again in a moment."
-        default: return nil
+    static func loadRateInCents(_ amountPerKwh: Double?, locale: Locale = .current) -> String {
+        guard let amountPerKwh else {
+            return String(localized: "home.dashboard.loadRateCentsUnavailable",
+                          defaultValue: "Cost unavailable/kWh", locale: locale)
         }
-    }
-
-    static func freshness(_ date: Date?, now: Date = .now, staleAfter: TimeInterval = 15 * 60) -> String {
-        guard let date else { return "Source time unavailable" }
-        let age = now.timeIntervalSince(date)
-        guard age >= 0 else { return "Source time is in the future" }
-        let minutes = Int(age / 60)
-        let ageText: String
-        if minutes < 1 {
-            ageText = "updated just now"
-        } else if minutes < 60 {
-            ageText = "updated \(minutes) min ago"
-        } else {
-            let hours = minutes / 60
-            ageText = hours < 24 ? "updated \(hours) hr ago" : "updated \(hours / 24) days ago"
+        let cents = loadRateCents(amountPerKwh)
+        if cents.usesTenths {
+            return String(
+                localized: "home.dashboard.loadRateCents.tenths",
+                defaultValue: "\(cents.value, format: .number.precision(.fractionLength(0 ... 1)))¢/kWh",
+                locale: locale)
         }
-        return age > staleAfter
-            ? "Stale · \(ageText)"
-            : "Updated \(ageText.replacingOccurrences(of: "updated ", with: ""))"
-    }
-
-    static func liveFreshnessNotice(_ date: Date?, now: Date = .now) -> String? {
-        guard let date else { return "Source time unavailable" }
-        let age = now.timeIntervalSince(date)
-        guard age < 0 || age > 15 * 60 else { return nil }
-        return freshness(date, now: now)
-    }
-
-    static func date(_ date: Date, timeZoneIdentifier: String,
-                     dateStyle: DateFormatter.Style = .medium,
-                     timeStyle: DateFormatter.Style = .none) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = .current
-        formatter.timeZone = TimeZone(identifier: timeZoneIdentifier) ?? .current
-        formatter.dateStyle = dateStyle
-        formatter.timeStyle = timeStyle
-        return formatter.string(from: date)
+        return String(
+            localized: "home.dashboard.loadRateCents.whole",
+            defaultValue: "\(cents.value, format: .number.precision(.fractionLength(0)))¢/kWh",
+            locale: locale)
     }
 }

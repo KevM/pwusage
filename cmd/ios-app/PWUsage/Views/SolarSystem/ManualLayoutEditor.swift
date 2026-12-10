@@ -193,6 +193,13 @@ private struct ManualFaceFields: View {
     let onRemove: (() -> Void)?
 
     @State private var isExpanded = true
+    @Environment(\.layoutDirection) private var layoutDirection
+
+    /// The disclosure chevron opens downward: +90° in LTR, −90° in RTL, where the flipped
+    /// chevron points the other way.
+    private var expandedRotation: Angle {
+        isExpanded ? .degrees(layoutDirection == .rightToLeft ? -90 : 90) : .degrees(0)
+    }
 
     /// The face is a group: a title row that collapses it and swipes it away, and its fields inset
     /// beneath. The title is its own row and the fields are separate rows (not a DisclosureGroup,
@@ -217,9 +224,10 @@ private struct ManualFaceFields: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "chevron.right")
+                    .flipsForRightToLeftLayoutDirection(true)
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    .rotationEffect(expandedRotation)
                 Text(face.label ?? "Face \(number)").font(.subheadline.weight(.semibold))
                 Spacer()
                 // Red when a value is out of range, so it shows even with the face collapsed.
@@ -254,10 +262,18 @@ private struct ManualFaceFields: View {
     /// What an invalid value of each field should say.
     private static func message(for field: ManualSolarFace.Field) -> String {
         switch field {
-        case .panelCount: "Enter 1 to 1,000 panels."
-        case .panelWatts: "Panel watts are between 50 and 1,000."
-        case .azimuth: "Direction is 0 to 360°. South is 180°."
-        case .tilt: "Tilt is 0 to 90°. Flat is 0°."
+        case .panelCount:
+            return String(localized: "solar.system.manualEditor.validation.panelCount",
+                          defaultValue: "Enter 1 to 1,000 panels.")
+        case .panelWatts:
+            return String(localized: "solar.system.manualEditor.validation.panelWatts",
+                          defaultValue: "Panel watts are between 50 and 1,000.")
+        case .azimuth:
+            return String(localized: "solar.system.manualEditor.validation.azimuth",
+                          defaultValue: "Direction is 0 to 360°. South is 180°.")
+        case .tilt:
+            return String(localized: "solar.system.manualEditor.validation.tilt",
+                          defaultValue: "Tilt is 0 to 90°. Flat is 0°.")
         }
     }
 
@@ -276,8 +292,11 @@ private struct ManualFaceFields: View {
 
     /// The detected value for a face, shown where the field is empty.
     private func hint(_ value: KeyPath<DetectedSolarLayout.Plane, Double>) -> String {
-        guard let plane = detected?.planes.max(by: { $0.dcKwp < $1.dcKwp }) else { return "Optional" }
-        return "Found: \(Int(plane[keyPath: value].rounded()))"
+        guard let plane = detected?.planes.max(by: { $0.dcKwp < $1.dcKwp }) else {
+            return String(localized: "solar.system.manualEditor.hintOptional", defaultValue: "Optional")
+        }
+        return String(localized: "solar.system.manualEditor.hintFound",
+                      defaultValue: "Found: \(Int(plane[keyPath: value].rounded()), format: .number.grouping(.never))")
     }
 }
 

@@ -55,6 +55,17 @@ struct PWUsageRootView: View {
         }
     }
 
+    private var signInWorkingTitle: String {
+        model.isSigningOut
+            ? String(localized: "auth.signIn.workingTitle.signingOut", defaultValue: "Signing out…")
+            : String(localized: "auth.signIn.workingTitle.connecting", defaultValue: "Connecting…")
+    }
+
+    private var sessionExpiredMessage: String {
+        String(localized: "auth.signIn.sessionExpired",
+               defaultValue: "Your session expired. Sign in to continue.")
+    }
+
     @ViewBuilder
     private var screenContent: some View {
         switch model.screenState {
@@ -68,7 +79,7 @@ struct PWUsageRootView: View {
         case .signedOut:
             SignInView(
                 isWorking: model.isSigningIn || model.isSigningOut,
-                workingTitle: model.isSigningOut ? "Signing out…" : "Connecting…",
+                workingTitle: signInWorkingTitle,
                 message: model.signInMessage,
                 onSignIn: { Task { await model.signIn() } },
                 onTryDemo: model.isDemo ? nil : demoMode?.start
@@ -79,8 +90,8 @@ struct PWUsageRootView: View {
                 if coordinator.requiresSignIn {
                     SignInView(
                         isWorking: model.isSigningIn || model.isSigningOut,
-                        workingTitle: model.isSigningOut ? "Signing out…" : "Connecting…",
-                        message: "Your session expired. Sign in to continue."
+                        workingTitle: signInWorkingTitle,
+                        message: sessionExpiredMessage
                     ) {
                         Task { await model.signIn() }
                     }

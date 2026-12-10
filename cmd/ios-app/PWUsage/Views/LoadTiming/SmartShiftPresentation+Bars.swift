@@ -24,29 +24,53 @@ extension SmartShiftPresentation.Context {
         let energy = runKwh(lane, for: id)
         let end = id == .now ? lane.projectedAfterStartNowKwh : lane.projectedAfterRecommendedKwh
         let rounded = SmartShiftPresentation.roundedKwh(energy)
-        return SmartShiftBarState(runKwh: energy, totalPosition: EnergyBalanceAxis.position(forBank: end),
-                                  runLabel: rounded > 0 ? "+\(rounded)" : nil,
-                                  total: SmartShiftPresentation.endLabel(end),
-                                  explanation: explanation(lane, for: id, energy: rounded,
-                                                           total: SmartShiftPresentation.endLabel(end)))
+        let totalLabel = SmartShiftPresentation.endLabel(end)
+        return SmartShiftBarState(
+            runKwh: energy, totalPosition: EnergyBalanceAxis.position(forBank: end),
+            runLabel: rounded > 0
+                ? String(localized: "smartShift.bar.runLabel",
+                         defaultValue: "+\(rounded, format: .number.grouping(.never))")
+                : nil,
+            total: totalLabel,
+            explanation: explanation(lane, for: id, energy: rounded, total: totalLabel))
     }
 
     private func explanation(_ lane: LoadTimingForecastEstimator.BalanceLane, for id: SmartShiftChoiceID,
                              energy: Int, total: String) -> String {
         let period = name(lane.periodKey)
-        guard energy > 0 else { return "\(period): \(total). This job adds nothing here." }
+        guard energy > 0 else {
+            return String(localized: "smartShift.bar.explanation.noRun",
+                          defaultValue: "\(period): \(total). This job adds nothing here.")
+        }
         let without = SmartShiftPresentation.endLabel(lane.projectedKwh)
-        let opening = "\(period): \(without) without this job, \(total) with it."
+        let opening = String(localized: "smartShift.bar.explanation.opening",
+                             defaultValue: "\(period): \(without) without this job, \(total) with it.")
         let draws = id == .now ? nowDraws : laterDraws
-        guard let draw = draws.first(where: { $0.key == lane.periodKey }) else { return opening }
-        return "\(opening) \(reason(draw))"
-    }
-
-    private func reason(_ draw: SmartShiftPresentation.Draw) -> String {
+        guard let draw = draws.first(where: { $0.key == lane.periodKey }) else {
+            return opening
+        }
         let usesBank = draw.fromBank >= 0.05
         let buys = draw.kwh - draw.fromBank >= 0.05
-        if usesBank, buys { return "It uses the bank, then buys the rest at \(rate(draw.key, sell: false))." }
-        if usesBank { return "It uses the bank, which costs only the \(rate(draw.key, sell: true)) credit." }
-        return "It's bought at \(rate(draw.key, sell: false))."
+        if usesBank, buys {
+            let buyRate = rate(draw.key, sell: false)
+            let detail = String(localized: "smartShift.bar.explanation.usesBankBuysRest.detail",
+                                defaultValue: "It uses the bank, then buys the rest at \(buyRate).")
+            return sentence(opening, detail)
+        }
+        if usesBank {
+            let sellRate = rate(draw.key, sell: true)
+            let detail = String(localized: "smartShift.bar.explanation.usesBank.detail",
+                                defaultValue: "It uses the bank, which costs only the \(sellRate) credit.")
+            return sentence(opening, detail)
+        }
+        let buyRate = rate(draw.key, sell: false)
+        let detail = String(localized: "smartShift.bar.explanation.bought.detail",
+                            defaultValue: "It's bought at \(buyRate).")
+        return sentence(opening, detail)
+    }
+
+    /// The opening clause and its detail, as one sentence.
+    private func sentence(_ opening: String, _ detail: String) -> String {
+        "\(opening) \(detail)"
     }
 }

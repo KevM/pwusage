@@ -10,9 +10,15 @@ enum BillOutlookPresentation {
         return points.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
     }
     static func balance(_ netGridKwh: Double) -> String {
-        if abs(netGridKwh) < 0.05 { return "Even" }
-        let label = netGridKwh < 0 ? "Export cushion" : "Import gap"
-        return "\(label) · \(DashboardPresentation.energy(abs(netGridKwh)))"
+        if abs(netGridKwh) < 0.05 {
+            return String(localized: "shared.todayEnergy.tile.even", defaultValue: "Even")
+        }
+        let energy = DashboardPresentation.energy(abs(netGridKwh))
+        return netGridKwh < 0
+            ? String(localized: "bill.outlook.balance.exportCushion",
+                     defaultValue: "Export cushion · \(energy)")
+            : String(localized: "bill.outlook.balance.importGap",
+                     defaultValue: "Import gap · \(energy)")
     }
 
     static func daysLeft(now: Date, end: Date, timeZone: String) -> Int? {
@@ -23,18 +29,28 @@ enum BillOutlookPresentation {
                                        to: calendar.startOfDay(for: end)).day
     }
     static func daysLeftLabel(_ days: Int) -> String {
-        if days == 0 { return "Ends today" }
-        return "\(days) \(days == 1 ? "day" : "days") left"
+        if days == 0 {
+            return String(localized: "bill.outlook.daysLeft.endsToday", defaultValue: "Ends today")
+        }
+        return String(localized: "bill.outlook.daysLeft.remaining",
+                      defaultValue: "\(days) days left")
     }
     static func projectionLabel(projectedEnd: Date, cycleEnd: Date, timeZone: String,
                                 locale: Locale = .current) -> String {
-        guard projectedEnd != cycleEnd else { return "By cycle end" }
+        guard projectedEnd != cycleEnd else {
+            return String(localized: "bill.outlook.projection.byCycleEnd",
+                          defaultValue: "By cycle end", locale: locale)
+        }
         var style = Date.FormatStyle(locale: locale).month(.abbreviated).day()
         style.timeZone = TimeZone(identifier: timeZone) ?? .current
-        return "By \(projectedEnd.formatted(style))"
+        let day = projectedEnd.formatted(style)
+        return String(localized: "bill.outlook.projection.byDay",
+                      defaultValue: "By \(day)", locale: locale)
     }
     static func projectedAmount(_ cost: Double, currency: String, locale: Locale = .current) -> String {
-        "about \(cost.formatted(.currency(code: currency).locale(locale).precision(.fractionLength(0))))"
+        let amount = cost.formatted(.currency(code: currency).locale(locale).precision(.fractionLength(0)))
+        return String(localized: "bill.outlook.projectedAmount",
+                      defaultValue: "about \(amount)", locale: locale)
     }
     /// How far the bar fills, or nil when a credit or a falling bill means a bar would mislead.
     static func fillFraction(soFar: Double, projected: Double) -> Double? {
@@ -42,10 +58,18 @@ enum BillOutlookPresentation {
         return soFar / projected
     }
     static func projectionBasis(usesSolar: Bool, usesHistory: Bool) -> String {
-        guard usesSolar else { return "Based on your recent grid history." }
+        guard usesSolar else {
+            return String(localized: "bill.outlook.projectionBasis.gridHistory",
+                          defaultValue: "Based on your recent grid history.")
+        }
         return usesHistory
-            ? "Based on the solar forecast and typical home use, with recent grid history where the forecast ends."
-            : "Based on the solar forecast and typical home use."
+            ? String(localized: "bill.outlook.projectionBasis.solarAndHistory",
+                     defaultValue: """
+                     Based on the solar forecast and typical home use, \
+                     with recent grid history where the forecast ends.
+                     """)
+            : String(localized: "bill.outlook.projectionBasis.solar",
+                     defaultValue: "Based on the solar forecast and typical home use.")
     }
     /// Lane header: the bill's total so far, or the selected day's running balance while exploring.
     static func laneSummary(period: BillOutlookPeriod, totals: [Period], selected: BillOutlookPeriod?) -> String? {

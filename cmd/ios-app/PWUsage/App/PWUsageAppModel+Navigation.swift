@@ -59,7 +59,11 @@ extension PWUsageAppModel {
         guard let siteID = BatteryHoldLink.siteID(from: url) else {
             pendingBatteryHoldSiteID = nil
             dismissCompetingPresentations()
-            batteryHoldNavigationMessage = "Choose a site in the Battery Saver control’s configuration, then try again."
+            batteryHoldNavigationMessage = String(
+                localized: "batterySaver.navigation.chooseSiteInControl",
+                defaultValue: """
+                Choose a site in the Battery Saver control’s configuration, then try again.
+                """)
             return
         }
         await openBatteryHold(siteID: siteID)
@@ -99,8 +103,12 @@ extension PWUsageAppModel {
         guard let requestedID = pendingBatteryHoldSiteID else { return }
         pendingBatteryHoldSiteID = nil
         guard let site = sites.first(where: { $0.id == requestedID }) else {
-            batteryHoldNavigationMessage = "This control’s site is no longer available to this account. "
-                + "Choose an available site in the control’s configuration."
+            batteryHoldNavigationMessage = String(
+                localized: "batterySaver.navigation.siteUnavailable",
+                defaultValue: """
+                This control’s site is no longer available to this account. \
+                Choose an available site in the control’s configuration.
+                """)
             return
         }
         selectSite(site)

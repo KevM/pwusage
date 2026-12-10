@@ -43,10 +43,15 @@ enum SavingsHistoryCoverage: Equatable, Sendable {
 
     /// "Lifetime", or "Since Nov 18, 2025" while older days are missing.
     func lifetimeTitle(timeZone: TimeZone) -> String {
-        guard let since else { return "Lifetime" }
-        return "Since \(since.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, timeZone: timeZone)))"
+        guard let since else {
+            return String(localized: "solar.savings.lifetime", defaultValue: "Lifetime")
+        }
+        let sinceText = since.formatted(
+            Date.FormatStyle(date: .abbreviated, time: .omitted, timeZone: timeZone))
+        return String(localized: "solar.savings.lifetimeSince", defaultValue: "Since \(sinceText)")
     }
 
+    // Deferred(localization): note/paybackNote/actionTitle are plain English; convert in follow-up.
     var note: String? {
         switch self {
         case .complete:

@@ -7,57 +7,108 @@ enum LoadTimingPresentation {
         let detail: String
     }
 
-    static let noResponseRecommendationMessage = RecommendationMessage(
-        title: "Recommendation unavailable",
-        detail: "The latest refresh failed and no saved bill data is available, "
-            + "so no recommendation or job estimates can be shown."
-    )
+    static var noResponseRecommendationMessage: RecommendationMessage {
+        RecommendationMessage(
+            title: String(localized: "loadTiming.recommendation.unavailable.title",
+                          defaultValue: "Recommendation unavailable"),
+            detail: String(localized: "loadTiming.recommendation.unavailable.detail",
+                           defaultValue: """
+                           The latest refresh failed and no saved bill data is available, \
+                           so no recommendation or job estimates can be shown.
+                           """))
+    }
+
     /// "Model Y · 30% → 80%": the car's name, charge now and charge target, shown exactly as saved.
     static func carSummary(_ profile: LoadProfile) -> String? {
         guard profile.kind == .car, let settings = profile.carSettings else { return nil }
-        return "\(profile.name) · \(percent(settings.initialStateOfCharge)) → \(percent(settings.targetStateOfCharge))"
+        let name = profile.name
+        let current = percent(settings.initialStateOfCharge)
+        let target = percent(settings.targetStateOfCharge)
+        return String(localized: "loadTiming.carSummary",
+                      defaultValue: "\(name) · \(current) → \(target)")
     }
 
     static func carSummaryAccessibilityLabel(_ profile: LoadProfile) -> String? {
         guard profile.kind == .car, let settings = profile.carSettings else { return nil }
-        return "\(profile.name), charge now \(percent(settings.initialStateOfCharge, word: true)), "
-            + "charging to \(percent(settings.targetStateOfCharge, word: true))"
+        let name = profile.name
+        let current = settings.initialStateOfCharge
+        let target = settings.targetStateOfCharge
+        return String(localized: "loadTiming.carSummaryAccessibility",
+                      defaultValue: """
+                      \(name), charge now \
+                      \(current, format: .number.precision(.fractionLength(0))) percent, \
+                      charging to \(target, format: .number.precision(.fractionLength(0))) percent
+                      """)
     }
 
-    private static func percent(_ value: Double, word: Bool = false) -> String {
+    private static func percent(_ value: Double) -> String {
         let number = value.formatted(.number.precision(.fractionLength(0)))
-        return word ? "\(number) percent" : "\(number)%"
+        return "\(number)%"
     }
 
     static func profileChipTitle(_ profile: LoadProfile) -> String {
+        let name = profile.name
         if profile.kind == .car, let settings = profile.carSettings,
            let estimate = LoadTimingEstimator.carChargeEstimate(settings: settings) {
-            return "\(profile.name) · "
-                + "\(estimate.batteryKwh.formatted(.number.precision(.fractionLength(0 ... 1)))) kWh battery"
+            let batteryKwh = estimate.batteryKwh
+            return String(localized: "loadTiming.profileChip.carTitle",
+                          defaultValue: """
+                          \(name) · \
+                          \(batteryKwh, format: .number.precision(.fractionLength(0 ... 1))) kWh battery
+                          """)
         }
-        return "\(profile.name) · \(profile.energyKwh.formatted(.number.precision(.fractionLength(0 ... 1)))) kWh"
+        let energyKwh = profile.energyKwh
+        return String(localized: "loadTiming.profileChip.title",
+                      defaultValue: """
+                      \(name) · \(energyKwh, format: .number.precision(.fractionLength(0 ... 1))) kWh
+                      """)
     }
 
     static func profileChipAccessibilityLabel(_ profile: LoadProfile) -> String {
+        let name = profile.name
         if profile.kind == .car, let settings = profile.carSettings,
            let estimate = LoadTimingEstimator.carChargeEstimate(settings: settings) {
-            return "\(profile.name), "
-                + "\(estimate.batteryKwh.formatted(.number.precision(.fractionLength(0 ... 1)))) kilowatt-hours "
-                + "to the battery, about "
-                + "\(estimate.wallKwh.formatted(.number.precision(.fractionLength(0 ... 1)))) kilowatt-hours "
-                + "from the wall, Level \(settings.chargingLevel == .level1 ? "1" : "2")"
+            let batteryKwh = estimate.batteryKwh
+            let wallKwh = estimate.wallKwh
+            if settings.chargingLevel == .level1 {
+                return String(localized: "loadTiming.profileChipAccessibility.carLevel1",
+                              defaultValue: """
+                              \(name), \
+                              \(batteryKwh, format: .number.precision(.fractionLength(0 ... 1))) \
+                              kilowatt-hours to the battery, about \
+                              \(wallKwh, format: .number.precision(.fractionLength(0 ... 1))) \
+                              kilowatt-hours from the wall, Level 1
+                              """)
+            }
+            return String(localized: "loadTiming.profileChipAccessibility.carLevel2",
+                          defaultValue: """
+                          \(name), \
+                          \(batteryKwh, format: .number.precision(.fractionLength(0 ... 1))) \
+                          kilowatt-hours to the battery, about \
+                          \(wallKwh, format: .number.precision(.fractionLength(0 ... 1))) \
+                          kilowatt-hours from the wall, Level 2
+                          """)
         }
-        return "\(profile.name), "
-            + "\(profile.energyKwh.formatted(.number.precision(.fractionLength(0 ... 1)))) kilowatt-hours, "
-            + "\(profile.durationHours.formatted(.number.precision(.fractionLength(0 ... 1)))) hours"
+        let energyKwh = profile.energyKwh
+        let durationHours = profile.durationHours
+        return String(localized: "loadTiming.profileChipAccessibility.standard",
+                      defaultValue: """
+                      \(name), \
+                      \(energyKwh, format: .number.precision(.fractionLength(0 ... 1))) \
+                      kilowatt-hours, \
+                      \(durationHours, format: .number.precision(.fractionLength(0 ... 1))) hours
+                      """)
     }
 
     static func sourceTimeSummary(_ energyDataThrough: Date?, timeZone: String) -> String {
-        let time = energyDataThrough.map {
-            DashboardPresentation.date($0, timeZoneIdentifier: timeZone,
-                                       dateStyle: .medium, timeStyle: .short)
-        } ?? "unavailable"
-        return "Energy usage through \(time)"
+        guard let energyDataThrough else {
+            return String(localized: "loadTiming.sourceTime.unavailable",
+                          defaultValue: "Energy usage through unavailable")
+        }
+        let time = DashboardPresentation.date(energyDataThrough, timeZoneIdentifier: timeZone,
+                                              dateStyle: .medium, timeStyle: .short)
+        return String(localized: "loadTiming.sourceTime.through",
+                      defaultValue: "Energy usage through \(time)")
     }
 
     /// One hour is deliberate, so the verdict and this label age out on the same
@@ -70,7 +121,11 @@ enum LoadTimingPresentation {
     /// "may we forecast".
     static func sourceStatus(isUnavailable: Bool, energyDataThrough: Date?, now: Date = .now) -> String {
         let freshness = DashboardPresentation.freshness(energyDataThrough, now: now, staleAfter: 60 * 60)
-        return isUnavailable ? "Refresh unavailable · \(freshness.lowercased())" : freshness
+        guard isUnavailable else { return freshness }
+        let fragment = DashboardPresentation.freshnessLowercaseFragment(
+            energyDataThrough, now: now, staleAfter: 60 * 60)
+        return String(localized: "loadTiming.sourceStatus.refreshUnavailable",
+                      defaultValue: "Refresh unavailable · \(fragment)")
     }
 
     /// A minute timeline's date is the start of the minute, earlier than a source

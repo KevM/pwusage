@@ -134,6 +134,31 @@ The old conditional timeline and unchanged flow reads used 21,925 and 2,558 byte
   The cutover and fixture tests are in `feat/ios-server-solar-analysis` (#558, merged 2026-12-04). No
   TestFlight build has it yet: the latest is build 14, uploaded 2026-12-02. Upload a build first.
 
+## iOS German localization (2026-12-07, branch `feat/ios-localization-de`)
+
+Spec: [docs/plans/2026-12-07-ios-localization-de-design.md](docs/plans/2026-12-07-ios-localization-de-design.md).
+Market sizing: US + Australia dominate the Powerwall fleet (English); German is the first new
+language, Spanish the planned fast follow (Puerto Rico VPP fleet).
+
+- [ ] **Ship German (`de`) end to end:** Shared String Catalog plumbing, presentation-layer
+  conversion to stable keys, formatting/RTL fixes, glossary approval, full `de` translations,
+  then German App Store metadata/screenshots.
+  - App Store metadata drafts under `metadata/` (`app-info/de-DE.json`, `version/1.0.0/de-DE.json`)
+    are **local drafts only** — nothing has been pushed to App Store Connect (`asc` auth was
+    unavailable in the sandbox at draft time, so no en-US source could be pulled).
+  - Release sequence: resolve the app ID by bundle ID (`fm.rodeo.pwusage`, as in
+    `.github/workflows/ios-screenshots.yml`), then `asc metadata pull --app <id> --version 1.0.0
+    --platform IOS --dir ./metadata` → diff the de drafts against the pulled en-US (confirm the
+    `1.0.0` version segment matches the pulled dir; native-review wording polish then) →
+    `asc metadata validate --dir ./metadata --output table` → `asc metadata push … --dry-run`
+    → review the plan → push.
+  - Screenshots: Task 12 German captures at `/private/tmp/pwusage-qa/shots/de-default/` are
+    ephemeral (`/tmp`) — copy them to durable storage or regenerate before release. The fastlane
+    screenshots lane captures en-US only (see `cmd/ios-app/README.md` → App Store screenshots).
+- [ ] **Spanish follow-up (`es`):** translation-only on the same stable keys once German ships.
+  Scope Puerto Rico first, then neutral/Mexican review; add `es` to `knownRegions` and the
+  App Store listing. Revisit timing from `es`-locale install share after the German launch.
+
 ## Fixed comparison plans follow-ups (2026-11-22, branch `claude/fixed-comparison-rate-plans-59321e`)
 
 Spec: [docs/superpowers/specs/2026-11-22-fixed-comparison-in-rate-plans-design.md](docs/superpowers/specs/2026-11-22-fixed-comparison-in-rate-plans-design.md).

@@ -243,6 +243,7 @@ struct LoadTimingView: View {
             Button {
                 isJobPickerPresented = true
             } label: {
+                // Deferred(localization): this row and the hint accessibilityHint below are plain English.
                 disclosureRow("Try another job")
             }
             .buttonStyle(.plain)
@@ -273,6 +274,7 @@ struct LoadTimingView: View {
             Text(title)
             Spacer()
             Image(systemName: "chevron.right")
+                .flipsForRightToLeftLayoutDirection(true)
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.tertiary)
         }
@@ -333,7 +335,9 @@ struct LoadTimingView: View {
                 response.currentBill.cycleStart, timeZoneIdentifier: timeZone, dateStyle: .short)
             let cycleEnd = DashboardPresentation.date(
                 response.currentBill.cycleEnd, timeZoneIdentifier: timeZone, dateStyle: .short)
-            Text("Billing cycle \(cycleStart) – \(cycleEnd)")
+            Text(String(
+                localized: "bill.footer.cycleRange",
+                defaultValue: "Billing cycle \(cycleStart) – \(cycleEnd)"))
             Text(LoadTimingPresentation.sourceTimeSummary(response.sources.energyDataThrough, timeZone: timeZone))
             let calculatedAt = DashboardPresentation.date(
                 response.sources.calculatedAt, timeZoneIdentifier: timeZone,

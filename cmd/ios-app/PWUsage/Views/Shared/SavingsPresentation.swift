@@ -9,7 +9,9 @@ enum SavingsPresentation {
         currency: String,
         locale: Locale = .current
     ) -> String {
-        "about \(wholeCurrency(abs(amount), currency: currency, locale: locale))"
+        let formatted = roundedCurrency(abs(amount), currency: currency, locale: locale)
+        return String(localized: "bill.savings.aboutAmount",
+                      defaultValue: "about \(formatted)", locale: locale)
     }
 
     /// Headline for the current billing cycle card, e.g. `"Your system saved about $142 this cycle"`.
@@ -18,9 +20,12 @@ enum SavingsPresentation {
         currency: String,
         locale: Locale = .current
     ) -> String {
-        let verb = figures.total >= 0 ? "saved" : "cost"
         let amount = aboutAmount(figures.total, currency: currency, locale: locale)
-        return "Your system \(verb) \(amount) this cycle"
+        return figures.total >= 0
+            ? String(localized: "bill.savings.cycleHeadline.saved",
+                     defaultValue: "Your system saved \(amount) this cycle", locale: locale)
+            : String(localized: "bill.savings.cycleHeadline.cost",
+                     defaultValue: "Your system cost \(amount) this cycle", locale: locale)
     }
 
     /// Headline for multi-cycle periods (Past Year / Lifetime), e.g. `"Your system saved about $1,680"`.
@@ -29,9 +34,12 @@ enum SavingsPresentation {
         currency: String,
         locale: Locale = .current
     ) -> String {
-        let verb = figures.total >= 0 ? "saved" : "cost"
         let amount = aboutAmount(figures.total, currency: currency, locale: locale)
-        return "Your system \(verb) \(amount)"
+        return figures.total >= 0
+            ? String(localized: "bill.savings.periodHeadline.saved",
+                     defaultValue: "Your system saved \(amount)", locale: locale)
+            : String(localized: "bill.savings.periodHeadline.cost",
+                     defaultValue: "Your system cost \(amount)", locale: locale)
     }
 
     /// Whole-dollar currency string with `about`, preserving negative signs (e.g. `"about -$40"`).
@@ -42,7 +50,17 @@ enum SavingsPresentation {
     ) -> String {
         let rounded = amount.rounded()
         let normalized = rounded == 0 ? 0 : rounded
-        return "about \(wholeCurrency(normalized, currency: currency, locale: locale))"
+        let formatted = roundedCurrency(normalized, currency: currency, locale: locale)
+        return String(localized: "bill.savings.aboutAmount",
+                      defaultValue: "about \(formatted)", locale: locale)
+    }
+
+    /// Whole-dollar currency for an already sign-preprocessed amount.
+    private static func roundedCurrency(_ amount: Double, currency: String, locale: Locale) -> String {
+        // Pre-rounded half away from zero, as this always rounded before formatting;
+        // FormatStyle alone rounds half to even.
+        amount.rounded().formatted(
+            .currency(code: currency).locale(locale).precision(.fractionLength(0)))
     }
 
     /// Breakdown line for solar and Powerwall + rate plan components.
@@ -53,7 +71,8 @@ enum SavingsPresentation {
     ) -> String {
         let solar = signedAboutAmount(figures.solar, currency: currency, locale: locale)
         let tou = signedAboutAmount(figures.powerwallAndRatePlan, currency: currency, locale: locale)
-        return "Solar \(solar) · Powerwall and your rate plan \(tou)"
+        return String(localized: "bill.savings.breakdownLine",
+                      defaultValue: "Solar \(solar) · Powerwall and your rate plan \(tou)", locale: locale)
     }
 
     /// Fixed-rate comparison line showing what the system would have saved/cost on the fixed rate plan.
@@ -62,9 +81,14 @@ enum SavingsPresentation {
         currency: String,
         locale: Locale = .current
     ) -> String {
-        let verb = figures.fixedRateSystem >= 0 ? "saved" : "cost"
         let amount = aboutAmount(figures.fixedRateSystem, currency: currency, locale: locale)
-        return "On a fixed rate plan, your system would have \(verb) \(amount)"
+        return figures.fixedRateSystem >= 0
+            ? String(localized: "bill.savings.fixedRateComparisonLine.saved",
+                     defaultValue: "On a fixed rate plan, your system would have saved \(amount)",
+                     locale: locale)
+            : String(localized: "bill.savings.fixedRateComparisonLine.cost",
+                     defaultValue: "On a fixed rate plan, your system would have cost \(amount)",
+                     locale: locale)
     }
 
     /// Day coverage disclosure line, e.g. `"Based on 2,914 of 2,950 days"`.
@@ -72,9 +96,12 @@ enum SavingsPresentation {
         _ figures: SavingsFigures,
         locale: Locale = .current
     ) -> String {
-        let covered = figures.daysWithData.formatted(.number.locale(locale))
-        let total = figures.daysInPeriod.formatted(.number.locale(locale))
-        return "Based on \(covered) of \(total) days"
+        String(localized: "bill.savings.coverageLine",
+               defaultValue: """
+               Based on \(figures.daysWithData, format: .number.locale(locale)) of \
+               \(figures.daysInPeriod, format: .number.locale(locale)) days
+               """,
+               locale: locale)
     }
 
     /// Share of counted days priced on estimated rates, e.g. `"About 40% of these days use estimated rates"`.
@@ -82,20 +109,16 @@ enum SavingsPresentation {
     static func estimatedShareLine(_ figures: SavingsFigures) -> String? {
         guard figures.estimatedDays > 0, figures.daysWithData > 0 else { return nil }
         let share = Double(figures.estimatedDays) * 100 / Double(figures.daysWithData)
-        guard share >= 1 else { return "Some of these days use estimated rates" }
-        return "About \(Int(share.rounded()))% of these days use estimated rates"
-    }
-
-    private static func wholeCurrency(
-        _ value: Double,
-        currency: String,
-        locale: Locale
-    ) -> String {
-        value.rounded().formatted(
-            .currency(code: currency)
-                .locale(locale)
-                .precision(.fractionLength(0))
-        )
+        guard share >= 1 else {
+            return String(localized: "bill.savings.estimatedShareLine.some",
+                          defaultValue: "Some of these days use estimated rates")
+        }
+        let percent = Int(share.rounded())
+        return String(localized: "bill.savings.estimatedShareLine.about",
+                      defaultValue: """
+                      About \(percent, format: .number.grouping(.never).precision(.fractionLength(0)))% \
+                      of these days use estimated rates
+                      """)
     }
 
     /// The one savings button that opens Rate Plans, where fixed comparison plans are added and changed.
@@ -109,16 +132,38 @@ enum SavingsPresentation {
     /// never opens straight into adding a plan.
     static func ratePlansEntry(hasRatePlans: Bool?) -> RatePlansEntry {
         switch hasRatePlans {
-        case .none: RatePlansEntry(title: "Rate Plans", startsAdding: false)
-        case .some(true): RatePlansEntry(title: "Edit Rate Plans", startsAdding: false)
-        case .some(false): RatePlansEntry(title: "Add Rate Plans", startsAdding: true)
+        case .none:
+            RatePlansEntry(
+                title: String(localized: "bill.savings.ratePlansEntry.title",
+                              defaultValue: "Rate Plans"),
+                startsAdding: false)
+        case .some(true):
+            RatePlansEntry(
+                title: String(localized: "bill.savings.ratePlansEntry.editTitle",
+                              defaultValue: "Edit Rate Plans"),
+                startsAdding: false)
+        case .some(false):
+            RatePlansEntry(
+                title: String(localized: "bill.savings.ratePlansEntry.addTitle",
+                              defaultValue: "Add Rate Plans"),
+                startsAdding: true)
         }
     }
 
-    static let billSetupPrompt = "Add your rate plans to see what your solar and Powerwall saved "
-        + "compared with a fixed plan."
-    static let solarSetupPrompt = "Add your rate plans to see how much your solar and Powerwall saved "
-        + "over the past year and lifetime."
+    static var billSetupPrompt: String {
+        String(localized: "bill.savings.billSetupPrompt",
+               defaultValue: """
+               Add your rate plans to see what your solar and Powerwall saved compared with a fixed plan.
+               """)
+    }
+
+    static var solarSetupPrompt: String {
+        String(localized: "bill.savings.solarSetupPrompt",
+               defaultValue: """
+               Add your rate plans to see how much your solar and Powerwall saved \
+               over the past year and lifetime.
+               """)
+    }
 
     static func showsCard(_ figures: SavingsFigures) -> Bool {
         figures.daysWithData > 0 || !caveats(figures).isEmpty
@@ -129,17 +174,27 @@ enum SavingsPresentation {
         if let gap = figures.gap(.noFixedRatePlan) {
             let text: String
             if let start = gap.fixedRatePlanStart {
-                text = "Your fixed comparison plan starts \(RatePlanTimelineFormatting.displayDate(start)), "
-                    + "so earlier days aren’t counted."
+                let date = RatePlanTimelineFormatting.displayDate(start)
+                text = String(localized: "bill.savings.caveat.fixedPlanStarts",
+                              defaultValue: """
+                              Your fixed comparison plan starts \(date), so earlier days aren’t counted.
+                              """)
             } else {
-                text = "We don’t have your fixed comparison plan for "
-                    + "\(dayRangesText(gap.ranges, days: gap.days)), so those days aren’t counted."
+                let ranges = dayRangesText(gap.ranges, days: gap.days)
+                text = String(localized: "bill.savings.caveat.fixedPlanGap",
+                              defaultValue: """
+                              We don’t have your fixed comparison plan for \(ranges), \
+                              so those days aren’t counted.
+                              """)
             }
             result.append(SavingsCaveat(text: text, action: .openRatePlans(missingFixedComparison: gap.ranges)))
         }
         if let gap = figures.gap(.noRatePlan) {
-            let text = "We don’t have your rate plan for \(dayRangesText(gap.ranges, days: gap.days)), "
-                + "so those days aren’t counted."
+            let ranges = dayRangesText(gap.ranges, days: gap.days)
+            let text = String(localized: "bill.savings.caveat.ratePlanGap",
+                              defaultValue: """
+                              We don’t have your rate plan for \(ranges), so those days aren’t counted.
+                              """)
             result.append(SavingsCaveat(text: text, action: .fixRatePlans))
         }
         return result
@@ -148,10 +203,21 @@ enum SavingsPresentation {
     static func dayRangesText(_ ranges: [SavingsDayRange], days: Int) -> String {
         guard let first = ranges.first, let last = ranges.last else { return "" }
         if ranges.count >= 3 {
-            return "\(days) days between \(RatePlanTimelineFormatting.displayDate(first.first)) and "
-                + RatePlanTimelineFormatting.displayDate(last.last)
+            let firstDay = RatePlanTimelineFormatting.displayDate(first.first)
+            let lastDay = RatePlanTimelineFormatting.displayDate(last.last)
+            return String(localized: "bill.savings.dayRanges.daysBetween",
+                          defaultValue: """
+                          \(days, format: .number.grouping(.never).precision(.fractionLength(0))) days between \
+                          \(firstDay) and \(lastDay)
+                          """)
         }
-        return ranges.map(rangeText).joined(separator: " and ")
+        if ranges.count == 2 {
+            let firstRange = rangeText(ranges[0])
+            let secondRange = rangeText(ranges[1])
+            return String(localized: "bill.savings.dayRanges.twoRanges",
+                          defaultValue: "\(firstRange) and \(secondRange)")
+        }
+        return rangeText(first)
     }
 
     private static func rangeText(_ range: SavingsDayRange) -> String {
@@ -161,13 +227,13 @@ enum SavingsPresentation {
         if range.first.prefix(4) == range.last.prefix(4),
            let date = RatePlanTimelineFormatting.parseYMD(range.first) {
             var style = Date.FormatStyle.dateTime.month(.abbreviated).day()
-                .locale(Locale(identifier: "en_US_POSIX"))
             style.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
             start = date.formatted(style)
         } else {
             start = RatePlanTimelineFormatting.displayDate(range.first)
         }
-        return "\(start) to \(end)"
+        return String(localized: "bill.savings.dayRanges.range",
+                      defaultValue: "\(start) to \(end)")
     }
 }
 
@@ -184,7 +250,8 @@ struct SavingsCaveat: Equatable, Sendable, Identifiable {
     var actionTitle: String {
         switch action {
         case .openRatePlans: SavingsPresentation.ratePlansEntry(hasRatePlans: true).title
-        case .fixRatePlans: "Fix Rate Plans"
+        case .fixRatePlans:
+            String(localized: "bill.savings.caveat.fixRatePlansTitle", defaultValue: "Fix Rate Plans")
         }
     }
 
@@ -229,7 +296,8 @@ enum FixedRatePlanDraft {
         )
     }
 
-    /// The name as saved: trimmed, `Fixed comparison plan` when blank.
+    /// The name as saved: trimmed, `Fixed comparison plan` when blank. Deliberately not localized:
+    /// it is stored as the plan's name on the server, so it must read the same in every locale.
     static func normalizedName(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? "Fixed comparison plan" : trimmed
@@ -250,6 +318,7 @@ enum FixedRatePlanDraft {
         )
         return [
             TariffSeasonInput(
+                // Saved season name, like `normalizedName`: stays raw English in every locale.
                 name: "All Year",
                 fromMonth: 1,
                 toMonth: 12,

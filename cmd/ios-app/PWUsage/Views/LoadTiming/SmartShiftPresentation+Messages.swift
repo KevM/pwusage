@@ -25,7 +25,9 @@ extension SmartShiftPresentation {
                 name: periodTitle(period.name, timing: timing),
                 buy: DashboardPresentation.loadRate(period.buyRate, code: currencyCode),
                 sell: DashboardPresentation.loadRate(period.sellRate, code: currencyCode),
-                balance: timing.hasCycleData ? balanceLabel(period.cycleNetExportKwh) : "No bank yet"
+                balance: timing.hasCycleData
+                    ? balanceLabel(period.cycleNetExportKwh)
+                    : String(localized: "home.dashboard.noBankYet", defaultValue: "No bank yet")
             )
         }
     }
@@ -65,10 +67,22 @@ extension SmartShiftPresentation {
         guard let ruledOut = comparison.ruledOut else { return nil }
         let context = Context(profile: profile, comparison: comparison, timing: timing, now: now, billingCycleEnd: nil,
                               currencyCode: "USD", timeZone: timeZone)
-        let time = ruledOut.start <= comparison.horizonStart ? "now" : context.when(ruledOut.start)
-        return "\(gerund(context.verb)) \(time) would be cheaper if the sun holds, but a cloudy week could leave "
-            + "\(context.name(ruledOut.periodKey)) more than \(shortfallKwh) kWh short by "
-            + "\(shortDate(comparison.safetyEnd, timeZone: timeZone)), so it isn't suggested."
+        let gerundVerb = context.gerundVerb
+        let period = context.name(ruledOut.periodKey)
+        let safetyEnd = shortDate(comparison.safetyEnd, timeZone: timeZone)
+        if ruledOut.start <= comparison.horizonStart {
+            return String(localized: "smartShift.ruledOut.now",
+                          defaultValue: """
+                          \(gerundVerb) now would be cheaper if the sun holds, but a cloudy week could leave \
+                          \(period) more than \(shortfallKwh) kWh short by \(safetyEnd), so it isn't suggested.
+                          """)
+        }
+        let time = context.when(ruledOut.start)
+        return String(localized: "smartShift.ruledOut.timed",
+                      defaultValue: """
+                      \(gerundVerb) \(time) would be cheaper if the sun holds, but a cloudy week could leave \
+                      \(period) more than \(shortfallKwh) kWh short by \(safetyEnd), so it isn't suggested.
+                      """)
     }
 
     /// "3", the most a cloudy week may leave a bank short.
@@ -78,10 +92,9 @@ extension SmartShiftPresentation {
 
     /// "Nov 10" in the site's time zone.
     static func shortDate(_ date: Date, timeZone: String) -> String {
-        let formatter = DateFormatter()
-        formatter.timeZone = TimeZone(identifier: timeZone) ?? .current
-        formatter.setLocalizedDateFormatFromTemplate("MMM d")
-        return formatter.string(from: date)
+        var style = Date.FormatStyle.dateTime.month(.abbreviated).day()
+        style.timeZone = TimeZone(identifier: timeZone) ?? .current
+        return date.formatted(style)
     }
 
     /// "Charge" → "Charging", "Wash" → "Washing", "Start" → "Starting", "Bake" → "Baking".
@@ -153,26 +166,37 @@ extension SmartShiftPresentation {
     /// Whole kWh with a sign: "+18", "−6", "0". Uses a true minus sign.
     static func signedKwh(_ kwh: Double) -> String {
         let value = roundedKwh(kwh)
-        if value > 0 { return "+\(value)" }
-        if value < 0 { return "\u{2212}\(-value)" }
-        return "0"
+        if value > 0 {
+            return String(localized: "smartShift.signedKwh.positive",
+                          defaultValue: "+\(value, format: .number.grouping(.never))")
+        }
+        if value < 0 {
+            let magnitude = -value
+            return String(localized: "smartShift.signedKwh.negative",
+                          defaultValue: "\u{2212}\(magnitude, format: .number.grouping(.never))")
+        }
+        return String(localized: "smartShift.signedKwh.zero", defaultValue: "0")
     }
 
     /// "18 kWh banked", "6 kWh owed" or "0 kWh". Words rather than signs, because the
     /// charts plot an owed bank above zero, where a minus sign would read backwards.
     static func balanceLabel(_ kwh: Double) -> String {
         let value = roundedKwh(kwh)
-        if value > 0 { return "\(value) kWh banked" }
-        if value < 0 { return "\(-value) kWh owed" }
-        return "0 kWh"
+        if value > 0 {
+            return String(localized: "smartShift.balance.banked",
+                          defaultValue: "\(value, format: .number.grouping(.never)) kWh banked")
+        }
+        if value < 0 {
+            let magnitude = -value
+            return String(localized: "smartShift.balance.owed",
+                          defaultValue: "\(magnitude, format: .number.grouping(.never)) kWh owed")
+        }
+        return String(localized: "smartShift.balance.zero", defaultValue: "0 kWh")
     }
 
-    /// A chart line's end: "18 banked", "6 owed" or "0". The lane title carries the unit.
+    /// A chart line's end, read with the same banked/owed words as `balanceLabel`.
     static func endLabel(_ kwh: Double) -> String {
-        let value = roundedKwh(kwh)
-        if value > 0 { return "\(value) kWh banked" }
-        if value < 0 { return "\(-value) kWh owed" }
-        return "0 kWh"
+        balanceLabel(kwh)
     }
 
     static func roundedKwh(_ kwh: Double) -> Int {

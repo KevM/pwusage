@@ -175,10 +175,12 @@ private struct ConnectionRow: View {
             }
             Spacer(minLength: 4)
             let action = ConnectionsPresentation.actionTitle(for: connection)
+            let actionAccessibility = String(localized: "connections.row.accessibility",
+                                             defaultValue: "\(action) \(connection.clientName)")
             Button(action, role: .destructive, action: onRevoke)
                 .buttonStyle(.bordered)
                 .disabled(isRevoking)
-                .accessibilityLabel("\(action) \(connection.clientName)")
+                .accessibilityLabel(actionAccessibility)
         }
     }
 }

@@ -12,9 +12,15 @@ enum SolarLocationInvitation {
         var message: String {
             switch self {
             case .missing:
-                "Share your home location to add a solar forecast to Smart Shift."
+                return String(localized: "solar.locationInvitation.message.missing",
+                              defaultValue: "Share your home location to add a solar forecast to Smart Shift.")
             case .estimated:
-                "Your forecast uses an approximate location. Share your exact home location for a better one."
+                return String(
+                    localized: "solar.locationInvitation.message.estimated",
+                    defaultValue: """
+                    Your forecast uses an approximate location. \
+                    Share your exact home location for a better one.
+                    """)
             }
         }
     }

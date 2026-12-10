@@ -52,10 +52,14 @@ enum SolarSystemColors {
 
     static func name(_ type: SolarDayType?) -> String {
         switch type {
-        case nil: "not sorted yet"
-        case .cloudy: "cloudy"
-        case .clear: "clear"
-        case .noProduction: "no production"
+        case nil:
+            return String(localized: "solar.system.dayType.notSortedYet", defaultValue: "not sorted yet")
+        case .cloudy:
+            return String(localized: "solar.system.dayType.cloudy", defaultValue: "cloudy")
+        case .clear:
+            return String(localized: "solar.system.dayType.clear", defaultValue: "clear")
+        case .noProduction:
+            return String(localized: "solar.system.dayType.noProduction", defaultValue: "no production")
         }
     }
 }

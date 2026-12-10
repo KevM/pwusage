@@ -28,10 +28,14 @@ enum SolarHealthFindingCategory: Hashable, Sendable {
 
     var label: String {
         switch self {
-        case .shading: "Shading"
-        case .soiling: "Soiling"
-        case .aging: "Aging"
-        case .output: "Output"
+        case .shading:
+            return String(localized: "solar.health.findingCategory.shading", defaultValue: "Shading")
+        case .soiling:
+            return String(localized: "solar.health.findingCategory.soiling", defaultValue: "Soiling")
+        case .aging:
+            return String(localized: "solar.health.findingCategory.aging", defaultValue: "Aging")
+        case .output:
+            return String(localized: "solar.health.findingCategory.output", defaultValue: "Output")
         }
     }
 
@@ -105,6 +109,9 @@ struct SolarHealthFindingsSheet: View {
 }
 
 private struct SolarHealthFindingRowContent: View {
+    // finding.title/detail are composed in PWUsageCore (season, direction and degree
+    // ranges interpolated per instance), so they have no stable keys to localize here;
+    // app-side mapping would need structured fields from Core. Deferred deliberately.
     let finding: SolarHealthFinding
 
     private var category: SolarHealthFindingCategory {
@@ -121,7 +128,7 @@ private struct SolarHealthFindingRowContent: View {
                     .padding(.vertical, 3)
                     .background(Color.emphasis.opacity(0.14), in: Capsule())
                 Spacer()
-                Text("\(finding.confidence.label) · \(finding.clearDays) clear days")
+                Text(finding.confidenceDaysText)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -209,7 +216,7 @@ struct SolarHealthFindingInspectionView: View {
                     Text(finding.detail)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    Text("\(finding.confidence.label) · \(finding.clearDays) clear days")
+                    Text(finding.confidenceDaysText)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -223,5 +230,26 @@ struct SolarHealthFindingInspectionView: View {
         }
         .navigationTitle(category.label)
         .inlineNavigationTitle()
+    }
+}
+
+extension SolarHealthFinding {
+    /// The confidence and clear-day count under a finding, as one localized phrase. The
+    /// confidence label itself is PWUsageCore wording mapped here for display.
+    var confidenceDaysText: String {
+        let confidenceText: String
+        switch confidence {
+        case .initial:
+            confidenceText = String(localized: "solar.health.findingConfidence.initial",
+                                    defaultValue: "First estimate")
+        case .confident:
+            confidenceText = String(localized: "solar.health.findingConfidence.confident",
+                                    defaultValue: "Confident")
+        }
+        // Plural arg order is contractual — see catalog comment on solar.health.findingConfidenceDays.
+        return String(localized: "solar.health.findingConfidenceDays",
+                      defaultValue: """
+                      \(clearDays) \(confidenceText) · clear days
+                      """)
     }
 }

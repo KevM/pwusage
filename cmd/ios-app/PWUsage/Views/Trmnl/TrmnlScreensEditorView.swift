@@ -135,10 +135,22 @@ struct TrmnlScreensEditorView: View {
             Toggle("Smart Shift", isOn: flag(\.showLoadTiming))
         }
         Section(TrmnlPresentation.screenHeader) {
-            Button(TrmnlPresentation.moveEarlierTitle, systemImage: "arrow.left") { editor.moveSelectedScreen(by: -1) }
-                .disabled(!editor.canMoveSelectedScreen(by: -1))
-            Button(TrmnlPresentation.moveLaterTitle, systemImage: "arrow.right") { editor.moveSelectedScreen(by: 1) }
-                .disabled(!editor.canMoveSelectedScreen(by: 1))
+            Button { editor.moveSelectedScreen(by: -1) } label: {
+                Label {
+                    Text(TrmnlPresentation.moveEarlierTitle)
+                } icon: {
+                    Image(systemName: "arrow.left").flipsForRightToLeftLayoutDirection(true)
+                }
+            }
+            .disabled(!editor.canMoveSelectedScreen(by: -1))
+            Button { editor.moveSelectedScreen(by: 1) } label: {
+                Label {
+                    Text(TrmnlPresentation.moveLaterTitle)
+                } icon: {
+                    Image(systemName: "arrow.right").flipsForRightToLeftLayoutDirection(true)
+                }
+            }
+            .disabled(!editor.canMoveSelectedScreen(by: 1))
             Button(TrmnlPresentation.addScreenTitle, systemImage: "plus") { editor.addScreen() }
                 .disabled(!editor.canAddScreen)
             Button(TrmnlPresentation.deleteScreenTitle, systemImage: "trash", role: .destructive) {

@@ -12,40 +12,78 @@ struct SiteDeepHistoryPresentation: Equatable {
 
     init(status: SiteDeepHistoryModel.Status) {
         let back = Self.backText(status)
-        let loaded = status.daysLoaded > 0 ? SiteHistoryPresentation.days(status.daysLoaded) + " loaded" : ""
-        title = "Older History"
-        accessoryDetail = [back, loaded].filter { !$0.isEmpty }.joined(separator: " · ")
+        let loaded = status.daysLoaded > 0
+            ? String(localized: "solar.deepHistory.loadedDays",
+                     defaultValue: "\(SiteHistoryPresentation.days(status.daysLoaded)) loaded")
+            : ""
+        title = String(localized: "solar.deepHistory.title", defaultValue: "Older History")
+        switch (back.isEmpty, loaded.isEmpty) {
+        case (false, false):
+            accessoryDetail = String(localized: "solar.deepHistory.accessoryJoin",
+                                     defaultValue: "\(back) · \(loaded)")
+        case (false, true):
+            accessoryDetail = back
+        case (true, false):
+            accessoryDetail = loaded
+        case (true, true):
+            accessoryDetail = ""
+        }
+        (statusLine, action) = Self.makeStatusLine(status: status, accessoryDetail: accessoryDetail)
+    }
+
+    private static func makeStatusLine(
+        status: SiteDeepHistoryModel.Status,
+        accessoryDetail: String
+    ) -> (String, Action?) {
         switch status.phase {
         case .idle where status.loadedBack == nil:
-            statusLine = "Load every earlier day Tesla still has for this site. It can take a few minutes."
-            action = .load
+            return (String(
+                localized: "solar.deepHistory.idleLoad",
+                defaultValue: "Load every earlier day Tesla still has for this site. It can take a few minutes."),
+            .load)
         case .idle:
-            statusLine = "Loaded back to \(status.loadedBack.map(Self.format) ?? "")."
-            action = .continueLoading
+            return (String(localized: "solar.deepHistory.idleLoaded",
+                           defaultValue: "Loaded back to \(status.loadedBack.map(Self.format) ?? "")."),
+                    .continueLoading)
         case .running:
-            statusLine = ["Loading older history.", accessoryDetail].filter { !$0.isEmpty }.joined(separator: " ")
-            action = .stop
+            if accessoryDetail.isEmpty {
+                return (String(localized: "solar.deepHistory.running",
+                               defaultValue: "Loading older history."), .stop)
+            }
+            let running = String(localized: "solar.deepHistory.running",
+                                 defaultValue: "Loading older history.")
+            return (String(localized: "solar.deepHistory.sentenceJoin",
+                           defaultValue: "\(running) \(accessoryDetail)"), .stop)
         case .waiting:
-            statusLine = "Waiting for Tesla, then loading continues. " + accessoryDetail
-            action = .stop
+            return (String(localized: "solar.deepHistory.waiting",
+                           defaultValue: "Waiting for Tesla, then loading continues. \(accessoryDetail)"),
+                    .stop)
         case .paused(.reconnectTesla):
-            statusLine = "Reconnect Tesla to keep loading older history."
-            action = .reconnectTesla
+            return (String(localized: "solar.deepHistory.pausedReconnect",
+                           defaultValue: "Reconnect Tesla to keep loading older history."),
+                    .reconnectTesla)
         case .paused(.signIn):
-            statusLine = "Sign in again to keep loading older history."
-            action = nil
+            return (String(localized: "solar.deepHistory.pausedSignIn",
+                           defaultValue: "Sign in again to keep loading older history."),
+                    nil)
         case .finished:
-            statusLine = status.loadedBack.map { "All available history is loaded, back to \(Self.format($0))." }
-                ?? "There is no older history to load."
-            action = nil
+            return (status.loadedBack.map {
+                String(localized: "solar.deepHistory.finished",
+                       defaultValue: "All available history is loaded, back to \(Self.format($0)).")
+            } ?? String(localized: "solar.deepHistory.finishedNone",
+                        defaultValue: "There is no older history to load."),
+            nil)
         case .unavailable:
-            statusLine = "Older history isn’t available for this site yet."
-            action = nil
+            return (String(localized: "solar.deepHistory.unavailable",
+                           defaultValue: "Older history isn’t available for this site yet."),
+                    nil)
         }
     }
 
     private static func backText(_ status: SiteDeepHistoryModel.Status) -> String {
-        status.loadedBack.map { "Back to \(format($0))" } ?? ""
+        status.loadedBack.map {
+            String(localized: "solar.deepHistory.backTo", defaultValue: "Back to \(format($0))")
+        } ?? ""
     }
 
     /// "Mar 3, 2023" for a "yyyy-MM-dd" day.

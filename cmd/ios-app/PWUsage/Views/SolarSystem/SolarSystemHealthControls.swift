@@ -36,9 +36,9 @@ struct SolarSystemHealthControls: View {
                 state.season = moment.season
                 state.hourOfDay = moment.hourOfDay
             } label: {
-                Label(
-                    "Shaded · \(moment.season.capitalizedName) \(SolarHouseHealthOverlay.formatHour(moment.hourOfDay))",
-                    systemImage: "cloud.sun.fill")
+                let season = moment.season.localizedCapitalizedName
+                let hour = SolarHouseHealthOverlay.formatHour(moment.hourOfDay)
+                Label("Shaded · \(season) \(hour)", systemImage: "cloud.sun.fill")
                     .foregroundStyle(Color.emphasis)
             }
             .buttonStyle(.plain)
@@ -56,8 +56,9 @@ struct SolarSystemHealthControls: View {
     private var soilingIndicator: some View {
         if report.dirtLevel.isActive {
             let detail = report.dirtLevel.currentLossPercent.map {
-                "Soiling · about \($0.formatted(.number.precision(.fractionLength(1))))%"
-            } ?? "Soiling active"
+                String(localized: "solar.system.soilingLoss",
+                       defaultValue: "Soiling · about \($0, format: .number.precision(.fractionLength(1)))%")
+            } ?? String(localized: "solar.system.soilingActive", defaultValue: "Soiling active")
             Label(detail, systemImage: "aqi.medium")
                 .foregroundStyle(Color.emphasis)
         } else {
@@ -69,7 +70,7 @@ struct SolarSystemHealthControls: View {
     private var seasonPicker: some View {
         Picker("Season", selection: $state.season) {
             ForEach(SolarSeason.allCases, id: \.self) { season in
-                Text(season.capitalizedName).tag(season)
+                Text(season.localizedCapitalizedName).tag(season)
             }
         }
         .pickerStyle(.segmented)
@@ -94,10 +95,10 @@ struct SolarSystemHealthControls: View {
     private var sunStatusText: String {
         let time = SolarHouseHealthOverlay.formatHour(state.hourOfDay)
         if overlay.sunElevation <= 0 {
-            return "\(time) · Night"
+            return String(localized: "solar.system.sunStatus.night", defaultValue: "\(time) · Night")
         }
         if overlay.isSunShaded {
-            return "\(time) · Shaded"
+            return String(localized: "solar.system.sunStatus.shaded", defaultValue: "\(time) · Shaded")
         }
         return time
     }

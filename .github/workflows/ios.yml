@@ -155,6 +155,14 @@ jobs:
         working-directory: .
         run: ./cmd/ios-app/lint.sh
 
+      - name: Verify localization catalogs
+        working-directory: .
+        run: python3 cmd/ios-app/localization-verify.py
+
+      - name: Audit localization coverage
+        working-directory: .
+        run: python3 cmd/ios-app/localization-audit.py
+
       - name: Test runner checks
         run: ./test-run-tests.sh
 

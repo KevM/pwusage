@@ -94,4 +94,57 @@ struct TrmnlFullScreenLayoutTests {
         #expect(layout.position.maxY <= 402 - 21)
         #expect(layout.preview.height > 402 * 0.7)
     }
+
+    // MARK: - Right-to-left
+
+    private func rtl(_ layout: TrmnlFullScreenLayout) -> TrmnlFullScreenLayout {
+        var copy = layout
+        copy.rightToLeft = true
+        return copy
+    }
+
+    @Test("In RTL the landscape side buttons swap sides; the preview and strip stay put")
+    func rtlLandscapeSwapsSides() {
+        let ltr = phoneLandscape
+        let layout = rtl(ltr)
+        #expect(layout.isLandscape)
+        #expect(layout.preview == ltr.preview)
+        #expect(layout.position == ltr.position)
+        #expect(layout.previousButton.minX >= layout.preview.maxX)
+        #expect(layout.nextButton.maxX <= layout.preview.minX)
+        #expect(layout.previousButton.minX > ltr.previousButton.minX)
+        #expect(layout.nextButton.minX < ltr.nextButton.minX)
+        #expect(layout.closeButton.minX > ltr.closeButton.minX)
+        #expect(abs(layout.previousButton.midY - ltr.previousButton.midY) < 0.5)
+        #expect(abs(layout.nextButton.midY - ltr.nextButton.midY) < 0.5)
+    }
+
+    @Test("In RTL nothing covers the preview and every control stays in the safe area")
+    func rtlInsideSafeAreas() {
+        for layout in [phoneLandscape, phonePortrait, wideWindow].map({ rtl($0) }) {
+            let safeArea = CGRect(
+                x: layout.safe.leading, y: layout.safe.top,
+                width: layout.container.width - layout.safe.leading - layout.safe.trailing,
+                height: layout.container.height - layout.safe.top - layout.safe.bottom)
+            for (name, rect) in controls(layout) {
+                #expect(!rect.intersects(layout.preview), "\(name) overlaps the preview in \(layout.container)")
+                let tolerant = safeArea.insetBy(dx: -0.5, dy: -0.5)
+                #expect(tolerant.contains(rect), "\(name) leaves the safe area in \(layout.container)")
+            }
+        }
+    }
+
+    @Test("In RTL portrait the position still spans between the swapped buttons")
+    func rtlPortraitBottomBar() {
+        let ltr = phonePortrait
+        let layout = rtl(ltr)
+        #expect(!layout.isLandscape)
+        #expect(layout.previousButton.minX >= ltr.nextButton.minX)
+        #expect(layout.nextButton.maxX <= ltr.previousButton.maxX)
+        #expect(layout.previousButton.minY >= layout.preview.maxY)
+        #expect(layout.nextButton.minY >= layout.preview.maxY)
+        #expect(layout.position.minX >= layout.nextButton.maxX)
+        #expect(layout.position.maxX <= layout.previousButton.minX)
+        #expect(layout.position.width > 100)
+    }
 }

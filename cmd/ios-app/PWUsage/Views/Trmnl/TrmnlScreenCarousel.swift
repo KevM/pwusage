@@ -27,7 +27,7 @@ struct TrmnlScreenCarousel: View {
                             .background(.ultraThinMaterial, in: Circle())
                     }
                     .padding(8)
-                    .accessibilityLabel("Full screen")
+                    .accessibilityLabel(TrmnlPresentation.fullScreenTitle)
                     .accessibilityIdentifier("trmnl.fullscreen")
                 }
             }

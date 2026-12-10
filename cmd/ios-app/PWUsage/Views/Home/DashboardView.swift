@@ -142,7 +142,8 @@ struct DashboardView: View {
             readingTimes, energySources: energyReadingTimes, awaitingEnergy: historyRefreshStatus == .awaitingData,
             now: max(clock, .now)
         ) {
-            return "Some readings are over an hour old or unavailable. Pull down to refresh."
+            return String(localized: "home.dashboard.refreshNotice.staleReadings",
+                          defaultValue: "Some readings are over an hour old or unavailable. Pull down to refresh.")
         }
         return nil
     }
@@ -181,14 +182,19 @@ struct DashboardView: View {
     }
 
     private var missingEnergyMessage: String {
-        historyOutcomeMessage ?? "Today’s totals will appear after the first energy sample is recorded."
+        historyOutcomeMessage ?? String(
+            localized: "home.dashboard.missingEnergyMessage",
+            defaultValue: "Today’s totals will appear after the first energy sample is recorded.")
     }
 
     private var todaySection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            sectionHeading(
-                coordinator.today.isRestored ? "Energy · \(today?.localDate ?? "Last visit")" : "Today so far"
-            )
+        let restoredDate = today?.localDate ?? String(
+            localized: "home.dashboard.todayHeading.lastVisit", defaultValue: "Last visit")
+        let heading = coordinator.today.isRestored
+            ? String(localized: "home.dashboard.todayHeading.energyDate", defaultValue: "Energy · \(restoredDate)")
+            : String(localized: "home.dashboard.todayHeading.soFar", defaultValue: "Today so far")
+        return VStack(alignment: .leading, spacing: 12) {
+            sectionHeading(heading)
             Group {
                 if summaryPhase(at: .now) == .loaded, today != nil {
                     todayContent
@@ -241,6 +247,7 @@ struct DashboardView: View {
                     HStack(alignment: .center, spacing: 8) {
                         DayEnergyChart(model: model, timeZone: timeZone, compact: true)
                         Image(systemName: "chevron.right")
+                            .flipsForRightToLeftLayoutDirection(true)
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(.tertiary)
                             .accessibilityHidden(true)
@@ -257,7 +264,8 @@ struct DashboardView: View {
 
     private var billNavigation: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionHeading("Current Bill")
+            sectionHeading(String(
+                localized: "home.dashboard.section.currentBill", defaultValue: "Current Bill"))
             Group {
                 if billPhase(at: .now) == .loaded, let bill {
                     billButton(bill)
@@ -273,12 +281,13 @@ struct DashboardView: View {
     private func billButton(_ bill: MobileBillResponse) -> some View {
         let cycleStart = DashboardPresentation.date(bill.currentBill.cycleStart, timeZoneIdentifier: siteTimeZone)
         let cycleEnd = DashboardPresentation.date(bill.currentBill.cycleEnd, timeZoneIdentifier: siteTimeZone)
+        let cycle = String(localized: "home.dashboard.billCycleRange", defaultValue: "\(cycleStart) – \(cycleEnd)")
         return Button { onOpenTab(.bill) } label: {
             StatusCard(theme: .bill, fillAlignment: .leading) {
                 billCardContent(
                     cost: DashboardPresentation.currency(bill.currentBill.estimatedCost,
                                                          code: bill.currentBill.currency),
-                    cycle: "\(cycleStart) – \(cycleEnd)"
+                    cycle: cycle
                 )
             }
             .accessibilityElement(children: .combine)

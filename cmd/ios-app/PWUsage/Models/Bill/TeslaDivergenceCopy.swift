@@ -7,17 +7,37 @@ struct TeslaDivergenceCopy: Equatable, Sendable {
     let title: String
     let detail: String
 
-    private static let effect = "Your Powerwall uses the plan in Tesla; PWUsage uses yours for bills and savings."
-
     init(sync: TeslaSyncDTO) {
         let saved = Self.parse(sync.latestUpdatedAt)
-        let planName = sync.latestTariffName.flatMap { $0.isEmpty ? nil : "\"\($0)\"" }
-        title = "PWUsage’s rate plan differs from Tesla’s"
+        let planName = sync.latestTariffName.flatMap { $0.isEmpty ? nil : $0 }
+        title = String(localized: "bill.divergence.title",
+                       defaultValue: "PWUsage’s rate plan differs from Tesla’s")
         if let saved {
-            let day = saved.formatted(.dateTime.month(.abbreviated).day().year().locale(Locale(identifier: "en_US")))
-            detail = "PWUsage last saved \(planName ?? "its plan") from Tesla on \(day). \(Self.effect)"
+            // The day is user-facing copy, so it follows the current locale.
+            let day = saved.formatted(.dateTime.month(.abbreviated).day().year())
+            detail = planName.map { name in
+                String(localized: "bill.divergence.detail.datedNamed",
+                       defaultValue: """
+                       PWUsage last saved "\(name)" from Tesla on \(day). \
+                       Your Powerwall uses the plan in Tesla; PWUsage uses yours for bills and savings.
+                       """)
+            } ?? String(localized: "bill.divergence.detail.datedUnnamed",
+                        defaultValue: """
+                        PWUsage last saved its plan from Tesla on \(day). \
+                        Your Powerwall uses the plan in Tesla; PWUsage uses yours for bills and savings.
+                        """)
         } else {
-            detail = "\(planName ?? "Tesla’s plan") is the plan PWUsage last saved from Tesla. \(Self.effect)"
+            detail = planName.map { name in
+                String(localized: "bill.divergence.detail.undatedNamed",
+                       defaultValue: """
+                       "\(name)" is the plan PWUsage last saved from Tesla. \
+                       Your Powerwall uses the plan in Tesla; PWUsage uses yours for bills and savings.
+                       """)
+            } ?? String(localized: "bill.divergence.detail.undatedUnnamed",
+                        defaultValue: """
+                        Tesla’s plan is the plan PWUsage last saved from Tesla. \
+                        Your Powerwall uses the plan in Tesla; PWUsage uses yours for bills and savings.
+                        """)
         }
     }
 
@@ -26,12 +46,18 @@ struct TeslaDivergenceCopy: Equatable, Sendable {
         let hasActiveCustomPlan = refreshed.teslaSync.differsFromActiveManual
         if refreshed.teslaSync.latestTariffId != previousTeslaPlan {
             return hasActiveCustomPlan
-                ? "Saved Tesla's updated plan to your history. The plan you chose stays active."
-                : "Tesla's updated plan was saved to your history."
+                ? String(localized: "bill.divergence.syncNotice.savedCustomStays",
+                         defaultValue: """
+                         Saved Tesla's updated plan to your history. The plan you chose stays active.
+                         """)
+                : String(localized: "bill.divergence.syncNotice.saved",
+                         defaultValue: "Tesla's updated plan was saved to your history.")
         }
         return hasActiveCustomPlan
-            ? "Checked Tesla: its plan hasn't changed. The plan you chose stays active."
-            : "Checked Tesla: your rate plan is up to date."
+            ? String(localized: "bill.divergence.syncNotice.unchangedCustomStays",
+                     defaultValue: "Checked Tesla: its plan hasn't changed. The plan you chose stays active.")
+            : String(localized: "bill.divergence.syncNotice.upToDate",
+                     defaultValue: "Checked Tesla: your rate plan is up to date.")
     }
 
     private static func parse(_ value: String?) -> Date? {

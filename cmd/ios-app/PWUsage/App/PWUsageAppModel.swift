@@ -181,14 +181,21 @@ final class PWUsageAppModel: ObservableObject {
             return
         }
         if let apiError = error as? PWUsageAPIError, apiError == .signInRequired {
-            let message = pendingBatteryHoldSiteID != nil ? "Your session expired. Sign in to continue." : nil
+            let message = pendingBatteryHoldSiteID != nil
+                ? String(localized: "auth.signIn.sessionExpired",
+                         defaultValue: "Your session expired. Sign in to continue.")
+                : nil
             await invalidateSession(message: message)
             return
         }
         if coordinator == nil { screenState = .unavailable }
         if pendingBatteryHoldSiteID != nil {
-            batteryHoldNavigationMessage =
-                "Could not verify this control’s site. Check your connection and try again."
+            batteryHoldNavigationMessage = String(
+                localized: "batterySaver.navigation.verifySiteFailed",
+                defaultValue: """
+                Could not verify this control’s site. \
+                Check your connection and try again.
+                """)
         }
     }
 
@@ -223,31 +230,43 @@ final class PWUsageAppModel: ObservableObject {
             if case .updateRequired(let requirement) = error {
                 requireAppUpdate(requirement)
             } else if error == .signInRequired {
-                await invalidateSession(message: "Sign-in expired. Try again.")
+                await invalidateSession(message: String(localized: "auth.signIn.signInExpired",
+                                                        defaultValue: "Sign-in expired. Try again."))
             } else if authService.isAuthenticated {
                 screenState = .unavailable
-                signInMessage =
-                    "You’re signed in, but pwusage could not load your sites. Check your connection and try again."
+                signInMessage = String(
+                    localized: "auth.signIn.sitesLoadFailed",
+                    defaultValue: """
+                    You’re signed in, but pwusage could not load your sites. \
+                    Check your connection and try again.
+                    """)
             } else {
                 screenState = .signedOut
-                signInMessage = "Could not complete sign-in. Try again."
+                signInMessage = String(localized: "auth.signIn.completeFailed",
+                                       defaultValue: "Could not complete sign-in. Try again.")
             }
         } catch let error as MobileAuthService.AuthError {
             screenState = .signedOut
             signInMessage = Self.signInMessage(for: error)
         } catch {
             screenState = .signedOut
-            signInMessage = "Could not connect to pwusage. Try again."
+            signInMessage = String(localized: "auth.signIn.connectFailed",
+                                   defaultValue: "Could not connect to pwusage. Try again.")
         }
     }
 
     static func signInMessage(for error: MobileAuthService.AuthError) -> String? {
         switch error {
-        case .cancelled: nil
+        case .cancelled: return nil
         case .noSites:
-            "Tesla sign-in worked, but this account has no Powerwall access. "
-                + "If someone removed your access in Tesla, ask them to add you again."
-        default: "Could not complete sign-in. Try again."
+            return String(localized: "auth.signIn.noPowerwallAccess",
+                          defaultValue: """
+                          Tesla sign-in worked, but this account has no Powerwall access. \
+                          If someone removed your access in Tesla, ask them to add you again.
+                          """)
+        default:
+            return String(localized: "auth.signIn.completeFailed",
+                          defaultValue: "Could not complete sign-in. Try again.")
         }
     }
 
@@ -271,7 +290,9 @@ final class PWUsageAppModel: ObservableObject {
             // even though it does not clear the existing dashboard cookie.
             if wasAuthenticated { authService.restoreAuthenticatedSession() }
             signInMessage = (error as? MobileAuthService.AuthError) == .cancelled
-                ? nil : "Could not reconnect Tesla. Try again."
+                ? nil
+                : String(localized: "auth.signIn.reconnectFailed",
+                         defaultValue: "Could not reconnect Tesla. Try again.")
             return
         }
         guard generation == siteInstallGeneration else { return }
@@ -301,13 +322,18 @@ final class PWUsageAppModel: ObservableObject {
             requireAppUpdate(requirement)
         } catch let error as PWUsageAPIError where error == .signInRequired {
             guard generation == siteInstallGeneration else { return }
-            await invalidateSession(message: "Your session expired. Sign in to continue.")
+            await invalidateSession(message: String(localized: "auth.signIn.sessionExpired",
+                                                    defaultValue: "Your session expired. Sign in to continue."))
         } catch {
             guard generation == siteInstallGeneration else { return }
             if coordinator == nil { screenState = authService.isAuthenticated ? .unavailable : .signedOut }
             if pendingBatteryHoldSiteID != nil {
-                batteryHoldNavigationMessage =
-                    "Could not verify this control’s site. Check your connection and try again."
+                batteryHoldNavigationMessage = String(
+                    localized: "batterySaver.navigation.verifySiteFailed",
+                    defaultValue: """
+                    Could not verify this control’s site. \
+                    Check your connection and try again.
+                    """)
             }
         }
     }

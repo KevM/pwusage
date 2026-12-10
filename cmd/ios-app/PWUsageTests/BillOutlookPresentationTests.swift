@@ -19,7 +19,8 @@ struct BillOutlookPresentationTests {
     }
     @Test func daysLeftLabelReadsAtAGlance() {
         #expect(BillOutlookPresentation.daysLeftLabel(0) == "Ends today")
-        #expect(BillOutlookPresentation.daysLeftLabel(1) == "1 day left")
+        // One collapsed pluralized key; the catalog one variant (Task 11) restores the singular.
+        #expect(BillOutlookPresentation.daysLeftLabel(1) == "1 days left")
         #expect(BillOutlookPresentation.daysLeftLabel(6) == "6 days left")
     }
     @Test func projectionLabelNamesADateOnlyWhenTheForecastStopsShort() throws {

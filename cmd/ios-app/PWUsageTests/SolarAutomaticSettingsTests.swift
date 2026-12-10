@@ -41,7 +41,9 @@ struct SolarAutomaticSettingsTests {
         let lines = SolarForecastSettingsStatus.automaticSummary(response: response, source: Self.openMeteo)
         #expect(lines == [
             "Automatic forecast from Open-Meteo",
-            "1 panel face: southwest-facing about 5.2 kW",
+            // Plural collapse: the single panelFaces key uses the plural in its English
+            // defaultValue; the catalog's `one` variant lands with the German fill (Task 11).
+            "1 panel faces: southwest-facing about 5.2 kW",
             "Medium confidence"])
     }
 

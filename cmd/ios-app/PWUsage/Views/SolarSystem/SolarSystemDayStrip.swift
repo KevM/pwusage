@@ -99,16 +99,38 @@ struct SolarSystemDayStrip: View {
 
     private func weekSummary(_ types: [String: SolarDayType?]) -> String {
         let starts = weekStarts
-        guard !starts.isEmpty else { return "None yet" }
+        guard !starts.isEmpty else {
+            return String(localized: "solar.system.weekSummary.noneYet", defaultValue: "None yet")
+        }
         let index = min(week, starts.count - 1)
         guard let first = layout.cells.first(where: { $0.day == starts[index] }) else { return "" }
         let inWeek = layout.cells.filter { $0.band == first.band && $0.column == first.column }
         let counts = Dictionary(grouping: inWeek) { types[$0.day] ?? nil }.mapValues(\.count)
         let parts = [SolarDayType.clear, .cloudy, .noProduction].compactMap { type -> String? in
             guard let count = counts[type], count > 0 else { return nil }
-            return "\(count) \(SolarSystemColors.name(type))"
-        } + ((counts[nil] ?? 0) > 0 ? ["\(counts[nil] ?? 0) not sorted yet"] : [])
-        return "Week of \(Self.shortDate(starts[index])): " + parts.joined(separator: ", ")
+            switch type {
+            case .clear:
+                return String(localized: "solar.system.weekSummary.clearCount",
+                              defaultValue: "\(count, format: .number.grouping(.never)) clear")
+            case .cloudy:
+                return String(localized: "solar.system.weekSummary.cloudyCount",
+                              defaultValue: "\(count, format: .number.grouping(.never)) cloudy")
+            case .noProduction:
+                return String(localized: "solar.system.weekSummary.noProductionCount",
+                              defaultValue: """
+                              \(count, format: .number.grouping(.never)) no production
+                              """)
+            }
+        } + ((counts[nil] ?? 0) > 0
+            ? [String(localized: "solar.system.weekSummary.notSortedCount",
+                      defaultValue: """
+                      \(counts[nil] ?? 0, format: .number.grouping(.never)) not sorted yet
+                      """)]
+            : [])
+        return String(localized: "solar.system.weekSummary.weekOf",
+                      defaultValue: """
+                      Week of \(Self.shortDate(starts[index])): \(parts.joined(separator: ", "))
+                      """)
     }
 
     static func shortDate(_ day: String) -> String {

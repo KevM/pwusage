@@ -38,7 +38,7 @@ extension DashboardView {
         } == true
         let isLoaded = livePhase(at: now) == .loaded
         return VStack(alignment: .leading, spacing: 12) {
-            sectionHeading("Live power")
+            sectionHeading(String(localized: "home.dashboard.section.livePower", defaultValue: "Live power"))
             Group {
                 if isLoaded, let power, let readings = liveReadings(now: now) {
                     StatusCard {
@@ -84,20 +84,36 @@ extension DashboardView {
         )
     }
 
+    private func batteryChargeText(_ charge: Double?) -> String {
+        charge.map { rounded in
+            let percent = Int(rounded.rounded())
+            return String(localized: "home.dashboard.liveScoreboard.batteryPercent",
+                          defaultValue: "\(percent, format: .number.precision(.fractionLength(0)))%")
+        } ?? "--"
+    }
+
+    private func batteryChargeAccessibilityLabel(_ charge: Double?) -> String {
+        charge.map { rounded in
+            let percent = Int(rounded.rounded())
+            return String(localized: "shared.todayEnergy.batteryCharge",
+                          defaultValue: "Battery charge \(percent, format: .number) percent")
+        } ?? String(localized: "shared.todayEnergy.batteryChargeUnknown",
+                    defaultValue: "Battery charge unknown")
+    }
+
     private func batteryHeader(power: MobileLivePowerResponse, charge: Double?, isCurrent: Bool) -> some View {
         let chargeSparkline = batteryChargeSparkline(power: power, charge: charge)
+        let chargeText = batteryChargeText(charge)
+        let chargeAccessibilityLabel = batteryChargeAccessibilityLabel(charge)
         return HStack(alignment: .center, spacing: 12) {
             HStack(alignment: .center, spacing: 12) {
-                Text(charge.map { "\(Int($0.rounded()))%" } ?? "--")
+                Text(chargeText)
                     .font(.system(.largeTitle, design: .rounded, weight: .bold))
                     .monospacedDigit()
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
                     .contentTransition(reduceMotion ? .identity : .numericText())
-                    .accessibilityLabel(
-                        charge.map { "Battery charge \(Int($0.rounded())) percent" }
-                            ?? "Battery charge unknown"
-                    )
+                    .accessibilityLabel(chargeAccessibilityLabel)
                 HStack(alignment: .center, spacing: 4) {
                     Image(systemName: DashboardPresentation.batterySymbol(
                         powerWatts: isCurrent ? power.live.batteryPower : 0,
@@ -130,7 +146,8 @@ extension DashboardView {
                 ? DashboardPresentation.batteryDescription(
                     stateOfCharge: charge, powerWatts: power.live.batteryPower
                 )
-                : "Battery \(charge.map { "\(Int($0.rounded()))%" } ?? "--"), flow unknown")
+                : String(localized: "home.dashboard.batteryFlowUnknown",
+                         defaultValue: "Battery \(chargeText), flow unknown"))
         )
     }
 }

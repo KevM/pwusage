@@ -18,10 +18,14 @@ enum HomeCard: CaseIterable {
 
     var title: String {
         switch self {
-        case .live: "Live power"
-        case .today: "Today so far"
-        case .bill: "Current Bill"
-        case .smartShift: "Smart Shift"
+        case .live:
+            String(localized: "home.loading.cardTitle.live", defaultValue: "Live power")
+        case .today:
+            String(localized: "home.loading.cardTitle.today", defaultValue: "Today so far")
+        case .bill:
+            String(localized: "home.loading.cardTitle.bill", defaultValue: "Current Bill")
+        case .smartShift:
+            String(localized: "home.loading.cardTitle.smartShift", defaultValue: "Smart Shift")
         }
     }
 
@@ -43,19 +47,40 @@ enum HomeCard: CaseIterable {
 
     var storyLines: [String] {
         switch self {
-        case .live: ["Reaching your Powerwall…", "Checking your solar…", "Reading the grid…"]
-        case .today: ["Adding up today’s energy…", "Counting kilowatt-hours…"]
-        case .bill: ["Estimating your bill…", "Applying your rate plan…"]
-        case .smartShift: ["Checking your rate periods…", "Finding the cheapest times…"]
+        case .live: [
+                String(localized: "home.loading.live.story.reachingPowerwall",
+                       defaultValue: "Reaching your Powerwall…"),
+                String(localized: "home.loading.live.story.checkingSolar", defaultValue: "Checking your solar…"),
+                String(localized: "home.loading.live.story.readingGrid", defaultValue: "Reading the grid…")
+            ]
+        case .today: [
+                String(localized: "home.loading.today.story.addingUpEnergy", defaultValue: "Adding up today’s energy…"),
+                String(localized: "home.loading.today.story.countingKilowattHours",
+                       defaultValue: "Counting kilowatt-hours…")
+            ]
+        case .bill: [
+                String(localized: "home.loading.bill.story.estimatingBill", defaultValue: "Estimating your bill…"),
+                String(localized: "home.loading.bill.story.applyingRatePlan", defaultValue: "Applying your rate plan…")
+            ]
+        case .smartShift: [
+                String(localized: "home.loading.smartShift.story.checkingRatePeriods",
+                       defaultValue: "Checking your rate periods…"),
+                String(localized: "home.loading.smartShift.story.findingCheapestTimes",
+                       defaultValue: "Finding the cheapest times…")
+            ]
         }
     }
 
     var failureLine: String {
         switch self {
-        case .live: "Couldn’t reach your Powerwall."
-        case .today: "Couldn’t load today’s energy."
-        case .bill: "Couldn’t estimate your bill."
-        case .smartShift: "Couldn’t check your rate periods."
+        case .live:
+            String(localized: "home.loading.live.failure", defaultValue: "Couldn’t reach your Powerwall.")
+        case .today:
+            String(localized: "home.loading.today.failure", defaultValue: "Couldn’t load today’s energy.")
+        case .bill:
+            String(localized: "home.loading.bill.failure", defaultValue: "Couldn’t estimate your bill.")
+        case .smartShift:
+            String(localized: "home.loading.smartShift.failure", defaultValue: "Couldn’t check your rate periods.")
         }
     }
 }
@@ -63,8 +88,13 @@ enum HomeCard: CaseIterable {
 enum HomeLoadingPresentation {
     static let slowAfter: TimeInterval = 10
     static let lineInterval: TimeInterval = 2.4
-    static let slowLine = "Taking longer than usual…"
-    static let retryHint = "Pull down to try again."
+    static var slowLine: String {
+        String(localized: "home.loading.slowLine", defaultValue: "Taking longer than usual…")
+    }
+
+    static var retryHint: String {
+        String(localized: "home.loading.retryHint", defaultValue: "Pull down to try again.")
+    }
 
     static func phase(_ status: HomeEndpointStatus, now: Date) -> HomeCardPhase {
         guard let wait = status.wait else {
@@ -103,9 +133,17 @@ enum HomeLoadingPresentation {
 
     static func accessibilityLabel(for card: HomeCard, phase: HomeCardPhase) -> String {
         switch phase {
-        case .waiting: "\(card.title), loading"
-        case .broken: "\(card.title). \(card.failureLine) \(retryHint)"
-        case .loaded: card.title
+        case .waiting:
+            let title = card.title
+            return String(localized: "home.loading.accessibilityLabel.waiting", defaultValue: "\(title), loading")
+        case .broken:
+            let title = card.title
+            let failure = card.failureLine
+            let hint = retryHint
+            return String(localized: "home.loading.accessibilityLabel.broken",
+                          defaultValue: "\(title). \(failure) \(hint)")
+        case .loaded:
+            return card.title
         }
     }
 }

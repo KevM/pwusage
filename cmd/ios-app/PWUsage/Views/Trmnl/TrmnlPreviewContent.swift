@@ -12,7 +12,7 @@ struct TrmnlPreviewContent: View {
             TrmnlPreview(document: document)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator))
-                .accessibilityLabel("Preview of your Trmnl screen")
+                .accessibilityLabel(TrmnlPresentation.previewAccessibilityLabel)
         case .unavailable:
             Text(TrmnlPresentation.previewUnavailable)
                 .font(.footnote)

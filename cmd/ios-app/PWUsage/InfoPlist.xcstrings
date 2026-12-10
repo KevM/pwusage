@@ -1,0 +1,23 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSLocationWhenInUseUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PWUsage uses your home's approximate location once to work out which way your solar panels face."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PWUsage verwendet den ungefähreren Standort deines Zuhauses einmal, um herauszufinden, in welche Richtung deine Solarpanels zeigen."
+          }
+        }
+      },
+      "extractionState": "manual"
+    }
+  },
+  "version": "1.1"
+}

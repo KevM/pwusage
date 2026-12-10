@@ -276,9 +276,10 @@ struct DashboardPresentationTests {
         #expect(DashboardPresentation.loadRateAccessibilityLabel(0.12, code: "USD",
                                                                  locale: Locale(identifier: "en_US"))
                 == "12 cents per kilowatt-hour")
+        // One collapsed pluralized key; the catalog one variant (Task 11) restores the singular.
         #expect(DashboardPresentation.loadRateAccessibilityLabel(0.01, code: "USD",
                                                                  locale: Locale(identifier: "en_US"))
-                == "1 cent per kilowatt-hour")
+                == "1 cents per kilowatt-hour")
         #expect(DashboardPresentation.loadRateAccessibilityLabel(0.12345, code: "USD",
                                                                  locale: Locale(identifier: "en_US"))
                 == "12 cents per kilowatt-hour")

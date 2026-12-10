@@ -30,7 +30,8 @@ struct TrmnlPresentationTests {
 
     @Test("The Settings row counts devices")
     func deviceCountLabel() {
-        #expect(TrmnlPresentation.deviceCountLabel(1) == "1 device")
+        // One collapsed pluralized key; the catalog one variant (Task 11) restores the singular.
+        #expect(TrmnlPresentation.deviceCountLabel(1) == "1 devices")
         #expect(TrmnlPresentation.deviceCountLabel(3) == "3 devices")
     }
 

@@ -23,18 +23,19 @@ enum RatePlanTimelineFormatting {
         RatePlanCalendarDays.formatYMD(date, in: timeZone)
     }
 
-    static func displayDate(_ ymd: String) -> String {
+    static func displayDate(_ ymd: String, locale: Locale = .current) -> String {
         guard let date = parseYMD(ymd) else { return ymd }
-        var style = Date.FormatStyle.dateTime.month(.abbreviated).day().year()
-            .locale(Locale(identifier: "en_US_POSIX"))
+        var style = Date.FormatStyle.dateTime.month(.abbreviated).day().year().locale(locale)
         style.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
         return date.formatted(style)
     }
 
-    static func displayRange(from startYMD: String, to endYMD: String?) -> String {
-        let start = displayDate(startYMD)
-        let end = endYMD.map(displayDate) ?? "Present"
-        return "\(start) – \(end)"
+    static func displayRange(from startYMD: String, to endYMD: String?, locale: Locale = .current) -> String {
+        let start = displayDate(startYMD, locale: locale)
+        let end = endYMD.map { displayDate($0, locale: locale) }
+            ?? String(localized: "bill.ratePlan.timeline.present", defaultValue: "Present", locale: locale)
+        return String(localized: "bill.ratePlan.timeline.displayRange",
+                      defaultValue: "\(start) – \(end)", locale: locale)
     }
 
     static func gapDescription(newer: TariffPeriodDTO, older: TariffPeriodDTO) -> String? {
@@ -50,43 +51,58 @@ enum RatePlanTimelineFormatting {
             return nil
         }
         let range = displayRange(from: formatYMD(gapStart), to: formatYMD(gapEnd))
-        return "\(range) · Uses nearest prior plan"
+        return String(localized: "bill.ratePlan.timeline.gapDescription",
+                      defaultValue: "\(range) · Uses nearest prior plan")
     }
 
-    static func seasonMonthLabel(fromMonth: Int, toMonth: Int) -> String {
-        "\(monthAbbreviation(fromMonth)) – \(monthAbbreviation(toMonth))"
+    static func seasonMonthLabel(fromMonth: Int, toMonth: Int, locale: Locale = .current) -> String {
+        let from = monthAbbreviation(fromMonth, locale: locale)
+        let to = monthAbbreviation(toMonth, locale: locale)
+        return String(localized: "bill.ratePlan.timeline.seasonMonths",
+                      defaultValue: "\(from) – \(to)", locale: locale)
     }
 
-    static func monthAbbreviation(_ month: Int) -> String {
-        let names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-        guard month >= 1, month <= 12 else { return "\(month)" }
-        return names[month - 1]
+    static func monthAbbreviation(_ month: Int, locale: Locale = .current) -> String {
+        monthName(month, style: .abbreviated, locale: locale)
     }
 
-    static func fullMonthName(_ month: Int) -> String {
-        let names = [
-            "January", "February", "March", "April", "May", "June",
-            "July", "August", "September", "October", "November", "December"
-        ]
-        guard month >= 1, month <= 12 else { return "\(month)" }
-        return names[month - 1]
+    static func fullMonthName(_ month: Int, locale: Locale = .current) -> String {
+        monthName(month, style: .wide, locale: locale)
     }
 
-    static func slotTimeLabel(_ slot: Int) -> String {
+    private static func monthName(_ month: Int, style: Date.FormatStyle.Symbol.Month,
+                                  locale: Locale) -> String {
+        guard month >= 1, month <= 12,
+              let date = utcCalendar().date(from: DateComponents(year: 2000, month: month, day: 1)) else {
+            return month.formatted(.number.grouping(.never).precision(.fractionLength(0)).locale(locale))
+        }
+        var format = Date.FormatStyle.dateTime.month(style).locale(locale)
+        format.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
+        return date.formatted(format)
+    }
+
+    static func slotTimeLabel(_ slot: Int, locale: Locale = .current) -> String {
         let normalized = ((slot % 48) + 48) % 48
         let hour24 = normalized / 2
         let minute = (normalized % 2) * 30
-        let suffix = hour24 >= 12 ? "PM" : "AM"
-        let displayHour = hour24 % 12 == 0 ? 12 : hour24 % 12
-        return String(format: "%d:%02d %@", displayHour, minute, suffix)
+        guard let date = utcCalendar().date(
+            from: DateComponents(year: 2000, month: 1, day: 1, hour: hour24, minute: minute)) else {
+            preconditionFailure("slotTimeLabel components (hour 0...23, minute 0/30) always resolve to a date")
+        }
+        var format = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale)
+        format.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
+        return date.formatted(format).normalizingNarrowNoBreakSpaces()
     }
 
-    static func windowTimeLabel(_ window: TimePeriodWindowInput) -> String {
+    static func windowTimeLabel(_ window: TimePeriodWindowInput, locale: Locale = .current) -> String {
         let startSlot = window.fromHour * 2 + window.fromMinute / 30
         let endSlot = window.toHour == 24 ? 48 : window.toHour * 2 + window.toMinute / 30
         if startSlot == 0, endSlot == 48 || endSlot == 0 {
-            return "All day"
+            return String(localized: "bill.ratePlan.timeline.allDay", defaultValue: "All day", locale: locale)
         }
-        return "\(slotTimeLabel(startSlot)) – \(slotTimeLabel(endSlot))"
+        let start = slotTimeLabel(startSlot, locale: locale)
+        let end = slotTimeLabel(endSlot, locale: locale)
+        return String(localized: "bill.ratePlan.timeline.windowRange",
+                      defaultValue: "\(start) – \(end)", locale: locale)
     }
 }

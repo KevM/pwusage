@@ -11,6 +11,7 @@ struct TrmnlFullScreenPreview: View {
     /// and the preview fades in once it has settled.
     @State private var isSettled = false
     @State private var isClosing = false
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         // The outer reader respects the safe area, so it is the one that knows where the island and the home
@@ -34,15 +35,16 @@ struct TrmnlFullScreenPreview: View {
             let layout = TrmnlFullScreenLayout(
                 container: proxy.size,
                 safe: .init(
-                    leading: insets.leading, top: insets.top, trailing: insets.trailing, bottom: insets.bottom))
+                    leading: insets.leading, top: insets.top, trailing: insets.trailing, bottom: insets.bottom),
+                rightToLeft: layoutDirection == .rightToLeft)
             ZStack {
                 Color.black
                 ZStack {
                     pages.trmnlPlaced(in: layout.preview)
                     closeButton.trmnlPlaced(in: layout.closeButton)
-                    step(by: -1, systemImage: "chevron.left", label: "Previous screen")
+                    step(by: -1, systemImage: "chevron.left", label: TrmnlPresentation.previousScreenTitle)
                         .trmnlPlaced(in: layout.previousButton)
-                    step(by: 1, systemImage: "chevron.right", label: "Next screen")
+                    step(by: 1, systemImage: "chevron.right", label: TrmnlPresentation.nextScreenTitle)
                         .trmnlPlaced(in: layout.nextButton)
                     TrmnlScreenPosition(
                         editor: editor, captionStyle: .primary, arrangement: layout.isLandscape ? .inline : .stacked,
@@ -68,14 +70,14 @@ struct TrmnlFullScreenPreview: View {
 
     private var closeButton: some View {
         circleButton(systemImage: "xmark", action: close)
-            .accessibilityLabel("Close full screen")
+            .accessibilityLabel(TrmnlPresentation.closeFullScreenTitle)
             .accessibilityIdentifier("trmnl.fullscreen.close")
     }
 
     /// Moves to the previous or next screen; hidden, not removed, where there is none, so the bars do not shift.
     private func step(by offset: Int, systemImage: String, label: String) -> some View {
         let target = editor.selectedIndex + offset
-        return circleButton(systemImage: systemImage) {
+        return circleButton(systemImage: systemImage, flipsForRightToLeft: true) {
             withAnimation { editor.select(target) }
         }
         .opacity(editor.screens.indices.contains(target) ? 1 : 0)
@@ -83,9 +85,12 @@ struct TrmnlFullScreenPreview: View {
         .accessibilityLabel(label)
     }
 
-    private func circleButton(systemImage: String, action: @escaping () -> Void) -> some View {
+    private func circleButton(
+        systemImage: String, flipsForRightToLeft: Bool = false, action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
+                .flipsForRightToLeftLayoutDirection(flipsForRightToLeft)
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.white)
                 .frame(width: TrmnlFullScreenLayout.buttonSize, height: TrmnlFullScreenLayout.buttonSize)

@@ -33,11 +33,21 @@ extension SolarSystemView {
 
     private var panelHealthStatus: String {
         switch analysisSnapshot?.solarHealthUnavailable {
-        case .noLayout: "Add a panel layout to see panel health."
-        case .noLocation: "Add your home location to see panel health."
-        case .noHistory: "Panel Health will appear once solar history is available."
+        case .noLayout:
+            return String(localized: "solar.system.panelHealthStatus.noLayout",
+                          defaultValue: "Add a panel layout to see panel health.")
+        case .noLocation:
+            return String(localized: "solar.system.panelHealthStatus.noLocation",
+                          defaultValue: "Add your home location to see panel health.")
+        case .noHistory:
+            return String(localized: "solar.system.panelHealthStatus.noHistory",
+                          defaultValue: "Panel Health will appear once solar history is available.")
         case nil:
-            coordinator.solarAnalysis == .failed ? "Panel Health is temporarily unavailable." : "Checking panel health…"
+            return coordinator.solarAnalysis == .failed
+                ? String(localized: "solar.system.panelHealthStatus.unavailable",
+                         defaultValue: "Panel Health is temporarily unavailable.")
+                : String(localized: "solar.system.panelHealthStatus.checking",
+                         defaultValue: "Checking panel health…")
         }
     }
 }
