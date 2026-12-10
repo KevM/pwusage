@@ -461,7 +461,7 @@ export async function getTransientMapStops(
     for (const subscription of subscriptions) {
         const fetched = await fetchCalendar(deps, subscription, false);
         if (fetched.kind !== 'body') continue;
-        const parsed = parseIcs(fetched.body);
+        const parsed = parseIcs(fetched.body, { windowStart: window.start });
         const expansion = expandEvents(parsed.events, window);
         const ownerEmails = subscription.createdByEmail
             ? [subscription.createdByEmail]
