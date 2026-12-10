@@ -38,12 +38,15 @@ interface CountryOption {
   name: string;
 }
 
+/** Where owners are most likely to be; these lead the list in this order. */
+const LIKELY_COUNTRY_CODES = ['US', 'AU', 'CA', 'DE'];
+
 export function countryOptions(): CountryOption[] {
   const names = new Intl.DisplayNames(['en'], { type: 'region' });
-  const options = [...ISO_3166_1_ALPHA_2_CODES].map(code => ({ code, name: names.of(code) ?? code }));
-  options.sort((a, b) => a.name.localeCompare(b.name));
-  const us = options.findIndex(o => o.code === 'US');
-  return us > 0 ? [options[us], ...options.slice(0, us), ...options.slice(us + 1)] : options;
+  const option = (code: string) => ({ code, name: names.of(code) ?? code });
+  const others = [...ISO_3166_1_ALPHA_2_CODES].filter(code => !LIKELY_COUNTRY_CODES.includes(code)).map(option);
+  others.sort((a, b) => a.name.localeCompare(b.name));
+  return [...LIKELY_COUNTRY_CODES.map(option), ...others];
 }
 
 /** Explicit country choice for a site whose country is unknown, or a correction for one outside the US. */
