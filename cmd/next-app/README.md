@@ -164,12 +164,17 @@ so pushes to beta and the Dev database cannot disturb it:
 ```bash
 ./dev.sh 574             # the folder that has PR #574's branch, uncommitted work included
 ./dev.sh                 # this checkout
+./dev.sh 574 --install   # also build the app, install it on your iPhone and open it
 ./dev.sh 574 --restore   # a migration was edited after it ran: go back to before it
 ```
 
 It starts Docker and the database, applies the folder's new migrations (after a snapshot),
 installs dependencies and builds the shared core when needed, opens the iOS project in Xcode
 pointed at your Mac (press Run), and serves the web app. Branches need this support merged in.
+
+`--install` saves pressing Run. It makes a Debug build, never Release (which talks to
+production), and replaces the PWUsage already on the phone. It picks the one iPhone paired
+with your Mac; if there are several, name yours with `SANDBOX_DEVICE` in the settings file.
 
 Scheduled jobs go nowhere in the sandbox. **A battery hold started there changes the real
 Powerwall and is not restored automatically.**
