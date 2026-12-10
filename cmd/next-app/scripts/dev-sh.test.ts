@@ -156,6 +156,10 @@ echo '    PWUSAGE_DEBUG_API_ORIGIN = "https://pwusagebeta.fm.rodeo";' > "$(dirna
         expect(await read(path.join(home, 'server'))).not.toBe('');
     });
 
+    it('names an option it does not know, rather than taking it for a folder', async () => {
+        await expect(sandbox('574', '--instal')).rejects.toMatchObject({ stderr: expect.stringContaining('unknown option: --instal') });
+    });
+
     it('snapshots, then applies new migrations with the cron jobs pointed nowhere', async () => {
         await put(app('db-migrations/002_second.sql'), "SELECT '{{CRON_SECRET}}';\n");
 
