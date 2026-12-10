@@ -270,7 +270,7 @@ export class VehicleSocRepo {
         input: {
             requestedChargeEndedAt: Date | null;
             recordedAt: Date;
-            resolveProposal: () => Promise<{ socPct: number; chargeEndedAt: Date } | null>;
+            resolveProposal: () => Promise<{ socPct: number; unclampedSocPct?: number | null; chargeEndedAt: Date } | null>;
         },
     ): Promise<{ claimed: boolean; snapshot: VehicleSocSnapshot | null; socPct: number | null; notFound?: boolean }> {
         if (!Number.isFinite(input.recordedAt.getTime())) {
@@ -310,6 +310,7 @@ export class VehicleSocRepo {
 
             const snapshot = await insertVehicleSocSnapshot(client, siteId, vehicleJobId, {
                 socPct: proposal.socPct,
+                unclampedSocPct: proposal.unclampedSocPct ?? null,
                 source: 'detected_charge',
                 confidence: 'anchored',
                 recordedAt: input.recordedAt,

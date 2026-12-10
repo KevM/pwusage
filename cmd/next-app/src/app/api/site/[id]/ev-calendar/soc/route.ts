@@ -119,6 +119,7 @@ export function POST(req: NextRequest, context: { params: Promise<{ id: string }
                         }
                         return {
                             socPct: candidate.estimatedSocPct,
+                            unclampedSocPct: candidate.unclampedSocPct ?? null,
                             chargeEndedAt: new Date(detected.chargeEndedAt),
                         };
                     },

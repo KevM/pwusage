@@ -20,6 +20,8 @@ export interface DetectedEvChargeCandidate {
     vehicleJobId: string;
     vehicleName: string;
     estimatedSocPct: number;
+    /** Pre-clamp SoC when still < 0 after confirming a partial set of runs so later runs reconcile accurately. */
+    unclampedSocPct?: number;
 }
 
 export interface DetectedEvChargePrompt {
@@ -241,10 +243,13 @@ export function detectCompletedEvCharge(params: {
         const totalAddedWallKwh = addedWallByCar.get(car.id) ?? runsForPrompt[0].addedWallKwh;
         const addedBatteryKwh = totalAddedWallKwh * driving.chargingEfficiency;
         const deltaPct = settings.capacityKwh > 0 ? (addedBatteryKwh / settings.capacityKwh) * 100 : 0;
+        const rawUnclampedSoc = Math.round((unclampedCurrentSoc + deltaPct) * 100) / 100;
+        const estimatedSocPct = snapCarCharge(Math.max(0, Math.min(100, rawUnclampedSoc)));
         return {
             vehicleJobId: car.id,
             vehicleName: car.name,
-            estimatedSocPct: snapCarCharge(Math.max(0, Math.min(100, unclampedCurrentSoc + deltaPct))),
+            estimatedSocPct,
+            ...(rawUnclampedSoc < 0 ? { unclampedSocPct: rawUnclampedSoc } : {}),
         };
     });
 

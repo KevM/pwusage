@@ -562,4 +562,88 @@ describe('detectCompletedEvCharge', () => {
         expect(detected?.addedWallKwh).toBe(18);
         expect(detected?.estimatedSocPct).toBe(45);
     });
+
+    it('preserves unclamped driving deficit across partial multi-car charge confirmations', () => {
+        // 60 kWh car at 20%, two 10 wall-kWh runs (+15% each), plus a 30 wall-kWh trip (-45%).
+        // Raw unclamped balance before charges is -25%. Confirming Run 1 yields 0% (unclamped -10%),
+        // and confirming Run 2 against that snapshot yields 5% (-10% + 15%), not 15%.
+        const watts = [
+            ...Array(6).fill(500),   // 00:00..00:30 quiet
+            ...Array(12).fill(10500), // 00:30..01:30 Run 1: 10 wall kWh
+            ...Array(12).fill(500),  // 01:30..02:30 quiet
+            ...Array(12).fill(10500), // 02:30..03:30 Run 2: 10 wall kWh
+            ...Array(6).fill(500),   // 03:30..04:00 quiet
+        ];
+        const rows = makeSeries('2026-12-07T00:00:00Z', watts);
+        const carA: SiteLoadProfile = {
+            ...makeCar({ id: 'car-a', name: 'Car A' }),
+            carSettings: {
+                capacityKwh: 60,
+                initialStateOfCharge: 20,
+                targetStateOfCharge: 80,
+                chargingLevel: 'level2',
+                efficiencyMiPerKwh: 3,
+                chargingEfficiency: 0.9,
+                dailyBaselineMiles: 0,
+            },
+        };
+        const carB: SiteLoadProfile = {
+            ...makeCar({ id: 'car-b', name: 'Car B', isSelected: false }),
+            carSettings: { ...carA.carSettings! },
+        };
+        const now = new Date('2026-12-07T18:00:00Z');
+        const initialDrift: VehicleSocSnapshot = {
+            id: 10,
+            vehicleJobId: 'car-a',
+            socPct: 0,
+            unclampedSocPct: -25,
+            source: 'estimated_drift',
+            confidence: 'estimated',
+            recordedAt: '2026-12-07T12:00:00Z',
+        };
+        const run1 = detectCompletedEvCharge({
+            rows,
+            cars: [carA, carB],
+            socByJob: new Map([
+                ['car-a', { socPct: 0, source: 'estimated_drift', confidence: 'estimated', recordedAt: '2026-12-07T12:00:00Z' }],
+                ['car-b', { socPct: 20, source: 'manual', confidence: 'anchored', recordedAt: '2026-12-06T23:00:00Z' }],
+            ]),
+            rawSnapshotsByJob: new Map([['car-a', initialDrift]]),
+            confirmedAnchorByJob: new Map([
+                ['car-a', { source: 'manual', recordedAt: '2026-12-06T23:00:00Z' }],
+            ]),
+            dismissedEndedAt: null,
+            now,
+        });
+        const carACand1 = run1?.candidates.find(c => c.vehicleJobId === 'car-a');
+        expect(carACand1?.estimatedSocPct).toBe(0);
+        expect(carACand1?.unclampedSocPct).toBe(-10);
+
+        const afterRun1Snap: VehicleSocSnapshot = {
+            id: 11,
+            vehicleJobId: 'car-a',
+            socPct: carACand1!.estimatedSocPct,
+            unclampedSocPct: carACand1!.unclampedSocPct ?? null,
+            source: 'detected_charge',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const run2 = detectCompletedEvCharge({
+            rows,
+            cars: [carA, carB],
+            socByJob: new Map([
+                ['car-a', { socPct: 0, source: 'detected_charge', confidence: 'anchored', recordedAt: now.toISOString() }],
+                ['car-b', { socPct: 20, source: 'manual', confidence: 'anchored', recordedAt: '2026-12-06T23:00:00Z' }],
+            ]),
+            rawSnapshotsByJob: new Map([['car-a', afterRun1Snap]]),
+            confirmedAnchorByJob: new Map([
+                ['car-a', { source: 'manual', recordedAt: '2026-12-06T23:00:00Z' }],
+            ]),
+            dismissedEndedAt: new Date(run1!.chargeEndedAt),
+            now,
+        });
+        const carACand2 = run2?.candidates.find(c => c.vehicleJobId === 'car-a');
+        expect(carACand2?.estimatedSocPct).toBe(5);
+        expect(carACand2?.unclampedSocPct).toBeUndefined();
+    });
 });
