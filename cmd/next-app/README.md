@@ -158,30 +158,52 @@ Open [http://localhost:5173](http://localhost:5173) with your browser to see the
 
 ### Testing on a device
 
-Serve the dev server over private HTTPS with Tailscale; the device must be on the same tailnet.
+[`dev.sh`](../../dev.sh), at the top of the repo, serves a PR from your own Mac and database,
+so pushes to beta and the Dev database cannot disturb it:
 
 ```bash
-tailscale serve --bg 5173   # https://<machine>.<tailnet>.ts.net
+./dev.sh 574             # the folder that has PR #574's branch, uncommitted work included
+./dev.sh                 # this checkout
+./dev.sh 574 --restore   # a migration was edited after it ran: go back to before it
 ```
 
-Tesla will not register a `ts.net` callback, so sign-in goes through a forwarder: a
-separate Vercel project on a registered domain whose only job is to redirect
-`/auth/tesla-callback`, query included, to the `ts.net` address. Then set:
+It starts Docker and the database, applies the folder's new migrations (after a snapshot),
+installs dependencies and builds the shared core when needed, opens the iOS project in Xcode
+pointed at your Mac (press Run), and serves the web app. Branches need this support merged in.
+
+Scheduled jobs go nowhere in the sandbox. **A battery hold started there changes the real
+Powerwall and is not restored automatically.**
+
+#### One-time setup
+
+1. Install Docker Desktop, the Supabase CLI, Tailscale (on the device too) and XcodeGen.
+2. Create the database project: `supabase init` in `~/.pwusage-sandbox`, with `project_id`
+   `pwusage-sandbox`. The migrations need Supabase's extensions, not a plain Postgres.
+3. Tesla will not register a `ts.net` callback, so sign-in goes through a forwarder: a
+   separate Vercel project on a registered domain whose only job is to redirect
+   `/auth/tesla-callback`, query included, to your `ts.net` address.
+4. Put the settings in `~/.pwusage-sandbox/env`. They override a folder's own `.env` files:
 
 ```bash
+DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
 DEV_PUBLIC_ORIGIN=https://<machine>.<tailnet>.ts.net   # the address the device opens
 NEXT_PUBLIC_APP_URL=https://<forwarder domain>          # what Tesla redirects to
+PUBLIC_TESLA_OAUTH_CLIENT_ID=
+TESLA_OAUTH_SECRET=
+TOKEN_ENCRYPTION_KEYS=local:<openssl rand -base64 32>
+TOKEN_FINGERPRINT_KEY=<openssl rand -base64 32>
+DEV_DATABASE_URL=                                       # only for copying data
 ```
 
 `DEV_PUBLIC_ORIGIN` is ignored in production. Without it, live reload and
 cookie-authenticated writes are refused on that address.
 
-Use a local database so PR pushes cannot wipe your data or sign-in. The migrations need
-Supabase's extensions, so run `supabase db start` (Docker), not a plain Postgres. After
-signing in once, copy your own sites from Dev:
+#### Your data
+
+After signing in once, copy your own sites from Dev, from `cmd/next-app`:
 
 ```bash
-npm run sandbox:seed               # needs DATABASE_URL (local) and DEV_DATABASE_URL
+npm run sandbox:seed               # first copy
 npm run sandbox:seed -- --replace  # again, discarding sandbox changes to those sites
 ```
 

@@ -7,13 +7,13 @@
  *   npm run sandbox:seed               # first copy
  *   npm run sandbox:seed -- --replace  # copy again, discarding sandbox changes to those sites
  *
- * DATABASE_URL (the local sandbox) and DEV_DATABASE_URL come from .env.local. Archive
- * objects are read with the signed-in `wrangler` CLI.
+ * DATABASE_URL (the local sandbox) and DEV_DATABASE_URL come from ~/.pwusage-sandbox/env.
+ * Archive objects are read with the signed-in `wrangler` CLI.
  */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { config } from 'dotenv';
@@ -229,10 +229,11 @@ async function readWithWrangler(bucket: string, key: string): Promise<Buffer> {
 }
 
 async function main(): Promise<void> {
-    config({ path: ['.env.local', '.env'], quiet: true });
+    // The sandbox's shared settings win, as they do under dev.sh.
+    config({ path: [path.join(homedir(), '.pwusage-sandbox/env'), '.env.local', '.env'], quiet: true });
     const targetUrl = process.env.DATABASE_URL?.trim() ?? '';
     const sourceUrl = process.env.DEV_DATABASE_URL?.trim() ?? '';
-    if (!sourceUrl) throw new Error('Set DEV_DATABASE_URL in .env.local.');
+    if (!sourceUrl) throw new Error('Set DEV_DATABASE_URL in ~/.pwusage-sandbox/env.');
     if (!/@(127\.0\.0\.1|localhost)[:/]/.test(targetUrl)) {
         throw new Error('DATABASE_URL must point at the local sandbox database; refusing to write elsewhere.');
     }
