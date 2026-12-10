@@ -44,6 +44,19 @@ struct SiteCountryPickerModelTests {
         #expect(model.countries.map(\.code) == ["MX"])
     }
 
+    @Test("The most likely countries lead the list, then the rest by name without repeats")
+    func likelyCountriesFirst() {
+        let model = SiteCountryPickerModel(
+            inference: { .noLocation },
+            save: { _ in throw CancellationError() },
+            locale: Locale(identifier: "en_US")
+        )
+        let codes = model.countries.map(\.code)
+        #expect(codes.prefix(4) == ["US", "AU", "CA", "DE"])
+        #expect(model.countries.dropFirst(4).first?.name == "Afghanistan")
+        #expect(Set(codes).count == codes.count)
+    }
+
     @Test("No saved location suggests nothing rather than guessing the US")
     func noSuggestions() async {
         let model = SiteCountryPickerModel(inference: { .noLocation }, save: { _ in throw CancellationError() })

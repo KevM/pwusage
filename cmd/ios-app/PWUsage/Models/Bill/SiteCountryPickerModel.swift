@@ -26,6 +26,9 @@ final class SiteCountryPickerModel {
         case done
     }
 
+    /// Where owners are most likely to be; these lead the list in this order.
+    private static let likelyCodes = ["US", "AU", "CA", "DE"]
+
     private(set) var suggestions: [SiteCountryOption] = []
     private(set) var savingCode: String?
     private(set) var errorMessage: String?
@@ -48,13 +51,14 @@ final class SiteCountryPickerModel {
 
     var isSaving: Bool { savingCode != nil }
 
-    /// Every ISO country, sorted by name, narrowed by the search query.
+    /// Every ISO country, the likely ones first and the rest sorted by name, narrowed by the search query.
     var countries: [SiteCountryOption] {
-        let all = Locale.Region.isoRegions
+        let others = Locale.Region.isoRegions
             .map(\.identifier)
-            .filter { $0.count == 2 && $0.allSatisfy(\.isUppercase) }
+            .filter { $0.count == 2 && $0.allSatisfy(\.isUppercase) && !Self.likelyCodes.contains($0) }
             .map { SiteCountryOption(code: $0, locale: locale) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let all = Self.likelyCodes.map { SiteCountryOption(code: $0, locale: locale) } + others
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return all }
         return all.filter {
