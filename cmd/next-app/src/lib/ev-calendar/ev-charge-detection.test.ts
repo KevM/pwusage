@@ -646,4 +646,31 @@ describe('detectCompletedEvCharge', () => {
         expect(carACand2?.estimatedSocPct).toBe(5);
         expect(carACand2?.unclampedSocPct).toBeUndefined();
     });
+
+    it('prompts for the home job-order first car and lists candidates by sortOrder, ignoring the stored selection', () => {
+        // One 10 wall-kWh run, both cars eligible. The later car carries the old selection flags,
+        // but the home's job order decides the primary car.
+        const watts = [
+            ...Array(6).fill(500),
+            ...Array(12).fill(10500),
+            ...Array(6).fill(500),
+        ];
+        const rows = makeSeries('2026-12-07T00:00:00Z', watts);
+        const carFirst = makeCar({ id: 'car-a', name: 'Car A', sortOrder: 0, isSelected: false, isLastEv: false });
+        const carSecond = makeCar({ id: 'car-b', name: 'Car B', sortOrder: 1, isSelected: true, isLastEv: true });
+        const input = {
+            rows,
+            socByJob: new Map(),
+            dismissedEndedAt: null,
+            now: new Date('2026-12-07T18:00:00Z'),
+        };
+
+        const detected = detectCompletedEvCharge({ ...input, cars: [carFirst, carSecond] });
+        expect(detected?.vehicleJobId).toBe('car-a');
+        expect(detected?.candidates.map(c => c.vehicleJobId)).toEqual(['car-a', 'car-b']);
+
+        const reversed = detectCompletedEvCharge({ ...input, cars: [carSecond, carFirst] });
+        expect(reversed?.vehicleJobId).toBe('car-a');
+        expect(reversed?.candidates.map(c => c.vehicleJobId)).toEqual(['car-a', 'car-b']);
+    });
 });

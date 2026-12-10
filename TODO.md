@@ -73,7 +73,7 @@ Spec: [docs/superpowers/specs/2026-12-01-day-row-footprint-design.md](docs/super
 
 Spec: [docs/superpowers/specs/2026-11-28-ios-jobs-server-sync-design.md](docs/superpowers/specs/2026-11-28-ios-jobs-server-sync-design.md).
 
-- [ ] **Per-user selection:** the selected Job stays per home, shared by everyone on it. Add a per-user selection only if households complain.
+- [ ] **Drop the home's stored selection:** phones and browsers remember their own job (2026-12-10). Remove `is_selected`, `is_last_ev` and the `selectedId` request once no TestFlight build sends it.
 - [ ] **Offline write queue:** edits made with no connection roll back with an alert rather than queueing. Add an offline write queue only if people ask for it.
 
 ## Server bill cutover (2026-11-29)
