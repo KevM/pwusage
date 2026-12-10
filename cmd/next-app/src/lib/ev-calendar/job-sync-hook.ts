@@ -84,6 +84,7 @@ export async function syncEvCalendarAfterJobChange(params: {
             const reconciled = resolveVehicleCurrentSoc(previousJob, latest, now);
             await socRepo.record(siteId, updatedJob.id, {
                 socPct: reconciled.socPct,
+                unclampedSocPct: reconciled.unclampedSocPct ?? null,
                 source: 'estimated_drift',
                 confidence: 'estimated',
                 recordedAt: now,

@@ -161,7 +161,7 @@ struct EvTripsMapSection: View {
 
     private var tripList: some View {
         List {
-            ForEach(Array(tripGroups.enumerated()), id: \.element.id) { groupIndex, group in
+            ForEach(tripGroups) { group in
                 if group.trips.count > 1 {
                     Section {
                         ForEach(Array(group.trips.enumerated()), id: \.element.stableKey) { index, trip in
@@ -171,26 +171,16 @@ struct EvTripsMapSection: View {
                         }
                     } header: {
                         combinedGroupHeader(group)
-                    } footer: {
-                        if groupIndex == 0 { swipeHintFooter }
                     }
                 } else if let trip = group.trips.first {
                     Section {
                         tripRowWithActions(trip) { standaloneTripRow(trip) }
-                    } footer: {
-                        if groupIndex == 0 { swipeHintFooter }
                     }
                 }
             }
         }
         .listStyle(.insetGrouped)
         .listSectionSpacing(.compact)
-    }
-
-    private var swipeHintFooter: some View {
-        Text("Swipe left to exclude · Swipe right to combine with previous stop")
-            .font(.caption2)
-            .foregroundStyle(.secondary)
     }
 
     private func standaloneTripRow(_ trip: EvTripForecast) -> some View {

@@ -27,6 +27,8 @@ export interface VehicleSocSnapshot {
 
 export interface VehicleCurrentSoc {
     socPct: number;
+    /** Preserved pre-clamp SoC when < 0 so settings boundaries don't discard unconfirmed-charge deficits. */
+    unclampedSocPct?: number | null;
     source: VehicleSocSource;
     confidence: VehicleSocConfidence;
     recordedAt: string;
@@ -113,6 +115,7 @@ export function resolveVehicleCurrentSoc(
         ? (now.getTime() - recordedMs) / MS_PER_DAY
         : 0;
 
+    const rawBase = latestSnapshot.unclampedSocPct ?? latestSnapshot.socPct;
     if (
         elapsedDays > 0
         && driving.dailyBaselineMiles > 0
@@ -123,8 +126,10 @@ export function resolveVehicleCurrentSoc(
         const baselineBatteryKwh = (driving.dailyBaselineMiles * elapsedDays) / driving.efficiencyMiPerKwh;
         const dropPct = (baselineBatteryKwh / capacityKwh) * 100;
         if (dropPct >= 0.1) {
+            const nextUnclamped = round(rawBase - dropPct, 2);
             return {
-                socPct: Math.max(0, Math.min(100, round(latestSnapshot.socPct - dropPct, 1))),
+                socPct: Math.max(0, Math.min(100, round(nextUnclamped, 1))),
+                ...(nextUnclamped < 0 ? { unclampedSocPct: nextUnclamped } : {}),
                 source: latestSnapshot.confidence === 'measured' ? latestSnapshot.source : 'estimated_drift',
                 confidence: latestSnapshot.confidence === 'measured' ? 'measured' : 'estimated',
                 recordedAt: latestSnapshot.recordedAt,
@@ -134,6 +139,7 @@ export function resolveVehicleCurrentSoc(
 
     return {
         socPct: latestSnapshot.socPct,
+        ...(rawBase < 0 ? { unclampedSocPct: rawBase } : {}),
         source: latestSnapshot.source,
         confidence: latestSnapshot.confidence,
         recordedAt: latestSnapshot.recordedAt,

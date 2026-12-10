@@ -168,9 +168,45 @@ describe('syncEvCalendarAfterJobChange', () => {
         );
         expect(recordSocMock).toHaveBeenCalledWith('site-1', 'car-1', expect.objectContaining({
             socPct: 80,
+            unclampedSocPct: null,
             source: 'estimated_drift',
             confidence: 'estimated',
         }));
         expect(syncSiteCalendarsMock).toHaveBeenCalledWith('site-1', undefined, { force: true });
+    });
+
+    it('preserves negative unclampedSocPct across driving-settings boundary snapshots', async () => {
+        latestSocMock.mockResolvedValue({
+            id: 7,
+            vehicleJobId: 'car-1',
+            socPct: 0,
+            unclampedSocPct: -10,
+            source: 'estimated_drift',
+            confidence: 'estimated',
+            recordedAt: '2026-12-09T12:00:00Z',
+        });
+        const previous: SiteLoadProfile = {
+            ...baseCar,
+            carSettings: { ...baseCar.carSettings!, capacityKwh: 60, initialStateOfCharge: 20, dailyBaselineMiles: 0 },
+        };
+        const updated: SiteLoadProfile = {
+            ...previous,
+            carSettings: { ...previous.carSettings!, dailyBaselineMiles: 20 },
+        };
+
+        await syncEvCalendarAfterJobChange({
+            siteId: 'site-1',
+            previousJob: previous,
+            previousJobs: [previous],
+            updatedJob: updated,
+            patch: { carSettings: updated.carSettings },
+        });
+
+        expect(recordSocMock).toHaveBeenCalledWith('site-1', 'car-1', expect.objectContaining({
+            socPct: 0,
+            unclampedSocPct: -10,
+            source: 'estimated_drift',
+            confidence: 'estimated',
+        }));
     });
 });
