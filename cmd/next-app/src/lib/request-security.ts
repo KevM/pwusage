@@ -16,6 +16,17 @@ export function isSecureRequest(request: NextRequest): boolean {
 }
 
 /**
+ * Whether a browser's Origin names this app. Outside production, `DEV_PUBLIC_ORIGIN`
+ * also counts: behind an HTTPS front such as Tailscale Serve, the dev server sees its
+ * own address as localhost.
+ */
+export function isOwnOrigin(origin: string, requestOrigin: string): boolean {
+    if (origin === requestOrigin) return true;
+    if (process.env.NODE_ENV === 'production') return false;
+    return origin === process.env.DEV_PUBLIC_ORIGIN?.trim().replace(/\/+$/, '');
+}
+
+/**
  * CSRF defense in depth for cookie-authenticated writes. An absent Origin is allowed
  * because URLSession requests from the iOS app may omit it.
  */
@@ -23,7 +34,7 @@ export function isCrossOriginRequest(request: NextRequest): boolean {
     const origin = request.headers.get('origin');
     if (origin) {
         try {
-            if (new URL(origin).origin !== request.nextUrl.origin) return true;
+            if (!isOwnOrigin(new URL(origin).origin, request.nextUrl.origin)) return true;
         } catch {
             return true;
         }

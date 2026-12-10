@@ -1,0 +1,183 @@
+#!/usr/bin/env bash
+# Serve a PR (or folder) from the local sandbox and open its iOS app in Xcode.
+#
+#   ./dev.sh 574             # the folder that has PR #574's branch, uncommitted work included
+#   ./dev.sh                 # this checkout
+#   ./dev.sh 574 --restore   # first go back to before a migration that has since been edited
+#
+# Setup and settings: cmd/next-app/README.md, "Testing on a device".
+set -euo pipefail
+
+home="${SANDBOX_HOME:-$HOME/.pwusage-sandbox}"
+settings="$home/env"
+container=supabase_db_pwusage-sandbox
+repo="$(cd "$(dirname "$0")" && pwd)"
+target=""
+restore=""
+port=5173
+
+die() { echo "dev.sh: $*" >&2; exit 1; }
+say() { echo "==> $*"; }
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --restore) restore=yes ;;
+        --repo) repo="$2"; shift ;;
+        -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
+        *) target="$1" ;;
+    esac
+    shift
+done
+
+# --- Which folder ----------------------------------------------------------------
+if [[ "$target" =~ ^[0-9]+$ ]]; then
+    branch="$(cd "$repo" && gh pr view "$target" --json headRefName -q .headRefName)" || die "cannot read PR #$target"
+    folder="$(git -C "$repo" worktree list --porcelain |
+        awk -v ref="branch refs/heads/$branch" '/^worktree /{dir=substr($0, 10)} $0 == ref {print dir}')"
+    if [ -z "$folder" ]; then
+        # Nobody has the branch checked out: keep a copy of our own, at the pushed commit.
+        folder="$home/pr-$target"
+        git -C "$repo" fetch -q origin "$branch"
+        # FETCH_HEAD belongs to the checkout that fetched, so name the commit for the copy.
+        commit="$(git -C "$repo" rev-parse FETCH_HEAD)"
+        if [ -d "$folder" ]; then git -C "$folder" checkout -q --detach "$commit"
+        else git -C "$repo" worktree add -q --detach "$folder" "$commit"; fi
+    fi
+else
+    folder="$(git -C "${target:-$repo}" rev-parse --show-toplevel)" || die "not a checkout: $target"
+fi
+next="$folder/cmd/next-app"
+ios="$folder/cmd/ios-app"
+say "Using $folder"
+
+grep -q DEV_PUBLIC_ORIGIN "$next/next.config.ts" 2>/dev/null ||
+    die "$folder cannot be served to a device yet: merge main into its branch first."
+
+# --- Settings --------------------------------------------------------------------
+[ -f "$settings" ] || die "put the sandbox settings in $settings (see the README)."
+# Exported rather than passed to node as --env-file, which Next refuses to hand to its workers.
+# The file wins over anything exported in this shell and over the folder's own .env files.
+unset DATABASE_URL DEV_PUBLIC_ORIGIN NEXT_PUBLIC_APP_URL
+while IFS= read -r -d '' pair; do export "$pair"; done < <(node -e '
+    const text = require("fs").readFileSync(process.argv[1], "utf8");
+    for (const [key, value] of Object.entries(require("util").parseEnv(text))) process.stdout.write(`${key}=${value}\0`);
+' "$settings")
+[[ "${DATABASE_URL:-}" =~ @(127\.0\.0\.1|localhost)[:/] ]] || die "DATABASE_URL in $settings must be the local sandbox database."
+origin="${DEV_PUBLIC_ORIGIN:-}"
+origin="${origin%/}"
+[ -n "$origin" ] || die "set DEV_PUBLIC_ORIGIN in $settings."
+
+if listener="$(lsof -nP -tiTCP:$port -sTCP:LISTEN)"; then
+    die "port $port is in use by process $listener. Stop that server first."
+fi
+
+# --- Database --------------------------------------------------------------------
+if ! docker info >/dev/null 2>&1; then
+    say "Starting Docker Desktop"
+    open -a Docker || die "start Docker Desktop first."
+    for _ in $(seq 1 90); do docker info >/dev/null 2>&1 && break; sleep 2; done
+fi
+running="$(docker ps -q -f "name=^${container}\$")" || die "Docker did not start. Open Docker Desktop and try again."
+[ -n "$running" ] || (cd "$home" && supabase db start)
+
+applied_versions() {
+    docker exec "$container" psql -U postgres -At -c 'SELECT version FROM supabase_migrations.schema_migrations'
+}
+wait_for_database() {
+    for _ in $(seq 1 60); do docker exec "$container" pg_isready -q -U postgres && return; sleep 1; done
+    die "the database did not come back."
+}
+# A copy of the database's files, taken or put back while it is stopped.
+volume_tar() {
+    local image
+    image="$(docker inspect -f '{{.Config.Image}}' "$container")"
+    docker stop "$container" >/dev/null
+    docker run --rm --entrypoint sh -v "$container:/data" -v "$home/snapshots:/snapshots" "$image" -c "$1"
+    docker start "$container" >/dev/null
+    wait_for_database
+}
+
+staged="$(mktemp -d)"
+trap 'rm -rf "$staged"' EXIT
+cp "$next"/db-migrations/*.sql "$staged/"
+# Scheduled jobs must reach nothing from the sandbox.
+for file in "$staged"/*.sql; do
+    sed -i.bak 's#{{BATTERY_RESTORE_CRON_TARGET_URL}}#http://127.0.0.1:9/api/cron/restore-reserve#g; s#{{CRON_SECRET}}#sandbox-local-only#g' "$file"
+    rm "$file.bak"
+done
+mkdir -p "$home/supabase/migrations" "$home/snapshots"
+
+# Supabase records only that a migration ran, so an edit to one would be skipped.
+first_edited() {
+    local applied name file
+    applied="$(applied_versions)"
+    for file in "$staged"/*.sql; do
+        name="$(basename "$file")"
+        grep -qx "${name%%_*}" <<<"$applied" || continue
+        [ -f "$home/supabase/migrations/$name" ] || continue
+        cmp -s "$file" "$home/supabase/migrations/$name" || { echo "$name"; return; }
+    done
+}
+
+edited="$(first_edited)"
+if [ -n "$edited" ]; then
+    snapshot=""
+    for file in "$home"/snapshots/before-*.tar; do
+        [ -f "$file" ] || continue
+        version="${file##*/before-}"
+        [[ ! "${version%.tar}" > "${edited%%_*}" ]] && snapshot="${file##*/}"
+    done
+    [ -n "$snapshot" ] || die "$edited was edited after it ran here, and there is no snapshot from before it."
+    [ -n "$restore" ] || die "$edited was edited after it ran here. Add --restore to go back to $snapshot; changes made since are lost and you may need to sign in again."
+    say "Restoring $snapshot"
+    volume_tar "find /data -mindepth 1 -delete && tar -C /data -xf /snapshots/$snapshot"
+    applied="$(applied_versions)"
+    for file in "$home"/supabase/migrations/*.sql; do
+        name="$(basename "$file")"
+        grep -qx "${name%%_*}" <<<"$applied" || rm "$file"
+    done
+fi
+
+applied="$(applied_versions)"
+new=()
+for file in "$staged"/*.sql; do
+    name="$(basename "$file")"
+    grep -qx "${name%%_*}" <<<"$applied" || new+=("$file")
+done
+if [ ${#new[@]} -gt 0 ]; then
+    first="$(basename "${new[0]}")"
+    say "Applying ${#new[@]} new migration(s), after a snapshot"
+    volume_tar "tar -C /data -cf /snapshots/before-${first%%_*}.tar ."
+    cp "${new[@]}" "$home/supabase/migrations/"
+    (cd "$home" && supabase migration up --include-all)
+fi
+
+# --- Web -------------------------------------------------------------------------
+if [ ! -f "$next/node_modules/.package-lock.json" ] || [ "$next/package-lock.json" -nt "$next/node_modules/.package-lock.json" ]; then
+    say "Installing dependencies"
+    (cd "$next" && npm ci --no-audit --no-fund)
+fi
+wasm="$next/wasm/pwusage-core.wasm"
+if [ ! -f "$wasm" ] || [ -n "$(find "$ios/Packages/PWUsageCore/Sources" "$next/wasm" -name '*.swift' -newer "$wasm" 2>/dev/null | head -1)" ]; then
+    say "Building the shared core for the web"
+    bash "$next/scripts/build-pwusage-core-wasm.sh"
+fi
+
+tailscale_cli="$(command -v tailscale || echo /Applications/Tailscale.app/Contents/MacOS/Tailscale)"
+"$tailscale_cli" serve --bg --yes $port >/dev/null
+
+# --- iOS -------------------------------------------------------------------------
+say "Opening Xcode, signing in to $origin"
+"$ios/generate.sh" >/dev/null
+# The generated project is ignored by git, so this leaves the branch untouched.
+project="$ios/PWUsage.xcodeproj/project.pbxproj"
+sed -i.bak -E "s#(PWUSAGE_DEBUG_API_ORIGIN = )\"[^\"]*\";#\\1\"$origin\";#" "$project"
+rm "$project.bak"
+grep -qF "$origin" "$project" || die "could not point the Xcode project at $origin."
+open "$ios/PWUsage.xcodeproj"
+
+# --- Serve -----------------------------------------------------------------------
+say "Serving $origin (Ctrl-C to stop)"
+cd "$next"
+rm -rf "$staged"
+exec node node_modules/next/dist/bin/next dev -p $port
