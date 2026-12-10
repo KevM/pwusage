@@ -67,11 +67,13 @@ struct EvCalendarForecastSection<Header: View, Footer: View>: View {
     private func compactSecondaryCard(_ forecast: EvCalendarForecast) -> some View {
         LoadTimingCard {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    Label("Calendar trips", systemImage: "calendar")
-                        .font(.subheadline.weight(.semibold))
-                    Spacer(minLength: 8)
-                    calendarToolbarButtons(hasCalendars: forecast.hasCalendars)
+                if forecast.hasCalendars, selectedProfile?.kind == .car {
+                    HStack(spacing: 8) {
+                        Label("EV Calendar", systemImage: "calendar")
+                            .font(.subheadline.weight(.semibold))
+                        Spacer(minLength: 8)
+                        calendarToolbarButtons(hasCalendars: true)
+                    }
                 }
                 if let issue = firstCalendarIssue(in: forecast) {
                     calendarIssueBanner(issue)
@@ -277,11 +279,8 @@ struct EvCalendarForecastSection<Header: View, Footer: View>: View {
     }
 
     private func firstCalendarIssue(in forecast: EvCalendarForecast) -> EvCalendarSyncStatusPresentation.Summary? {
-        for sub in forecast.subscriptions {
-            let summary = EvCalendarSyncStatusPresentation.summary(for: sub.lastStatus)
-            if summary.isProblem { return summary }
-        }
-        return nil
+        forecast.subscriptions.map { EvCalendarSyncStatusPresentation.summary(for: $0.lastStatus) }
+            .first(where: \.isProblem)
     }
 
     private func calendarIssueBanner(_ issue: EvCalendarSyncStatusPresentation.Summary) -> some View {
@@ -300,8 +299,9 @@ struct EvCalendarForecastSection<Header: View, Footer: View>: View {
     }
 
     private func detectedChargeBanner(_ detected: EvDetectedChargePrompt) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Detected ~\(detected.addedWallKwh.formatted(.number.precision(.fractionLength(0 ... 1)))) kWh charge")
+        let kwh = detected.addedWallKwh.formatted(.number.precision(.fractionLength(0 ... 1)))
+        return VStack(alignment: .leading, spacing: 8) {
+            Label("~\(kwh) kWh EV charge detected", systemImage: "bolt.car.fill")
                 .font(.subheadline.weight(.semibold))
             HStack(spacing: 8) {
                 ForEach(detected.candidates) { candidate in
@@ -315,7 +315,7 @@ struct EvCalendarForecastSection<Header: View, Footer: View>: View {
                             if confirmed { await onChargeConfirmed?() }
                         }
                     } label: {
-                        Text("\(candidate.vehicleName) (~\(Int(candidate.estimatedSocPct.rounded()))%)")
+                        Text("\(candidate.vehicleName) → ~\(Int(candidate.estimatedSocPct.rounded()))%")
                             .font(.caption.weight(.semibold))
                     }
                     .buttonStyle(.borderedProminent)
