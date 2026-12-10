@@ -11,6 +11,12 @@ import type { CalendarTrip } from './calendar-trips';
 export const CHAIN_GAP_MINUTES = 90;
 export const METERS_PER_MILE = 1609.344;
 
+function isSamePlace(a: LatLng, b: LatLng): boolean {
+    const dLat = (a.latitude - b.latitude) * 111_320;
+    const dLng = (a.longitude - b.longitude) * 111_320 * Math.cos((a.latitude * Math.PI) / 180);
+    return Math.hypot(dLat, dLng) <= 100;
+}
+
 export interface LatLng {
     latitude: number;
     longitude: number;
@@ -37,13 +43,21 @@ export interface PlannedTrip {
     localDate: string;
     start: Temporal.ZonedDateTime;
     end: Temporal.ZonedDateTime;
+    /** Travel-adjusted time the car leaves home (inherited from the chain's first stop when chained). */
+    departAt: Temporal.ZonedDateTime;
+    /** Travel-adjusted time the car returns home (or `end` when chained into the next stop / skipped). */
+    returnAt: Temporal.ZonedDateTime;
     displayTitle: string;
     /** Salted location hash, for "ignore this place"; never the address. */
     locationHash: string;
     /** Driving attributed to this event (inbound leg, plus the drive home when it ends a run). */
     distanceMiles: number | null;
     estimatedWallKwh: number | null;
+    /** Return-leg wall kWh attributed to this stop (0 for non-final chained stops, null when skipped). */
+    returnWallKwh: number | null;
     chainedFromPrevious: boolean;
+    /** User override: true = force chain from previous stop, false = force return home, null = automatic. */
+    chainOverride?: boolean | null;
     excluded: boolean;
     skipReason: TripSkipReason | null;
 }
@@ -56,6 +70,8 @@ export interface ChainOptions {
     drivingByJob: ReadonlyMap<string, ResolvedCarDrivingSettings>;
     /** `${eventUidHash}:${vehicleJobId}` keys the user excluded; they are kept but not driven. */
     excludedKeys?: ReadonlySet<string>;
+    /** `${eventUidHash}:${vehicleJobId}` -> true (force chain) or false (force separate). */
+    chainOverrides?: ReadonlyMap<string, boolean>;
 }
 
 export const tripKey = (trip: { eventUidHash: string; vehicleJobId: string }) => `${trip.eventUidHash}:${trip.vehicleJobId}`;
@@ -81,11 +97,15 @@ function plan(trip: CalendarTrip, fields: Partial<PlannedTrip>): PlannedTrip {
         localDate: trip.localDate,
         start: trip.start,
         end: trip.end,
+        departAt: trip.start,
+        returnAt: trip.end,
         displayTitle: trip.displayTitle,
         locationHash: trip.locationHash,
         distanceMiles: null,
         estimatedWallKwh: null,
+        returnWallKwh: null,
         chainedFromPrevious: false,
+        chainOverride: null,
         excluded: false,
         skipReason: null,
         ...fields,
@@ -137,8 +157,14 @@ export async function chainDailyTrips(trips: readonly CalendarTrip[], options: C
             }
             const gapSeconds = previous.trip.end.until(stop.trip.start, { largestUnit: 'seconds' }).seconds;
             const homeAndBackSeconds = previous.back.durationSeconds + stop.out.durationSeconds;
-            const direct = gapSeconds < CHAIN_GAP_MINUTES * 60 || gapSeconds < homeAndBackSeconds
-                ? await leg(previous.at, stop.at)
+            const override = options.chainOverrides?.get(tripKey(stop.trip));
+            const shouldChain = override !== undefined
+                ? override
+                : (gapSeconds < CHAIN_GAP_MINUTES * 60 || gapSeconds < homeAndBackSeconds);
+            const direct = shouldChain
+                ? (isSamePlace(previous.at, stop.at)
+                    ? { distanceMeters: 0, durationSeconds: 0 }
+                    : await leg(previous.at, stop.at))
                 : null;
             if (direct) {
                 stop.meters += direct.distanceMeters;
@@ -151,14 +177,29 @@ export async function chainDailyTrips(trips: readonly CalendarTrip[], options: C
         const last = stops[stops.length - 1];
         if (last) last.meters += last.back.distanceMeters;
 
-        for (const stop of stops) {
+        let chainDepartAt: Temporal.ZonedDateTime | null = null;
+        for (let index = 0; index < stops.length; index += 1) {
+            const stop = stops[index];
             const miles = stop.meters / METERS_PER_MILE;
             const driving = options.drivingByJob.get(stop.trip.vehicleJobId);
             const kwh = driving ? drivingWallKwh(miles, driving) : null;
+            const outSeconds = Math.max(0, Math.ceil(stop.out.durationSeconds));
+            const backSeconds = Math.max(0, Math.ceil(stop.back.durationSeconds));
+            const departAt: Temporal.ZonedDateTime = stop.chained && chainDepartAt
+                ? chainDepartAt
+                : stop.trip.start.subtract({ seconds: outSeconds });
+            chainDepartAt = departAt;
+            const returnsHome = index === stops.length - 1 || !stops[index + 1].chained;
+            const returnMiles = returnsHome ? stop.back.distanceMeters / METERS_PER_MILE : 0;
+            const returnKwh = driving ? drivingWallKwh(returnMiles, driving) : null;
             planned.push(plan(stop.trip, {
+                departAt,
+                returnAt: returnsHome ? stop.trip.end.add({ seconds: backSeconds }) : stop.trip.end,
                 distanceMiles: round(miles, 1),
                 estimatedWallKwh: kwh === null ? null : round(kwh, 2),
+                returnWallKwh: returnKwh === null ? null : round(returnKwh, 2),
                 chainedFromPrevious: stop.chained,
+                chainOverride: options.chainOverrides?.get(tripKey(stop.trip)) ?? null,
             }));
         }
     }

@@ -16,6 +16,17 @@ extension SmartShiftPresentation {
 
         var isNow: Bool { comparison.recommendedStart <= comparison.horizonStart }
 
+        /// When starting now is safe and waiting until a later local day would save less than
+        /// 25 minor units (e.g. $0.25 in USD), prefer starting now instead of flipping to tomorrow.
+        var prefersNowOverTomorrow: Bool {
+            guard !isNow, comparison.safety == .nowSafe else { return false }
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: timeZone) ?? .current
+            guard !calendar.isDate(comparison.recommendedStart, inSameDayAs: now) else { return false }
+            let nextDayThreshold = LoadTimingForecastEstimator.currencyMinorUnit(currencyCode) * 25
+            return comparison.savings < nextDayThreshold
+        }
+
         func shortDate(_ date: Date) -> String { SmartShiftPresentation.shortDate(date, timeZone: timeZone) }
 
         /// An explicit action word wins. Otherwise it comes from the kind, never the name, which is the person's
@@ -73,7 +84,7 @@ extension SmartShiftPresentation {
         /// Shorter is better only when the recommendation is also the cheaper bar:
         /// never when no start is safe, and not when the safe start costs more than now.
         var claimsSaving: Bool {
-            guard !isNow else { return false }
+            guard !isNow, !prefersNowOverTomorrow else { return false }
             switch comparison.safety {
             case .nowSafe: return true
             case .nowUnsafe:
@@ -98,7 +109,7 @@ extension SmartShiftPresentation {
         }
 
         var why: String {
-            if isNow {
+            if isNow || prefersNowOverTomorrow {
                 guard let key = periodKey(at: now) else { return "" }
                 let period = name(key)
                 // Priced, like the cost, against each bank at the projection end, not today's.

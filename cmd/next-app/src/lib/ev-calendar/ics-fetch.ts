@@ -10,9 +10,9 @@ import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 // time, so DNS rebinding cannot slip a private address in after validation), and the response is
 // bounded in time and size. Never log the URL: its path is the calendar's secret.
 
-export const ICS_FETCH_TIMEOUT_MS = 8_000;
-export const ICS_MAX_BYTES = 2 * 1024 * 1024;
-export const ICS_MAX_REDIRECTS = 3;
+export const ICS_FETCH_TIMEOUT_MS = 15_000;
+export const ICS_MAX_BYTES = 15 * 1024 * 1024;
+export const ICS_MAX_REDIRECTS = 5;
 
 export type CalendarUrlErrorCode = 'invalid_url' | 'not_https' | 'credentials_in_url' | 'blocked_address';
 
@@ -66,7 +66,8 @@ export function isBlockedAddress(address: string): boolean {
  * refuses embedded credentials and private IP literals. Hostnames are checked again at connect.
  */
 export function normalizeCalendarUrl(input: string): URL {
-    const trimmed = input.trim().replace(/^webcals?:\/\//i, 'https://');
+    const stripped = input.trim().replace(/^[<"']+|[>"']+$/g, '').trim();
+    const trimmed = stripped.replace(/^webcals?:\/\//i, 'https://');
     let url: URL;
     try {
         url = new URL(trimmed);
@@ -224,6 +225,7 @@ export async function fetchIcs(rawUrl: string, options: IcsFetchOptions = {}): P
             };
             if (options.etag) headers['if-none-match'] = options.etag;
             if (options.lastModified) headers['if-modified-since'] = options.lastModified;
+            if (!options.etag && !options.lastModified) headers['cache-control'] = 'no-cache';
 
             const response = await raceAbort(transport(url, headers, signal), signal);
             if (REDIRECT_STATUSES.has(response.status)) {

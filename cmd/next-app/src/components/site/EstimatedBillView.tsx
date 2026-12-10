@@ -3,8 +3,10 @@
 import { ReactNode } from 'react';
 import { BillEstimateHeaderCard } from '@/components/site/bill/BillEstimateHeaderCard';
 import { BillOutlookLanesCard } from '@/components/site/bill/BillOutlookLanesCard';
+import { BillPlannedEvCallout } from '@/components/site/bill/BillPlannedEvCallout';
 import { BillSavingsCallout } from '@/components/site/bill/BillSavingsCallout';
 import { H2 } from '@/components/ui/Typography';
+import type { EvCalendarForecastDTO } from '@/lib/ev-calendar/ev-calendar-forecast-service';
 import {
     buildBillSavingsPresentation,
     formatCycleSubtitle,
@@ -19,6 +21,7 @@ interface EstimatedBillViewProps {
     billNavSlot: ReactNode;
     savingsSlot?: ReactNode;
     outlookModel?: BillOutlookViewModel | null;
+    plannedEvForecast?: EvCalendarForecastDTO | null;
 }
 
 export function EstimatedBillView({
@@ -26,6 +29,7 @@ export function EstimatedBillView({
     billNavSlot,
     savingsSlot,
     outlookModel = null,
+    plannedEvForecast = null,
 }: EstimatedBillViewProps) {
     const showOutlook = Boolean(outlookModel && !outlookModel.isIncompleteAttribution);
     const daysLeft = outlookModel
@@ -49,6 +53,9 @@ export function EstimatedBillView({
                 <>
                     <BillEstimateHeaderCard model={outlookModel} />
                     {savings ? <BillSavingsCallout savings={savings} /> : null}
+                    {plannedEvForecast ? (
+                        <BillPlannedEvCallout siteId={outlookModel.siteId} forecast={plannedEvForecast} />
+                    ) : null}
                     <BillOutlookLanesCard model={outlookModel} />
                 </>
             ) : null}

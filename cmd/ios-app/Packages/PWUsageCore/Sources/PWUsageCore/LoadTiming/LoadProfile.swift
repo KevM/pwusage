@@ -16,19 +16,116 @@ public enum CarChargingLevel: String, Codable, Equatable, Sendable {
 }
 
 public struct CarLoadSettings: Codable, Equatable, Sendable {
+    public static let defaultChargingEfficiency = 0.9
+    public static let defaultComfortFloorPct = 20.0
+    public static let defaultDailyBaselineMiles = 0.0
+
     public var capacityKwh: Double
     public var initialStateOfCharge: Double
     public var targetStateOfCharge: Double
     public var chargingLevel: CarChargingLevel
+    public var efficiencyMiPerKwh: Double?
+    public var chargingEfficiency: Double?
+    public var calendarTags: [String]?
+    public var isDefaultCalendarCar: Bool?
+    public var comfortFloorPct: Double?
+    public var dailyBaselineMiles: Double?
+    /// Transient flag so clearing `efficiencyMiPerKwh` alone still encodes `null` for the server merge.
+    public var clearEfficiencyOnEncode: Bool
 
     public init(
-        capacityKwh: Double, initialStateOfCharge: Double,
-        targetStateOfCharge: Double, chargingLevel: CarChargingLevel
+        capacityKwh: Double,
+        initialStateOfCharge: Double,
+        targetStateOfCharge: Double,
+        chargingLevel: CarChargingLevel,
+        efficiencyMiPerKwh: Double? = nil,
+        chargingEfficiency: Double? = nil,
+        calendarTags: [String]? = nil,
+        isDefaultCalendarCar: Bool? = nil,
+        comfortFloorPct: Double? = nil,
+        dailyBaselineMiles: Double? = nil,
+        clearEfficiencyOnEncode: Bool = false
     ) {
         self.capacityKwh = capacityKwh
         self.initialStateOfCharge = initialStateOfCharge
         self.targetStateOfCharge = targetStateOfCharge
         self.chargingLevel = chargingLevel
+        self.efficiencyMiPerKwh = efficiencyMiPerKwh
+        self.chargingEfficiency = chargingEfficiency
+        self.calendarTags = calendarTags
+        self.isDefaultCalendarCar = isDefaultCalendarCar
+        self.comfortFloorPct = comfortFloorPct
+        self.dailyBaselineMiles = dailyBaselineMiles
+        self.clearEfficiencyOnEncode = clearEfficiencyOnEncode
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        capacityKwh = try container.decode(Double.self, forKey: .capacityKwh)
+        initialStateOfCharge = try container.decode(Double.self, forKey: .initialStateOfCharge)
+        targetStateOfCharge = try container.decode(Double.self, forKey: .targetStateOfCharge)
+        chargingLevel = try container.decode(CarChargingLevel.self, forKey: .chargingLevel)
+        efficiencyMiPerKwh = try container.decodeIfPresent(Double.self, forKey: .efficiencyMiPerKwh)
+        chargingEfficiency = try container.decodeIfPresent(Double.self, forKey: .chargingEfficiency)
+        calendarTags = try container.decodeIfPresent([String].self, forKey: .calendarTags)
+        isDefaultCalendarCar = try container.decodeIfPresent(Bool.self, forKey: .isDefaultCalendarCar)
+        comfortFloorPct = try container.decodeIfPresent(Double.self, forKey: .comfortFloorPct)
+        dailyBaselineMiles = try container.decodeIfPresent(Double.self, forKey: .dailyBaselineMiles)
+        clearEfficiencyOnEncode = false
+    }
+
+    public var hasDrivingSettings: Bool {
+        efficiencyMiPerKwh != nil || chargingEfficiency != nil || calendarTags != nil ||
+            isDefaultCalendarCar != nil || comfortFloorPct != nil || dailyBaselineMiles != nil
+    }
+
+    public var hasValidDrivingSettings: Bool {
+        let validEfficiency = efficiencyMiPerKwh.map {
+            $0.isFinite && (CarDrivingUnits.minimumMiPerKwh ... CarDrivingUnits.maximumMiPerKwh).contains($0)
+        } ?? true
+        let validCharging = chargingEfficiency.map { $0.isFinite && (0.5 ... 1.0).contains($0) } ?? true
+        let validTags = calendarTags.map {
+            $0.count <= 10 && $0.allSatisfy(CarDrivingUnits.isNormalizedTag)
+        } ?? true
+        let validFloor = comfortFloorPct.map {
+            $0.isFinite && (0.0 ... 90.0).contains($0) && $0.truncatingRemainder(dividingBy: 5.0) == 0
+        } ?? true
+        let validBaseline = dailyBaselineMiles.map { $0.isFinite && (0.0 ... 500.0).contains($0) } ?? true
+        return validEfficiency && validCharging && validTags && validFloor && validBaseline
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(capacityKwh, forKey: .capacityKwh)
+        try container.encode(initialStateOfCharge, forKey: .initialStateOfCharge)
+        try container.encode(targetStateOfCharge, forKey: .targetStateOfCharge)
+        try container.encode(chargingLevel, forKey: .chargingLevel)
+        guard hasDrivingSettings || clearEfficiencyOnEncode else { return }
+        // Send explicit null for cleared efficiency when driving settings are present
+        // so server merge preserves clearing instead of keeping the prior value.
+        if let efficiencyMiPerKwh {
+            try container.encode(efficiencyMiPerKwh, forKey: .efficiencyMiPerKwh)
+        } else {
+            try container.encodeNil(forKey: .efficiencyMiPerKwh)
+        }
+        try container.encodeIfPresent(chargingEfficiency, forKey: .chargingEfficiency)
+        try container.encodeIfPresent(calendarTags, forKey: .calendarTags)
+        try container.encodeIfPresent(isDefaultCalendarCar, forKey: .isDefaultCalendarCar)
+        try container.encodeIfPresent(comfortFloorPct, forKey: .comfortFloorPct)
+        try container.encodeIfPresent(dailyBaselineMiles, forKey: .dailyBaselineMiles)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case capacityKwh
+        case initialStateOfCharge
+        case targetStateOfCharge
+        case chargingLevel
+        case efficiencyMiPerKwh
+        case chargingEfficiency
+        case calendarTags
+        case isDefaultCalendarCar
+        case comfortFloorPct
+        case dailyBaselineMiles
     }
 }
 

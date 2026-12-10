@@ -11,7 +11,13 @@ import type { PlannedTrip } from './trip-chainer';
 import { VehicleSocRepo } from './vehicle-soc-repo';
 
 const KEY = Buffer.alloc(32, 7).toString('base64');
-const TABLES = ['SiteCalendarSubscription', 'SiteCalendarTripForecast', 'SiteIgnoredLocation', 'VehicleSocSnapshot'];
+const TABLES = [
+    'SiteCalendarSubscription',
+    'SiteCalendarTripForecast',
+    'SiteIgnoredLocation',
+    'VehicleSocSnapshot',
+    'SiteDetectedChargeDismissal',
+];
 
 async function applyMigration(pool: Pool, suffix: string): Promise<void> {
     const file = (await readdir('db-migrations')).find(name => name.endsWith(suffix));
@@ -22,10 +28,13 @@ async function applyMigration(pool: Pool, suffix: string): Promise<void> {
 }
 
 function planned(eventUidHash: string, overrides: Partial<PlannedTrip> = {}): PlannedTrip {
-    const start = Temporal.ZonedDateTime.from('2026-12-08T09:00:00-08:00[America/Los_Angeles]');
+    const start = overrides.start ?? Temporal.ZonedDateTime.from('2026-12-08T09:00:00-08:00[America/Los_Angeles]');
+    const end = overrides.end ?? start.add({ hours: 1 });
     return {
-        subscriptionId: 'from-sync', vehicleJobId: 'ioniq', eventUidHash, localDate: '2026-12-08', start, end: start.add({ hours: 1 }),
+        subscriptionId: 'from-sync', vehicleJobId: 'ioniq', eventUidHash, localDate: '2026-12-08',
+        start, end, departAt: overrides.departAt ?? start, returnAt: overrides.returnAt ?? end,
         displayTitle: 'Soccer', locationHash: 'loc-hash', distanceMiles: 12.5, estimatedWallKwh: 3.97,
+        returnWallKwh: null,
         chainedFromPrevious: false, excluded: false, skipReason: null, ...overrides,
     };
 }
@@ -43,14 +52,27 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         process.env.TOKEN_ENCRYPTION_KEYS = `k1:${KEY}`;
         pool = await createActivityTestDatabase('ev_calendar');
         await pool.query(`
+            ALTER TABLE "User" ADD COLUMN IF NOT EXISTS email text;
             ALTER TABLE "Site" ADD COLUMN IF NOT EXISTS timezone text NOT NULL DEFAULT 'America/Los_Angeles';
+            CREATE TABLE IF NOT EXISTS "SiteMember" (
+              site_id text NOT NULL REFERENCES "Site"(id) ON DELETE CASCADE,
+              user_id text NOT NULL REFERENCES "User"(id) ON DELETE CASCADE,
+              PRIMARY KEY (site_id, user_id)
+            );
             CREATE TABLE "SiteSolarLayout" (site_id text PRIMARY KEY REFERENCES "Site"(id) ON DELETE CASCADE,
               latitude double precision, longitude double precision);
-            INSERT INTO "User" (id) VALUES ('u1'), ('u2');
+            INSERT INTO "User" (id, email) VALUES ('u1', 'owner@example.com'), ('u2', 'other@example.com');
             INSERT INTO "Site" (id, user_id) VALUES ('s1', 'u1'), ('s2', 'u2');
+            INSERT INTO "SiteMember" (site_id, user_id) VALUES ('s1', 'u1'), ('s2', 'u2');
         `);
         await applyMigration(pool, '_add_site_load_profile.sql');
         await applyMigration(pool, '_add_calendar_ev_forecast.sql');
+        await applyMigration(pool, '_add_ev_detected_charge_dismissal.sql');
+        await applyMigration(pool, '_add_trip_travel_boundaries.sql');
+        await applyMigration(pool, '_add_vehicle_soc_unclamped.sql');
+        await applyMigration(pool, '_add_trip_return_wall_kwh.sql');
+        await applyMigration(pool, '_add_trip_chain_override.sql');
+        await applyMigration(pool, '_add_processed_calendar_trips.sql');
         repo = new EvCalendarRepo(pool);
         soc = new VehicleSocRepo(pool);
     });
@@ -61,7 +83,7 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
     });
 
     beforeEach(async () => {
-        await pool.query('TRUNCATE "SiteCalendarSubscription", "SiteIgnoredLocation", "VehicleSocSnapshot", "SiteLoadProfile" CASCADE');
+        await pool.query('TRUNCATE "SiteCalendarSubscription", "SiteIgnoredLocation", "VehicleSocSnapshot", "SiteProcessedCalendarTrip", "SiteLoadProfile" CASCADE');
         await pool.query(`
             INSERT INTO "SiteLoadProfile" (id, site_id, name, kind, energy_kwh, duration_hours, car_settings)
             VALUES ('ioniq', 's1', 'Ioniq 5', 'car', 30, 4, '{"capacityKwh":77}'),
@@ -131,9 +153,13 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
     });
 
     it('reads the site zone and home location from solar setup', async () => {
-        expect(await repo.getSiteContext('s1')).toEqual({ timeZone: 'America/Los_Angeles', home: null });
+        expect(await repo.getSiteContext('s1')).toEqual({
+            timeZone: 'America/Los_Angeles', home: null, memberEmails: ['owner@example.com'],
+        });
         await pool.query(`INSERT INTO "SiteSolarLayout" (site_id, latitude, longitude) VALUES ('s1', 37.44, -122.14)`);
-        expect(await repo.getSiteContext('s1')).toEqual({ timeZone: 'America/Los_Angeles', home: { latitude: 37.44, longitude: -122.14 } });
+        expect(await repo.getSiteContext('s1')).toEqual({
+            timeZone: 'America/Los_Angeles', home: { latitude: 37.44, longitude: -122.14 }, memberEmails: ['owner@example.com'],
+        });
         expect(await repo.getSiteContext('missing')).toBeNull();
     });
 
@@ -320,5 +346,85 @@ describe.skipIf(!safeSocket)('EV calendar storage (isolated PostgreSQL)', () => 
         const quick = await jobs.update('s1', 'ioniq', { quickEditCarCharge: { current: 60 } });
         expect(quick.carSettings).toMatchObject({ initialStateOfCharge: 60, calendarTags: ['ioniq5'] });
         expect((await jobs.list('s1')).map(job => job.id)).toEqual(['ioniq', 'm3', 'dishes']);
+    });
+
+    it('folds finished trips into VehicleSocSnapshot and prunes them in one transaction', async () => {
+        const sub = await repo.createSubscription('s1', {
+            url: 'https://x.example/a.ics', label: 'Family', createdByUserId: 'u1',
+        });
+        const anchorAt = new Date('2026-12-07T08:00:00Z');
+        await soc.record('s1', 'ioniq', {
+            socPct: 80, source: 'manual', confidence: 'anchored', recordedAt: anchorAt,
+        });
+
+        // One finished trip (ended 10:00Z) and one upcoming trip (ends 20:00Z)
+        const finishedStart = Temporal.ZonedDateTime.from('2026-12-07T09:00:00Z[UTC]');
+        const futureStart = Temporal.ZonedDateTime.from('2026-12-07T19:00:00Z[UTC]');
+        const now = new Date('2026-12-07T12:00:00Z');
+        const pruneCars = [{
+            jobId: 'ioniq',
+            capacityKwh: 77,
+            initialStateOfCharge: 80,
+            driving: {
+                efficiencyMiPerKwh: 3.5,
+                chargingEfficiency: 0.9,
+                calendarTags: [],
+                isDefaultCalendarCar: true,
+                comfortFloorPct: 20,
+                dailyBaselineMiles: 0,
+            },
+        }];
+
+        await repo.replaceSiteTripForecasts(
+            's1',
+            await repo.forecastBasis('s1'),
+            [{
+                subscriptionId: sub.id,
+                trips: [
+                    planned('finished-1', {
+                        localDate: '2026-12-07',
+                        start: finishedStart,
+                        end: finishedStart.add({ hours: 1 }),
+                        estimatedWallKwh: 10, // 9 kWh battery = 11.69% of 77 kWh -> ~68.31%
+                    }),
+                    planned('future-1', {
+                        localDate: '2026-12-07',
+                        start: futureStart,
+                        end: futureStart.add({ hours: 1 }),
+                        estimatedWallKwh: 5,
+                    }),
+                ],
+            }],
+            { now, cars: pruneCars },
+        );
+
+        // Finished row was never kept in SiteCalendarTripForecast; only future row remains.
+        const remaining = await repo.listTripForecasts('s1');
+        expect(remaining.map(t => t.eventUidHash)).toEqual(['future-1']);
+
+        // Latest SoC reflects the deducted drive!
+        const latest = await soc.latest('s1', 'ioniq');
+        expect(latest?.source).toBe('estimated_drift');
+        expect(latest?.confidence).toBe('estimated');
+        expect(latest?.socPct).toBeCloseTo(68.31, 1);
+
+        // When time advances past future-1 and a 304 Not Modified prune runs, it folds & deletes future-1 too.
+        const later = new Date('2026-12-07T22:00:00Z');
+        const prunedCount = await repo.pruneFinishedTrips('s1', later, pruneCars);
+        expect(prunedCount).toBe(1);
+        expect(await repo.listTripForecasts('s1')).toEqual([]);
+        const afterSecond = await soc.latest('s1', 'ioniq');
+        expect(afterSecond?.socPct).toBeCloseTo(62.47, 1);
+    });
+
+    it('records and retrieves detected charge dismissals per site', async () => {
+        expect(await soc.getDismissedChargeEndedAt('s1')).toBeNull();
+        const t1 = new Date('2026-12-07T10:00:00Z');
+        await soc.dismissDetectedCharge('s1', t1);
+        expect((await soc.getDismissedChargeEndedAt('s1'))?.toISOString()).toBe(t1.toISOString());
+        const t0 = new Date('2026-12-07T08:00:00Z');
+        await soc.dismissDetectedCharge('s1', t0);
+        // GREATEST keeps the newer dismissal
+        expect((await soc.getDismissedChargeEndedAt('s1'))?.toISOString()).toBe(t1.toISOString());
     });
 });

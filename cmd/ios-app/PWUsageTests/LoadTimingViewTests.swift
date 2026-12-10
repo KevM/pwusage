@@ -332,6 +332,24 @@ struct LoadTimingViewTests {
         let lateEntry = status(minuteStart.addingTimeInterval(-120), clock: minuteStart.addingTimeInterval(-300))
         #expect(lateEntry == "Updated 2 min ago")
     }
+
+    @Test("Driving efficiency formats and parses decimals using the user's locale")
+    func drivingEfficiencyParsesLocaleDecimals() {
+        let usLocale = Locale(identifier: "en_US")
+        let frenchLocale = Locale(identifier: "fr_FR")
+        let germanLocale = Locale(identifier: "de_DE")
+
+        #expect(CarDrivingForecastSection.formatDecimal(3.5, fractionDigits: 2, locale: usLocale) == "3.5")
+        #expect(CarDrivingForecastSection.formatDecimal(3.5, fractionDigits: 2, locale: frenchLocale) == "3,5")
+        #expect(CarDrivingForecastSection.formatDecimal(3.5, fractionDigits: 2, locale: germanLocale) == "3,5")
+        #expect(CarDrivingForecastSection.parseDecimal("3.5", locale: usLocale) == 3.5)
+        #expect(CarDrivingForecastSection.parseDecimal("3,5", locale: frenchLocale) == 3.5)
+        #expect(CarDrivingForecastSection.parseDecimal("3,5", locale: germanLocale) == 3.5)
+        #expect(CarDrivingForecastSection.parseDecimal("3.5", locale: frenchLocale) == 3.5)
+        #expect(CarDrivingForecastSection.parseDecimal("3,5abc", locale: frenchLocale) == nil)
+        #expect(CarDrivingForecastSection.parseDecimal("not-a-number", locale: frenchLocale) == nil)
+        #expect(CarDrivingForecastSection.parseDecimal("   ", locale: usLocale) == nil)
+    }
 }
 
 /// Lists the starters and refuses every write, as the server does offline.

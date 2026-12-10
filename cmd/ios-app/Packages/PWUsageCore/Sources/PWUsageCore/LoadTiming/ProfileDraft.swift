@@ -23,7 +23,8 @@ public struct ProfileDraft: Identifiable, Equatable, Sendable {
             (kind != .car || carSettings.map {
                 $0.capacityKwh.isFinite && $0.capacityKwh > 0 && $0.capacityKwh <= LoadProfile.maximumCarCapacityKwh &&
                     (0 ... 100).contains($0.initialStateOfCharge) &&
-                    ($0.initialStateOfCharge ... 100).contains($0.targetStateOfCharge)
+                    ($0.initialStateOfCharge ... 100).contains($0.targetStateOfCharge) &&
+                    $0.hasValidDrivingSettings
             } == true)
     }
 

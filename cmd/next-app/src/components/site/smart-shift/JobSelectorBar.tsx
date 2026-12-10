@@ -7,15 +7,17 @@ import { CarQuickEdit } from './CarQuickEdit';
 interface JobSelectorBarProps {
     jobs: SiteLoadProfile[];
     selectedJobId: string | null;
+    estimatedSocByJob?: ReadonlyMap<string, { socPct: number; confidence: string }>;
     isUpdating?: boolean;
     onSelectJob: (jobId: string) => void;
     onManageJobs: () => void;
-    onQuickEditCar: (jobId: string, patch: { current: number; target: number }) => void;
+    onQuickEditCar: (jobId: string, patch: { current?: number; target?: number }) => void;
 }
 
 export function JobSelectorBar({
     jobs,
     selectedJobId,
+    estimatedSocByJob,
     isUpdating = false,
     onSelectJob,
     onManageJobs,
@@ -62,6 +64,7 @@ export function JobSelectorBar({
             {selectedJob && selectedJob.kind === 'car' ? (
                 <CarQuickEdit
                     job={selectedJob}
+                    estimatedSoc={estimatedSocByJob?.get(selectedJob.id) ?? null}
                     isUpdating={isUpdating}
                     onChangeCharge={patch => onQuickEditCar(selectedJob.id, patch)}
                 />

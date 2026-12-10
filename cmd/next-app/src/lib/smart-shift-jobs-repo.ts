@@ -252,6 +252,16 @@ export class SmartShiftJobsRepo {
             const isLastEv = validated.value.kind === 'car' && !existing.some(r => r.isLastEv);
             const id = randomUUID();
 
+            if (validated.value.kind === 'car' && validated.value.carSettings?.isDefaultCalendarCar) {
+                await client.query(
+                    `UPDATE "SiteLoadProfile"
+                     SET car_settings = jsonb_set(car_settings, '{isDefaultCalendarCar}', 'false'::jsonb, false),
+                         updated_at = now()
+                     WHERE site_id = $1 AND kind = 'car' AND car_settings->>'isDefaultCalendarCar' = 'true'`,
+                    [siteId],
+                );
+            }
+
             const res = await client.query<RawSiteLoadProfileRow>(
                 `INSERT INTO "SiteLoadProfile" (
                    id, site_id, name, kind, energy_kwh, duration_hours,
@@ -350,6 +360,16 @@ export class SmartShiftJobsRepo {
             });
             if (!validated.ok) {
                 throw new SmartShiftJobsValidationError(validated.error);
+            }
+
+            if (validated.value.kind === 'car' && validated.value.carSettings?.isDefaultCalendarCar) {
+                await client.query(
+                    `UPDATE "SiteLoadProfile"
+                     SET car_settings = jsonb_set(car_settings, '{isDefaultCalendarCar}', 'false'::jsonb, false),
+                         updated_at = now()
+                     WHERE site_id = $1 AND id <> $2 AND kind = 'car' AND car_settings->>'isDefaultCalendarCar' = 'true'`,
+                    [siteId, jobId],
+                );
             }
 
             const updatedRes = await client.query<RawSiteLoadProfileRow>(

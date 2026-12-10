@@ -470,6 +470,25 @@ export function mergeCarDrivingSettings(
     return { ...incoming, ...kept };
 }
 
+/** True when driving-forecast fields changed in a way that affects calendar attribution or routing. */
+export function carDrivingSettingsChanged(
+    before: SmartShiftCarSettingsDTO | null | undefined,
+    after: SmartShiftCarSettingsDTO | null | undefined,
+): boolean {
+    if (!before || !after) return Boolean(before) !== Boolean(after);
+    const prev = resolveCarDrivingSettings(before);
+    const next = resolveCarDrivingSettings(after);
+    return (
+        prev.efficiencyMiPerKwh !== next.efficiencyMiPerKwh
+        || prev.chargingEfficiency !== next.chargingEfficiency
+        || prev.isDefaultCalendarCar !== next.isDefaultCalendarCar
+        || prev.comfortFloorPct !== next.comfortFloorPct
+        || prev.dailyBaselineMiles !== next.dailyBaselineMiles
+        || prev.calendarTags.length !== next.calendarTags.length
+        || prev.calendarTags.some((tag, index) => tag !== next.calendarTags[index])
+    );
+}
+
 /** Grid/wall kWh to replace a drive: `(miles / mi-per-kWh) / charging efficiency`; null without an efficiency. */
 export function drivingWallKwh(
     distanceMiles: number,

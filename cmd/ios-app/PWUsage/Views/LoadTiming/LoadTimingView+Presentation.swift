@@ -27,6 +27,19 @@ extension LoadTimingView {
         unavailableReason == .staleBalance && !refreshSettled && !billUnavailable
     }
 
+    /// When the selected car has a linked calendar with an active charging plan or status,
+    /// the EV calendar card replaces the generic Smart Shift card so the user sees one
+    /// unified recommendation instead of two competing suggested times.
+    var activeCalendarVehiclePlan: EvVehicleChargePlan? {
+        guard let selectedProfile, selectedProfile.kind == .car,
+              let forecast = coordinator.evCalendarForecast, forecast.hasCalendars,
+              let plan = forecast.vehicles.first(where: { $0.vehicleJobId == selectedProfile.id })
+        else { return nil }
+        let drivesHeadline = plan.charge1 != nil
+            || ["covered", "no_driving", "insufficient_time", "exceeds_capacity"].contains(plan.status)
+        return drivesHeadline ? plan : nil
+    }
+
     /// Jobs that haven't loaded skip the evaluation: there is nothing to evaluate until the list arrives.
     @ViewBuilder
     var screenContent: some View {
@@ -59,18 +72,35 @@ extension LoadTimingView {
                 ) {
                     loadingCard
                 } else {
-                    jobCard(state)
-                        // Reading the counter re-runs this pass after a scheduled refresh so the task re-arms.
-                        .onChange(of: staleRefreshes) { _, _ in }
-                        .task(id: SmartShiftPresentation.nextRefresh(
-                            comparison: state.evaluation?.result.comparison, now: state.now)) {
-                                guard let refresh = SmartShiftPresentation.nextRefresh(
-                                    comparison: state.evaluation?.result.comparison, now: state.now) else { return }
-                                // A second past the boundary, so the next pass sees it as passed.
-                                let delay = max(0, refresh.timeIntervalSinceNow) + 1
-                                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
-                                staleRefreshes &+= 1
+                    if activeCalendarVehiclePlan == nil {
+                        jobCard(state)
+                            // Reading the counter re-runs this pass after a scheduled refresh so the task re-arms.
+                            .onChange(of: staleRefreshes) { _, _ in }
+                            .task(id: SmartShiftPresentation.nextRefresh(
+                                comparison: state.evaluation?.result.comparison, now: state.now)) {
+                                    guard let refresh = SmartShiftPresentation.nextRefresh(
+                                        comparison: state.evaluation?.result.comparison, now: state.now) else { return }
+                                    // A second past the boundary, so the next pass sees it as passed.
+                                    let delay = max(0, refresh.timeIntervalSinceNow) + 1
+                                    do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                                    staleRefreshes &+= 1
+                            }
+                    }
+                    EvCalendarForecastSection(
+                        coordinator: coordinator,
+                        siteID: site.id,
+                        selectedProfile: selectedProfile,
+                        isPrimaryHeroCard: activeCalendarVehiclePlan != nil,
+                        onOpenCarSettings: { openCarSettingsEditor() },
+                        onOpenCalendarSettings: { isCalendarSettingsPresented = true },
+                        onOpenTrips: { isTripsSheetPresented = true },
+                        onChargeConfirmed: { await profileStore.refresh() },
+                        header: { carSummaryRow },
+                        footer: {
+                            jobRows(hint: state.hint)
+                            SmartShiftJobsOfflineNote(store: profileStore)
                         }
+                    )
                     SolarLocationInvitationCard(coordinator: coordinator)
                     metadata(response, usesSolar: state.evaluation?.projection == .forecast)
                 }
@@ -208,5 +238,91 @@ extension LoadTimingView {
             capturedAt: state.now,
             diagnostics: diagnostics
         )
+    }
+
+    /// The selected job's glyph and name. A car shows its charge too; one tap opens the quick editor.
+    @ViewBuilder
+    var carSummaryRow: some View {
+        if let profile = selectedProfile {
+            let glyph = JobGlyphs.symbol(for: profile)
+            let vehiclePlan = coordinator.evCalendarForecast?.vehicles.first { $0.vehicleJobId == profile.id }
+            let estSoc = vehiclePlan?.estimatedSoc.socPct
+            let isEstimated = vehiclePlan != nil
+            if let summary = LoadTimingPresentation.carSummary(
+                profile,
+                estimatedSocPct: estSoc,
+                isEstimated: isEstimated
+            ) {
+                Button {
+                    isCarSheetPresented = true
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: glyph).foregroundStyle(.tint)
+                        Text(summary).foregroundStyle(.primary)
+                        Spacer(minLength: 8)
+                        Text("Edit").foregroundStyle(.tint)
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(
+                    LoadTimingPresentation.carSummaryAccessibilityLabel(
+                        profile,
+                        estimatedSocPct: estSoc,
+                        isEstimated: isEstimated
+                    ) ?? summary
+                )
+                .accessibilityHint("Opens the charge editor")
+            } else {
+                HStack(spacing: 10) {
+                    Image(systemName: glyph).foregroundStyle(.tint)
+                    Text(profile.name).foregroundStyle(.primary)
+                    Spacer(minLength: 0)
+                }
+                .font(.subheadline.weight(.medium))
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    func openCarSettingsEditor() {
+        let targetCar = (selectedProfile?.kind == .car ? selectedProfile : nil)
+            ?? profileStore.carProfiles.first
+        guard let targetCar else {
+            isProfileSheetPresented = true
+            return
+        }
+        carEditorError = nil
+        editingCarDraft = ProfileDraft(profile: targetCar)
+    }
+
+    func carProfileEditorSheet(_ draft: ProfileDraft) -> some View {
+        ProfileEditorSheet(
+            draft: draft,
+            isSaving: false,
+            errorMessage: $carEditorError,
+            onCancel: { editingCarDraft = nil },
+            onSave: saveCarProfileDraft
+        )
+    }
+
+    private func saveCarProfileDraft(_ draft: ProfileDraft) {
+        guard draft.isValid, let id = draft.id else {
+            carEditorError = "Enter a name and valid car settings."
+            return
+        }
+        do {
+            try profileStore.editProfile(id: id, edit: ProfileEdit(
+                name: draft.name, energyKwh: draft.energyKwh, durationHours: draft.durationHours,
+                carSettings: draft.carSettings, size: draft.size, actionVerb: draft.actionVerb,
+                symbol: draft.symbol, updatesSize: false))
+            editingCarDraft = nil
+            Task { await coordinator.refreshEvCalendarForecast(forceSync: false, bypassCooldown: true) }
+        } catch {
+            carEditorError = LoadProfileStore.message(for: error)
+        }
     }
 }

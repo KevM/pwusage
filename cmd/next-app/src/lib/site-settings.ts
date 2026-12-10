@@ -4,6 +4,7 @@ export const SITE_SETTINGS_SECTIONS = [
     { id: 'display', title: 'Display', description: 'Time zone and energy flow chart' },
     { id: 'people', title: 'People', description: 'Who has access to this home' },
     { id: 'connections', title: 'Connections', description: 'TRMNL devices, AI apps, and integration tokens' },
+    { id: 'ev-calendars', title: 'EV Calendars', description: 'Subscribed calendars and ignored places for driving forecasts' },
     { id: 'battery-saver', title: 'Battery Saver', description: 'Quick link and QR code' },
 ] as const;
 

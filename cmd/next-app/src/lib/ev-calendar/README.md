@@ -1,8 +1,7 @@
 # Calendar-driven EV trips (`src/lib/ev-calendar`)
 
-Server side of the calendar EV charging forecast, Phase 1 (storage, ingestion, routing). Design:
+Server side of the calendar EV charging forecast (Phases 1–3: ingestion, SoC estimation & pruning, Next-2-Charges planner, MapKit JS presentation helpers, and API routes). Design:
 [`docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md`](../../../../../docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md).
-No route or UI calls this yet; Phase 2 (planner) and later phases build on `syncSiteCalendars`.
 
 ## Pipeline
 
@@ -32,19 +31,28 @@ injected dependencies:
    events, all-day and cancelled events, and ignored places. `#tags` in `SUMMARY`/`DESCRIPTION`
    pick every matching car; untagged events go to the car marked `isDefaultCalendarCar` (or the
    only EV job) unless the calendar is tagged-only.
-   Declined: with the owner's emails, the owner's `ATTENDEE` line decides; without them (Phase 1),
-   only an event every attendee declined counts as declined.
+   Declined: owner email(s) are passed to `attributeTrips` so the calendar owner's `ATTENDEE`
+   line decides when present (falling back to all-declined otherwise).
 5. **Chain** (`trip-chainer.ts`): per car and site-local day, across all of the site's calendars,
    Home → events → Home. Two events chain (A → B) when the gap is under 90 minutes or shorter than driving home and back; otherwise
    A → Home → B. Events whose home round trip exceeds their calendar's driving limit are kept with
    `over_driving_limit`; unresolvable places with `location_not_found`. Wall kWh =
    `(miles / efficiencyMiPerKwh) / chargingEfficiency` (null until the car has an efficiency).
-6. **Store** (`ev-calendar-repo.ts`): replaces every calendar's forecast, and records each fetch,
-   in one transaction, but only if the site's calendars and their settings, the user's exclusions
-   and ignored places are unchanged since planning (`forecastBasis`); otherwise the sync re-plans
-   (Maps results are cached in memory), up to 3 times, then records `conflict`. The calendars'
-   settings revision is read before their settings, so a settings edit mid-sync always shows as a
-   conflict (re-planning cannot pick it up; the edit already queued a full re-plan).
+6. **Store & prune** (`ev-calendar-repo.ts`): in one transaction, folds finished trips' wall kWh (and
+   prorated `dailyBaselineMiles`) into `VehicleSocSnapshot` (`estimated`, only when newer than the
+   latest anchor), deletes finished trip rows (`end_at <= now`) so `SiteCalendarTripForecast` holds only
+   the rolling 10-day forecast (Attachment 6 §2.5), replaces future trips, and records each fetch if
+   `forecastBasis` is unchanged; otherwise re-plans (Maps results cached in memory), up to 3 times.
+7. **Plan** (`charge-planner.ts`, `ev-calendar-forecast-service.ts`, `ev-charge-detection.ts`):
+   walks up to 10 days of daily driving + `dailyBaselineMiles` from the resolved `VehicleSocSnapshot`,
+   finds deadlines `D1` and `D2` before dipping below `comfortFloorPct`, compares 1 big charge vs.
+   2 smaller charges against a charge-right-before-driving baseline, detects recent home EV-scale loads
+   for 1-tap confirmation, and produces headless-safe DTOs + Bill Outlook totals (per-charge/day totals
+   only; per-trip distances appear only on trip routes paired with MapKit / MapKit JS via transient
+   in-memory `map-stops`).
+8. **Hooks** (`job-sync-hook.ts`, `efficiency-units.ts`, `forecast-presentation.ts`): Smart Shift job
+   updates record manual SoC anchors and force calendar re-syncs (`{ force: true }`) when driving
+   settings change.
 
 Plan edits (excluding a trip, ignoring a place, changing or deleting a calendar, and account
 deletion removing a user's calendars from a shared site) lock the site's

@@ -39,7 +39,7 @@ struct LoadProfilesSheet: View {
 
                 Section {
                     SmartShiftJobsOfflineNote(store: store)
-                    Text("Reordering jobs applies immediately. Edits take effect when you save.")
+                    Text("Tap a job to use it in Smart Shift, or tap the pencil to edit its settings.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -98,9 +98,10 @@ struct LoadProfilesSheet: View {
 
     @ViewBuilder
     func profileRow(_ profile: LoadProfile) -> some View {
-        HStack(alignment: .top, spacing: 12) {
+        let isSelected = store.selectedProfileID == profile.id
+        HStack(alignment: .center, spacing: 8) {
             Button {
-                draft = ProfileDraft(profile: profile)
+                selectAndDismiss(profile)
             } label: {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: JobGlyphs.symbol(for: profile))
@@ -108,10 +109,18 @@ struct LoadProfilesSheet: View {
                         .frame(width: 28, height: 28)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(profile.name)
-                            .font(.body.weight(.medium))
-                            .foregroundStyle(.primary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 6) {
+                            Text(profile.name)
+                                .font(.body.weight(.medium))
+                                .foregroundStyle(.primary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if isSelected {
+                                Image(systemName: "checkmark")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(.tint)
+                                    .accessibilityLabel("Selected")
+                            }
+                        }
                         Text(profileSummary(profile))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
@@ -122,21 +131,50 @@ struct LoadProfilesSheet: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(profileAccessibilitySummary(profile))
-            .accessibilityHint("Edit this job’s settings")
+            .accessibilityHint("Switch Smart Shift to this job")
 
-            Menu {
-                Button("Edit") { draft = ProfileDraft(profile: profile) }
-                Button("Duplicate") { duplicate(profile) }
-                    .disabled(isSaving)
-                Button("Delete", role: .destructive) { pendingDeletion = profile }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Actions for \(profile.name)")
+            profileRowActions(profile)
         }
         .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 5 : 1)
+    }
+
+    @ViewBuilder
+    private func profileRowActions(_ profile: LoadProfile) -> some View {
+        Button {
+            editorError = nil
+            draft = ProfileDraft(profile: profile)
+        } label: {
+            Image(systemName: "pencil")
+                .frame(minWidth: 36, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.tint)
+        .accessibilityLabel("Edit \(profile.name)")
+
+        Menu {
+            Button("Edit") {
+                editorError = nil
+                draft = ProfileDraft(profile: profile)
+            }
+            Button("Duplicate") { duplicate(profile) }
+                .disabled(isSaving)
+            Button("Delete", role: .destructive) { pendingDeletion = profile }
+        } label: {
+            Image(systemName: "ellipsis")
+                .frame(minWidth: 36, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("More actions for \(profile.name)")
+    }
+
+    private func selectAndDismiss(_ profile: LoadProfile) {
+        do {
+            try store.selectProfile(id: profile.id)
+            dismiss()
+        } catch {
+            validationMessage = message(for: error)
+        }
     }
 
     func editorDismissed() { editorGeneration += 1 }

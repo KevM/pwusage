@@ -33,6 +33,7 @@ import { SolarOnboardingBanner } from '@/components/site/SolarOnboardingBanner';
 import { EstimatedBillView } from '@/components/site/EstimatedBillView';
 import { LazyHistoryTab, LazySettingsView, LazySmartShiftView } from '@/components/site/SiteTabPanels';
 import { parseSiteSettingsSection } from '@/lib/site-settings';
+import { getEvCalendarForecastForSite, type EvCalendarForecastDTO } from '@/lib/ev-calendar/ev-calendar-forecast-service';
 import { buildSmartShiftPresentation } from '@/lib/smart-shift-presentation';
 import { evaluateSmartShiftForSite } from '@/lib/smart-shift-service';
 import { parseSiteTab, type SiteTabId } from '@/lib/site-tabs';
@@ -207,27 +208,30 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
             />
         );
     } else if (activeTab === 'smart-shift') {
-        const smartShiftModel = await evaluateSmartShiftForSite(id, {
-            site,
-            scheduleBackground: (fn) => {
-                try {
-                    after(fn);
-                } catch {
-                    // Outside Next.js request lifecycle (e.g. unit tests).
-                }
-            },
-        });
+        const bgSchedule = (fn: () => Promise<void>) => {
+            try {
+                after(fn);
+            } catch {
+                // Outside Next.js request lifecycle (e.g. unit tests).
+            }
+        };
+        const [smartShiftModel, evForecast] = await Promise.all([
+            evaluateSmartShiftForSite(id, { site, scheduleBackground: bgSchedule }),
+            getEvCalendarForecastForSite(id, { syncIfStale: true, scheduleBackground: bgSchedule }).catch(() => null),
+        ]);
         const smartShiftPresentation = smartShiftModel ? buildSmartShiftPresentation(smartShiftModel) : null;
         tabContent = (
             <LazySmartShiftView
                 siteId={id}
                 initialModel={smartShiftModel}
                 initialPresentation={smartShiftPresentation}
+                initialEvForecast={evForecast}
             />
         );
     } else {
         const pricedUsage = await pricePreviewBill(usage ?? [], billPricing);
         let outlookModel: BillOutlookViewModel | null = null;
+        let plannedEvForecast: EvCalendarForecastDTO | null = null;
         if (isCurrentPeriod && (outlook || billingStatus === 'incomplete-attribution')) {
             const siteJson = site.json as EnergySiteInfo | null;
             const currencyCode = siteJson?.tariff_content_v2?.currency || 'USD';
@@ -250,17 +254,22 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                     energyDataThrough: outlook?.observedThrough ?? null,
                 },
             };
-            const solarForecastResult = await getSolarForecastForSite(site, {
-                now,
-                allowBlockingRefresh: false,
-                scheduleBackground: (fn) => {
-                    try {
-                        after(fn);
-                    } catch {
-                        // Outside Next.js request lifecycle (e.g. unit tests).
-                    }
-                },
-            });
+            const bgSchedule = (fn: () => Promise<void>) => {
+                try {
+                    after(fn);
+                } catch {
+                    // Outside Next.js request lifecycle (e.g. unit tests).
+                }
+            };
+            const [solarForecastResult, loadedEvForecast] = await Promise.all([
+                getSolarForecastForSite(site, {
+                    now,
+                    allowBlockingRefresh: false,
+                    scheduleBackground: bgSchedule,
+                }),
+                getEvCalendarForecastForSite(id, { syncIfStale: false, now, scheduleBackground: bgSchedule }).catch(() => null),
+            ]);
+            plannedEvForecast = loadedEvForecast;
             const solarForecast = solarForecastResult.status === 'ready'
                 ? { intervals: solarForecastResult.intervals, attribution: solarForecastResult.attribution }
                 : null;
@@ -274,6 +283,7 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
         tabContent = (
             <EstimatedBillView
                 outlookModel={outlookModel}
+                plannedEvForecast={plannedEvForecast}
                 savingsSlot={isCurrentPeriod ? (
                     <SolarAnalysisPanels key={site.id} siteId={site.id} timeZone={site.timezone} surface="bill" />
                 ) : null}

@@ -147,4 +147,83 @@ describe('chainDailyTrips', () => {
             ['work', 'At D', null, false, 'over_driving_limit'],
         ]);
     });
+
+    it('records travel-adjusted home departure and return boundaries for unchained and chained trips', async () => {
+        const { router } = fakeRouter();
+        // In fakeRouter, Home→A is 10 mi (1200 s = 20 min) and Home→B is 15 mi (1800 s = 30 min).
+        const planned = await chainDailyTrips([
+            trip('ioniq', 'A', '09:00', '10:00'),
+            trip('ioniq', 'B', '10:30', '11:30'), // chained from A (30 min gap < 90 min)
+            trip('ioniq', 'A', '15:00', '16:00'), // separate unchained run
+        ], { home: HOME, router, maxRoundTripMiles: 300, drivingByJob: driving });
+
+        expect(planned[0].departAt.toPlainTime().toString()).toBe('08:40:00');
+        expect(planned[0].returnAt.toPlainTime().toString()).toBe('10:00:00'); // chained into B
+        expect(planned[0].returnWallKwh).toBe(0); // non-final chained stop has no return leg
+        expect(planned[1].departAt.toPlainTime().toString()).toBe('08:40:00'); // inherits chain home departure
+        expect(planned[1].returnAt.toPlainTime().toString()).toBe('12:00:00'); // 30 min drive home from B
+        expect(planned[1].returnWallKwh).toBeGreaterThan(0);
+        expect(planned[2].departAt.toPlainTime().toString()).toBe('14:40:00'); // 20 min drive out to A
+        expect(planned[2].returnAt.toPlainTime().toString()).toBe('16:20:00'); // 20 min drive home from A
+        expect(planned[2].returnWallKwh).toBeCloseTo((planned[2].estimatedWallKwh ?? 0) / 2, 1);
+    });
+
+    it('honors manual chainOverrides to force chaining across long gaps or separate short gaps', async () => {
+        const { router } = fakeRouter();
+        const first = trip('ioniq', 'A', '09:00', '10:00');
+        const second = trip('ioniq', 'B', '14:00', '15:00'); // 4-hour gap (normally unchained)
+        const forcedChain = await chainDailyTrips([first, second], {
+            home: HOME,
+            router,
+            maxRoundTripMiles: 300,
+            drivingByJob: driving,
+            chainOverrides: new Map([[`${second.eventUidHash}:${second.vehicleJobId}`, true]]),
+        });
+        // Home→A 10, A→B 5 + B→Home 15 = 30 miles total (chained) instead of 20 + 30 = 50 miles.
+        expect(summary(forcedChain)).toEqual([
+            ['ioniq', 'At A', 10, false, null],
+            ['ioniq', 'At B', 20, true, null],
+        ]);
+        expect(forcedChain[1].chainOverride).toBe(true);
+
+        const closeSecond = trip('ioniq', 'B', '10:30', '11:30'); // 30-min gap (normally chained)
+        const forcedSeparate = await chainDailyTrips([first, closeSecond], {
+            home: HOME,
+            router,
+            maxRoundTripMiles: 300,
+            drivingByJob: driving,
+            chainOverrides: new Map([[`${closeSecond.eventUidHash}:${closeSecond.vehicleJobId}`, false]]),
+        });
+        expect(summary(forcedSeparate)).toEqual([
+            ['ioniq', 'At A', 20, false, null],
+            ['ioniq', 'At B', 30, false, null],
+        ]);
+        expect(forcedSeparate[1].chainOverride).toBe(false);
+    });
+
+    it('chains two stops at the same location with zero leg distance without calling router.leg', async () => {
+        const { router } = fakeRouter();
+        const failingSamePointRouter: TripRouter = {
+            locate: router.locate,
+            leg: async (from, to) => {
+                if (from.latitude === to.latitude && from.longitude === to.longitude) return null;
+                return router.leg(from, to);
+            },
+        };
+        const first = trip('ioniq', 'A', '09:00', '10:00');
+        const second = trip('ioniq', 'A', '14:00', '15:00');
+        const chained = await chainDailyTrips([first, second], {
+            home: HOME,
+            router: failingSamePointRouter,
+            maxRoundTripMiles: 300,
+            drivingByJob: driving,
+            chainOverrides: new Map([[`${second.eventUidHash}:${second.vehicleJobId}`, true]]),
+        });
+        // Home→A 10 mi, A→A 0 mi + A→Home 10 mi = 20 mi total across both events.
+        expect(summary(chained)).toEqual([
+            ['ioniq', 'At A', 10, false, null],
+            ['ioniq', 'At A', 10, true, null],
+        ]);
+        expect(chained[1].chainOverride).toBe(true);
+    });
 });

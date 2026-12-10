@@ -83,6 +83,24 @@ describe('createAppleMapsClient', () => {
         expect(await createAppleMapsClient({ credentials: CREDENTIALS, fetchImpl }).geocode('zzzz')).toBeNull();
     });
 
+    it('retries with the street address tail when a venue-prefixed multi-line location has no direct match', async () => {
+        const { fetchImpl, calls } = fakeFetch(url => {
+            if (url.pathname === '/v1/token') return tokenResponse();
+            const q = url.searchParams.get('q');
+            if (q === '123 Main St, Austin, TX 78701') {
+                return json({ results: [{ coordinate: { latitude: 30.2672, longitude: -97.7431 } }] });
+            }
+            return json({ results: [] });
+        });
+        const client = createAppleMapsClient({ credentials: CREDENTIALS, fetchImpl });
+        expect(await client.geocode('My Dentist\n123 Main St\nAustin, TX 78701', HOME))
+            .toEqual({ latitude: 30.2672, longitude: -97.7431 });
+        expect(calls.filter(c => c.url.pathname === '/v1/geocode').map(c => c.url.searchParams.get('q'))).toEqual([
+            'My Dentist, 123 Main St, Austin, TX 78701',
+            '123 Main St, Austin, TX 78701',
+        ]);
+    });
+
     it('refreshes the access token once on 401, and after it expires', async () => {
         let now = Date.UTC(2026, 11, 7);
         let tokens = 0;

@@ -1,6 +1,6 @@
 # Calendar-driven EV charging forecast — design
 
-Status: draft for review · Server (`cmd/next-app`) + iOS (`cmd/ios-app`) + shared core (`PWUsageCore`) · 2026-12-07
+Status: Phase 1 landed (PR #571); Phases 2–4 active · Server (`cmd/next-app`) + iOS (`cmd/ios-app`) + shared core (`PWUsageCore`) · 2026-12-07
 
 ## Why
 
@@ -63,10 +63,21 @@ timely push notifications).
 
 ## Key decisions
 
-- **Routing provider: Apple Maps Server API.** Official server-to-server geocoding (`/v1/geocode`),
-  search, and driving directions (`/v1/directions` / `/v1/etas`), authenticated via a signed JWT
-  (same pattern as APNs) and included in the existing Apple Developer membership (up to 25,000
-  service calls/day shared pool, no per-request billing). Waze has no public REST routing API.
+- **Routing provider: Apple Maps Server API (DPLA Attachment 6).** Official server-to-server
+  geocoding (`/v1/geocode`) and driving ETAs (`/v1/etas`), authenticated via a signed JWT (same
+  pattern as APNs) and included in the existing Apple Developer membership (up to 25,000 service
+  calls/day shared pool, no per-request billing). Waze has no public REST routing API.
+  - **§2.2:** No secondary or derived map database.
+  - **§2.4:** No Map Data shown without the matching Apple map — per-trip miles/kWh appear **only**
+    next to a MapKit (iOS) or MapKit JS (web) map (a map of the day's planned stops is in scope).
+    Headless surfaces (Bill Outlook, TRMNL, MCP, notifications) receive **per-charge or per-day
+    totals only** (kWh, charge window, savings — no per-trip distances, addresses, or coordinates).
+  - **§2.5:** Storage is strictly temporary, for performance, then deleted — `SiteCalendarTripForecast`
+    holds only the rolling 10-day forecast; when a trip ends, its kWh is folded into
+    `VehicleSocSnapshot` and the trip row is deleted in the same sync transaction.
+- **On-demand compute, no forecast cron.** Calendar sync runs on demand via `syncSiteCalendars`
+  (passing `{ force: true }` when a car's driving settings change). Proactive nudges use **iOS
+  local notifications** scheduled from the planned charge window rather than a server push cron.
 - **Attach vehicle driving settings to existing EV jobs (`kind: 'car'`).** Avoid a parallel
   "Vehicle" model that duplicates battery capacity, charging level, and charge percentages already
   stored in `SiteLoadProfile` / `SmartShiftCarSettingsDTO`.
@@ -74,11 +85,12 @@ timely push notifications).
   capture upcoming weekday/weekend rate transitions, then plan the next 2 charge sessions.
 - **Surfaces:**
   - **Smart Shift** owns the charging decision (next 2 charges, best start windows, estimated
-    savings, and trip list with exclude toggles).
+    savings, and per-day trip list paired with a MapKit / MapKit JS map of planned stops + exclude
+    toggles).
   - **Bill tab (Bill Outlook)** shows the projected bill impact of those scheduled charging
-    sessions.
-  - **Push Notifications** nudge before the optimal charging window when upcoming trips will push
-    estimated SoC below the vehicle's comfort floor.
+    sessions (per-charge / per-day totals only).
+  - **iOS Local Notifications** nudge before the optimal charging window when upcoming trips will
+    push estimated SoC below the vehicle's comfort floor.
 
 ## Architecture & data model
 
@@ -137,8 +149,9 @@ Both v1 (estimated drift from an anchor) and v2 (measured telemetry) write/read 
 
 ## Calendar & routing pipeline
 
-Runs server-side on demand (with a 30–60 minute TTL cache) and in a lightweight scheduled refresh
-for sites with push notifications enabled.
+Runs server-side **on demand** via `syncSiteCalendars(siteId, deps, { force })` (no scheduled
+server cron; conditional-GET validators skip unchanged calendars within the same site-local day,
+and `{ force: true }` re-plans immediately when a car's driving settings change).
 
 1. **Fetch `.ics` safely:**
    - Require `https://` (or rewrite `webcal://` → `https://`).
@@ -193,8 +206,10 @@ Starting from the most recent anchor (`manual` quick-edit or user-confirmed char
    load, do **not** silently overwrite SoC in v1. Instead, surface a lightweight 1-tap confirmation
    (e.g., *"Detected a ~34 kWh charge — update Ioniq 5 to 80%?"*) so multi-car homes and non-EV
    heavy loads never mis-anchor a car.
-3. **Drive deduction:** Subtract estimated battery kWh for completed calendar trips since the anchor,
-   plus `dailyBaselineMiles` prorated per day.
+3. **Drive deduction & pruning (DPLA Attachment 6 §2.5):** During sync, when a planned trip has
+   ended, fold its estimated battery kWh into the car's `VehicleSocSnapshot` estimate and delete
+   the finished trip row in the same sync transaction so `SiteCalendarTripForecast` holds only the
+   rolling 10-day forecast. Also deduct `dailyBaselineMiles` prorated per day.
 
 ### Next-2-Charges optimizer
 
@@ -226,24 +241,28 @@ rate-period + solar-bank forecast:
     *"Charging to 80% Sunday covers through Thursday"*).
   - **Estimated battery line:** *"Ioniq 5 · est. 45% → 80%"* with the existing 1-tap quick-edit
     sheet to correct the percentage anytime.
-- Expandable **Upcoming Trips** list:
+- Expandable **Upcoming Trips** list (paired with a **MapKit** view on iOS / **MapKit JS** view on
+  web showing the day's planned stops, per DPLA Attachment 6 §2.4):
   - Day, short title, estimated miles, estimated kWh, and a toggle to exclude a trip or ignore its
     location.
+  - Headless surfaces (Bill Outlook, TRMNL, MCP, notifications) never expose per-trip distances,
+    addresses, or coordinates — only per-charge or per-day totals (kWh, charge window, savings).
 
 ### 2. Bill tab (Bill Outlook impact)
 
 - Show the planned Charge 1 / Charge 2 charging kWh in Bill Outlook as a dedicated **Planned EV
-  Charging** callout (with estimated cost and rate-period impact, e.g., *"Next 2 planned charges:
-  about 50 kWh · est. $5.50 Off-Peak"* and whether it uses export cushion or grid rate).
+  Charging** callout (per-charge / per-day totals only — e.g., *"Next 2 planned charges: about
+  50 kWh · est. $5.50 Off-Peak"* and whether it uses export cushion or grid rate).
 - **No double-counting:** Because Bill Outlook's 28-day historical baseline already includes typical
   past EV charging, keep the headline projected bill anchored to history rather than blindly adding
   planned EV kWh on top of it (optionally offer a "what-if" toggle for unusual/extra trips).
 
-### 3. Push notifications (APNs)
+### 3. Proactive nudges (iOS local notifications)
 
-- Reuse PWUsage's existing APNs infrastructure.
+- Schedule **iOS local notifications** (`UNUserNotificationCenter`) on device whenever the app
+  refreshes the Next-2-Charges plan (no server cron or APNs push pipeline needed for the forecast).
 - Send a calm, benefit-first nudge (at most once per charge cycle, respecting quiet hours) ahead of
-  Charge 1's optimal window when `D1` is within 48 hours:
+  Charge 1's optimal window when `D1` is within 48 hours, using per-charge/day totals only:
   - Example: *"Ioniq 5 has about 26 kWh of driving on Wednesday. Start charging at 8 PM tonight to
     save about $2.40."*
 - Include a deep link straight to the Smart Shift tab for that EV job.
@@ -285,19 +304,26 @@ measured inputs (`confidence: 'measured'`):
 
 ## Rollout phases
 
-1. **Phase 1 — Server foundation:** Schema migrations, encrypted `.ics` fetcher/parser, `#tag`
-   matcher, Apple Maps Server API client, daily trip chainer, and unit/fixture tests.
-2. **Phase 2 — Estimated SoC & Next-2-Charges planner:** Integrate with Smart Shift's planning
-   context and expose via API contract (web + iOS).
-3. **Phase 3 — UI & Bill Outlook:** Smart Shift EV card + trip exclude list, EV job driving
-   settings, and Bill Outlook driving-impact layer (web + iOS).
-4. **Phase 4 — Proactive nudges:** Scheduled refresh + APNs charge-window notifications.
+1. **Phase 1 — Server foundation (landed, PR #571):** Schema migrations, encrypted `.ics`
+   fetcher/parser, `#tag` matcher, Apple Maps Server API client, daily trip chainer,
+   `syncSiteCalendars`, `VehicleSocRepo`, and unit/fixture/Postgres tests.
+2. **Phase 2 — Estimated SoC, pruning & Next-2-Charges planner:** Fold finished trips into
+   `VehicleSocSnapshot` and prune in the sync transaction, pass owner emails for declined-event
+   filtering, force re-sync on EV driving-settings edits, build the Next-2-Charges planner on
+   Smart Shift's planning context, and expose API routes (web + iOS).
+3. **Phase 3 — UI & Bill Outlook:** Smart Shift EV card + MapKit / MapKit JS planned-stops trip
+   list with exclude/ignore controls, EV job driving settings, calendar subscription management,
+   and Bill Outlook planned-charging callout (web + iOS).
+4. **Phase 4 — Proactive nudges:** iOS local notifications (`UNUserNotificationCenter`) scheduled
+   from the Next-2-Charges plan with Smart Shift deep linking.
 5. **Phase 5 (v2) — Live SoC:** Per-vehicle webhook (WiCAN Pro / Home Assistant / Shortcuts) and
    optional Tesla Vehicle OAuth.
 
-## Open questions to verify before Phase 1
+## Open questions to verify
 
-1. **Apple Maps Server API Attachment 6 check:** Do a quick pass on Attachment 6 in the Apple Developer
-   portal to confirm that storing only the *derived* trip kWh/distance per calendar event (with no
-   coordinates, addresses, or route geometry) is fully compliant, or if distances should be computed
-   on the fly per request.
+1. **Apple Maps DPLA Attachment 6 §2.5 retention confirmation:** The owner is getting written
+   confirmation from Apple or counsel on the temporary rolling-cache reading of §2.5 (Apple will
+   not interpret license terms on the developer forums).
+2. **`example.env` update:** The owner still needs to add `APPLE_MAPS_TEAM_ID`,
+   `APPLE_MAPS_KEY_ID`, and `APPLE_MAPS_PRIVATE_KEY` to `example.env` (already set in Vercel
+   Preview and Production).

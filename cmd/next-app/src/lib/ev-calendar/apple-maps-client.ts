@@ -52,22 +52,42 @@ export function resetAppleMapsTokenCache(): void {
     signingKeys.clear();
 }
 
-/** The ES256 "maps auth token" exchanged at /v1/token. */
-export function appleMapsAuthToken(credentials: AppleMapsCredentials, nowMs = Date.now()): string {
+function signingKeyFor(credentials: AppleMapsCredentials): KeyObject {
     const cacheKey = `${credentials.teamId}:${credentials.keyId}:${credentials.privateKey}`;
     let key = signingKeys.get(cacheKey);
+    if (!key) {
+        key = createPrivateKey(credentials.privateKey);
+        signingKeys.clear();
+        signingKeys.set(cacheKey, key);
+    }
+    return key;
+}
+
+/** The ES256 "maps auth token" exchanged at /v1/token. */
+export function appleMapsAuthToken(credentials: AppleMapsCredentials, nowMs = Date.now()): string {
     try {
-        if (!key) {
-            key = createPrivateKey(credentials.privateKey);
-            signingKeys.clear();
-            signingKeys.set(cacheKey, key);
-        }
+        const key = signingKeyFor(credentials);
         const iat = Math.floor(nowMs / 1000);
         return signEs256Jwt(
             { kid: credentials.keyId, typ: 'JWT' },
             { iss: credentials.teamId, iat, exp: iat + AUTH_TOKEN_TTL_S, scope: 'server_api' },
             key,
         );
+    } catch {
+        throw new AppleMapsError('key_invalid', 'Apple Maps signing key unusable');
+    }
+}
+
+const MAPKIT_JS_TOKEN_TTL_S = 30 * 60;
+
+/** Short-lived ES256 JWT for MapKit JS on the web client (never contains server_api scope). */
+export function appleMapsJsToken(credentials: AppleMapsCredentials, origin?: string, nowMs = Date.now()): string {
+    try {
+        const key = signingKeyFor(credentials);
+        const iat = Math.floor(nowMs / 1000);
+        const claims: Record<string, string | number> = { iss: credentials.teamId, iat, exp: iat + MAPKIT_JS_TOKEN_TTL_S };
+        if (origin) claims.origin = origin;
+        return signEs256Jwt({ kid: credentials.keyId, typ: 'JWT' }, claims, key);
     } catch {
         throw new AppleMapsError('key_invalid', 'Apple Maps signing key unusable');
     }
@@ -148,11 +168,33 @@ export function createAppleMapsClient(options: AppleMapsClientOptions): AppleMap
 
     return {
         async geocode(query, near) {
-            const params = new URLSearchParams({ q: query, lang: 'en-US' });
-            if (near) params.set('searchLocation', coordinate(near));
-            const body = await getJson(`/v1/geocode?${params}`) as { results?: unknown };
-            const first = Array.isArray(body.results) ? body.results[0] as { coordinate?: unknown } | undefined : undefined;
-            return first ? readLatLng(first.coordinate) : null;
+            const cleaned = query
+                .replace(/\s*\r?\n+\s*/g, ', ')
+                .replace(/,\s*,+/g, ', ')
+                .replace(/\s+/g, ' ')
+                .trim();
+            if (!cleaned) return null;
+            const lookup = async (q: string): Promise<LatLng | null> => {
+                const params = new URLSearchParams({ q, lang: 'en-US' });
+                if (near) params.set('searchLocation', coordinate(near));
+                const body = await getJson(`/v1/geocode?${params}`) as { results?: unknown };
+                const first = Array.isArray(body.results)
+                    ? body.results[0] as { coordinate?: unknown } | undefined
+                    : undefined;
+                return first ? readLatLng(first.coordinate) : null;
+            };
+            const direct = await lookup(cleaned);
+            if (direct) return direct;
+            // Apple/Google/Outlook calendars frequently prepend a custom place title before the
+            // street address ("Dentist Office, 123 Main St, Austin, TX"). Retry with the address tail.
+            const commaIdx = cleaned.indexOf(',');
+            if (commaIdx > 0) {
+                const addressTail = cleaned.slice(commaIdx + 1).trim();
+                if (addressTail.length >= 5) {
+                    return lookup(addressTail);
+                }
+            }
+            return null;
         },
 
         async etas(origin, destinations) {
@@ -207,6 +249,9 @@ export function createAppleMapsTripRouter(client: AppleMapsClient, home: LatLng)
             return pending;
         },
         leg(from, to) {
+            if (coordinate(from) === coordinate(to)) {
+                return Promise.resolve({ distanceMeters: 0, durationSeconds: 0 });
+            }
             const key = `${coordinate(from)}>${coordinate(to)}`;
             let pending = legs.get(key);
             if (!pending) {

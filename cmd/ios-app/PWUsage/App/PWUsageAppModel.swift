@@ -49,6 +49,7 @@ final class PWUsageAppModel: ObservableObject {
     /// tab rebuilds its stack, dropping old paths and tab-local modals.
     @Published var externalNavigationID: UUID?
     @Published var pendingBatteryHoldSiteID: String?
+    @Published var pendingSmartShiftRoute: SmartShiftLinkTarget?
     @Published var batteryHoldNavigationMessage: String?
     let controlSiteStore: BatteryHoldControlSiteStore?
     let liveActivities: BatteryHoldActivityCoordinator?

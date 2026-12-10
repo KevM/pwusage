@@ -1,7 +1,7 @@
 import Foundation
 
 extension SmartShiftPresentation.Context {
-    var showsGuidance: Bool { claimsSaving || (isNow && comparison.safety == .nowSafe) }
+    var showsGuidance: Bool { claimsSaving || ((isNow || prefersNowOverTomorrow) && comparison.safety == .nowSafe) }
 
     func costPerKwh(_ draw: SmartShiftPresentation.Draw) -> Double {
         guard draw.kwh > 0 else { return 0 }
@@ -11,7 +11,7 @@ extension SmartShiftPresentation.Context {
     }
 
     var checkKey: String? {
-        let draws = isNow ? nowDraws : laterDraws
+        let draws = (isNow || prefersNowOverTomorrow) ? nowDraws : laterDraws
         guard showsGuidance, let largest = draws.max(by: { $0.kwh < $1.kwh }),
               Self.isUniquelyLowest(largest, among: draws, by: costPerKwh)
               || Self.isUniquelyLowest(largest, among: draws, by: { rateValue($0.key, sell: false) ?? 0 }),
@@ -43,7 +43,7 @@ extension SmartShiftPresentation.Context {
             var bar = original
             if bar.periodKey == checkKey {
                 let lowest = timing.pricingPeriods.map(\.buyRate).min()
-                if isNow {
+                if isNow || prefersNowOverTomorrow {
                     bar.now.badge = .cheapest
                     bar.now.badgeLabel = bar.buyRate == lowest ? "Least expensive" : nil
                 } else {

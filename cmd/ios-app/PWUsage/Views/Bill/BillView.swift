@@ -152,6 +152,9 @@ struct BillView: View {
                 onAddRatePlan: prompt != .pickPlan ? { sheet = .ratePlans(startsAdding: true, scrollTo: nil) } : nil
             )
         }
+        if let evBill = coordinator.evCalendarForecast?.billSummary, evBill.hasPlannedCharges {
+            BillPlannedEvCard(summary: evBill)
+        }
         savingsCard(bill)
         if let history = response.outlook, !history.points.isEmpty {
             BillOutlookChart(history: history, projected: projected, cycleStart: bill.cycleStart,

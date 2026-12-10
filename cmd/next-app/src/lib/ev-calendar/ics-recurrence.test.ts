@@ -69,6 +69,41 @@ describe('parseIcs', () => {
         });
         expect(unescapeText('a\\\\b\\,c\\;d\\Ne')).toBe('a\\b,c;d\ne');
     });
+
+    it('normalizes multi-line iCloud LOCATION and falls back to X-APPLE-STRUCTURED-LOCATION', () => {
+        const ics = calendar(
+            vevent([
+                'UID:icloud-multiline',
+                'DTSTART:20261208T150000Z',
+                'DTEND:20261208T160000Z',
+                'LOCATION:Coffee Shop\\n123 Main St\\nAustin\\, TX 78701',
+            ]),
+            vevent([
+                'UID:icloud-structured',
+                'DTSTART:20261208T180000Z',
+                'DTEND:20261208T190000Z',
+                'X-APPLE-STRUCTURED-LOCATION;VALUE=URI;X-ADDRESS="456 Oak Ave\\nAustin\\, TX 78702";X-TITLE="Clinic":geo:30.26,-97.74',
+            ]),
+        );
+        const { events } = parseIcs(ics);
+        expect(events.map(e => e.location)).toEqual([
+            'Coffee Shop, 123 Main St, Austin, TX 78701',
+            '456 Oak Ave, Austin, TX 78702',
+        ]);
+    });
+
+    it('discards historical non-recurring events before windowStart while retaining recurring masters and upcoming events', () => {
+        const ics = calendar(
+            vevent(['UID:old-single', 'DTSTART:20200105T100000Z', 'DTEND:20200105T110000Z']),
+            vevent(['UID:old-recurring', 'DTSTART:20200105T100000Z', 'DTEND:20200105T110000Z', 'RRULE:FREQ=WEEKLY']),
+            vevent(['UID:upcoming', 'DTSTART:20261209T100000Z', 'DTEND:20261209T110000Z']),
+        );
+        const { events, truncated } = parseIcs(ics, {
+            windowStart: Temporal.Instant.from('2026-12-07T00:00:00Z'),
+        });
+        expect(truncated).toBe(false);
+        expect(events.map(e => e.uid)).toEqual(['old-recurring', 'upcoming']);
+    });
 });
 
 describe('forecastWindow', () => {

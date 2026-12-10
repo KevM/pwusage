@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import PWUsageCore
+import UserNotifications
 
 @MainActor
 final class DashboardCoordinator: ObservableObject {
@@ -62,6 +63,10 @@ final class DashboardCoordinator: ObservableObject {
     @Published var batteryHold = BatteryHoldState()
     /// Told about confirmed hold state only; it can never change the hold.
     weak var batteryHoldActivityObserver: (any BatteryHoldActivityObserving)?
+    @Published var evCalendarForecast: EvCalendarForecast?
+    @Published var evCalendarError: String?
+    @Published var evNotificationStatus: UNAuthorizationStatus = .notDetermined
+    @Published var focusedEvVehicleJobID: String?
     @Published var solarForecastState: SolarForecastEnhancementState = .basic
     @Published var solarForecastConnection: SolarForecastConnectionState = .checking
     @Published var solarForecastUnavailableCause: SolarForecastUnavailableCause?
@@ -178,6 +183,9 @@ final class DashboardCoordinator: ObservableObject {
     var historyGeneration = 0
     var planningContextCache: [String: PlanningContextCacheEntry] = [:]
     var planningContextTasks: [String: PlanningContextTask] = [:]
+    var evCalendarTask: Task<EvCalendarForecast?, Error>?
+    var evCalendarLastLoadedAt: Date?
+    var evChargeNotificationScheduler: EvChargeNotificationScheduler? = EvChargeNotificationScheduler()
 
     struct PlanningContextCacheEntry {
         let response: MobileLoadPlanningContextResponse
@@ -308,6 +316,13 @@ final class DashboardCoordinator: ObservableObject {
         cancelInFlightRequests()
         refreshSettled = false
         batteryHold = BatteryHoldState()
+        evCalendarForecast = nil
+        evCalendarError = nil
+        evCalendarLastLoadedAt = nil
+        focusedEvVehicleJobID = nil
+        if let scheduler = evChargeNotificationScheduler {
+            Task { await scheduler.clearAllPendingNotifications() }
+        }
         today.response = nil
         today.isRestored = false
         power.reset()
@@ -340,6 +355,10 @@ final class DashboardCoordinator: ObservableObject {
         historySync?.cancel()
         refreshSettled = false
         batteryHold = BatteryHoldState()
+        evCalendarForecast = nil
+        evCalendarError = nil
+        evCalendarLastLoadedAt = nil
+        focusedEvVehicleJobID = nil
         requiresTeslaReconnect = false
         requiresTeslaCommandReauthorization = false
         today.reset()
