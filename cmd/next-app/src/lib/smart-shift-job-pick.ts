@@ -12,16 +12,13 @@ export function smartShiftJobCookieName(siteId: string): string {
     return `${COOKIE_PREFIX}${encodeCookiePart(siteId)}`;
 }
 
-/** Decode a raw cookie value; null when empty, too long or malformed. */
-export function parseSmartShiftJobPick(raw: string | undefined): string | null {
-    if (!raw) return null;
-    try {
-        const decoded = decodeURIComponent(raw);
-        if (decoded.length === 0 || decoded.length > MAX_PICK_LENGTH) return null;
-        return decoded;
-    } catch {
-        return null;
-    }
+/**
+ * Validate a cookie value as read from Next (`cookies()` or `req.cookies`), which has already
+ * percent-decoded it; null when empty or too long. Do not decode again.
+ */
+export function parseSmartShiftJobPick(value: string | undefined): string | null {
+    if (!value || value.length > MAX_PICK_LENGTH) return null;
+    return value;
 }
 
 /** Client only: remember this browser's job pick for a home. Never throws. */

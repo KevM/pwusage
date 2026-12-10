@@ -85,13 +85,14 @@ export function resolveServerUpdate(
     requestedJobId: string | null | undefined,
     currentSelectedJobId: string | null,
 ): { selectedJobId: string | null; presentation: SmartShiftScreenPresentation } {
-    if (!requestedJobId) {
+    const exists = (jobId: string | null) => Boolean(jobId && nextModel.jobs.some(j => j.id === jobId));
+    // No request, or the requested job is gone (deleted): follow the server's own pick.
+    if (!requestedJobId || !exists(requestedJobId)) {
         return {
             selectedJobId: nextModel.selectedJobId ?? nextModel.jobs[0]?.id ?? null,
             presentation: nextPresentation,
         };
     }
-    const exists = (jobId: string | null) => Boolean(jobId && nextModel.jobs.some(j => j.id === jobId));
     if (currentSelectedJobId && currentSelectedJobId !== requestedJobId && exists(currentSelectedJobId)) {
         return {
             selectedJobId: currentSelectedJobId,
@@ -325,7 +326,8 @@ export function SmartShiftView({
                 const payload = (await res.json().catch(() => ({}))) as { error?: string };
                 throw new Error(payload.error || 'Request failed.');
             }
-            await refreshSmartShift();
+            // Ask for the job on screen so the server's cookie or first-job fallback can't move it.
+            await refreshSmartShift(selectedJobIdRef.current);
         } finally {
             setIsUpdating(false);
         }

@@ -30,15 +30,15 @@ describe('pickSmartShiftJob', () => {
 });
 
 describe('parseSmartShiftJobPick', () => {
-    it('returns null for missing, empty, undecodable or oversized values', () => {
+    it('returns null for missing, empty or oversized values', () => {
         expect(parseSmartShiftJobPick(undefined)).toBeNull();
         expect(parseSmartShiftJobPick('')).toBeNull();
-        expect(parseSmartShiftJobPick('%E0%A4%A')).toBeNull();
         expect(parseSmartShiftJobPick('x'.repeat(129))).toBeNull();
     });
 
-    it('decodes percent-encoded values', () => {
-        expect(parseSmartShiftJobPick('job%20b')).toBe('job b');
+    it('does not decode again: Next already decoded the value', () => {
+        expect(parseSmartShiftJobPick('100%')).toBe('100%');
+        expect(parseSmartShiftJobPick('a%20b')).toBe('a%20b');
     });
 });
 
@@ -58,8 +58,10 @@ describe('rememberSmartShiftJob', () => {
     it('writes a cookie that parses back to the job id, per site', () => {
         rememberSmartShiftJob('s1', 'job b');
         rememberSmartShiftJob('s2', 'other');
-        expect(parseSmartShiftJobPick(cookieValue(smartShiftJobCookieName('s1')))).toBe('job b');
-        expect(parseSmartShiftJobPick(cookieValue(smartShiftJobCookieName('s2')))).toBe('other');
+        // Next hands the server the decoded value.
+        const decoded = (name: string) => decodeURIComponent(cookieValue(name) ?? '');
+        expect(parseSmartShiftJobPick(decoded(smartShiftJobCookieName('s1')))).toBe('job b');
+        expect(parseSmartShiftJobPick(decoded(smartShiftJobCookieName('s2')))).toBe('other');
     });
 
     it('does not throw when document.cookie throws', () => {
