@@ -3,6 +3,7 @@
 #
 #   ./dev.sh 574             # the folder that has PR #574's branch, uncommitted work included
 #   ./dev.sh                 # this checkout
+#   ./dev.sh 574 --install   # also build the app, install it on your iPhone and open it
 #   ./dev.sh 574 --restore   # first go back to before a migration that has since been edited
 #
 # Setup and settings: cmd/next-app/README.md, "Testing on a device".
@@ -14,6 +15,7 @@ container=supabase_db_pwusage-sandbox
 repo="$(cd "$(dirname "$0")" && pwd)"
 target=""
 restore=""
+install=""
 port=5173
 
 die() { echo "dev.sh: $*" >&2; exit 1; }
@@ -22,8 +24,9 @@ say() { echo "==> $*"; }
 while [ $# -gt 0 ]; do
     case "$1" in
         --restore) restore=yes ;;
+        --install) install=yes ;;
         --repo) repo="$2"; shift ;;
-        -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
         *) target="$1" ;;
     esac
     shift
@@ -69,6 +72,25 @@ origin="${origin%/}"
 
 if listener="$(lsof -nP -tiTCP:$port -sTCP:LISTEN)"; then
     die "port $port is in use by process $listener. Stop that server first."
+fi
+
+# Chosen now, so that a missing phone is not found out after a long wait.
+device=""
+if [ -n "$install" ]; then
+    list="$(mktemp)"
+    xcrun devicectl list devices -q --json-output "$list" >/dev/null || die "cannot list devices."
+    device="$(node -e '
+        const [file, wanted] = process.argv.slice(1);
+        const real = JSON.parse(require("fs").readFileSync(file, "utf8")).result.devices
+            .filter((d) => d.hardwareProperties.reality === "physical");
+        const found = real.filter((d) => wanted
+            ? [d.deviceProperties.name, d.hardwareProperties.udid].includes(wanted)
+            : d.hardwareProperties.deviceType === "iPhone");
+        if (found.length === 1) process.stdout.write(found[0].hardwareProperties.udid);
+        else console.error(`devices: ${real.map((d) => d.deviceProperties.name).join(", ") || "none"}`);
+    ' "$list" "${SANDBOX_DEVICE:-}")"
+    rm "$list"
+    [ -n "$device" ] || die "cannot tell which phone to install on. Set SANDBOX_DEVICE in $settings to its name."
 fi
 
 # --- Database --------------------------------------------------------------------
@@ -176,8 +198,36 @@ rm "$project.bak"
 grep -qF "$origin" "$project" || die "could not point the Xcode project at $origin."
 open "$ios/PWUsage.xcodeproj"
 
+# Debug only: a Release build talks to production.
+if [ -n "$device" ]; then
+    say "Building for your iPhone (a few minutes the first time)"
+    derived="$ios/build/dev-sh"
+    mkdir -p "$derived"
+    xcodebuild -project "$ios/PWUsage.xcodeproj" -scheme PWUsage -configuration Debug -destination "id=$device" \
+        -derivedDataPath "$derived" -allowProvisioningUpdates build >"$derived/build.log" 2>&1 || {
+        grep 'error:' "$derived/build.log" | head -20 >&2 || true
+        die "the iOS build failed. Full log: $derived/build.log"
+    }
+    say "Installing"
+    xcrun devicectl device install app --device "$device" "$derived/Build/Products/Debug-iphoneos/PWUsage.app" >/dev/null ||
+        die "could not install. Is the phone nearby and unlocked?"
+fi
+
 # --- Serve -----------------------------------------------------------------------
 say "Serving $origin (Ctrl-C to stop)"
 cd "$next"
 rm -rf "$staged"
+# Opened once the server is listening, so the app's first requests find it.
+if [ -n "$device" ]; then
+    (
+        for _ in $(seq 1 60); do
+            if lsof -nP -tiTCP:$port -sTCP:LISTEN >/dev/null; then
+                xcrun devicectl device process launch --device "$device" --terminate-existing fm.rodeo.pwusage >/dev/null 2>&1 ||
+                    say "Installed. Unlock your phone and open PWUsage."
+                break
+            fi
+            sleep 1
+        done
+    ) &
+fi
 exec node node_modules/next/dist/bin/next dev -p $port

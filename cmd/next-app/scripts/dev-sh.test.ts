@@ -21,6 +21,14 @@ describe('dev.sh', () => {
     };
     const read = (file: string) => readFile(file, 'utf8').catch(() => '');
     const app = (...parts: string[]) => path.join(repo, 'cmd/next-app', ...parts);
+    // What devicectl lists: [name, type, reality]. The id is the name without its spaces.
+    const devices = (...list: [string, string, string?][]) => put(path.join(root, 'devices.json'), JSON.stringify({
+        result: {
+            devices: list.map(([name, deviceType, reality = 'physical']) => ({
+                deviceProperties: { name }, hardwareProperties: { deviceType, reality, udid: name.replaceAll(' ', '-') },
+            })),
+        },
+    }));
     const sandbox = (...args: string[]) => run('bash', [script, ...(args.length ? args : [repo])], {
         env: {
             PATH: `${path.join(root, 'bin')}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
@@ -36,7 +44,20 @@ describe('dev.sh', () => {
         for (const name of ['supabase', 'tailscale', 'open', 'npm']) {
             await put(path.join(root, 'bin', name), `#!/bin/sh\necho "${name} $*" >> "$LOG"\n`, true);
         }
-        await put(path.join(root, 'bin/lsof'), '#!/bin/sh\nexit 1\n', true);
+        // The port is free until the server has started.
+        await put(path.join(root, 'bin/lsof'), '#!/bin/sh\n[ -f "$SANDBOX_HOME/server" ]\n', true);
+        await put(path.join(root, 'bin/xcrun'), `#!/bin/sh
+echo "xcrun $*" >> "$LOG"
+case "$*" in
+    *"list devices"*) for last; do :; done; cp "$HOME/devices.json" "$last" ;;
+    *"process launch"*) [ ! -f "$HOME/phone-locked" ] ;;
+esac
+`, true);
+        await put(path.join(root, 'bin/xcodebuild'), `#!/bin/sh
+echo "xcodebuild $*" >> "$LOG"
+[ ! -f "$HOME/build-broken" ] || { echo "Model.swift:3: error: no such thing"; exit 65; }
+`, true);
+        await devices(['Test Phone', 'iPhone'], ['Test Pad', 'iPad'], ['Sim Phone', 'iPhone', 'simulated']);
         await put(path.join(root, 'bin/docker'), `#!/bin/sh
 echo "docker $*" >> "$LOG"
 case "$*" in
@@ -83,6 +104,56 @@ echo '    PWUSAGE_DEBUG_API_ORIGIN = "https://pwusagebeta.fm.rodeo";' > "$(dirna
         expect(await read(path.join(repo, 'cmd/ios-app/PWUsage.xcodeproj/project.pbxproj')))
             .toContain('PWUSAGE_DEBUG_API_ORIGIN = "https://mac.example.ts.net";');
         expect(await read(path.join(root, 'log'))).toContain('open ');
+    });
+
+    it('leaves the phone alone unless asked', async () => {
+        await sandbox();
+
+        expect(await read(path.join(root, 'log'))).not.toMatch(/xcrun|xcodebuild/);
+    });
+
+    it('builds, installs and opens the app on the one real iPhone', async () => {
+        await sandbox(repo, '--install');
+
+        const log = await read(path.join(root, 'log'));
+        expect(log).toMatch(/xcodebuild .*-configuration Debug -destination id=Test-Phone /);
+        expect(log).toMatch(/devicectl device install app --device Test-Phone .*\/Debug-iphoneos\/PWUsage\.app/);
+        expect(log).toContain('devicectl device process launch --device Test-Phone --terminate-existing fm.rodeo.pwusage');
+    });
+
+    it('asks which phone when there are several, and takes the one named in the settings', async () => {
+        await devices(['Test Phone', 'iPhone'], ['Other Phone', 'iPhone']);
+
+        await expect(sandbox(repo, '--install')).rejects.toMatchObject({ stderr: expect.stringContaining('Other Phone') });
+        expect(await read(path.join(root, 'log'))).not.toContain('docker');
+
+        await put(path.join(home, 'env'), `${SETTINGS}SANDBOX_DEVICE=Other Phone\n`);
+        await sandbox(repo, '--install');
+
+        expect(await read(path.join(root, 'log'))).toContain('device install app --device Other-Phone ');
+    });
+
+    it('stops with the compiler’s errors when the build fails', async () => {
+        await put(path.join(root, 'build-broken'), '');
+
+        await expect(sandbox(repo, '--install')).rejects.toMatchObject({ stderr: expect.stringContaining('error: no such thing') });
+        expect(await read(path.join(root, 'log'))).not.toContain('install app');
+        expect(await read(path.join(home, 'server'))).toBe('');
+    });
+
+    it('points at the log when a failed build names no error', async () => {
+        await put(path.join(root, 'bin/xcodebuild'), '#!/bin/sh\nexit 70\n', true);
+
+        await expect(sandbox(repo, '--install')).rejects.toMatchObject({ stderr: expect.stringContaining('build.log') });
+    });
+
+    it('keeps serving when the phone is too locked to open the app', async () => {
+        await put(path.join(root, 'phone-locked'), '');
+
+        const { stdout } = await sandbox(repo, '--install');
+
+        expect(stdout).toContain('Unlock your phone');
+        expect(await read(path.join(home, 'server'))).not.toBe('');
     });
 
     it('snapshots, then applies new migrations with the cron jobs pointed nowhere', async () => {
