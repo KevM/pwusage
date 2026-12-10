@@ -1,6 +1,6 @@
 # Smart Shift: one shared page for every job (iOS)
 
-Date: 2026-12-10 · Status: draft for review
+Date: 2026-12-10 · Status: awaiting owner approval
 
 Mockups (open in a browser; sample data): [portrait](assets/smart-shift-shared-page/portrait.html) ·
 [landscape](assets/smart-shift-shared-page/landscape.html) ·
@@ -24,7 +24,7 @@ all other jobs use two unrelated designs, and the wrong one often flashes when t
 
 ## Non-goals
 
-- The web app's Smart Shift, and any server or API change.
+- A redesign of the web app's Smart Shift, or any API change. The web changes only how it remembers the selected job.
 - Changes to either calculation (the on-device estimator or the server's charge planner).
 - Dragging trips, editing calendar events, or routes drawn between stops.
 - Mac- or Duo-specific screens. They get the width rule below and nothing more.
@@ -181,11 +181,20 @@ aren't in the three or in the count.
 
 ### Who a switch affects
 
-Today the selected job is saved per home on the server, so one person switching cars changes the page for everyone
-in the home. A quick switcher makes that far more noticeable. **Proposed:** the pick is remembered on this phone
-only. It starts from the home's selected job and no longer writes it. This covers every way to pick a job on iOS:
-the title menu, Manage Jobs, saving a job, and opening a reminder. The web keeps using the home's selected job. Jobs, charge levels and edits stay shared.
-If the picked job is deleted, the page falls back to the home's selected job, then the first.
+Today every switch, on iOS and on the web, saves the selected job for the whole home, so one person switching cars
+changes the page for everyone. **Decided by the owner:** a switch affects only that phone or that browser.
+
+- **iOS** remembers the pick per home on the phone and never writes the home's selection. This covers every way to
+  pick a job: the title menu, Manage Jobs, saving a job, and opening a reminder. Cleared at sign-out.
+- **Web** remembers it per home in a cookie, so the server renders the right job at once. Browser storage would show
+  the wrong job first, which is the flash this work removes. `handleSelectJob` stops sending `selectedId`.
+- **First visit, or the picked job is gone:** open the first job in the home's own order, which Manage Jobs controls.
+- **Shared as before:** the jobs, their order, charge levels and settings.
+- The stored home selection is no longer read for what to show. `ev-charge-detection` uses it, then the home's "last
+  car", to order its guess about which car just charged; both
+  can go stale once switches stop being saved, so use the home's job order instead. The prompt already lists every plausible car, so the guess only sets which comes first.
+- Leave the database columns and the `selectedId` request in place to keep this free of a migration. Removing
+  them is a follow-up in `TODO.md`, replacing its "Per-user selection" entry.
 
 ## Details sheet
 
@@ -272,12 +281,13 @@ the Smart Shift screen. The German draft (#575) touches the same files; this wor
 
 ## Delivery
 
-1. **PR 1, the page:** shared layout, title menu, ••• menu, copy, details sheet, notices, saved plan, width split,
+1. **PR 0, the pick (web, small):** per-browser selection and the charge-detection change. Independent of the others.
+2. **PR 1, the page:** per-phone selection, shared layout, title menu, ••• menu, copy, details sheet, notices, saved plan, width split,
    trips as a list.
-2. **PR 2, the map:** map under the trips, tap to pan, full-screen map and panel.
+3. **PR 2, the map:** map under the trips, tap to pan, full-screen map and panel.
 
 Tests first, per repo practice. Cover: which answer each job shows, every row of the copy and state tables, the saved
-copy (round trip, expiry, sign-out, no map fields), the width rule, and the map fitting calculation. Check by eye
+copy (round trip, expiry, sign-out, no map fields), the width rule, per-phone and per-browser picks, and the map fitting calculation. Check by eye
 on an iPhone in both orientations at default and largest text, an iPad, and once each on a Mac window and the Duo
 simulator while resizing. Dragging and MapKit's uncovered-area behavior need a real device before PR 2 leaves draft.
 
