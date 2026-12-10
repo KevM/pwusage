@@ -38,8 +38,10 @@ if [[ "$target" =~ ^[0-9]+$ ]]; then
         # Nobody has the branch checked out: keep a copy of our own, at the pushed commit.
         folder="$home/pr-$target"
         git -C "$repo" fetch -q origin "$branch"
-        if [ -d "$folder" ]; then git -C "$folder" checkout -q --detach FETCH_HEAD
-        else git -C "$repo" worktree add -q --detach "$folder" FETCH_HEAD; fi
+        # FETCH_HEAD belongs to the checkout that fetched, so name the commit for the copy.
+        commit="$(git -C "$repo" rev-parse FETCH_HEAD)"
+        if [ -d "$folder" ]; then git -C "$folder" checkout -q --detach "$commit"
+        else git -C "$repo" worktree add -q --detach "$folder" "$commit"; fi
     fi
 else
     folder="$(git -C "${target:-$repo}" rev-parse --show-toplevel)" || die "not a checkout: $target"

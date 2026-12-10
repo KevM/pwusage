@@ -126,6 +126,32 @@ echo '    PWUSAGE_DEBUG_API_ORIGIN = "https://pwusagebeta.fm.rodeo";' > "$(dirna
         await expect(sandbox('574', '--repo', repo)).rejects.toMatchObject({ stderr: expect.stringContaining('/agent') });
     });
 
+    it('moves its own copy of a PR to the newly pushed commit', async () => {
+        const origin = path.join(root, 'origin.git');
+        const git = (...args: string[]) => run('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com',
+            '-c', 'commit.gpgsign=false', ...args]);
+        const push = async (message: string) => {
+            await git('commit', '-q', '--allow-empty', '-m', message);
+            await git('push', '-q', 'origin', 'HEAD:feature/x');
+            return (await git('rev-parse', 'HEAD')).stdout.trim();
+        };
+        await run('git', ['init', '-q', '--bare', origin]);
+        await git('remote', 'add', 'origin', origin);
+        await put(path.join(root, 'bin/gh'), '#!/bin/sh\necho feature/x\n', true);
+        const copy = path.join(home, 'pr-574');
+        const head = async () => (await run('git', ['-C', copy, 'rev-parse', 'HEAD'])).stdout.trim();
+        // The pushed commits are empty, so each run stops once the copy is in place.
+        const stopped = { stderr: expect.stringContaining('merge main') };
+
+        const first = await push('first');
+        await expect(sandbox('574', '--repo', repo)).rejects.toMatchObject(stopped);
+        expect(await head()).toBe(first);
+
+        const second = await push('second');
+        await expect(sandbox('574', '--repo', repo)).rejects.toMatchObject(stopped);
+        expect(await head()).toBe(second);
+    });
+
     it('starts Docker Desktop when it is not running', async () => {
         await put(path.join(root, 'docker-down'), '');
         await put(path.join(root, 'bin/open'), '#!/bin/sh\necho "open $*" >> "$LOG"\n[ "$2" = Docker ] && rm "$HOME/docker-down"\nexit 0\n', true);
