@@ -200,4 +200,30 @@ describe('chainDailyTrips', () => {
         ]);
         expect(forcedSeparate[1].chainOverride).toBe(false);
     });
+
+    it('chains two stops at the same location with zero leg distance without calling router.leg', async () => {
+        const { router } = fakeRouter();
+        const failingSamePointRouter: TripRouter = {
+            locate: router.locate,
+            leg: async (from, to) => {
+                if (from.latitude === to.latitude && from.longitude === to.longitude) return null;
+                return router.leg(from, to);
+            },
+        };
+        const first = trip('ioniq', 'A', '09:00', '10:00');
+        const second = trip('ioniq', 'A', '14:00', '15:00');
+        const chained = await chainDailyTrips([first, second], {
+            home: HOME,
+            router: failingSamePointRouter,
+            maxRoundTripMiles: 300,
+            drivingByJob: driving,
+            chainOverrides: new Map([[`${second.eventUidHash}:${second.vehicleJobId}`, true]]),
+        });
+        // Home→A 10 mi, A→A 0 mi + A→Home 10 mi = 20 mi total across both events.
+        expect(summary(chained)).toEqual([
+            ['ioniq', 'At A', 10, false, null],
+            ['ioniq', 'At A', 10, true, null],
+        ]);
+        expect(chained[1].chainOverride).toBe(true);
+    });
 });

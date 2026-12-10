@@ -11,6 +11,12 @@ import type { CalendarTrip } from './calendar-trips';
 export const CHAIN_GAP_MINUTES = 90;
 export const METERS_PER_MILE = 1609.344;
 
+function isSamePlace(a: LatLng, b: LatLng): boolean {
+    const dLat = (a.latitude - b.latitude) * 111_320;
+    const dLng = (a.longitude - b.longitude) * 111_320 * Math.cos((a.latitude * Math.PI) / 180);
+    return Math.hypot(dLat, dLng) <= 100;
+}
+
 export interface LatLng {
     latitude: number;
     longitude: number;
@@ -155,7 +161,11 @@ export async function chainDailyTrips(trips: readonly CalendarTrip[], options: C
             const shouldChain = override !== undefined
                 ? override
                 : (gapSeconds < CHAIN_GAP_MINUTES * 60 || gapSeconds < homeAndBackSeconds);
-            const direct = shouldChain ? await leg(previous.at, stop.at) : null;
+            const direct = shouldChain
+                ? (isSamePlace(previous.at, stop.at)
+                    ? { distanceMeters: 0, durationSeconds: 0 }
+                    : await leg(previous.at, stop.at))
+                : null;
             if (direct) {
                 stop.meters += direct.distanceMeters;
                 stop.chained = true;

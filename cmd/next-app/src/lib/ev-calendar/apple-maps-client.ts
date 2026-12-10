@@ -249,6 +249,9 @@ export function createAppleMapsTripRouter(client: AppleMapsClient, home: LatLng)
             return pending;
         },
         leg(from, to) {
+            if (coordinate(from) === coordinate(to)) {
+                return Promise.resolve({ distanceMeters: 0, durationSeconds: 0 });
+            }
             const key = `${coordinate(from)}>${coordinate(to)}`;
             let pending = legs.get(key);
             if (!pending) {

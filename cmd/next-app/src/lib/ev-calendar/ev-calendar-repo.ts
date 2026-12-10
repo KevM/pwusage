@@ -964,7 +964,10 @@ export class EvCalendarRepo {
         if (!key) return false;
         return this.withSiteEditLock(siteId, async client => {
             const res = await client.query(
-                `UPDATE "SiteCalendarTripForecast" SET chain_override = $5, updated_at = now()
+                `UPDATE "SiteCalendarTripForecast"
+                 SET chain_override = $5,
+                     chained_from_previous = COALESCE($5, chained_from_previous),
+                     updated_at = now()
                  WHERE site_id = $1 AND subscription_id = $2 AND event_uid_hash = $3 AND vehicle_job_id = $4`,
                 [siteId, key.subscription_id, key.event_uid_hash, key.vehicle_job_id, chainOverride],
             );
