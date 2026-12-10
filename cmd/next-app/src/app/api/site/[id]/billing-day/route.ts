@@ -3,6 +3,7 @@ import { verifySiteAccess } from '@/lib/auth-checks';
 import { parseBillingDay } from '@/lib/billing-cycle';
 import { SiteRepo } from '@/lib/site-repo';
 import { withRequestContext } from '@/lib/request-context';
+import { isOwnOrigin } from '@/lib/request-security';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +35,7 @@ export async function POST(
             } catch {
                 return jsonError('Cross-origin requests are not allowed', 403);
             }
-            if (originUrl.origin !== request.nextUrl.origin) {
+            if (!isOwnOrigin(originUrl.origin, request.nextUrl.origin)) {
                 return jsonError('Cross-origin requests are not allowed', 403);
             }
         }

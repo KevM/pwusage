@@ -3,7 +3,7 @@ import { signSiteToken, COOKIE_MAX_AGE_SECONDS } from '@/lib/auth-jwt';
 import { consumeMobileLoginHandoff, isValidMobileLoginExchangeParameters } from '@/lib/mobile-login-handoff';
 import { SiteRepo } from '@/lib/site-repo';
 import { UserRepo } from '@/lib/user-repo';
-import { isSecureRequest } from '@/lib/request-security';
+import { isOwnOrigin, isSecureRequest } from '@/lib/request-security';
 
 interface ExchangeBody {
   attemptId?: unknown;
@@ -31,7 +31,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     } catch {
       return jsonError('Cross-origin requests are not allowed', 403);
     }
-    if (originUrl.origin !== request.nextUrl.origin) {
+    if (!isOwnOrigin(originUrl.origin, request.nextUrl.origin)) {
       return jsonError('Cross-origin requests are not allowed', 403);
     }
   }

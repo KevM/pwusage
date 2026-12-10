@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { isOwnOrigin } from '@/lib/request-security';
 
 const CSRF_TTL_SECONDS = 30 * 60;
 
@@ -84,12 +85,12 @@ export function isSameOriginPost(request: Request): boolean {
     }
     const originHeader = request.headers.get('origin');
     if (originHeader) {
-        return originHeader === expectedOrigin;
+        return isOwnOrigin(originHeader, expectedOrigin);
     }
     const refererHeader = request.headers.get('referer');
     if (refererHeader) {
         try {
-            return new URL(refererHeader).origin === expectedOrigin;
+            return isOwnOrigin(new URL(refererHeader).origin, expectedOrigin);
         } catch {
             return false;
         }
