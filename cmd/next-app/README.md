@@ -154,11 +154,27 @@ First, run the development server:
 npm run dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173) with your browser to see the result. We also use ngrok to expose the application to the internet for testing purposes. You can find the ngrok URL in the terminal output.
+Open [http://localhost:5173](http://localhost:5173) with your browser to see the result.
 
-```bash 
-ngrok http 5173
+### Testing on a device
+
+Serve the dev server over private HTTPS with Tailscale; the device must be on the same tailnet.
+
+```bash
+tailscale serve --bg 5173   # https://<machine>.<tailnet>.ts.net
 ```
+
+Tesla will not register a `ts.net` callback, so sign-in goes through a forwarder: a
+separate Vercel project on a registered domain whose only job is to redirect
+`/auth/tesla-callback`, query included, to the `ts.net` address. Then set:
+
+```bash
+DEV_PUBLIC_ORIGIN=https://<machine>.<tailnet>.ts.net   # the address the device opens
+NEXT_PUBLIC_APP_URL=https://<forwarder domain>          # what Tesla redirects to
+```
+
+`DEV_PUBLIC_ORIGIN` is ignored in production. Without it, live reload and
+cookie-authenticated writes are refused on that address.
 
 
 Solar Health and Savings replay tests use the same JSON fixtures as the native

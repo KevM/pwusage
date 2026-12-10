@@ -1,11 +1,15 @@
 import type { NextConfig } from "next";
 
+// The dev server's address as the browser sees it, when something else fronts it.
+// See DEV_PUBLIC_ORIGIN in the README.
+const devPublicOrigin = process.env.DEV_PUBLIC_ORIGIN?.trim();
+
 const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingExcludes: {
     '*': ['wasm/**', 'public/wasm/**'],
   },
-  allowedDevOrigins: ['entodermal-unswatheable-diana.ngrok-free.dev'],
+  allowedDevOrigins: devPublicOrigin ? [new URL(devPublicOrigin).hostname] : [],
 
   experimental: {
     serverActions: {
