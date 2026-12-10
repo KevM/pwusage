@@ -20,6 +20,7 @@ enum PreviewJobs {
     static func store(siteID: String, defaults: UserDefaults) -> LoadProfileStore {
         let cache = SiteJobsCache(userDefaults: defaults)
         cache.save(DemoAPI.starterJobs(), siteID: siteID, at: Date())
-        return LoadProfileStore(siteID: siteID, transport: DemoAPI(), cache: cache)
+        return LoadProfileStore(
+            siteID: siteID, transport: DemoAPI(), cache: cache, picks: JobPickStore(userDefaults: defaults))
     }
 }

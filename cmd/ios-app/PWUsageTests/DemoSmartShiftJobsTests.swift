@@ -25,7 +25,7 @@ struct DemoSmartShiftJobsTests {
         #expect(try await DemoAPI().fetchJobs(siteID: "demo").count == 6)
     }
 
-    @Test("Duplicating, selecting and deleting apply to the demo's list")
+    @Test("Duplicating and deleting apply to the demo's list")
     func appliesRequests() async throws {
         let api = DemoAPI()
         let first = try #require(try await api.fetchJobs(siteID: "demo").first)
@@ -33,8 +33,6 @@ struct DemoSmartShiftJobsTests {
         #expect(copy.jobs.count == 7)
         #expect(copy.job?.name == "\(first.name) copy")
         #expect(copy.jobs[1].id == copy.job?.id)
-        let selected = try await api.send(.select(id: first.id), siteID: "demo")
-        #expect(selected.jobs.first(where: \.isSelected)?.id == first.id)
         let deleted = try await api.send(.delete(id: first.id), siteID: "demo")
         #expect(deleted.jobs.count == 6)
         #expect(!deleted.jobs.contains { $0.id == first.id })

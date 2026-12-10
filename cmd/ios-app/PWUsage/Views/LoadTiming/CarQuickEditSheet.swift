@@ -11,7 +11,6 @@ struct CarQuickEditSheet: View {
 
     private var car: LoadProfile? {
         selectedID.flatMap { id in store.carProfiles.first { $0.id == id } }
-            ?? store.lastEVProfileID.flatMap { store.profile(id: $0) }
             ?? store.carProfiles.first
     }
 

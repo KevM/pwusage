@@ -14,19 +14,18 @@ public enum SiteJobRequest: Equatable, Sendable {
     case quickEditCharge(id: String, current: Double?, target: Double?)
     case delete(id: String)
     case reorder(orderedIDs: [String])
-    case select(id: String)
 
     public var method: String {
         switch self {
         case .create, .duplicate: "POST"
-        case .update, .quickEditCharge, .reorder, .select: "PATCH"
+        case .update, .quickEditCharge, .reorder: "PATCH"
         case .delete: "DELETE"
         }
     }
 
     public var pathSuffix: String {
         switch self {
-        case .create, .duplicate, .reorder, .select:
+        case .create, .duplicate, .reorder:
             "jobs"
         case let .update(id, _), let .quickEditCharge(id, _, _), let .delete(id):
             "jobs/\(Self.percentEncodedPathComponent(id))"
@@ -37,7 +36,7 @@ public enum SiteJobRequest: Equatable, Sendable {
     public var jobID: String? {
         switch self {
         case .create, .duplicate, .reorder: nil
-        case let .update(id, _), let .quickEditCharge(id, _, _), let .delete(id), let .select(id): id
+        case let .update(id, _), let .quickEditCharge(id, _, _), let .delete(id): id
         }
     }
 
@@ -45,7 +44,7 @@ public enum SiteJobRequest: Equatable, Sendable {
     public var isOptimistic: Bool {
         switch self {
         case .create, .duplicate: false
-        case .update, .quickEditCharge, .delete, .reorder, .select: true
+        case .update, .quickEditCharge, .delete, .reorder: true
         }
     }
 
@@ -64,8 +63,6 @@ public enum SiteJobRequest: Equatable, Sendable {
             return nil
         case let .reorder(orderedIDs):
             return try encoder.encode(["orderedIds": orderedIDs])
-        case let .select(id):
-            return try encoder.encode(["selectedId": id])
         }
     }
 

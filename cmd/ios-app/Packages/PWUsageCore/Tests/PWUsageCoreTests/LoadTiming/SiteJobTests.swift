@@ -2,8 +2,7 @@ import Foundation
 @testable import PWUsageCore
 import Testing
 
-/// The server owns Jobs: the wire payload carries order and selection per row,
-/// and the snapshot derives the selected and last-EV Jobs the app shows.
+/// The server owns Jobs: the wire payload carries their order per row. Its selection flags are ignored.
 @Suite("Site Jobs wire model")
 struct SiteJobTests {
     private let webPayload = Data("""
@@ -19,28 +18,24 @@ struct SiteJobTests {
     ]}
     """.utf8)
 
-    @Test("Decodes the web payload in server order with selection derived from the rows")
+    @Test("Decodes the web payload in server order and ignores its selection flags")
     func decodesWebPayload() throws {
         let result = try JSONDecoder().decode(SiteJobsResult.self, from: webPayload)
         let snapshot = SiteJobsSnapshot(jobs: result.jobs)
 
         #expect(snapshot.profiles.map(\.id) == ["car", "dishwasher"])
-        #expect(snapshot.selectedProfileID == "dishwasher")
-        #expect(snapshot.lastEVProfileID == "car")
         #expect(snapshot.profiles.first?.carSettings?.capacityKwh == 60)
+        #expect(SiteJobsSnapshot(jobs: []).profiles.isEmpty)
     }
 
-    @Test("A snapshot with no selected row falls back to the first Job by sort order")
-    func noSelectedRowFallsBackToFirst() throws {
+    @Test("A Job no longer encodes the selection flags, and a cached copy that has them still decodes")
+    func selectionFlagsAreNotEncoded() throws {
         let result = try JSONDecoder().decode(SiteJobsResult.self, from: webPayload)
-        let unselected = result.jobs.map { job -> SiteJob in
-            var copy = job
-            copy.isSelected = false
-            return copy
-        }
-        #expect(SiteJobsSnapshot(jobs: unselected).selectedProfileID == "car")
-        #expect(SiteJobsSnapshot(jobs: []).selectedProfileID == nil)
-        #expect(SiteJobsSnapshot(jobs: []).lastEVProfileID == nil)
+        let encoded = try JSONEncoder().encode(result.jobs)
+        let text = try #require(String(data: encoded, encoding: .utf8))
+        #expect(!text.contains("isSelected"))
+        #expect(!text.contains("isLastEv"))
+        #expect(try JSONDecoder().decode([SiteJob].self, from: encoded) == result.jobs)
     }
 
     @Test("A job's profile carries the fields the app edits")

@@ -26,6 +26,12 @@ every store before clearing the cache, so a reply still on its way can't save th
 The app keeps one store per site for the session (`PWUsageAppModel.loadProfileStore(siteID:)`), so
 leaving a home and coming back finds the same queue and any write still in flight.
 
+Which Job the page shows belongs to this phone: `JobPickStore` keeps one pick per site in
+`UserDefaults`, `selectProfile(id:)` saves it and sends nothing, and the server's selected and last-EV
+flags are ignored. `selectedProfileID` is the saved pick while that Job exists, otherwise the first Job
+(the pick stays saved, so it applies again if the Job returns). `JobPickStore.removeAll()` runs beside
+`SiteJobsCache.removeAll()` at sign-out.
+
 **App side**
 
 - `PWUsage/Views/LoadTiming/`: `SmartShiftPresentation` (card copy and display decisions; its

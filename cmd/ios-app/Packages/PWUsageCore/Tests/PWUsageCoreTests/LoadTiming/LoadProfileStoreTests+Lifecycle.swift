@@ -14,7 +14,6 @@ extension LoadProfileStoreTests {
         var added = SiteJob.starters()[1]
         added.id = "added-on-web"
         added.sortOrder = 99
-        added.isSelected = false
         await fixture.transport.setJobs(SiteJob.starters() + [added])
         await store.refresh()
         #expect(store.profile(id: "added-on-web") != nil)
@@ -29,7 +28,7 @@ extension LoadProfileStoreTests {
     func invalidatedStoreDropsLateWriteReply() async throws {
         let fixture = await JobsStoreFixture()
         await fixture.transport.holdNextSend()
-        try fixture.store.selectProfile(id: "washer")
+        try fixture.store.deleteProfile(id: "washer")
         await fixture.transport.waitForSends(1)
         fixture.store.invalidate()
         fixture.cache.removeAll()
@@ -66,7 +65,7 @@ extension LoadProfileStoreTests {
         store.invalidate()
         await fixture.transport.releaseHeldSend()
         await #expect(throws: CancellationError.self) { try await add.value }
-        try? store.selectProfile(id: "washer")
+        try? store.deleteProfile(id: "washer")
         await store.waitUntilIdle()
         #expect(await fixture.transport.sentRequests.count == 1)
     }

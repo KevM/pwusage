@@ -57,7 +57,7 @@ struct JobsSyncStateTests {
     func laterOperationBlocksCollapse() {
         var state = makeState()
         state.enqueue(.quickEditCharge(id: "car", current: 25, target: nil))
-        state.enqueue(.select(id: "washer"))
+        state.enqueue(.delete(id: "washer"))
         state.enqueue(.quickEditCharge(id: "car", current: 30, target: nil))
         #expect(state.pending.count == 3)
     }
@@ -94,11 +94,11 @@ struct JobsSyncStateTests {
         let first = state.enqueue(.update(id: "car", edit: edit))
         _ = state.nextToSend()
         state.enqueue(.quickEditCharge(id: "car", current: 50, target: nil))
-        state.enqueue(.select(id: "washer"))
+        state.enqueue(.delete(id: "washer"))
 
         state.failed(first)
 
-        #expect(state.pending.map(\.request) == [.select(id: "washer")])
+        #expect(state.pending.map(\.request) == [.delete(id: "washer")])
         let displayedCar = state.displayed?.profiles.first { $0.id == "car" }
         #expect(displayedCar == state.confirmed?.profiles.first { $0.id == "car" })
     }
@@ -106,7 +106,7 @@ struct JobsSyncStateTests {
     @Test("A reply for a request that is no longer pending is ignored")
     func replyForUnknownRequestIsIgnored() {
         var state = makeState()
-        let first = state.enqueue(.select(id: "washer"))
+        let first = state.enqueue(.delete(id: "washer"))
         _ = state.nextToSend()
         state.failed(first)
         let before = state
@@ -118,19 +118,19 @@ struct JobsSyncStateTests {
     @Test("Only one request is in flight at a time")
     func oneInFlightAtATime() {
         var state = makeState()
-        let first = state.enqueue(.select(id: "washer"))
-        state.enqueue(.select(id: "dryer"))
+        let first = state.enqueue(.delete(id: "washer"))
+        state.enqueue(.delete(id: "dryer"))
         #expect(state.nextToSend()?.id == first)
         #expect(state.nextToSend() == nil)
         state.succeeded(first, jobs: SiteJob.starters())
-        #expect(state.nextToSend()?.request == .select(id: "dryer"))
+        #expect(state.nextToSend()?.request == .delete(id: "dryer"))
     }
 
     @Test("A fetch is ignored while requests are pending and taken otherwise")
     func fetchIgnoredWhilePending() {
         var state = makeState()
         let other = Array(SiteJob.starters().prefix(2))
-        state.enqueue(.select(id: "washer"))
+        state.enqueue(.delete(id: "washer"))
         #expect(state.fetched(other) == false)
         #expect(state.confirmed?.profiles.count == 6)
 

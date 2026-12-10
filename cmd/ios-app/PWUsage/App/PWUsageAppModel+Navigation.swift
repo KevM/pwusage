@@ -25,7 +25,9 @@ extension PWUsageAppModel {
     /// write still in flight lands in the list on screen rather than in an abandoned copy.
     func loadProfileStore(siteID: String) -> LoadProfileStore {
         if let store = jobsStores[siteID] { return store }
-        let store = LoadProfileStore(siteID: siteID, transport: api, cache: SiteJobsCache(userDefaults: userDefaults))
+        let store = LoadProfileStore(
+            siteID: siteID, transport: api, cache: SiteJobsCache(userDefaults: userDefaults),
+            picks: JobPickStore(userDefaults: userDefaults))
         jobsStores[siteID] = store
         return store
     }

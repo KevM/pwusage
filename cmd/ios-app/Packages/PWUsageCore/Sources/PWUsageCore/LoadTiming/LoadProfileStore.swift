@@ -4,6 +4,7 @@ import Foundation
 /// One site's Smart Shift Jobs: the server's list, shown at once from the last saved copy and changed
 /// optimistically. Edits show immediately, queue behind earlier ones and roll back if the server refuses
 /// them; `JobsSyncState` holds those rules and the store drives them against a `SmartShiftJobsTransport`.
+/// Which Job is selected is not one of those edits: it belongs to this phone (`JobPickStore`).
 @MainActor
 public final class LoadProfileStore: ObservableObject {
     /// The key the Jobs lived under before they moved to the server. The app deletes it and never reads it.
@@ -18,7 +19,6 @@ public final class LoadProfileStore: ObservableObject {
     public let siteID: String
     @Published public private(set) var profiles: [LoadProfile] = []
     @Published public private(set) var selectedProfileID: String?
-    @Published public private(set) var lastEVProfileID: String?
     @Published public private(set) var loadState: JobsLoadState
     /// Readable text for the last failed write; the view clears it after showing it.
     @Published public var lastError: String?
@@ -26,6 +26,7 @@ public final class LoadProfileStore: ObservableObject {
 
     private let transport: any SmartShiftJobsTransport
     private let cache: SiteJobsCache
+    private let picks: JobPickStore
     private let now: @Sendable () -> Date
     private var state: JobsSyncState
     private var lastSyncedAt: Date?
@@ -40,12 +41,13 @@ public final class LoadProfileStore: ObservableObject {
     private var waiters: [Int: CheckedContinuation<SiteJobsResult, any Error>] = [:]
 
     public init(
-        siteID: String, transport: any SmartShiftJobsTransport, cache: SiteJobsCache,
+        siteID: String, transport: any SmartShiftJobsTransport, cache: SiteJobsCache, picks: JobPickStore,
         chargeSource: any CarChargeSource = ManualCarChargeSource(), now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.siteID = siteID
         self.transport = transport
         self.cache = cache
+        self.picks = picks
         self.chargeSource = chargeSource
         self.now = now
         if let cached = cache.load(siteID: siteID) {
@@ -169,10 +171,11 @@ public final class LoadProfileStore: ObservableObject {
         enqueue(.delete(id: id))
     }
 
+    /// Shows this Job on this phone. Nothing is sent: the pick is saved locally and no one else sees it.
     public func selectProfile(id: String) throws {
         guard profile(id: id) != nil else { throw LoadProfileError.profileNotFound }
-        guard let shown = state.displayed, shown.applying(.select(id: id)) != shown else { return }
-        enqueue(.select(id: id))
+        picks.save(id, siteID: siteID)
+        publish()
     }
 
     public func updateCarCharge(id: String, current: Double?, target: Double?) throws {
@@ -295,8 +298,10 @@ public final class LoadProfileStore: ObservableObject {
         let shown = state.displayed
         let nextProfiles = shown?.profiles ?? []
         if profiles != nextProfiles { profiles = nextProfiles }
-        if selectedProfileID != shown?.selectedProfileID { selectedProfileID = shown?.selectedProfileID }
-        if lastEVProfileID != shown?.lastEVProfileID { lastEVProfileID = shown?.lastEVProfileID }
+        // The saved pick stays while its Job is missing, so it applies again if the Job comes back.
+        let pick = picks.pick(siteID: siteID).flatMap { id in nextProfiles.first { $0.id == id }?.id }
+        let nextSelectedID = pick ?? nextProfiles.first?.id
+        if selectedProfileID != nextSelectedID { selectedProfileID = nextSelectedID }
     }
 
     // MARK: Validation

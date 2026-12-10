@@ -20,11 +20,6 @@ extension SiteJobsSnapshot {
             return deleting(id)
         case let .reorder(orderedIDs):
             return reordering(orderedIDs)
-        case let .select(id):
-            var next = self
-            next.selectedProfileID = id
-            if profiles.first(where: { $0.id == id })?.kind == .car { next.lastEVProfileID = id }
-            return next
         }
     }
 
@@ -37,12 +32,6 @@ extension SiteJobsSnapshot {
     private func deleting(_ id: String) -> SiteJobsSnapshot {
         var next = self
         next.profiles = profiles.filter { $0.id != id }
-        if selectedProfileID == id { next.selectedProfileID = next.profiles.first?.id }
-        if lastEVProfileID == id {
-            let cars = next.profiles.filter { $0.kind == .car }
-            let selectedCar = cars.first { $0.id == next.selectedProfileID }
-            next.lastEVProfileID = (selectedCar ?? cars.first)?.id
-        }
         return next
     }
 

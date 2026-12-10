@@ -54,8 +54,8 @@ struct LoadTimingView: View {
     var currencyCode: String { response?.currentBill.currency ?? "USD" }
     var timeZone: String { response?.site.timezone ?? "UTC" }
 
-    /// The Job on screen: the home's selected Job, else the first. It reads the store alone, so a pick
-    /// that rolls back, or one made by someone else on the home, reaches the card.
+    /// The Job on screen: this phone's pick, else the first. It reads the store alone, so a pick whose
+    /// Job someone else deleted falls back to the first Job.
     static func shownJobID(store: LoadProfileStore) -> String? {
         store.selectedProfileID.flatMap { store.profile(id: $0) }?.id ?? store.profiles.first?.id
     }

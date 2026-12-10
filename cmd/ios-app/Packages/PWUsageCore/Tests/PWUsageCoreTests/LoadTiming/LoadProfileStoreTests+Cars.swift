@@ -98,35 +98,6 @@ extension LoadProfileStoreTests {
         }
     }
 
-    @Test("The last-used EV follows selection of cars only")
-    @MainActor
-    func lastEVFollowsSelectionOfCars() async throws {
-        let store = await JobsStoreFixture().store
-        let leaf = try await store.createCarProfile(
-            name: "Leaf", settings: #require(store.profile(id: "car")?.carSettings))
-        try store.selectProfile(id: leaf.id)
-        #expect(store.lastEVProfileID == leaf.id)
-        try store.selectProfile(id: "dishwasher")
-        #expect(store.lastEVProfileID == leaf.id)
-        #expect(store.carProfiles.map(\.id) == ["car", leaf.id])
-    }
-
-    @Test("Deleting the last-used EV falls back to another car, then to nothing")
-    @MainActor
-    func deletingLastEVFallsBackToAnotherCar() async throws {
-        let store = await JobsStoreFixture().store
-        let leaf = try await store.createCarProfile(
-            name: "Leaf", settings: #require(store.profile(id: "car")?.carSettings))
-        try store.selectProfile(id: leaf.id)
-        try store.deleteProfile(id: leaf.id)
-        #expect(store.lastEVProfileID == "car")
-        try store.deleteProfile(id: "car")
-        #expect(store.lastEVProfileID == nil)
-        #expect(store.carProfiles.isEmpty)
-        await store.waitUntilIdle()
-        #expect(store.lastEVProfileID == nil)
-    }
-
     @Test("A car that is already at its target can still be added")
     @MainActor
     func createsACarAlreadyAtItsTarget() async throws {

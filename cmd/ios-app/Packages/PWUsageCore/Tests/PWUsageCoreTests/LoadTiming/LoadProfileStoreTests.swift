@@ -15,7 +15,6 @@ struct LoadProfileStoreTests {
             ["car", "dishwasher", "washer", "dryer", "washer-dryer-combo", "custom-example"])
         #expect(fixture.store.loadState == .loaded)
         #expect(fixture.store.selectedProfileID == "car")
-        #expect(fixture.store.lastEVProfileID == "car")
         #expect(fixture.store.profile(id: "car")?.carSettings?.capacityKwh == 60)
         #expect(fixture.store.profile(id: "dishwasher")?.energyKwh == 5)
         #expect(fixture.store.profiles.map(\.name) ==
@@ -156,15 +155,6 @@ struct LoadProfileStoreTests {
         #expect(store.selectedProfileID == "dryer")
     }
 
-    @Test("Selecting the selected job sends nothing")
-    @MainActor
-    func selectingTheSelectedJobIsANoOp() async throws {
-        let fixture = await JobsStoreFixture()
-        try fixture.store.selectProfile(id: "car")
-        await fixture.store.waitUntilIdle()
-        #expect(await fixture.transport.sentRequests.isEmpty)
-    }
-
     @Test("Reorders built-in and custom profiles together without changing selection")
     @MainActor
     func reordersAllProfilesAcrossKinds() async throws {
@@ -280,6 +270,7 @@ struct JobsStoreFixture {
     let transport: FakeJobsTransport
     let defaults: UserDefaults
     let cache: SiteJobsCache
+    let picks: JobPickStore
     let store: LoadProfileStore
 
     /// `cached` is written to the cache before the store reads it; `loaded` runs the first fetch.
@@ -290,10 +281,11 @@ struct JobsStoreFixture {
         defaults = UserDefaults(suiteName: suiteName) ?? .standard
         defaults.removePersistentDomain(forName: suiteName)
         cache = SiteJobsCache(userDefaults: defaults)
+        picks = JobPickStore(userDefaults: defaults)
         if let cached { cache.save(cached, siteID: siteID, at: now()) }
         transport = FakeJobsTransport(jobs: server)
         store = LoadProfileStore(
-            siteID: siteID, transport: transport, cache: cache, chargeSource: chargeSource, now: now)
+            siteID: siteID, transport: transport, cache: cache, picks: picks, chargeSource: chargeSource, now: now)
         if loaded { await store.refresh() }
     }
 }

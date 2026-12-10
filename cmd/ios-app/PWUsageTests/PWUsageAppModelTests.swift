@@ -108,16 +108,19 @@ struct PWUsageAppModelTests {
         #expect(defaults.string(forKey: PWUsageAppModel.selectedTabDefaultsKey) == nil)
     }
 
-    @Test("Signing out forgets every home's saved Jobs")
+    @Test("Signing out forgets every home's saved Jobs and this phone's Job picks")
     func signOutClearsJobsCaches() async throws {
         let defaults = makeDefaults()
         let cache = SiteJobsCache(userDefaults: defaults)
         cache.save([], siteID: "site-1", at: Date())
+        let picks = JobPickStore(userDefaults: defaults)
+        picks.save("washer", siteID: "site-1")
         let model = try makeModel(api: ApplicationAPISpy(sites: [Self.site("site-1")]), userDefaults: defaults)
         await model.bootstrap()
         #expect(cache.load(siteID: "site-1") != nil)
         await model.signOut()
         #expect(cache.load(siteID: "site-1") == nil)
+        #expect(picks.pick(siteID: "site-1") == nil)
     }
 
     @Test("Signing out ends every Jobs store the session made")
