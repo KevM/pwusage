@@ -867,11 +867,13 @@ export function planVehicleCharges(params: {
             charge2: null,
         };
     }
-    const desiredTargetNow = Math.max(0, targetKwh - currentBatteryKwh);
+    // Size Charge 1 against the battery level approaching D1 (not a tiny same-day top-up when
+    // D1 is days away), so the planner waits until the car actually has meaningful headroom
+    // instead of nagging to plug in tonight for a 10% top-up.
     const desiredTargetBeforeD1 = Math.max(0, targetKwh - Math.max(0, batteryBeforeD1));
     let bigAddBatteryKwh = Math.min(
         maxAddToFullBeforeD1,
-        Math.max(minNeededForD1Battery, desiredTargetNow > 0.1 ? desiredTargetNow : desiredTargetBeforeD1),
+        Math.max(minNeededForD1Battery, desiredTargetBeforeD1),
     );
     let bigWallKwh = bigAddBatteryKwh / driving.chargingEfficiency;
 

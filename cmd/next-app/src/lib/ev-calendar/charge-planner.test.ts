@@ -1421,4 +1421,48 @@ describe('planVehicleCharges', () => {
         expect(Date.parse(plan.charge1!.endAt)).toBeLessThanOrEqual(dayEnd.getTime());
         expect(Date.parse(plan.charge1!.deadlineAt)).toBe(dayEnd.getTime());
     });
+
+    it('waits for meaningful headroom closer to the deadline instead of recommending a tiny 10% top-up tonight', () => {
+        // Car is at 70% (target 80%, floor 20%) and uses ~10%/day for 5 days before dropping below 20%.
+        // Rather than recommending a tiny 10%–20% top-up tonight at 10:30 PM, it should wait until
+        // the battery is low enough for a single meaningful charge before the deadline.
+        const now = new Date('2026-12-07T13:00:00Z'); // Monday 7 AM CST
+        const trips: TripForecast[] = [
+            makeTrip(1, '2026-12-07', 12, 8),  // ~10% battery
+            makeTrip(2, '2026-12-08', 12, 8),  // ~10%
+            makeTrip(3, '2026-12-09', 12, 8),  // ~10%
+            makeTrip(4, '2026-12-10', 12, 8),  // ~10%
+            makeTrip(5, '2026-12-11', 12, 16), // ~20% -> drops below 20% floor on Dec 11
+        ];
+        const plan = planVehicleCharges({
+            car: makeCar({
+                capacityKwh: 75,
+                initialStateOfCharge: 70,
+                targetStateOfCharge: 80,
+                comfortFloorPct: 20,
+                efficiencyMiPerKwh: 3.5,
+                dailyBaselineMiles: 0,
+                chargingLevel: 'level2',
+            }),
+            estimatedSoc: {
+                socPct: 70,
+                source: 'manual',
+                confidence: 'anchored',
+                recordedAt: now.toISOString(),
+            },
+            trips,
+            timing: makeTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
+            timeZone: TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.charge1).not.toBeNull();
+        // Charge 1 should wait until closer to Dec 11 (not tonight Dec 7) and add a full ~50% charge.
+        expect(Date.parse(plan.charge1!.startAt)).toBeGreaterThan(Date.parse('2026-12-09T00:00:00Z'));
+        expect(plan.charge1!.toSocPct - plan.charge1!.fromSocPct).toBeGreaterThanOrEqual(40);
+    });
 });

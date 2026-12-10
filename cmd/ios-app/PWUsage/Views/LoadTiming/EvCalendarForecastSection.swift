@@ -158,7 +158,7 @@ struct EvCalendarForecastSection<Header: View, Footer: View>: View {
             Text("·").foregroundStyle(.tertiary)
             Text("+\(session.wallKwh.formatted(.number.precision(.fractionLength(0 ... 1)))) kWh")
             Text("·").foregroundStyle(.tertiary)
-            Text("Est. \(DashboardPresentation.currency(session.estimatedCost, code: forecast.currencyCode))")
+            Text(DashboardPresentation.currency(session.estimatedCost, code: forecast.currencyCode))
             Spacer(minLength: 4)
             if session.estimatedSavings >= 0.25 {
                 let saved = DashboardPresentation.currency(session.estimatedSavings, code: forecast.currencyCode)
@@ -170,6 +170,8 @@ struct EvCalendarForecastSection<Header: View, Footer: View>: View {
         .font(.subheadline)
         .foregroundStyle(.secondary)
         .monospacedDigit()
+        .lineLimit(1)
+        .minimumScaleFactor(0.85)
     }
 
     private func primaryCoverageLine(
