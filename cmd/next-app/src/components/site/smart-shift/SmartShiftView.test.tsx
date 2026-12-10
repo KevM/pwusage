@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HISTORY_CHANGED_EVENT, type HistoryChangedDetail } from '@/lib/data-sync-client';
 import type { DayRecordJson } from '@/lib/day-records';
 import type { SiteLoadProfile } from '@/lib/smart-shift-jobs';
+import { smartShiftJobCookieName } from '@/lib/smart-shift-job-pick';
 import { buildSmartShiftPresentation } from '@/lib/smart-shift-presentation';
 import type { SmartShiftViewModel } from '@/lib/smart-shift-service';
 import {
@@ -268,6 +269,81 @@ describe('resolveServerUpdate', () => {
   });
 });
 
+describe('SmartShiftView job pick', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetSiteStoresForTests();
+    setVisibilityState('visible');
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    resetSiteStoresForTests();
+  });
+
+  it('switching jobs sets the cookie and sends no selectedId request', async () => {
+    const jobs = [makeJob('j1', 'Dishwasher', true, 0), makeJob('j2', 'Dryer', false, 1)];
+    const initialModel = makeReadyModel(jobs, 'j1');
+    const fetchMock = vi.fn(async () => Response.json({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    getSiteStore('s1').hydrate(storeInitial());
+
+    render(
+      <SmartShiftView
+        siteId="s1"
+        initialModel={initialModel}
+        initialPresentation={buildSmartShiftPresentation(initialModel, { jobId: 'j1' })}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Dryer/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Dryer/i }).getAttribute('aria-pressed')).toBe('true');
+    });
+    expect(document.cookie).toContain(`${smartShiftJobCookieName('s1')}=j2`);
+    const bodies = fetchMock.mock.calls.map(call => String((call as unknown[])[1] ?? ''));
+    expect(bodies.some(body => body.includes('selectedId'))).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('still fetches the new job when it has no cached evaluation', async () => {
+    const jobs = [makeJob('j1', 'Dishwasher', true, 0), makeJob('j2', 'Dryer', false, 1)];
+    const initialModel = makeReadyModel(jobs, 'j1', {
+      evaluations: makeReadyModel(jobs, 'j1').evaluations.filter(e => e.profileId === 'j1'),
+    });
+    const refreshedModel = makeReadyModel(jobs, 'j2');
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        model: refreshedModel,
+        presentation: buildSmartShiftPresentation(refreshedModel, { jobId: 'j2' }),
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    getSiteStore('s1').hydrate(storeInitial());
+
+    render(
+      <SmartShiftView
+        siteId="s1"
+        initialModel={initialModel}
+        initialPresentation={buildSmartShiftPresentation(initialModel, { jobId: 'j1' })}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Dryer/i }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/site/s1/smart-shift?jobId=j2',
+        expect.objectContaining({ cache: 'no-store' }),
+      );
+    });
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      expect.stringContaining('/jobs'),
+      expect.anything(),
+    );
+  });
+});
+
 describe('SmartShiftView revalidation via SiteStore', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -322,11 +398,9 @@ describe('SmartShiftView revalidation via SiteStore', () => {
     // User switches to Dryer locally.
     fireEvent.click(screen.getByRole('button', { name: /Dryer/i }));
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/api/site/s1/jobs',
-        expect.objectContaining({ method: 'PATCH' }),
-      );
+      expect(screen.getByRole('button', { name: /Dryer/i }).getAttribute('aria-pressed')).toBe('true');
     });
+    expect(fetchMock).not.toHaveBeenCalled();
     fetchMock.mockClear();
 
     // SiteStore receives a newer todayEtag / fetchedAt.

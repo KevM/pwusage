@@ -35,6 +35,7 @@ import { LazyHistoryTab, LazySettingsView, LazySmartShiftView } from '@/componen
 import { parseSiteSettingsSection } from '@/lib/site-settings';
 import { getEvCalendarForecastForSite, type EvCalendarForecastDTO } from '@/lib/ev-calendar/ev-calendar-forecast-service';
 import { buildSmartShiftPresentation } from '@/lib/smart-shift-presentation';
+import { parseSmartShiftJobPick, smartShiftJobCookieName } from '@/lib/smart-shift-job-pick';
 import { evaluateSmartShiftForSite } from '@/lib/smart-shift-service';
 import { parseSiteTab, type SiteTabId } from '@/lib/site-tabs';
 import { historyEarliestDate } from '@/lib/history-days-urls';
@@ -216,7 +217,11 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
             }
         };
         const [smartShiftModel, evForecast] = await Promise.all([
-            evaluateSmartShiftForSite(id, { site, scheduleBackground: bgSchedule }),
+            evaluateSmartShiftForSite(id, {
+                site,
+                scheduleBackground: bgSchedule,
+                jobPick: parseSmartShiftJobPick(cookieStore.get(smartShiftJobCookieName(id))?.value),
+            }),
             getEvCalendarForecastForSite(id, { syncIfStale: true, scheduleBackground: bgSchedule }).catch(() => null),
         ]);
         const smartShiftPresentation = smartShiftModel ? buildSmartShiftPresentation(smartShiftModel) : null;

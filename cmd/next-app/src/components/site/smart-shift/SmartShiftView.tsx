@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { SectionCard } from '@/components/ui/SectionCard';
+import { rememberSmartShiftJob } from '@/lib/smart-shift-job-pick';
 import { siteSettingsHref } from '@/lib/site-settings';
 import type { CreateJobInput, UpdateJobInput } from '@/lib/smart-shift-jobs';
 import {
@@ -221,6 +222,7 @@ export function SmartShiftView({
     const handleSelectJob = (jobId: string) => {
         setSelectedJobId(jobId);
         selectedJobIdRef.current = jobId;
+        rememberSmartShiftJob(siteId, jobId);
         setTappedPeriodKey(null);
         setErrorMessage(null);
         const hasCachedEvaluation = Boolean(model?.evaluations.some(e => e.profileId === jobId));
@@ -231,23 +233,15 @@ export function SmartShiftView({
                 setSelectedChoice(nextPresentation.verdict.isNow ? 'now' : 'recommended');
             }
         }
+        if (hasCachedEvaluation) return;
         void (async () => {
             try {
-                await fetch(`/api/site/${encodeURIComponent(siteId)}/jobs`, {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ selectedId: jobId }),
-                });
-                if (!hasCachedEvaluation) {
-                    setIsUpdating(true);
-                    await refreshSmartShift(jobId);
-                }
+                setIsUpdating(true);
+                await refreshSmartShift(jobId);
             } catch {
                 // Local presentation already updated from cached evaluations.
             } finally {
-                if (!hasCachedEvaluation) {
-                    setIsUpdating(false);
-                }
+                setIsUpdating(false);
             }
         })();
     };

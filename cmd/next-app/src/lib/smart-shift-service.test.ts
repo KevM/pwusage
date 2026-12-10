@@ -293,3 +293,56 @@ describe('smart-shift-service Wasm integration', () => {
         expect(tooLongEval?.unavailableReason).toBe('noFittingRun');
     });
 });
+
+describe('smart-shift-service job pick', () => {
+    async function selectedJobIdFor(jobPick?: string | null) {
+        const jobs = makeJobs([
+            { id: 'a', isSelected: false },
+            { id: 'b', isSelected: true },
+        ]);
+        const res = await evaluateSmartShiftForSite('s1', {
+            now: baseNow,
+            jobPick,
+            site: { id: 's1', name: 'Home', timezone: 'America/Chicago', tariffs: [] },
+            deps: {
+                jobsRepo: { listOrSeed: async () => jobs },
+                readBilling: async () => ({
+                    status: 'current',
+                    energyDataThrough: baseNow,
+                    summary: {
+                        version: MOBILE_DASHBOARD_CONTRACT_VERSION,
+                        site: { id: 's1', name: 'Home', timezone: 'America/Chicago' },
+                        currentBill: {
+                            status: 'complete',
+                            estimatedCost: 10,
+                            currency: 'USD',
+                            cycleStart: '2026-11-01T06:00:00Z',
+                            cycleEnd: '2026-12-01T06:00:00Z',
+                            periods: [],
+                        },
+                        loadTiming: null,
+                        sources: { calculatedAt: baseNow.toISOString(), energyDataThrough: baseNow.toISOString() },
+                    },
+                }),
+                loadPattern: async () => ({
+                    computedAt: baseNow.toISOString(),
+                    pattern: { availability: 'insufficient-history', slots: [], gridHistory: { completeDays: 0, slotCount: 0 } } as never,
+                }),
+                getForecast: async () => ({ status: 'none' as const }),
+            },
+        });
+        return res?.selectedJobId;
+    }
+
+    it('ignores the shared isSelected column and defaults to the first job', async () => {
+        expect(await selectedJobIdFor()).toBe('a');
+    });
+
+    it('uses the caller job pick when that job exists', async () => {
+        expect(await selectedJobIdFor('b')).toBe('b');
+    });
+
+    it('falls back to the first job when the pick is gone', async () => {
+        expect(await selectedJobIdFor('gone')).toBe('a');
+    });
+});
