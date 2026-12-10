@@ -40,7 +40,9 @@ struct EvTripsMapSection: View {
 
     private var tripGroups: [EvTripGroup] { EvTripGroup.group(visibleTrips) }
 
-    private var availableDates: [String] { Array(Set(vehicleTrips.map(\.date))).sorted() }
+    private var availableDates: [String] {
+        Array(Set(vehicleTrips.filter { !$0.excluded }.map(\.date))).sorted()
+    }
 
     private var activeMapStops: [EvTransientMapStop] {
         let activeTripHashes = Set(visibleTrips.filter { !$0.excluded }.map(\.eventUidHash))
@@ -80,6 +82,12 @@ struct EvTripsMapSection: View {
         .onChange(of: focusedVehicleJobID) { _, _ in
             selectedDate = "all"
             cameraPosition = .automatic
+        }
+        .onChange(of: availableDates) { _, dates in
+            if selectedDate != "all", !dates.contains(selectedDate) {
+                selectedDate = "all"
+                cameraPosition = .automatic
+            }
         }
         .onDisappear {
             mutationTask?.cancel()
