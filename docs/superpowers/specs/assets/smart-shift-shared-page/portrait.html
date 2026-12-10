@@ -1,0 +1,62 @@
+<!doctype html><meta charset="utf-8"><style>
+*{box-sizing:border-box}body{margin:0}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px;align-items:start}
+h3{font-size:14px;margin:0 0 2px}.cap{font-size:13px;color:var(--muted-foreground);margin:0 0 10px}
+.p{background:var(--secondary);border:1px solid var(--border);border-radius:30px;padding:16px;position:relative;min-height:640px;font-size:15px}
+.nav{display:flex;align-items:center;justify-content:space-between;height:40px;margin-bottom:12px}
+.nav .t{font-weight:600;font-size:17px}button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+.ic{display:flex;gap:16px;width:64px;justify-content:flex-end;color:#2f74b5}.ic svg{width:22px;height:22px}
+.chips{display:flex;gap:8px;margin:0 -16px 14px;padding:2px 16px;overflow-x:auto;scrollbar-width:none}
+.chips button{white-space:nowrap;min-height:40px;padding:0 14px;border-radius:20px;background:var(--card);font-weight:600;font-size:14px}
+.chips .on{background:#2f74b5;color:#fff}
+.c{background:var(--card);border-radius:18px;padding:16px;margin-bottom:12px}
+.h{font-size:23px;font-weight:700;line-height:1.2;letter-spacing:-.01em}.s{color:#22864a;font-weight:600;margin-top:6px}
+.m{color:var(--muted-foreground);font-size:14px;margin-top:4px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}.l{color:#2f74b5;font-weight:600}
+.bar{height:8px;border-radius:4px;background:var(--border);margin-top:12px;position:relative;overflow:hidden}.bar i{position:absolute;inset:0 auto 0 0;background:#3fa45f;border-radius:4px}
+.map{display:block;width:100%;height:130px;border-radius:12px;margin:10px 0 4px}
+.tr{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--border);font-size:14px}.tr span:last-child{color:var(--muted-foreground)}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.tile{border:1px solid var(--border);border-radius:12px;padding:12px}.tile.b{border:2px solid #2f74b5}.tile b{display:block;font-size:22px;margin-top:2px}.tile small{font-size:13px}
+.menu{position:absolute;top:58px;left:50%;transform:translateX(-50%);width:230px;background:var(--popover);border:1px solid var(--border);border-radius:14px;box-shadow:0 10px 30px #0003;z-index:2;overflow:hidden}
+.menu button{display:flex;width:100%;justify-content:space-between;padding:12px 14px;border-bottom:1px solid var(--border);text-align:left}.menu button:last-child{border:0;color:#2f74b5}
+[hidden]{display:none!important}
+
+.p{height:860px;overflow:hidden}
+.mw{position:relative;height:370px;border-radius:18px;overflow:hidden;margin-bottom:12px}
+.mw svg.mp,.full svg.mp{position:absolute;inset:0;width:100%;height:100%;display:block;background:#dfe8dc}
+.mp g.cam{transition:transform .6s cubic-bezier(.3,.7,.2,1)}
+.ov{position:absolute;left:8px;right:8px;bottom:8px;background:color-mix(in srgb,var(--card) 84%,transparent);backdrop-filter:blur(14px);border-radius:14px;padding:4px 12px;font-size:14px}
+.ev{display:flex;width:100%;justify-content:space-between;align-items:center;min-height:44px;text-align:left;border-bottom:1px solid var(--border);font-size:14px}
+.ev span:last-child{color:var(--muted-foreground)}.ev.on{color:#2f74b5;font-weight:700}
+.ov .ev:last-child{border:0}.ev.l span:last-child{color:inherit}
+.full{position:absolute;inset:0;border-radius:30px;overflow:hidden}
+.fnav{position:absolute;top:14px;left:14px;right:14px;display:flex;justify-content:space-between;z-index:1}
+.pill{background:var(--card);border-radius:20px;padding:9px 16px;font-weight:600;box-shadow:0 2px 8px #0002}
+.sheet{position:absolute;left:0;right:0;bottom:0;height:440px;background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(14px);border-radius:24px 24px 0 0;padding:8px 18px}
+.grab{width:36px;height:5px;border-radius:3px;background:var(--border);margin:0 auto 8px}
+.day{display:block;font-weight:700;font-size:13px;color:var(--muted-foreground);padding:12px 0 2px}.day.on{color:#2f74b5}
+</style><div class="g"><div><h3>Car page</h3><p class="cap">Tap a trip to pan the map. Tap it again to see them all.</p><div class="p" id="a"></div></div>
+<div><h3>See all trips</h3><p class="cap">Full-screen map. Tap a trip, or a day to frame its stops.</p><div class="p" id="b"></div></div></div>
+<script>
+const shield='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-label="Battery Saver"><path d="M12 2l8 3v7c0 5-4 8-8 10-4-2-8-5-8-10V5z"/><path d="M13 7l-4 6h6l-4 5" stroke-width="1.6"/></svg>',dots='<svg viewBox="0 0 24 24" aria-label="More"><g fill="currentColor"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></g></svg>';
+
+const S={Dentist:[208,60],'Soccer practice':[120,150],'Dinner downtown':[268,170],Groceries:[60,70],Office:[300,50],'Piano lesson':[90,215],Gym:[190,120]},H=[160,110];
+const T=[['Dentist','Fri','10 AM'],['Groceries','Fri','4 PM'],['Soccer practice','Sat','9 AM'],['Gym','Sat','2 PM'],['Dinner downtown','Sun','6 PM'],['Office','Mon','8 AM'],['Piano lesson','Mon','4 PM']];
+const full={Fri:'Friday, Dec 11',Sat:'Saturday, Dec 12',Sun:'Sunday, Dec 13',Mon:'Monday, Dec 14'};
+function mapSvg(sel,names,h,vis){ // fit points into the visible top area
+ const pts=[H,...sel.map(n=>S[n])],xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
+ const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+ const k=Math.min(2.2,(330-120)/Math.max(x1-x0,1),(vis-110)/Math.max(y1-y0,1));
+ const tx=165-k*(x0+x1)/2,ty=vis/2+14-k*(y0+y1)/2;
+ const single=sel.length==1;
+ return `<svg class="mp" viewBox="0 0 330 ${h}" preserveAspectRatio="xMidYMin slice"><g class="cam" style="transform:translate(${tx}px,${ty}px) scale(${k})"><rect x="-900" y="-900" width="2400" height="2400" fill="#dfe8dc"/><path d="M-900 260Q60 190 170 250T1400 200V1500H-900z" fill="#b9d7ea"/><g stroke="#fff" stroke-width="7" fill="none"><path d="M-900 60L1400 150M-900 -120L1400 -40M60-900L130 260M240-900L215 240M-200-900L-120 260M420-900L400 230"/></g>${names.map(n=>{const on=!single||n==sel[0];return `<g opacity="${on?1:.35}"><circle cx="${S[n][0]}" cy="${S[n][1]}" r="${8/k}" fill="#2f74b5" stroke="#fff" stroke-width="${3/k}"/>${single&&on?`<text x="${S[n][0]}" y="${S[n][1]-14/k}" font-size="${13/k}" font-weight="700" text-anchor="middle" fill="#123" stroke="#fff" stroke-width="${3/k}" paint-order="stroke">${n}</text>`:''}</g>`}).join('')}<circle cx="${H[0]}" cy="${H[1]}" r="${9/k}" fill="#3fa45f" stroke="#fff" stroke-width="${3/k}"/><text x="${H[0]}" y="${H[1]+23/k}" font-size="${12/k}" font-weight="700" text-anchor="middle" fill="#123" stroke="#fff" stroke-width="${3/k}" paint-order="stroke">Home</text></g></svg>`}
+const top3=['Dentist','Groceries','Soccer practice'];
+const swap=(el,svg)=>{const t=document.createElement('div');t.innerHTML=svg;const o=el.querySelector('.cam'),n=t.querySelector('.cam');const old=o.style.transform,to=n.style.transform;o.innerHTML=n.innerHTML;void o.getBoundingClientRect();o.style.transform=to};
+let sa=null;
+a.innerHTML=`<div class="nav"><span style="width:64px"></span><button class="t">Ioniq 5 ▾</button><span class="ic">${shield}${dots}</span></div><div class="c"><div class="h">Plug in Wed at 7 PM</div><div class="s">Save about $7.56</div><div class="m">Covers your trips through Sat, Dec 19</div></div><div class="c"><div class="row"><b>Battery now: about 70%</b><button class="l">Edit</button></div><div class="bar"><i style="width:70%"></i></div><div class="m">Charging to 80%</div></div><div class="mw">${mapSvg(top3,top3,370,178)}<div class="ov">${top3.map(n=>{const t=T.find(x=>x[0]==n);return `<button class="ev" data-n="${n}"><span>${n}</span><span>${t[1]} ${t[2]}</span></button>`}).join('')}<button class="ev l"><span>See all 7 trips</span><span>›</span></button></div></div><div class="c row"><span>How this is worked out</span><span class="m" style="margin:0">›</span></div>`;
+a.querySelectorAll('[data-n]').forEach(e=>e.onclick=()=>{sa=sa==e.dataset.n?null:e.dataset.n;a.querySelectorAll('[data-n]').forEach(x=>x.classList.toggle('on',x.dataset.n==sa));swap(a,mapSvg(sa?[sa]:top3,top3,370,178))});
+const all=T.map(t=>t[0]);let sb='Soccer practice';
+b.innerHTML=`<div class="full">${mapSvg([sb],all,860,420)}<div class="fnav"><button class="pill l">‹ Ioniq 5</button><button class="pill l" id="sh">Show All</button></div><div class="sheet"><div class="grab"></div>${Object.keys(full).map(d=>`<button class="day" data-d="${d}">${full[d]}</button>${T.filter(t=>t[1]==d).map(t=>`<button class="ev" data-n="${t[0]}"><span>${t[0]}</span><span>${t[2]}</span></button>`).join('')}`).join('')}</div></div>`;
+function pick(k,names){sb=k;b.querySelectorAll('[data-n],[data-d]').forEach(x=>x.classList.toggle('on',(x.dataset.n||x.dataset.d)==k));swap(b,mapSvg(names,all,860,420))}
+b.querySelectorAll('[data-n]').forEach(e=>e.onclick=()=>pick(e.dataset.n,[e.dataset.n]));b.querySelectorAll('[data-d]').forEach(e=>e.onclick=()=>pick(e.dataset.d,T.filter(t=>t[1]==e.dataset.d).map(t=>t[0])));sh.onclick=()=>pick(null,all);pick(sb,[sb]);
+</script>

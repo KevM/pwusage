@@ -1,0 +1,38 @@
+<!doctype html><meta charset="utf-8"><style>
+*{box-sizing:border-box}body{margin:0}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px;align-items:start}
+h3{font-size:14px;margin:0 0 2px}.cap{font-size:13px;color:var(--muted-foreground);margin:0 0 10px}
+.p{background:var(--secondary);border:1px solid var(--border);border-radius:30px;padding:16px;position:relative;min-height:640px;font-size:15px}
+.nav{display:flex;align-items:center;justify-content:space-between;height:40px;margin-bottom:12px}
+.nav .t{font-weight:600;font-size:17px}button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+.ic{display:flex;gap:16px;width:64px;justify-content:flex-end;color:#2f74b5}.ic svg{width:22px;height:22px}
+.chips{display:flex;gap:8px;margin:0 -16px 14px;padding:2px 16px;overflow-x:auto;scrollbar-width:none}
+.chips button{white-space:nowrap;min-height:40px;padding:0 14px;border-radius:20px;background:var(--card);font-weight:600;font-size:14px}
+.chips .on{background:#2f74b5;color:#fff}
+.c{background:var(--card);border-radius:18px;padding:16px;margin-bottom:12px}
+.h{font-size:23px;font-weight:700;line-height:1.2;letter-spacing:-.01em}.s{color:#22864a;font-weight:600;margin-top:6px}
+.m{color:var(--muted-foreground);font-size:14px;margin-top:4px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}.l{color:#2f74b5;font-weight:600}
+.bar{height:8px;border-radius:4px;background:var(--border);margin-top:12px;position:relative;overflow:hidden}.bar i{position:absolute;inset:0 auto 0 0;background:#3fa45f;border-radius:4px}
+.map{display:block;width:100%;height:130px;border-radius:12px;margin:10px 0 4px}
+.tr{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--border);font-size:14px}.tr span:last-child{color:var(--muted-foreground)}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.tile{border:1px solid var(--border);border-radius:12px;padding:12px}.tile.b{border:2px solid #2f74b5}.tile b{display:block;font-size:22px;margin-top:2px}.tile small{font-size:13px}
+.menu{position:absolute;top:58px;left:50%;transform:translateX(-50%);width:230px;background:var(--popover);border:1px solid var(--border);border-radius:14px;box-shadow:0 10px 30px #0003;z-index:2;overflow:hidden}
+.menu button{display:flex;width:100%;justify-content:space-between;padding:12px 14px;border-bottom:1px solid var(--border);text-align:left}.menu button:last-child{border:0;color:#2f74b5}
+[hidden]{display:none!important}
+</style><div class="g"><div><h3>1. Jobs in a row (recommended)</h3><p class="cap">One tap to switch. Try tapping them.</p><div class="p" id="a"></div></div>
+<div><h3>2. Menu in the title</h3><p class="cap">Two taps to switch. Leaves more room.</p><div class="p" id="b"></div></div></div>
+<script>
+const shield='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-label="Battery Saver"><path d="M12 2l8 3v7c0 5-4 8-8 10-4-2-8-5-8-10V5z"/><path d="M13 7l-4 6h6l-4 5" stroke-width="1.6"/></svg>',dots='<svg viewBox="0 0 24 24" aria-label="More"><g fill="currentColor"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></g></svg>';
+const map='<svg class="map" viewBox="0 0 300 130" preserveAspectRatio="xMidYMid slice" aria-label="Map of upcoming trips"><rect width="300" height="130" fill="#dfe8dc"/><path d="M0 95q80-30 150-8t150-30v73H0z" fill="#b9d7ea"/><g stroke="#fff" stroke-width="6" fill="none"><path d="M0 40L300 62M70 0L95 130M215 0L190 130"/></g><g stroke="#fff" stroke-width="3"><circle cx="85" cy="50" r="9" fill="#3fa45f"/><circle cx="208" cy="30" r="8" fill="#2f74b5"/><circle cx="160" cy="70" r="8" fill="#2f74b5"/><circle cx="250" cy="72" r="8" fill="#2f74b5"/></g></svg>';
+const bat=(n,t)=>`<div class="c"><div class="row"><b>Battery now: about ${n}%</b><button class="l">Edit</button></div><div class="bar"><i style="width:${n}%"></i></div><div class="m">Charging to ${t}%</div></div>`;
+const trips=(r,n)=>`<div class="c"><b>Upcoming trips</b>${map}${r.map(x=>`<div class="tr"><span>${x[0]}</span><span>${x[1]}</span></div>`).join('')}<div class="row l" style="padding-top:12px"><span>See all ${n} trips</span><span>›</span></div></div>`;
+const why='<div class="c row"><span>How this is worked out</span><span class="m" style="margin:0">›</span></div>';
+const J={"🚗 Ioniq 5":`<div class="c"><div class="h">Plug in Wednesday at 7 PM</div><div class="s">Save about $7.56</div><div class="m">Covers your trips through Sat, Dec 19</div></div>${bat(70,80)}${trips([['Dentist','Fri 10 AM'],['Soccer practice','Sat 9 AM'],['Dinner downtown','Sun 6 PM']],7)}${why}`,
+"🚙 Model Y":`<div class="c"><div class="h">No charge needed</div><div class="m">Enough for your next 10 days of trips</div></div>${bat(75,80)}${trips([['Office','Mon 8 AM'],['Office','Tue 8 AM']],4)}${why}`,
+"🍽️ Dishwasher":`<div class="c"><div class="h">Start tonight at 9 PM</div><div class="s">Save about $0.78</div><div class="m">Rates are lowest then</div></div><div class="c"><b>Compare start times</b><div class="tiles"><div class="tile b"><small>9 PM</small><b>$0.32</b></div><div class="tile"><small>Now</small><b>$1.10</b></div></div></div>${why}`};
+const K=Object.keys(J);let open=true;
+function A(k){a.innerHTML=`<div class="nav"><span style="width:64px"></span><span class="t">Smart Shift</span><span class="ic">${shield}${dots}</span></div><div class="chips">${K.map(x=>`<button class="${x==k?'on':''}" data-k="${x}">${x}</button>`).join('')}</div>${J[k]}`;a.querySelectorAll('[data-k]').forEach(e=>e.onclick=()=>A(e.dataset.k))}
+function B(k){b.innerHTML=`<div class="nav"><span style="width:64px"></span><button class="t" id="tt">${k.replace(/^\S+ /,'')} ▾</button><span class="ic">${shield}${dots}</span></div><div class="menu" ${open?'':'hidden'}>${K.map(x=>`<button data-k="${x}"><span>${x}</span><span>${x==k?'✓':''}</span></button>`).join('')}<button>Manage Jobs</button></div>${J[k]}`;tt.onclick=()=>{open=!open;B(k)};b.querySelectorAll('[data-k]').forEach(e=>e.onclick=()=>{open=false;B(e.dataset.k)})}
+A(K[0]);B(K[0]);
+</script>
