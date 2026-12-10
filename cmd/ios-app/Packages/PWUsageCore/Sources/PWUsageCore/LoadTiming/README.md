@@ -30,7 +30,11 @@ Which Job the page shows belongs to this phone: `JobPickStore` keeps one pick pe
 `UserDefaults`, `selectProfile(id:)` saves it and sends nothing, and the server's selected and last-EV
 flags are ignored. `selectedProfileID` is the saved pick while that Job exists, otherwise the first Job
 (the pick stays saved, so it applies again if the Job returns). `JobPickStore.removeAll()` runs beside
-`SiteJobsCache.removeAll()` at sign-out.
+`SiteJobsCache.removeAll()` at sign-out, and a store that was invalidated saves no pick.
+
+The charge sheet opens on the level the page shows (a plan's estimate can differ from the saved one).
+`CarChargeSheetModel` holds that level and the edit rules; `updateCarCharge(shownCurrent:)` sends a pick
+equal to the saved level when the page showed another.
 
 **App side**
 

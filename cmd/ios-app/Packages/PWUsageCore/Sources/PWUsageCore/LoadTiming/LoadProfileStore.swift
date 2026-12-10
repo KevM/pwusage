@@ -174,15 +174,20 @@ public final class LoadProfileStore: ObservableObject {
     /// Shows this Job on this phone. Nothing is sent: the pick is saved locally and no one else sees it.
     public func selectProfile(id: String) throws {
         guard profile(id: id) != nil else { throw LoadProfileError.profileNotFound }
+        // The session is over: a pick would outlive the sign-out that cleared the picks.
+        guard !isInvalidated else { return }
         picks.save(id, siteID: siteID)
         publish()
     }
 
-    public func updateCarCharge(id: String, current: Double?, target: Double?) throws {
+    /// `shownCurrent` is the level the page showed when `current` was chosen, when that is not the saved one
+    /// (an estimate). Choosing the saved level while the page shows another is a real edit, so it is sent.
+    public func updateCarCharge(id: String, current: Double?, target: Double?, shownCurrent: Double? = nil) throws {
         guard let existing = profile(id: id) else { throw LoadProfileError.profileNotFound }
         guard existing.kind == .car, existing.carSettings != nil else { throw LoadProfileError.invalidProfile }
         let updated = existing.applyingQuickEdit(current: current, target: target)
-        guard updated.carSettings != existing.carSettings else { return }
+        let currentDiffersFromShown = current.map { $0 != shownCurrent ?? $0 } ?? false
+        guard updated.carSettings != existing.carSettings || currentDiffersFromShown else { return }
         try Self.validate(updated)
         enqueue(.quickEditCharge(id: id, current: current, target: target))
     }

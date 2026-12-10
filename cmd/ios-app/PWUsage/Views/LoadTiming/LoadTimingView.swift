@@ -122,7 +122,9 @@ struct LoadTimingView: View {
             LoadProfilesSheet(store: profileStore)
         }
         .sheet(isPresented: $isCarSheetPresented) {
-            CarQuickEditSheet(store: profileStore, selectedID: selectedProfile?.id, onSelect: selectJob)
+            if let car = selectedProfile, car.kind == .car {
+                CarQuickEditSheet(store: profileStore, carID: car.id, shownCharge: shownCarCharge(for: car))
+            }
         }
         .sheet(isPresented: $isSolarForecastSheetPresented) {
             SolarForecastSettingsSheet(coordinator: coordinator, site: site)

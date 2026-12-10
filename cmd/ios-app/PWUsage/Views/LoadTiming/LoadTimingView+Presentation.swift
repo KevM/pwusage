@@ -240,14 +240,18 @@ extension LoadTimingView {
         )
     }
 
+    /// The estimated charge the page shows for this car, when its plan has one.
+    func shownCarCharge(for profile: LoadProfile) -> Double? {
+        coordinator.evCalendarForecast?.vehicles.first { $0.vehicleJobId == profile.id }?.estimatedSoc.socPct
+    }
+
     /// The selected job's glyph and name. A car shows its charge too; one tap opens the quick editor.
     @ViewBuilder
     var carSummaryRow: some View {
         if let profile = selectedProfile {
             let glyph = JobGlyphs.symbol(for: profile)
-            let vehiclePlan = coordinator.evCalendarForecast?.vehicles.first { $0.vehicleJobId == profile.id }
-            let estSoc = vehiclePlan?.estimatedSoc.socPct
-            let isEstimated = vehiclePlan != nil
+            let estSoc = shownCarCharge(for: profile)
+            let isEstimated = estSoc != nil
             if let summary = LoadTimingPresentation.carSummary(
                 profile,
                 estimatedSocPct: estSoc,

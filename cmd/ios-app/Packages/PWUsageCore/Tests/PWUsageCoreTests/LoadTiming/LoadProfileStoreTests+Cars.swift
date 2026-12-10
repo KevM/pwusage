@@ -139,3 +139,59 @@ extension LoadProfileStoreTests {
         subscription.cancel()
     }
 }
+
+/// The sheet opens on the level the page shows, which can differ from the saved one.
+extension LoadProfileStoreTests {
+    @MainActor
+    private func fixtureWithCar(savedAt level: Double) async throws -> JobsStoreFixture {
+        let fixture = await JobsStoreFixture()
+        try fixture.store.updateCarCharge(id: "car", current: level, target: nil)
+        await fixture.store.waitUntilIdle()
+        return fixture
+    }
+
+    /// What was sent after the setup's own save.
+    private func sentSinceSetup(_ fixture: JobsStoreFixture) async -> [SiteJobRequest] {
+        await Array(fixture.transport.sentRequests.dropFirst())
+    }
+
+    @Test("Setting the saved level while the page shows another still saves it")
+    @MainActor
+    func chargeEqualToSavedButNotToShownIsSent() async throws {
+        let fixture = try await fixtureWithCar(savedAt: 70)
+        try fixture.store.updateCarCharge(id: "car", current: 70, target: nil, shownCurrent: 55)
+        await fixture.store.waitUntilIdle()
+        let sent = await sentSinceSetup(fixture)
+        #expect(sent.count == 1)
+        #expect(sent.first == .quickEditCharge(id: "car", current: 70, target: nil))
+    }
+
+    @Test("Setting the level the page shows sends nothing")
+    @MainActor
+    func chargeEqualToShownSendsNothing() async throws {
+        let fixture = try await fixtureWithCar(savedAt: 70)
+        try fixture.store.updateCarCharge(id: "car", current: 70, target: nil, shownCurrent: 70)
+        try fixture.store.updateCarCharge(id: "car", current: 70, target: nil, shownCurrent: nil)
+        await fixture.store.waitUntilIdle()
+        #expect(await sentSinceSetup(fixture).isEmpty)
+    }
+
+    @Test("A target edit is unchanged by the shown level")
+    @MainActor
+    func targetOnlyEditIgnoresShownLevel() async throws {
+        let fixture = try await fixtureWithCar(savedAt: 70)
+        try fixture.store.updateCarCharge(id: "car", current: nil, target: 90, shownCurrent: 55)
+        await fixture.store.waitUntilIdle()
+        #expect(await sentSinceSetup(fixture) == [.quickEditCharge(id: "car", current: nil, target: 90)])
+    }
+
+    @Test("A pick made after the session ends is not saved")
+    @MainActor
+    func invalidatedStoreDoesNotSavePicks() async throws {
+        let fixture = await JobsStoreFixture()
+        fixture.store.invalidate()
+        try fixture.store.selectProfile(id: "washer")
+        #expect(fixture.picks.pick(siteID: "site-1") == nil)
+        #expect(fixture.store.selectedProfileID == "car")
+    }
+}
