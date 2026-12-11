@@ -125,3 +125,17 @@ it('has no glossary', () => { expect(html).not.toContain('Glossary'); });
 - [ ] **Step 4:** Tests pass; then `npm run lint && npm run typecheck && npm test -- --run && npm run build` all pass.
 - [ ] **Step 5: Visual check:** `npm run dev:agent`, screenshot `/about` at 375px and 1280px in light and dark; confirm Review Focus items 1–2.
 - [ ] **Step 6:** Commit `feat(web): refresh About page copy and features`; push branch, open draft PR.
+
+### Task 4: Login hero, day and evening
+
+**Files:**
+- Create: `cmd/next-app/public/home/hero-midday.png`, `hero-evening.png` (21:9, from the scratchpad `arbitrage/frames/` folder after approval; compress)
+- Modify: `cmd/next-app/src/app/page.tsx` (login branch: `heroCommon` width/height to the new pixel size, light `src` → `/home/hero-midday.png`, dark `<source>` → `/home/hero-evening.png`, alt → "A home with solar and a Powerwall, by day and by evening"; add one line under the image in HTML: "Time your heavy energy use for when grid power is cheapest, and save your battery for when rates spike.")
+- Delete: `cmd/next-app/public/login-summary-v2.png`, `login-summary-dark-v2.png` (after `grep` shows no other use)
+- Test: `cmd/next-app/src/app/page.test.tsx`
+
+- [ ] **Step 1: Failing test** in `page.test.tsx` (unauthenticated render): markup contains `hero-midday`, `hero-evening` inside `media="(prefers-color-scheme: dark)"`, the sentence above, and not `login-summary`.
+- [ ] **Step 2:** Run → FAIL.
+- [ ] **Step 3:** Implement; keep `loading="eager"` and `fetchPriority="high"`.
+- [ ] **Step 4:** Test passes; visual check of `/` logged out in light and dark at 375px and 1280px.
+- [ ] **Step 5:** Commit `feat(web): day and evening login hero`.
