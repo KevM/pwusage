@@ -3,10 +3,11 @@ import PWUsageCore
 
 /// One job priced for a pass: which answer it shows, the on-device evaluation behind it, and the answer
 /// itself. `answer` is nil while the first answer isn't known, so the page waits rather than showing one
-/// calculation and then another.
+/// calculation and then another. `evaluation` is nil when the answer doesn't come from the estimate (a server
+/// plan, or still waiting): the estimate is the costly part, so it only runs when something needs it.
 struct SmartShiftPricedJob: Equatable {
     let source: SmartShiftAnswerSource
-    let evaluation: SmartShiftEvaluation
+    let evaluation: SmartShiftEvaluation?
     let answer: SmartShiftAnswer?
 
     /// The server plan behind the answer, when that is what it shows.
@@ -25,10 +26,18 @@ struct SmartShiftJobPricing {
     let refreshUnavailable: Bool
     let forecastState: EvForecastState
     let now: Date
+    /// The saved trips, for telling "nothing on your calendar" from "trips we couldn't place".
+    var evTrips: [EvSavedTrip] = []
+    /// The last attempt to refresh the car forecast failed, so an expired plan gives way to the estimate.
+    var refreshFailed = false
 
     func price(_ job: LoadProfile) -> SmartShiftPricedJob {
+        let source = SmartShiftAnswerSource.resolve(
+            job: job, state: forecastState, now: now, refreshFailed: refreshFailed)
+        guard source == .estimate else {
+            return SmartShiftPricedJob(source: source, evaluation: nil, answer: answer(job, source, nil))
+        }
         let evaluation = evaluate(job)
-        let source = SmartShiftAnswerSource.resolve(job: job, state: forecastState, now: now)
         return SmartShiftPricedJob(source: source, evaluation: evaluation, answer: answer(job, source, evaluation))
     }
 
@@ -37,7 +46,7 @@ struct SmartShiftJobPricing {
     }
 
     private func answer(_ job: LoadProfile, _ source: SmartShiftAnswerSource,
-                        _ evaluation: SmartShiftEvaluation) -> SmartShiftAnswer? {
+                        _ evaluation: SmartShiftEvaluation?) -> SmartShiftAnswer? {
         switch source {
         case .waiting:
             return nil
@@ -45,10 +54,13 @@ struct SmartShiftJobPricing {
             let forecast = forecastState.forecast
             // The planner's own count of trips it planned for, so the wording never waits on the trips list.
             let trips = plan.dailyTotals.reduce(0) { $0 + $1.tripCount }
+            let unlocated = EvTripSummary(trips: evTrips, jobID: job.id, now: now).unlocatedCount
             return SmartShiftAnswer.plan(
-                plan, plannedTripCount: trips, currencyCode: forecast?.currencyCode ?? screen.currencyCode,
+                plan, plannedTripCount: trips, unlocatedTripCount: unlocated,
+                currencyCode: forecast?.currencyCode ?? screen.currencyCode,
                 timeZoneID: forecast?.timeZone ?? screen.timeZone, now: now)
         case .estimate:
+            guard let evaluation else { return nil }
             return SmartShiftAnswer.estimate(
                 profile: job, result: evaluation.result, forecast: evaluation.forecast,
                 refreshUnavailable: refreshUnavailable, inputs: screen)
@@ -57,13 +69,14 @@ struct SmartShiftJobPricing {
 }
 
 /// When the page re-evaluates itself without being asked: the recommended start arriving, a rate period
-/// changing, or a planned charge starting or ending.
+/// changing, a planned charge starting or ending, or a plan running out (`planExpiry`: a charge window's end,
+/// or a new day in the site's zone), which also fetches a new plan.
 enum SmartShiftRefreshTimes {
     static func next(comparison: LoadTimingForecastEstimator.Comparison?, plan: EvVehicleChargePlan?,
-                     now: Date) -> Date? {
+                     planExpiry: Date? = nil, now: Date) -> Date? {
         let charges = [plan?.charge1, plan?.charge2].compactMap(\.self).flatMap { [$0.startAt, $0.endAt] }
         let planTimes = charges.compactMap(EvCalendarDateFormatting.parseISO).filter { $0 > now }
         let comparisonTime = SmartShiftPresentation.nextRefresh(comparison: comparison, now: now)
-        return (planTimes + [comparisonTime].compactMap(\.self)).min()
+        return (planTimes + [comparisonTime, planExpiry.flatMap { $0 > now ? $0 : nil }].compactMap(\.self)).min()
     }
 }

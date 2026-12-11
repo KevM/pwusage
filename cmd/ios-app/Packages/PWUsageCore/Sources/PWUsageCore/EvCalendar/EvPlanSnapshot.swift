@@ -57,15 +57,7 @@ public struct EvPlanSnapshot: Codable, Equatable, Sendable {
     /// Whether the car's saved plan can still be shown. A planned charge is good until its window ends. With no
     /// charge, the plan is good for the calendar day (in the home's time zone) on which it was saved.
     public func isUsable(for jobID: String, now: Date) -> Bool {
-        guard let plan = forecast.vehicles.first(where: { $0.vehicleJobId == jobID }) else { return false }
-        if let charge = plan.charge1 {
-            guard let end = EvChargeNotificationPlanner.parseISO(charge.endAt) else { return false }
-            return end > now
-        }
-        guard let zone = TimeZone(identifier: forecast.timeZone) else { return false }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
-        return calendar.isDate(savedAt, inSameDayAs: now)
+        forecast.isCurrent(for: jobID, savedAt: savedAt, now: now)
     }
 }
 
@@ -79,4 +71,26 @@ extension EvCalendarForecast {
             detectedCharge: nil, vehicles: vehicles, billSummary: billSummary, generatedAt: generatedAt
         )
     }
+}
+
+extension EvCalendarForecast {
+    /// The moment the car's plan stops being good: its first charge window's end, or with no charge the end of
+    /// the calendar day (in the home's time zone) on which it was `savedAt`. Nil for a car with no plan here, or
+    /// when the plan's own times can't be read.
+    public func planExpiry(for jobID: String, savedAt: Date) -> Date? {
+        guard let plan = vehicles.first(where: { $0.vehicleJobId == jobID }) else { return nil }
+        if let charge = plan.charge1 { return EvChargeNotificationPlanner.parseISO(charge.endAt) }
+        guard let zone = TimeZone(identifier: timeZone) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        return calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: savedAt))
+    }
+
+    /// Whether the car has a plan here that hasn't expired by `now`.
+    public func isCurrent(for jobID: String, savedAt: Date, now: Date) -> Bool {
+        planExpiry(for: jobID, savedAt: savedAt).map { $0 > now } ?? false
+    }
+
+    /// When the server made this forecast, which is when a loaded plan counts as saved.
+    public var generatedDate: Date? { EvChargeNotificationPlanner.parseISO(generatedAt) }
 }

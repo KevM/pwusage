@@ -33,7 +33,8 @@ enum EvFixtures {
 
     static func forecast(
         hasCalendars: Bool = true, timeZone: String = "UTC",
-        vehicles: [EvVehicleChargePlan], withDetectedCharge: Bool = false
+        vehicles: [EvVehicleChargePlan], withDetectedCharge: Bool = false,
+        generatedAt: String = "2026-12-10T01:00:00Z"
     ) -> EvCalendarForecast {
         EvCalendarForecast(
             siteId: "site-1", timeZone: timeZone, currencyCode: "USD", hasCalendars: hasCalendars,
@@ -50,7 +51,7 @@ enum EvFixtures {
                 hasPlannedCharges: true, totalPlannedWallKwh: 28, totalEstimatedCost: 2.5,
                 totalExportCushionKwh: 0, totalGridKwh: 28, currencyCode: "USD"
             ),
-            generatedAt: "2026-12-10T01:00:00Z"
+            generatedAt: generatedAt
         )
     }
 

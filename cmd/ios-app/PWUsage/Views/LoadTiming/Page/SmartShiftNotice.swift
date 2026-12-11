@@ -74,13 +74,17 @@ struct SmartShiftNoticeView: View {
                 Label(SmartShiftNotice.outOfDateText, systemImage: "clock.badge.exclamationmark")
                     .font(.subheadline)
             case let .calendarProblem(text):
-                HStack(spacing: 10) {
-                    Label(text, systemImage: "exclamationmark.triangle.fill").font(.subheadline)
-                    Spacer(minLength: 4)
-                    Button(SmartShiftNotice.settingsTitle, action: onOpenCalendarSettings)
-                        .font(.subheadline.weight(.semibold))
-                        .buttonStyle(.bordered)
-                        .frame(minHeight: 44)
+                // At the largest text sizes the words would squeeze into a sliver beside the button.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        Label(text, systemImage: "exclamationmark.triangle.fill").font(.subheadline)
+                        Spacer(minLength: 4)
+                        settingsButton
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label(text, systemImage: "exclamationmark.triangle.fill").font(.subheadline)
+                        settingsButton
+                    }
                 }
             case let .detectedCharge(prompt):
                 detectedCharge(prompt)
@@ -89,6 +93,13 @@ struct SmartShiftNoticeView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
         .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private var settingsButton: some View {
+        Button(SmartShiftNotice.settingsTitle, action: onOpenCalendarSettings)
+            .font(.subheadline.weight(.semibold))
+            .buttonStyle(.bordered)
+            .frame(minHeight: 44)
     }
 
     private func detectedCharge(_ prompt: EvDetectedChargePrompt) -> some View {

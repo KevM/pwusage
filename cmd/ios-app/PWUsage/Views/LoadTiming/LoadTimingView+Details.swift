@@ -8,20 +8,29 @@ extension LoadTimingView {
     func detailsSnapshotBuilder(_ pass: SmartShiftPass) -> () -> SmartShiftDetailsSnapshot {
         let kind = SmartShiftDetailsKind.resolve(plan: pass.priced.plan, hasVerdict: pass.verdict != nil)
         return {
+            // The estimate runs here when a server plan answered the page without it: the sheet's notes,
+            // forecast credit and diagnostics describe it.
+            let onDevice = pass.onDevice()
+            let verdict = SmartShiftPass.verdict(onDevice.screen)
             switch kind {
-            case let .plan(plan): detailsSnapshot(pass, content: planContent(plan))
+            case let .plan(plan):
+                return detailsSnapshot(pass, onDevice: onDevice, content: planContent(plan))
             case .estimate:
-                pass.verdict.map { detailsSnapshot(pass, content: estimateContent(pass, verdict: $0)) }
-                    ?? detailsSnapshot(pass, content: .dataOnly)
-            case .dataOnly: detailsSnapshot(pass, content: .dataOnly)
+                return detailsSnapshot(pass, onDevice: onDevice, content: verdict.map {
+                    estimateContent(pass, evaluation: onDevice.evaluation, verdict: $0)
+                } ?? .dataOnly)
+            case .dataOnly:
+                return detailsSnapshot(pass, onDevice: onDevice, content: .dataOnly)
             }
         }
     }
 
-    private func detailsSnapshot(_ pass: SmartShiftPass,
-                                 content: SmartShiftDetailsSnapshot.Content) -> SmartShiftDetailsSnapshot {
-        let evaluation = pass.priced.evaluation
-        let notes = pass.verdict?.notes ?? []
+    private func detailsSnapshot(
+        _ pass: SmartShiftPass, onDevice: (evaluation: SmartShiftEvaluation, screen: SmartShiftScreen),
+        content: SmartShiftDetailsSnapshot.Content
+    ) -> SmartShiftDetailsSnapshot {
+        let evaluation = onDevice.evaluation
+        let notes = SmartShiftPass.verdict(onDevice.screen)?.notes ?? []
         let diagnostics = SmartShiftDiagnostics(
             siteId: site.id, app: .current, job: pass.job, now: pass.now,
             balanceSourceTime: pass.balanceSourceTime, billingCycleEnd: pass.billingCycleEnd,
@@ -44,10 +53,10 @@ extension LoadTimingView {
             currencyCode: forecast?.currencyCode ?? currencyCode))
     }
 
-    private func estimateContent(_ pass: SmartShiftPass,
+    private func estimateContent(_ pass: SmartShiftPass, evaluation: SmartShiftEvaluation,
                                  verdict: SmartShiftVerdict) -> SmartShiftDetailsSnapshot.Content {
-        let comparison = pass.priced.evaluation.result.comparison
-        let usedForecast = pass.priced.evaluation.forecast == .ready
+        let comparison = evaluation.result.comparison
+        let usedForecast = evaluation.forecast == .ready
         var breakdowns: [CostBreakdown] = []
         var ruledOutNote: String?
         if let comparison {

@@ -3,6 +3,17 @@ import Foundation
 import PWUsageCore
 
 extension DashboardCoordinator {
+    var isBatteryHoldSheetPresented: Bool {
+        get { presentedSheet == .batteryHold }
+        set {
+            if newValue {
+                presentedSheet = .batteryHold
+            } else if presentedSheet == .batteryHold {
+                presentedSheet = nil
+            }
+        }
+    }
+
     /// Reads database-backed hold status without making a Tesla request.
     func refreshBatteryHold(force: Bool = true) async {
         guard canRequestAccountData, !Task.isCancelled, !batteryHold.isBusy,

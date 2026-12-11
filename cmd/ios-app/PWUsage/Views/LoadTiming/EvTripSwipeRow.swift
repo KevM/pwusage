@@ -166,13 +166,15 @@ extension EvTripForecast {
 enum EvCalendarDateFormatting {
     /// How a start reads in a sentence, judged in the site's time zone: "at 7:00 PM", "tomorrow at 7:00 PM",
     /// "Wed at 7:00 PM". A start 7 or more days away adds the date ("Wed, Dec 23 at 7:00 PM"), since a bare
-    /// weekday would mean the wrong Wednesday.
+    /// weekday would mean the wrong Wednesday. A start already past says so ("earlier today at 1:00 AM",
+    /// "yesterday at 7:00 PM"), so it is never mistaken for one still to come.
     struct StartPhrase: Equatable {
         /// After "Plug in ": "at 7:00 PM", "tomorrow at 7:00 PM", "Wed at 7:00 PM".
         let headline: String
         /// Mid-sentence, lower case: "today at 7:00 PM", "tomorrow at 7:00 PM", "Wed at 7:00 PM".
         let inline: String
-        /// A line on its own: "Today at 7:00 PM", "Tomorrow at 7:00 PM", "Wed at 7:00 PM".
+        /// A short line on its own, with no "at" so it fits a menu: "Today 7:00 PM", "Tomorrow 7:00 PM",
+        /// "Wed 7:00 PM".
         let menu: String
     }
 
@@ -183,19 +185,35 @@ enum EvCalendarDateFormatting {
         cal.timeZone = timeZone
         let time = formattedTime(date, timeZone: timeZone, locale: locale)
         let days = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: date)).day ?? 0
+        func dated(_ style: Date.FormatStyle) -> String {
+            var style = style
+            style.timeZone = timeZone
+            return style.format(date)
+        }
+        if date < now {
+            switch days {
+            case 0:
+                return StartPhrase(headline: "earlier today at \(time)", inline: "earlier today at \(time)",
+                                   menu: "Earlier today \(time)")
+            case -1:
+                return StartPhrase(headline: "yesterday at \(time)", inline: "yesterday at \(time)",
+                                   menu: "Yesterday \(time)")
+            default:
+                let day = dated(Date.FormatStyle(locale: locale).weekday(.abbreviated).month(.abbreviated).day())
+                return StartPhrase(headline: "\(day) at \(time)", inline: "\(day) at \(time)", menu: "\(day) \(time)")
+            }
+        }
         switch days {
         case 0:
-            return StartPhrase(headline: "at \(time)", inline: "today at \(time)", menu: "Today at \(time)")
+            return StartPhrase(headline: "at \(time)", inline: "today at \(time)", menu: "Today \(time)")
         case 1:
             return StartPhrase(headline: "tomorrow at \(time)", inline: "tomorrow at \(time)",
-                               menu: "Tomorrow at \(time)")
+                               menu: "Tomorrow \(time)")
         default:
-            var style = days >= 7
-                ? Date.FormatStyle(locale: locale).weekday(.abbreviated).month(.abbreviated).day()
-                : Date.FormatStyle(locale: locale).weekday(.abbreviated)
-            style.timeZone = timeZone
-            let phrase = "\(style.format(date)) at \(time)"
-            return StartPhrase(headline: phrase, inline: phrase, menu: phrase)
+            let day = days >= 7
+                ? dated(Date.FormatStyle(locale: locale).weekday(.abbreviated).month(.abbreviated).day())
+                : dated(Date.FormatStyle(locale: locale).weekday(.abbreviated))
+            return StartPhrase(headline: "\(day) at \(time)", inline: "\(day) at \(time)", menu: "\(day) \(time)")
         }
     }
 

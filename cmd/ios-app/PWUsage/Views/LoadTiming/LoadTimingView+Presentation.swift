@@ -9,7 +9,11 @@ extension LoadTimingView {
         let priced: SmartShiftPricedJob
         /// Every job's answer, for the title menu.
         let answers: [String: SmartShiftAnswer]
-        let screen: SmartShiftScreen
+        /// The estimate's screen; nil while a server plan answers, since the estimate wasn't run.
+        let screen: SmartShiftScreen?
+        /// This job's on-device estimate and screen, run now if the page didn't need them. The details sheet
+        /// asks, for its notes and diagnostics.
+        let onDevice: () -> (evaluation: SmartShiftEvaluation, screen: SmartShiftScreen)
         let timing: LoadTiming
         let now: Date
         let billingCycleEnd: Date
@@ -18,7 +22,9 @@ extension LoadTimingView {
         let intervals: [SolarForecastInterval]?
         let context: LoadTimingForecastEstimator.PlanningContext?
 
-        var verdict: SmartShiftVerdict? {
+        var verdict: SmartShiftVerdict? { screen.flatMap(Self.verdict) }
+
+        static func verdict(_ screen: SmartShiftScreen) -> SmartShiftVerdict? {
             if case let .verdict(verdict) = screen.content { verdict } else { nil }
         }
     }
@@ -149,15 +155,24 @@ extension LoadTimingView {
             currencyCode: currencyCode, timeZone: timeZone)
         let pricing = SmartShiftJobPricing(
             evaluate: evaluate, screen: screenInputs, refreshUnavailable: coordinator.bill.isUnavailable,
-            forecastState: coordinator.evForecastState, now: now)
+            forecastState: coordinator.evForecastState, now: now, evTrips: coordinator.evTrips,
+            refreshFailed: coordinator.evForecastRefreshFailed)
         let priced = pricing.priceAll(profileStore.profiles)
         guard let selected = priced[job.id] else { return nil }
-        let screen = SmartShiftPresentation.make(
-            profile: job, result: selected.evaluation.result, forecast: selected.evaluation.forecast,
-            refreshUnavailable: coordinator.bill.isUnavailable, inputs: screenInputs)
+        let refreshUnavailable = coordinator.bill.isUnavailable
+        func makeScreen(_ evaluation: SmartShiftEvaluation) -> SmartShiftScreen {
+            SmartShiftPresentation.make(
+                profile: job, result: evaluation.result, forecast: evaluation.forecast,
+                refreshUnavailable: refreshUnavailable, inputs: screenInputs)
+        }
+        let screen = selected.evaluation.map(makeScreen)
         return SmartShiftPass(
-            job: job, priced: selected, answers: priced.compactMapValues(\.answer), screen: screen, timing: timing,
-            now: now, billingCycleEnd: response.currentBill.cycleEnd,
+            job: job, priced: selected, answers: priced.compactMapValues(\.answer), screen: screen,
+            onDevice: {
+                let evaluation = selected.evaluation ?? evaluate(job)
+                return (evaluation, screen ?? makeScreen(evaluation))
+            },
+            timing: timing, now: now, billingCycleEnd: response.currentBill.cycleEnd,
             balanceSourceTime: response.sources.energyDataThrough, intervals: intervals, context: context)
     }
 }

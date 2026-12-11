@@ -171,7 +171,7 @@ struct SmartShiftAnswer: Equatable {
   - "Plug in now" from `startAt` until `endAt`;
   - savings shown at 0.25 and hidden at 0.24;
   - `plannedTripCount: 0` uses the "usual driving" lines;
-  - menu lines: "Wed at 7:00 PM", "Now", "No charge needed", and nil when blocked.
+  - menu lines: "Wed 7:00 PM", "Now", "No charge needed", and nil when blocked.
 - [ ] **Step 2: Failing tests for blocked copy.** The headline is "Can't compare times right now", except `.noEnergyNeeded`, which is "Already charged". Details:
 
 | Reason | Detail |

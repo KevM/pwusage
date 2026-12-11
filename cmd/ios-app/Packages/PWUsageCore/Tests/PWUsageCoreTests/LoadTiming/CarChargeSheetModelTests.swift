@@ -33,4 +33,48 @@ struct CarChargeSheetModelTests {
         #expect(model.targetLevel(saved: saved) == 85)
         #expect(CarChargeSheetModel(shownCharge: 55).editedTarget(77, saved: saved) == 75)
     }
+
+    // A saved level of 80 with an estimate of 40 on screen, and a target of 80.
+    private let staleSaved = CarLoadSettings(
+        capacityKwh: 75, initialStateOfCharge: 80, targetStateOfCharge: 80, chargingLevel: .level2)
+
+    @Test("Dragging the target below the saved level sends the shown level with it")
+    func targetBelowSavedSendsShownLevel() {
+        var model = CarChargeSheetModel(shownCharge: 40)
+        let edit = model.editTarget(to: 60, saved: staleSaved)
+        #expect(edit.target == 60)
+        #expect(edit.current == 40)
+        #expect(edit.shownCurrent == 40)
+        // The shown level is now the person's own, so the sheet follows the saved one again.
+        var after = staleSaved
+        after.initialStateOfCharge = 40
+        #expect(model.currentLevel(saved: after) == 40)
+    }
+
+    @Test("A target at or above the saved level sends only the target")
+    func targetAboveSavedSendsOnlyTarget() {
+        var model = CarChargeSheetModel(shownCharge: 40)
+        let edit = model.editTarget(to: 90, saved: staleSaved)
+        #expect(edit.target == 90)
+        #expect(edit.current == nil)
+        #expect(edit.shownCurrent == nil)
+    }
+
+    @Test("Once the current level was edited, a lower target sends only the target")
+    func targetAfterCurrentEditSendsOnlyTarget() {
+        var model = CarChargeSheetModel(shownCharge: 40)
+        _ = model.editCurrent(to: 50)
+        var later = staleSaved
+        later.initialStateOfCharge = 50
+        let edit = model.editTarget(to: 60, saved: later)
+        #expect(edit.target == 60)
+        #expect(edit.current == nil)
+    }
+
+    @Test("With no shown level a lower target sends only the target")
+    func targetWithoutShownLevel() {
+        var model = CarChargeSheetModel(shownCharge: nil)
+        let edit = model.editTarget(to: 60, saved: staleSaved)
+        #expect(edit.current == nil)
+    }
 }

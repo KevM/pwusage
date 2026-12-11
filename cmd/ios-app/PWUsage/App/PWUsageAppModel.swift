@@ -187,6 +187,7 @@ final class PWUsageAppModel: ObservableObject {
             return
         }
         if coordinator == nil { screenState = .unavailable }
+        coordinator?.launchSiteCheckFailed()
         if pendingBatteryHoldSiteID != nil {
             batteryHoldNavigationMessage =
                 "Could not verify this control’s site. Check your connection and try again."
@@ -306,6 +307,7 @@ final class PWUsageAppModel: ObservableObject {
         } catch {
             guard generation == siteInstallGeneration else { return }
             if coordinator == nil { screenState = authService.isAuthenticated ? .unavailable : .signedOut }
+            coordinator?.launchSiteCheckFailed()
             if pendingBatteryHoldSiteID != nil {
                 batteryHoldNavigationMessage =
                     "Could not verify this control’s site. Check your connection and try again."

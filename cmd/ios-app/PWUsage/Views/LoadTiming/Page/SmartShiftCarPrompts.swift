@@ -10,15 +10,26 @@ struct SmartShiftEfficiencyPrompt: View {
 
     var body: some View {
         LoadTimingCard {
-            HStack(spacing: 12) {
-                Text(Self.text).font(.subheadline).foregroundStyle(.secondary)
-                Spacer(minLength: 8)
-                Button(Self.buttonTitle, action: onOpenCarSettings)
-                    .font(.subheadline.weight(.semibold))
-                    .buttonStyle(.bordered)
-                    .frame(minHeight: 44)
+            // At the largest text sizes the words would squeeze into a sliver beside the button.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    Text(Self.text).font(.subheadline).foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    button
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(Self.text).font(.subheadline).foregroundStyle(.secondary)
+                    button
+                }
             }
         }
+    }
+
+    private var button: some View {
+        Button(Self.buttonTitle, action: onOpenCarSettings)
+            .font(.subheadline.weight(.semibold))
+            .buttonStyle(.bordered)
+            .frame(minHeight: 44)
     }
 }
 
@@ -32,17 +43,55 @@ struct SmartShiftCalendarInvitation: View {
 
     var body: some View {
         LoadTimingCard {
-            HStack(spacing: 12) {
-                Image(systemName: "calendar.badge.plus").font(.title3).foregroundStyle(Color.emphasis)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(Self.title).font(.subheadline.weight(.semibold))
-                    Text(Self.text).font(.caption).foregroundStyle(.secondary)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    words
+                    Spacer(minLength: 8)
+                    button
                 }
-                Spacer(minLength: 8)
-                Button(Self.buttonTitle, action: onOpenCalendarSettings)
-                    .buttonStyle(.bordered)
-                    .frame(minHeight: 44)
+                VStack(alignment: .leading, spacing: 8) {
+                    words
+                    button
+                }
             }
+        }
+    }
+
+    private var words: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "calendar.badge.plus").font(.title3).foregroundStyle(Color.emphasis)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Self.title).font(.subheadline.weight(.semibold))
+                Text(Self.text).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var button: some View {
+        Button(Self.buttonTitle, action: onOpenCalendarSettings)
+            .buttonStyle(.bordered)
+            .frame(minHeight: 44)
+    }
+}
+
+/// A car with a calendar whose page is the on-device estimate (no efficiency yet, or no rate plan) has no trips
+/// list under its answer, so this keeps the way to the full list.
+struct SmartShiftSeeAllTripsCard: View {
+    let onSeeAll: () -> Void
+
+    var body: some View {
+        LoadTimingCard {
+            Button(action: onSeeAll) {
+                HStack(spacing: 8) {
+                    Text(SmartShiftTripsCopy.seeAll(plannedCount: 0)).font(.subheadline)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.emphasis)
         }
     }
 }

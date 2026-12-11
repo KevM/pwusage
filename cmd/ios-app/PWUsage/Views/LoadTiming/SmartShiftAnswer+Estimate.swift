@@ -52,7 +52,9 @@ extension SmartShiftAnswer {
     private static func later(verb: String, context: SmartShiftPresentation.Context,
                               detail: String?) -> SmartShiftAnswer {
         let when = context.when(context.comparison.recommendedStart)
-        let menu = when.hasPrefix("at ") ? "Today \(when)" : context.capitalized(when)
+        // The menu's line is short, with no "at": "Today 4:30 PM", "Tomorrow 4:30 PM".
+        let menu = when.hasPrefix("at ")
+            ? "Today \(when.dropFirst(3))" : context.capitalized(when.replacingOccurrences(of: " at ", with: " "))
         if context.isNow {
             return SmartShiftAnswer(headline: "\(verb) now", detail: detail, menuLine: "Now")
         }

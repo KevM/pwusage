@@ -49,17 +49,6 @@ final class DashboardCoordinator: ObservableObject {
     /// is on screen, so the root view's alert and loading overlay are not left
     /// stranded underneath a sheet that is still up.
     @Published var presentedSheet: DashboardSheet?
-
-    var isBatteryHoldSheetPresented: Bool {
-        get { presentedSheet == .batteryHold }
-        set {
-            if newValue {
-                presentedSheet = .batteryHold
-            } else if presentedSheet == .batteryHold {
-                presentedSheet = nil
-            }
-        }
-    }
     @Published var batteryHold = BatteryHoldState()
     /// Told about confirmed hold state only; it can never change the hold.
     weak var batteryHoldActivityObserver: (any BatteryHoldActivityObserving)?
@@ -67,6 +56,10 @@ final class DashboardCoordinator: ObservableObject {
     @Published var evTrips: [EvSavedTrip] = []
     @Published var evCalendarError: String?
     @Published var evForecastRefreshFailed = false
+    /// The latest plan end already answered with a fresh fetch, so a still-expired answer isn't asked for again.
+    var evHandledExpiry: Date?
+    /// The page asked for the forecast before the launch site check had passed; it is fetched once it does.
+    var evForecastAwaitsSession = false
     @Published var evNotificationStatus: UNAuthorizationStatus = .notDetermined
     @Published var focusedEvVehicleJobID: String?
     @Published var solarForecastState: SolarForecastEnhancementState = .basic
@@ -297,6 +290,7 @@ final class DashboardCoordinator: ObservableObject {
         sessionVerified = true
         requiresSignIn = false
         siteStore?.selectWidgetSite(selectedSiteID)
+        fetchEvForecastHeldBackBySession()
         today.cadence.reset()
         power.cadence.reset()
         bill.cadence.reset()

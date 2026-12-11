@@ -32,4 +32,23 @@ public struct CarChargeSheetModel: Equatable, Sendable {
     public func editedTarget(_ value: Double, saved: CarLoadSettings) -> Double {
         max(CarChargeSteps.snapped(value), currentLevel(saved: saved))
     }
+
+    /// The arguments for `LoadProfileStore.updateCarCharge` when the person drags the target. A target below
+    /// the saved current level would be pulled back up to it and send nothing, so while the shown level is
+    /// still untouched it goes along as the current level: the person asked for a charge from what they see.
+    public mutating func editTarget(to value: Double, saved: CarLoadSettings) -> TargetEdit {
+        let target = editedTarget(value, saved: saved)
+        guard !hasEditedCurrent, let shownCharge, target < saved.initialStateOfCharge else {
+            return TargetEdit(current: nil, target: target, shownCurrent: nil)
+        }
+        let current = editCurrent(to: shownCharge)
+        return TargetEdit(current: current.current, target: target, shownCurrent: current.shownCurrent)
+    }
+
+    /// What `editTarget` asks the store to save.
+    public struct TargetEdit: Equatable, Sendable {
+        public let current: Double?
+        public let target: Double
+        public let shownCurrent: Double?
+    }
 }

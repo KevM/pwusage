@@ -3,11 +3,14 @@ import PWUsageCore
 
 extension SmartShiftAnswer {
     /// A car's answer from the server's charging plan. Days are judged in the site's time zone.
-    static func plan(_ plan: EvVehicleChargePlan, plannedTripCount: Int, currencyCode: String,
-                     timeZoneID: String, now: Date, locale: Locale = .current) -> SmartShiftAnswer {
+    /// `unlocatedTripCount` is how many upcoming trips the server skipped for want of a location, which changes
+    /// what "no driving" means: the calendar isn't empty, its trips just weren't placed.
+    static func plan(_ plan: EvVehicleChargePlan, plannedTripCount: Int, unlocatedTripCount: Int = 0,
+                     currencyCode: String, timeZoneID: String, now: Date,
+                     locale: Locale = .current) -> SmartShiftAnswer {
         let trips = plannedTripCount > 0
         guard let charge = plan.charge1 else {
-            return noCharge(status: plan.status, hasTrips: trips)
+            return noCharge(status: plan.status, hasTrips: trips, hasUnlocatedTrips: unlocatedTripCount > 0)
         }
         let through = EvCalendarDateFormatting.coveredThrough(charge.coveredThroughDate, locale: locale)
             ?? charge.coveredThroughDate
@@ -29,7 +32,7 @@ extension SmartShiftAnswer {
         return answer
     }
 
-    private static func noCharge(status: String, hasTrips: Bool) -> SmartShiftAnswer {
+    private static func noCharge(status: String, hasTrips: Bool, hasUnlocatedTrips: Bool) -> SmartShiftAnswer {
         switch status {
         case "covered":
             SmartShiftAnswer(headline: "No charge needed",
@@ -38,7 +41,9 @@ extension SmartShiftAnswer {
                              menuLine: "No charge needed")
         case "no_driving":
             SmartShiftAnswer(headline: "No trips planned",
-                             detail: "Nothing on your calendar for the next 10 days",
+                             detail: hasUnlocatedTrips
+                                 ? "We couldn't find locations for your trips"
+                                 : "Nothing on your calendar for the next 10 days",
                              menuLine: "No trips planned")
         case "insufficient_time":
             SmartShiftAnswer(headline: "Plug in now", detail: "Your next trip is soon", menuLine: "Now")

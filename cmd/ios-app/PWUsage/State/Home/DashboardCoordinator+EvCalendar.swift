@@ -28,6 +28,8 @@ extension DashboardCoordinator {
     /// A home without a calendar API (the demo) is `.unsupported` and never touches the disk.
     func restoreEvPlan(loadSaved: Bool = true) {
         evForecastRefreshFailed = false
+        evHandledExpiry = nil
+        evForecastAwaitsSession = false
         evTrips = []
         evTripsRequestedFor = nil
         guard evCalendarAPI != nil else {
@@ -91,6 +93,49 @@ extension DashboardCoordinator {
         if generation == siteGeneration, token == evTripsRequestToken, evTripsRequestedFor == key {
             evTripsRequestedFor = nil
         }
+    }
+
+    /// Refreshes the plan after the person's edits to this home's jobs, once the store has sent them all: a plan
+    /// fetched while a car's new charge level was still on its way would answer from the old one. A home
+    /// switched away from meanwhile is left alone.
+    func refreshEvCalendarForecast(afterJobEditsIn store: LoadProfileStore, siteID: String) async {
+        await store.waitUntilIdle()
+        guard siteID == selectedSiteID else { return }
+        await refreshEvCalendarForecast(forceSync: false, bypassCooldown: true)
+    }
+
+    /// Asks for a new forecast when a plan the page shows has run out (a charge window ended, or a new day began
+    /// in the site's zone). Once per ended plan: a new answer that has also run out isn't asked for again. It
+    /// is shown as the estimate with the out-of-date notice rather than as gray blocks.
+    func refetchExpiredEvForecast() async {
+        guard canRequestAccountData, evCalendarAPI != nil,
+              let expired = evForecastState.latestExpiredPlan(now: now()),
+              evHandledExpiry.map({ expired > $0 }) ?? true else { return }
+        evHandledExpiry = expired
+        await refreshEvCalendarForecast(bypassCooldown: true)
+        guard canRequestAccountData else { return }
+        if evForecastState.latestExpiredPlan(now: now()) != nil { evForecastRefreshFailed = true }
+    }
+
+    /// The launch site check failed (no network, say), so nothing can be fetched yet. A forecast that is still
+    /// waiting becomes a failed one, so the page shows the estimate or its saved plan with the notice rather
+    /// than gray blocks, and the estimate stops waiting for readings that can't arrive. Recovery comes with
+    /// `authenticationRestored`. After sign-out this does nothing.
+    func launchSiteCheckFailed() {
+        guard !requiresSignIn, !sessionVerified, evCalendarAPI != nil,
+              case let .waiting(saved) = evForecastState else { return }
+        evForecastState = .failed(saved: saved)
+        evForecastRefreshFailed = true
+        refreshSettled = true
+    }
+
+    /// Runs the forecast fetch that had to wait for the site check, or retries one that failed because of it.
+    func fetchEvForecastHeldBackBySession() {
+        var failed = false
+        if case .failed = evForecastState { failed = true }
+        guard evForecastAwaitsSession || failed, evCalendarAPI != nil else { return }
+        evForecastAwaitsSession = false
+        Task { await refreshEvCalendarForecast(bypassCooldown: true) }
     }
 
     func refreshEvCalendarForecast(forceSync: Bool = false, bypassCooldown: Bool = false) async {

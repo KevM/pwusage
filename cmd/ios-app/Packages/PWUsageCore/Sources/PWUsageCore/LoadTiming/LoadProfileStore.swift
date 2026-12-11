@@ -214,9 +214,9 @@ public final class LoadProfileStore: ObservableObject {
         }
     }
 
-    // periphery:ignore - read by LoadProfileStoreTests
-    /// Resolves once every queued write has been answered. Tests use it to wait out the queue.
-    func waitUntilIdle() async {
+    /// Resolves once every queued write has been answered, so a caller that reads what the server holds can
+    /// be sure its own edits are in it.
+    public func waitUntilIdle() async {
         await drainTask?.value
     }
 

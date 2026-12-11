@@ -13,7 +13,7 @@ enum SmartShiftPageContent: Equatable {
     static func resolve(_ priced: SmartShiftPricedJob, refreshSettled: Bool, billUnavailable: Bool) -> Self {
         guard let answer = priced.answer, priced.source != .waiting else { return .loading }
         if priced.source == .estimate, waitsForFreshObservations(
-            unavailableReason: priced.evaluation.result.unavailableReason,
+            unavailableReason: priced.evaluation?.result.unavailableReason,
             refreshSettled: refreshSettled, billUnavailable: billUnavailable) {
             return .loading
         }

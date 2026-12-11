@@ -2,8 +2,9 @@ import PWUsageCore
 import SwiftUI
 
 /// A small sheet for how full the car is. It opens on the level the page shows, which can be an estimate
-/// rather than the saved level, and edits write straight to the store, so the card behind it updates as
-/// they move. Opening and closing it sends nothing.
+/// rather than the saved level. Each edit goes to the jobs store at once, which sends it in the background;
+/// the page's plan is fetched again when the sheet closes, after those writes are answered, so the card
+/// behind it changes then. Opening and closing it without touching a slider sends nothing.
 struct CarQuickEditSheet: View {
     @ObservedObject var store: LoadProfileStore
     let carID: String
@@ -68,8 +69,9 @@ struct CarQuickEditSheet: View {
     }
 
     private func setTarget(_ value: Double, for car: LoadProfile, saved: CarLoadSettings) {
-        let target = model.editedTarget(value, saved: saved)
-        try? store.updateCarCharge(id: car.id, current: nil, target: target)
+        let edit = model.editTarget(to: value, saved: saved)
+        try? store.updateCarCharge(
+            id: car.id, current: edit.current, target: edit.target, shownCurrent: edit.shownCurrent)
     }
 }
 

@@ -19,12 +19,12 @@ struct SmartShiftTitleMenuTests {
     @Test func itemsKeepTheHomesOrderAndCarryEachMenuLine() {
         let answers = [
             "washer": SmartShiftAnswer(headline: "Start now", menuLine: "Now"),
-            "pump": SmartShiftAnswer(headline: "Start tomorrow at 8:00 AM", menuLine: "Tomorrow at 8:00 AM")
+            "pump": SmartShiftAnswer(headline: "Start tomorrow at 8:00 AM", menuLine: "Tomorrow 8:00 AM")
         ]
         let items = SmartShiftTitleMenu.items(jobs: [Self.washer, Self.pump, Self.car], answers: answers)
         #expect(items.map(\.id) == ["washer", "pump", "car"])
         #expect(items.map(\.name) == ["Washer", "Pool pump", "Ioniq 5"])
-        #expect(items.map(\.answer) == ["Now", "Tomorrow at 8:00 AM", nil])
+        #expect(items.map(\.answer) == ["Now", "Tomorrow 8:00 AM", nil])
         #expect(items.map(\.symbol) == [JobGlyphs.symbol(for: Self.washer), JobGlyphs.symbol(for: Self.pump),
                                         JobGlyphs.symbol(for: Self.car)])
     }
@@ -69,10 +69,10 @@ struct SmartShiftTitleMenuTests {
         #expect(pump.headline == SmartShiftAnswer.cannotCompareHeadline)
         #expect(pump.menuLine == nil)
         let washer = try #require(priced["washer"]?.answer)
-        #expect(washer.menuLine.map(Base.normalized) == "Tomorrow at 4:30 PM")
+        #expect(washer.menuLine.map(Base.normalized) == "Tomorrow 4:30 PM")
         let items = SmartShiftTitleMenu.items(
             jobs: [Self.pump, Self.washer], answers: priced.compactMapValues(\.answer))
-        #expect(items.map { $0.answer.map(Base.normalized) } == [nil, "Tomorrow at 4:30 PM"])
+        #expect(items.map { $0.answer.map(Base.normalized) } == [nil, "Tomorrow 4:30 PM"])
     }
 
     @Test func aJobWhoseForecastIsLoadingHasNoAnswerYet() {
@@ -128,5 +128,82 @@ struct SmartShiftTitleMenuTests {
         let priced = Self.pricing(state: Self.loaded).priceAll([Self.pump, Self.car])
         #expect(priced["car"]?.answer?.menuLine != nil)
         #expect(priced["pump"]?.source == .estimate)
+    }
+
+    // MARK: - The on-device estimate runs only where it is used
+
+    /// Counts which jobs the estimator is asked about.
+    final class EvaluationLog {
+        var jobIDs: [String] = []
+    }
+
+    static func countingPricing(state: EvForecastState, trips: [EvSavedTrip] = [], log: EvaluationLog)
+        -> SmartShiftJobPricing {
+        var pricing = Self.pricing(state: state)
+        let inner = pricing.evaluate
+        pricing = SmartShiftJobPricing(
+            evaluate: { job in
+                log.jobIDs.append(job.id)
+                return inner(job)
+            },
+            screen: pricing.screen, refreshUnavailable: false, forecastState: state, now: Base.now, evTrips: trips)
+        return pricing
+    }
+
+    @Test func aCarShowingAServerPlanIsNotEstimatedOnDevice() {
+        let log = EvaluationLog()
+        let priced = Self.countingPricing(state: Self.loaded, log: log).priceAll([Self.car, Self.pump])
+        #expect(priced["car"]?.source == .plan(Self.planned))
+        #expect(priced["car"]?.evaluation == nil)
+        #expect(priced["car"]?.answer != nil)
+        #expect(priced["pump"]?.evaluation != nil)
+        #expect(log.jobIDs == ["pump"])
+    }
+
+    @Test func aWaitingCarIsNotEstimatedEither() {
+        let log = EvaluationLog()
+        _ = Self.countingPricing(state: .waiting(saved: nil), log: log).price(Self.car)
+        #expect(log.jobIDs.isEmpty)
+    }
+
+    @Test func aCarOnTheEstimateIsEstimatedOnce() {
+        let log = EvaluationLog()
+        let priced = Self.countingPricing(state: .failed(saved: nil), log: log).price(Self.car)
+        #expect(priced.source == .estimate)
+        #expect(priced.evaluation != nil)
+        #expect(log.jobIDs == ["car"])
+    }
+
+    // MARK: - No driving, with trips we couldn't place
+
+    static func trip(_ hash: String, skip: String?) -> EvSavedTrip {
+        EvSavedTrip(EvTripForecast(
+            id: 1, subscriptionId: "sub", vehicleJobId: "car", eventUidHash: hash, date: "2099-01-02",
+            startAt: "2099-01-02T15:00:00Z", endAt: "2099-01-02T16:00:00Z", displayTitle: "Dentist",
+            distanceMiles: nil, estimatedWallKwh: nil, chainedFromPrevious: false, excluded: false,
+            skipReason: skip))
+    }
+
+    @Test func noDrivingWithUnplacedTripsSaysSo() {
+        let plan = EvPlanFixtures.plan(jobID: "car")
+        let state = EvForecastState.loaded(EvPlanFixtures.forecast(
+            generatedAt: Date.ISO8601FormatStyle().format(Base.now), vehicles: [noDriving(plan)]))
+        let log = EvaluationLog()
+        let unplaced = Self.countingPricing(
+            state: state, trips: [Self.trip("a", skip: "location_not_found")], log: log).price(Self.car)
+        #expect(unplaced.answer?.detail == "We couldn't find locations for your trips")
+        let none = Self.countingPricing(state: state, trips: [], log: log).price(Self.car)
+        #expect(none.answer?.detail == "Nothing on your calendar for the next 10 days")
+        let skippedForAnotherReason = Self.countingPricing(
+            state: state, trips: [Self.trip("a", skip: "ignored_location")], log: log).price(Self.car)
+        #expect(skippedForAnotherReason.answer?.detail == "Nothing on your calendar for the next 10 days")
+    }
+
+    private func noDriving(_ plan: EvVehicleChargePlan) -> EvVehicleChargePlan {
+        EvVehicleChargePlan(
+            vehicleJobId: plan.vehicleJobId, vehicleName: plan.vehicleName, capacityKwh: plan.capacityKwh,
+            targetStateOfCharge: plan.targetStateOfCharge, comfortFloorPct: plan.comfortFloorPct,
+            estimatedSoc: plan.estimatedSoc, status: "no_driving", total10DayWallKwh: 0, coveredDays: 10,
+            dailyTotals: [], charge1: nil)
     }
 }

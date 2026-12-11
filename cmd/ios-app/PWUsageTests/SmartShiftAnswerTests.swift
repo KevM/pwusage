@@ -57,25 +57,25 @@ struct SmartShiftAnswerTests {
         #expect(result.savings == "Save about $7.56")
         #expect(result.detail == "Covers your trips through Sat, Dec 19")
         #expect(result.nextCharge == nil)
-        #expect(result.menuLine == "Today at 7:00 PM")
+        #expect(result.menuLine == "Today 7:00 PM")
     }
 
     @Test func chargeTomorrow() {
         let result = Self.answer(Self.plan(charge1: Self.session(startAt: Self.iso(days: 1, hour: 19))))
         #expect(result.headline == "Plug in tomorrow at 7:00 PM")
-        #expect(result.menuLine == "Tomorrow at 7:00 PM")
+        #expect(result.menuLine == "Tomorrow 7:00 PM")
     }
 
     @Test func chargeSixDaysAwayNamesTheWeekday() {
         let result = Self.answer(Self.plan(charge1: Self.session(startAt: Self.iso(days: 6, hour: 19))))
         #expect(result.headline == "Plug in Wed at 7:00 PM")
-        #expect(result.menuLine == "Wed at 7:00 PM")
+        #expect(result.menuLine == "Wed 7:00 PM")
     }
 
     @Test func chargeSevenDaysAwayAddsTheDate() {
         let result = Self.answer(Self.plan(charge1: Self.session(startAt: Self.iso(days: 7, hour: 19))))
         #expect(result.headline == "Plug in Thu, Dec 24 at 7:00 PM")
-        #expect(result.menuLine == "Thu, Dec 24 at 7:00 PM")
+        #expect(result.menuLine == "Thu, Dec 24 7:00 PM")
     }
 
     @Test func daysAreJudgedInTheSitesZoneNotThePhones() {
@@ -155,6 +155,49 @@ struct SmartShiftAnswerTests {
         #expect(result.menuLine == nil)
     }
 
+    @Test func theMenuLineDropsTheAtAndKeepsTheHeadline() {
+        let sixDays = Self.answer(Self.plan(charge1: Self.session(startAt: Self.iso(days: 6, hour: 19))))
+        #expect(sixDays.headline == "Plug in Wed at 7:00 PM")
+        #expect(sixDays.menuLine == "Wed 7:00 PM")
+        #expect(sixDays.menuLine?.contains(" at ") == false)
+    }
+
+    @Test func noDrivingWithTripsWeCouldntPlaceDoesNotSayTheCalendarIsEmpty() {
+        let raw = SmartShiftAnswer.plan(
+            Self.plan(status: "no_driving"), plannedTripCount: 0, unlocatedTripCount: 2, currencyCode: "USD",
+            timeZoneID: Self.zone, now: Self.now, locale: Self.locale)
+        #expect(raw.headline == "No trips planned")
+        #expect(raw.detail == "We couldn't find locations for your trips")
+        let empty = Self.answer(Self.plan(status: "no_driving"), trips: 0)
+        #expect(empty.detail == "Nothing on your calendar for the next 10 days")
+    }
+
+    // MARK: - A start in the past is never a future one
+
+    private func phrase(_ iso: String) -> EvCalendarDateFormatting.StartPhrase {
+        EvCalendarDateFormatting.startPhrase(iso, timeZoneID: Self.zone, now: Self.now, locale: Self.locale)
+    }
+
+    @Test func aStartEarlierTodayIsNotPresentedAsComing() {
+        // 1:00 AM Dec 17 in Los Angeles, nine hours before `now`.
+        let result = phrase("2026-12-17T09:00:00Z")
+        #expect(Base.normalized(result.headline) == "earlier today at 1:00 AM")
+        #expect(Base.normalized(result.inline) == "earlier today at 1:00 AM")
+        #expect(Base.normalized(result.menu) == "Earlier today 1:00 AM")
+    }
+
+    @Test func aStartYesterdayOrBeforeNamesItsDay() {
+        let yesterday = phrase("2026-12-17T03:00:00Z")
+        #expect(Base.normalized(yesterday.headline) == "yesterday at 7:00 PM")
+        let older = phrase("2026-12-14T03:00:00Z")
+        #expect(Base.normalized(older.headline) == "Sun, Dec 13 at 7:00 PM")
+        #expect(!Base.normalized(older.menu).contains(" at "))
+    }
+
+    @Test func aStartLaterTodayIsStillComing() {
+        #expect(Base.normalized(phrase("2026-12-18T03:00:00Z").headline) == "at 7:00 PM")
+    }
+
     // MARK: - On-device estimate
 
     static func estimate(
@@ -193,12 +236,12 @@ struct SmartShiftAnswerTests {
     @Test func laterStartThatSavesMoneyUsesTheJobsVerb() {
         let tomorrow = Self.estimate(Self.comparison(start: Base.at(40.5)))
         #expect(tomorrow == SmartShiftAnswer(headline: "Plug in tomorrow at 4:30 PM", savings: "Save about $1.89",
-                                             menuLine: "Tomorrow at 4:30 PM"))
+                                             menuLine: "Tomorrow 4:30 PM"))
         let pump = Self.estimate(Self.comparison(start: Base.at(40.5)), profile: Base.pump)
         #expect(pump?.headline == "Start tomorrow at 4:30 PM")
         let today = Self.estimate(Self.comparison(start: Base.at(16.5)), profile: Base.pump)
         #expect(today?.headline == "Start at 4:30 PM")
-        #expect(today?.menuLine == "Today at 4:30 PM")
+        #expect(today?.menuLine == "Today 4:30 PM")
     }
 
     @Test func nowIsBest() {
@@ -221,7 +264,7 @@ struct SmartShiftAnswerTests {
         #expect(answer == SmartShiftAnswer(
             headline: "Start tomorrow at 4:30 PM",
             detail: "Costs about $0.40 more than now, but protects your Peak energy",
-            menuLine: "Tomorrow at 4:30 PM"))
+            menuLine: "Tomorrow 4:30 PM"))
     }
 
     @Test func noSafeStart() {
@@ -230,7 +273,7 @@ struct SmartShiftAnswerTests {
         #expect(answer == SmartShiftAnswer(
             headline: "Start tomorrow at 4:30 PM",
             detail: "The least risky time. A cloudy week could still cost you more.",
-            menuLine: "Tomorrow at 4:30 PM"))
+            menuLine: "Tomorrow 4:30 PM"))
     }
 
     @Test func loadingForecastHasNoAnswerYet() {

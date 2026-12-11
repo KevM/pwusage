@@ -34,13 +34,21 @@ public enum SmartShiftAnswerSource: Equatable, Sendable {
     ]
 
     /// A car is matched to its plan by `vehicleJobId == job.id` only. A car with no plan never borrows another's.
-    public static func resolve(job: LoadProfile, state: EvForecastState, now: Date) -> Self {
+    /// A loaded plan expires like a saved one, counting from when the server made it. Once it has, the car waits
+    /// for a new answer, or shows the estimate if the refresh for one failed (`refreshFailed`).
+    public static func resolve(
+        job: LoadProfile, state: EvForecastState, now: Date, refreshFailed: Bool = false
+    ) -> Self {
         guard job.kind == .car else { return .estimate }
         switch state {
         case .unsupported:
             return .estimate
         case let .loaded(forecast):
-            return answer(from: forecast, job: job)
+            let result = answer(from: forecast, job: job)
+            guard case .plan = result,
+                  !forecast.isCurrent(for: job.id, savedAt: forecast.generatedDate ?? now, now: now)
+            else { return result }
+            return refreshFailed ? .estimate : .waiting
         case let .waiting(saved):
             guard let saved else { return .waiting }
             if !saved.forecast.hasCalendars { return .estimate }
@@ -56,6 +64,11 @@ public enum SmartShiftAnswerSource: Equatable, Sendable {
         guard forecast.hasCalendars,
               let plan = forecast.vehicles.first(where: { $0.vehicleJobId == job.id })
         else { return .estimate }
-        return plan.charge1 != nil || headlineStatuses.contains(plan.status) ? .plan(plan) : .estimate
+        return showsPlan(plan) ? .plan(plan) : .estimate
+    }
+
+    /// Whether a car's plan drives its page: it has a charge, or a status that answers on its own.
+    public static func showsPlan(_ plan: EvVehicleChargePlan) -> Bool {
+        plan.charge1 != nil || headlineStatuses.contains(plan.status)
     }
 }

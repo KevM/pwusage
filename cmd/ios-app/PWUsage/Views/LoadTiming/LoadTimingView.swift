@@ -36,8 +36,9 @@ struct LoadTimingView: View {
     /// False once the answer headline scrolls away, which moves it into the bar under the title.
     @State var heroIsVisible = true
     @State var heroTracking = ScrollHero.Tracking()
-    /// The answer on screen, kept for the bar, which sits outside the once-per-pass evaluation.
-    @State var barAnswer: String?
+    /// The answer on screen and the job it belongs to, kept for the bar, which sits outside the
+    /// once-per-pass evaluation.
+    @State var barAnswer = SmartShiftBarAnswer()
     /// Every job's short answer, kept for the title menu for the same reason.
     @State var menuAnswers: [String: SmartShiftAnswer] = [:]
 
@@ -45,6 +46,13 @@ struct LoadTimingView: View {
     struct RefreshKey: Equatable {
         let dueAt: Date?
         let count: Int
+    }
+
+    /// What re-runs the reminder link: the link itself, and the jobs it may be waiting for.
+    struct ReminderLinkKey: Equatable {
+        let jobID: String?
+        let loadState: JobsLoadState
+        let jobIDs: [String]
     }
 
     /// The start time chosen in the details sheet for one job, so reopening the sheet lands on it.
@@ -99,10 +107,10 @@ struct LoadTimingView: View {
         .task(id: tripsLoadKey) {
             if tripsLoadKey != nil { await coordinator.refreshEvTripsIfNeeded(force: false) }
         }
-        .onChange(of: coordinator.focusedEvVehicleJobID, initial: true) { _, jobID in
-            guard let jobID else { return }
-            selectJob(jobID)
-            coordinator.focusedEvVehicleJobID = nil
+        .task(id: ReminderLinkKey(
+            jobID: coordinator.focusedEvVehicleJobID, loadState: profileStore.loadState,
+            jobIDs: profileStore.profiles.map(\.id))) {
+                await applyReminderLink()
         }
         .onChange(of: profileStore.profiles.map(\.id)) { _, ids in
             // A car deleted elsewhere closes its charge sheet rather than leaving it blank.
@@ -129,7 +137,7 @@ struct LoadTimingView: View {
             SmartShiftTitleMenu(
                 jobs: SmartShiftTitleMenu.items(jobs: profileStore.profiles, answers: menuAnswers),
                 selectedID: Self.shownJobID(store: profileStore),
-                answerInBar: heroIsVisible ? nil : barAnswer,
+                answerInBar: heroIsVisible ? nil : barAnswer.headline,
                 onSelect: selectJob,
                 onManage: { isProfileSheetPresented = true })
         }
@@ -205,7 +213,35 @@ struct LoadTimingView: View {
         try? profileStore.selectProfile(id: id)
     }
 
+    /// Opens the car a reminder named. A link that arrives before the jobs have loaded waits for them; one
+    /// whose job isn't there once they have is dropped (after one fresh fetch, in case the list is old). A home
+    /// switch or sign-out clears it in the coordinator.
+    func applyReminderLink() async {
+        guard let jobID = coordinator.focusedEvVehicleJobID, site.id == coordinator.selectedSiteID else { return }
+        func action() -> SmartShiftReminderLink.Action {
+            SmartShiftReminderLink.action(
+                jobID: jobID, jobIDs: profileStore.profiles.map(\.id), loadState: profileStore.loadState)
+        }
+        var next = action()
+        if next == .drop {
+            await profileStore.refresh()
+            guard coordinator.focusedEvVehicleJobID == jobID else { return }
+            next = action()
+        }
+        switch next {
+        case .select:
+            selectJob(jobID)
+            coordinator.focusedEvVehicleJobID = nil
+        case .drop:
+            coordinator.focusedEvVehicleJobID = nil
+        case .wait:
+            break
+        }
+    }
+
+    /// Fetches the plan again once the jobs store has sent the person's edits, so it answers from them.
     func refreshCalendarForecast() {
-        Task { await coordinator.refreshEvCalendarForecast(forceSync: false, bypassCooldown: true) }
+        let siteID = site.id
+        Task { await coordinator.refreshEvCalendarForecast(afterJobEditsIn: profileStore, siteID: siteID) }
     }
 }

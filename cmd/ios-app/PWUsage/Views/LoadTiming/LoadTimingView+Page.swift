@@ -5,8 +5,9 @@ import SwiftUI
 extension LoadTimingView {
     func page(_ pass: SmartShiftPass, answer: SmartShiftAnswer) -> some View {
         let refresh = SmartShiftRefreshTimes.next(
-            comparison: pass.priced.plan == nil ? pass.priced.evaluation.result.comparison : nil,
-            plan: pass.priced.plan, now: pass.now)
+            comparison: pass.priced.plan == nil ? pass.priced.evaluation?.result.comparison : nil,
+            plan: pass.priced.plan, planExpiry: coordinator.evForecastState.nextPlanExpiry(now: pass.now),
+            now: pass.now)
         return SmartShiftPage(onScrollOffsetChange: scrollOffsetChanged) {
             primary(pass, answer: answer)
         } supporting: {
@@ -23,6 +24,9 @@ extension LoadTimingView {
             // A second past the boundary, so the next pass sees it as passed.
             let delay = max(0, refresh.timeIntervalSinceNow) + 1
             do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            // A plan that has run out is asked for again. The request lives on its own: this task ends with
+            // the page, which gives way to the loading page the moment the plan is judged expired.
+            Task { await coordinator.refetchExpiredEvForecast() }
             staleRefreshes &+= 1
         }
     }
@@ -44,12 +48,16 @@ extension LoadTimingView {
             .onGeometryChange(for: CGRect.self) {
                 $0.frame(in: .named(SmartShiftPageLayout.scrollSpace))
             } action: {
+                // The bar's answer and the headline's frame belong to this job from the first measurement.
+                if barAnswer.ownerJobID != pass.job.id { barAnswer.claim(for: pass.job.id) }
                 heroFrameChanged($0)
             }
-            .onChange(of: answer.headline, initial: true) { _, headline in barAnswer = headline }
+            .onChange(of: answer.headline, initial: true) { _, headline in
+                barAnswer.show(headline, for: pass.job.id)
+            }
             .onDisappear {
-                barAnswer = nil
-                heroTracking.frame = .zero
+                // After a switch the new page may have set these first; only the leaving job's own go.
+                if barAnswer.release(for: pass.job.id) { heroTracking.frame = .zero }
             }
         batteryCard(pass)
         SmartShiftJobsOfflineNote(store: profileStore)
@@ -69,7 +77,12 @@ extension LoadTimingView {
     /// The open car's own plan, for its battery level: the one behind the answer, or a loaded forecast's.
     /// Never another car's.
     private func batteryPlan(for pass: SmartShiftPass) -> EvVehicleChargePlan? {
-        pass.priced.plan ?? coordinator.loadedEvForecast?.vehicles.first { $0.vehicleJobId == pass.job.id }
+        if let plan = pass.priced.plan { return plan }
+        // A loaded plan that has run out says nothing about the battery now.
+        guard let forecast = coordinator.loadedEvForecast,
+              forecast.isCurrent(for: pass.job.id, savedAt: forecast.generatedDate ?? pass.now, now: pass.now)
+        else { return nil }
+        return forecast.vehicles.first { $0.vehicleJobId == pass.job.id }
     }
 
     private func remindAction(for job: LoadProfile) -> (() -> Void)? {
@@ -114,6 +127,10 @@ extension LoadTimingView {
             tripsSection(pass.job)
         } else if let verdict = pass.verdict {
             SmartShiftStartTimesSection(choices: verdict.choices, suggested: verdict.choices.first?.id ?? .recommended)
+        }
+        // A car with a calendar but an on-device answer still reaches its trips.
+        if pass.job.kind == .car, pass.priced.plan == nil, coordinator.evCalendarForecast?.hasCalendars == true {
+            SmartShiftSeeAllTripsCard { isTripsSheetPresented = true }
         }
         carPrompt(pass)
         SolarLocationInvitationCard(coordinator: coordinator)

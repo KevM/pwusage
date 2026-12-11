@@ -170,7 +170,7 @@ aren't in the three or in the count.
 ## Switching and toolbar
 
 - **Title menu:** the title is the job's name with a chevron. The menu lists every job with its icon and a
-  checkmark, then "Manage Jobs". Each job has its short answer as a second line ("Wed at 7:00 PM"). Today the
+  checkmark, then "Manage Jobs". Each job has its short answer as a second line, with no "at" so it fits ("Wed 7:00 PM"). Today the
   other jobs are priced only when the selected one has a comparison; price them regardless. A job with no answer
   has no second line. This replaces "Try another job", the job picker sheet and the "better job" hint.
 - With one job, the title is plain text. With none, it is "Smart Shift" over the "Add a Job" card.

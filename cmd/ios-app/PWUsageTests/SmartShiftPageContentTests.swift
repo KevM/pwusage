@@ -112,3 +112,68 @@ struct SmartShiftPageContentTests {
         #expect(target.staying(jobIDs: []) == nil)
     }
 }
+
+/// Whose answer the bar shows: a card that goes away after another took over must not clear the new one.
+struct SmartShiftBarAnswerTests {
+    @Test func theNewCardsAnswerSurvivesTheOldCardDisappearingLate() {
+        var bar = SmartShiftBarAnswer()
+        bar.show("Plug in at 7:00 PM", for: "car")
+        bar.show("Start now", for: "pump")
+        let releasedCar = bar.release(for: "car")
+        #expect(!releasedCar)
+        #expect(bar.headline == "Start now")
+        #expect(bar.ownerJobID == "pump")
+    }
+
+    @Test func theOldCardClearsItselfWhenItGoesFirst() {
+        var bar = SmartShiftBarAnswer()
+        bar.show("Plug in at 7:00 PM", for: "car")
+        let releasedCar = bar.release(for: "car")
+        #expect(releasedCar)
+        #expect(bar.headline == nil)
+        bar.show("Start now", for: "pump")
+        #expect(bar.headline == "Start now")
+    }
+
+    @Test func aMeasuredHeroTakesOverBeforeItsHeadlineArrives() {
+        var bar = SmartShiftBarAnswer()
+        bar.show("Plug in at 7:00 PM", for: "car")
+        bar.claim(for: "pump")
+        #expect(bar.headline == nil, "the old job's words must not label the new job")
+        let releasedCar = bar.release(for: "car")
+        #expect(!releasedCar)
+        #expect(bar.ownerJobID == "pump")
+        bar.claim(for: "pump")
+        bar.show("Start now", for: "pump")
+        bar.claim(for: "pump")
+        #expect(bar.headline == "Start now")
+    }
+
+    @Test func releasingForAJobThatOwnsNothingChangesNothing() {
+        var bar = SmartShiftBarAnswer()
+        let releasedCar = bar.release(for: "car")
+        #expect(!releasedCar)
+        #expect(bar == SmartShiftBarAnswer())
+    }
+}
+
+/// A reminder's link to a car that arrives before the jobs load.
+struct SmartShiftReminderLinkTests {
+    typealias Link = SmartShiftReminderLink
+
+    @Test func aKnownJobIsSelected() {
+        #expect(Link.action(jobID: "car", jobIDs: ["pump", "car"], loadState: .loaded) == .select)
+        #expect(Link.action(jobID: "car", jobIDs: ["car"], loadState: .showingCached) == .select)
+    }
+
+    @Test func theLinkWaitsWhileJobsHaveNotLoaded() {
+        #expect(Link.action(jobID: "car", jobIDs: [], loadState: .loading) == .wait)
+        #expect(Link.action(jobID: "car", jobIDs: [], loadState: .failed) == .wait)
+        #expect(Link.action(jobID: "car", jobIDs: ["pump"], loadState: .showingCached) == .wait)
+    }
+
+    @Test func aJobThatIsNotThereAfterLoadingDropsTheLink() {
+        #expect(Link.action(jobID: "car", jobIDs: ["pump"], loadState: .loaded) == .drop)
+        #expect(Link.action(jobID: "car", jobIDs: [], loadState: .loaded) == .drop)
+    }
+}
