@@ -168,7 +168,7 @@ export function FeatureGrid({ bill }: { bill: BillOutlookViewModel }) {
                 title="Battery Saver"
                 headline="Spares your Powerwall during big jobs"
                 visual={<BatterySaverActivity />}
-                detail="A big job like charging the car runs on solar and the grid instead of your Powerwall. Your backup reserve goes back when the job finishes. Follow it on your Lock Screen while it runs."
+                detail="A big job like charging the car runs on solar and the grid instead of your Powerwall. Follow it on your Lock Screen while it runs."
             />
             <FeatureCard
                 title="Your bill, so far"
