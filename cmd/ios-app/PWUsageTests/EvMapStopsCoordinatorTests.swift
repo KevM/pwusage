@@ -55,9 +55,9 @@ struct EvMapStopsCoordinatorTests {
         await coordinator.refreshEvCalendarForecast()
         await coordinator.refreshEvMapStopsIfNeeded(force: true)
         #expect(api.mapStopsFetchCount == 0)
-        let demo = DashboardCoordinator(siteID: "site-1", api: DemoAPI(), timerInterval: nil)
-        await demo.refreshEvMapStopsIfNeeded(force: true)
-        #expect(demo.evMapStops == nil)
+        let plain = DashboardCoordinator(siteID: "site-1", api: NoCalendarAPI(), timerInterval: nil)
+        await plain.refreshEvMapStopsIfNeeded(force: true)
+        #expect(plain.evMapStops == nil)
     }
 
     @Test("The full-screen map asks again for trips that failed on the page, and then gets its stops")
