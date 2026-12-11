@@ -61,7 +61,10 @@ struct EvChargeNotificationPlannerTests {
         #expect(req.cycleKey == "site-1:car-1:2026-12-08T08:00")
         #expect(req.fireDate == formatter.date(from: "2026-12-07T21:00:00Z"))
         #expect(req.deepLinkURL.absoluteString == "pwusage://smart-shift?siteId=site-1&jobId=car-1")
-        #expect(req.body.contains("31 kWh"))
+        #expect(req.body.hasPrefix("Plug in at "))
+        #expect(req.body.contains("to charge to 80%"))
+        #expect(!req.body.contains("kWh"))
+        #expect(!req.body.contains("tonight"))
         #expect(!req.body.contains("miles"))
 
         // Second planning pass with same cycleKey delivered produces nothing.
@@ -210,5 +213,28 @@ struct EvChargeNotificationPlannerTests {
         let afternoonReq = try #require(afternoonPlanned.first)
         #expect(afternoonReq.cycleKey != morningReq.cycleKey)
         #expect(afternoonReq.cycleKey == "site-1:car-1:2026-12-08T18:00")
+        #expect(!afternoonReq.body.contains("tonight"))
+        #expect(morningReq.body.contains("tomorrow at "))
+    }
+
+    @Test("Uses the rate period name when savings are below 25 cents")
+    func usesPeriodNameWhenSavingsAreSmall() throws {
+        let forecast = makeForecast(
+            startAt: "2026-12-08T14:00:00Z",
+            deadlineAt: "2026-12-08T20:00:00Z",
+            savings: 0.10
+        )
+        let now = try #require(formatter.date(from: "2026-12-08T10:00:00Z"))
+        let req = try #require(
+            EvChargeNotificationPlanner.planNotifications(
+                siteID: "site-1",
+                forecast: forecast,
+                now: now,
+                deliveredCycleKeys: [],
+                locale: Locale(identifier: "en_US")
+            ).first
+        )
+        #expect(req.body.contains("to charge to 80% (Super Off-Peak)."))
+        #expect(!req.body.contains("save about"))
     }
 }
