@@ -88,12 +88,6 @@ struct CostBreakdown: Equatable {
     let notes: [String]
 }
 
-/// Points at another saved Job that waiting would save more on right now.
-struct BetterJobHint: Equatable {
-    let id: String
-    let text: String
-}
-
 struct SmartShiftScreen: Equatable {
     enum Content: Equatable {
         case verdict(SmartShiftVerdict)

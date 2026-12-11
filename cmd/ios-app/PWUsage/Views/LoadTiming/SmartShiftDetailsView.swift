@@ -20,8 +20,15 @@ struct SmartShiftDetailsFooter: Equatable {
         let url: URL?
     }
 
+    /// How old the energy data is, shown as words that tick with the clock.
+    struct Freshness: Equatable {
+        let isUnavailable: Bool
+        let energyDataThrough: Date?
+    }
+
     var billingCycle: String?
     var energyThrough: String?
+    var freshness: Freshness?
     var calculated: String?
     var lastCalendarSync: String?
     var forecastNotes: [SmartShiftVerdict.Note] = []
@@ -52,6 +59,8 @@ struct SmartShiftDetailsSnapshot: Identifiable {
     let capturedAt: Date
     /// The pass's inputs and result, for "Copy diagnostics"; `nil` without a Job.
     var diagnostics: SmartShiftDiagnostics?
+    /// The start time the person already picked, so the tiles and chart open on it.
+    var initialChoice: SmartShiftChoiceID?
 }
 
 /// One forecast note, with the way into the solar settings where the note offers one.
@@ -92,6 +101,8 @@ struct SmartShiftDetailsView: View {
     let snapshot: SmartShiftDetailsSnapshot
     /// Reads the forecast store's state when diagnostics are copied.
     var solarForecast: () async -> SmartShiftDiagnostics.SolarForecast? = { nil }
+    /// Told when the person picks another start time in the sheet.
+    var onChoiceChange: ((SmartShiftChoiceID) -> Void)?
     var onOpenSolarSettings: () -> Void = {}
 
     @Environment(\.dismiss) private var dismiss
@@ -124,7 +135,8 @@ struct SmartShiftDetailsView: View {
     @ViewBuilder
     private func estimateSections(_ verdict: SmartShiftVerdict, _ estimate: SmartShiftEstimateDetails) -> some View {
         Section {
-            SmartShiftBankSection(verdict: verdict)
+            SmartShiftBankSection(
+                verdict: verdict, initialChoice: snapshot.initialChoice, onChoiceChange: onChoiceChange)
                 .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
         }
         Section { Text(verdict.why) }
@@ -242,10 +254,15 @@ struct SmartShiftDetailsView: View {
         let footer = snapshot.footer
         let facts = [footer.billingCycle, footer.energyThrough, footer.calculated, footer.lastCalendarSync]
             .compactMap(\.self)
-        if !facts.isEmpty {
+        if !facts.isEmpty || footer.freshness != nil {
             Section("Data") {
                 ForEach(facts, id: \.self) { fact in
                     Text(fact).font(.subheadline).foregroundStyle(.secondary)
+                }
+                if let freshness = footer.freshness {
+                    LoadTimingFreshnessLabel(
+                        isUnavailable: freshness.isUnavailable, energyDataThrough: freshness.energyDataThrough,
+                        announcesFreshness: false)
                 }
             }
         }

@@ -9,6 +9,10 @@ struct SmartShiftBankSection: View {
     var isSelected = true
     /// Nil leaves out the ways into the details, for a section that already lives in them.
     var onOpenDetails: ((SmartShiftChoiceID) -> Void)?
+    /// The choice to open on, when the person already picked one elsewhere.
+    var initialChoice: SmartShiftChoiceID?
+    /// Told whenever the shown choice changes, so the owner can reopen on it.
+    var onChoiceChange: ((SmartShiftChoiceID) -> Void)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selection: SmartShiftSelection
@@ -16,12 +20,15 @@ struct SmartShiftBankSection: View {
     @State private var isPopping = false
     @State private var tappedBarKey: String?
 
-    init(verdict: SmartShiftVerdict, isSelected: Bool = true,
+    init(verdict: SmartShiftVerdict, isSelected: Bool = true, initialChoice: SmartShiftChoiceID? = nil,
+         onChoiceChange: ((SmartShiftChoiceID) -> Void)? = nil,
          onOpenDetails: ((SmartShiftChoiceID) -> Void)? = nil) {
         self.verdict = verdict
         self.isSelected = isSelected
+        self.initialChoice = initialChoice
+        self.onChoiceChange = onChoiceChange
         self.onOpenDetails = onOpenDetails
-        _selection = State(initialValue: SmartShiftSelection(choices: verdict.choices))
+        _selection = State(initialValue: SmartShiftSelection(choices: verdict.choices, initial: initialChoice))
     }
 
     var body: some View {
@@ -44,9 +51,10 @@ struct SmartShiftBankSection: View {
             barPanel
         }
         .onChange(of: verdict) { _, updated in selection.reconcile(with: updated.choices) }
+        .onChange(of: selection.selected) { _, choice in onChoiceChange?(choice) }
         .onChange(of: isSelected) { _, active in
             if active {
-                selection = SmartShiftSelection(choices: verdict.choices)
+                selection = SmartShiftSelection(choices: verdict.choices, initial: initialChoice)
                 tappedBarKey = nil
             }
         }

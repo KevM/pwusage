@@ -6,6 +6,9 @@ enum SmartShiftPageLayout {
     /// The content width, inside safe areas and any sidebar, at which the page becomes two columns.
     static let twoColumnMinimumWidth: Double = 640
 
+    /// The scrolling column's coordinate space, for an owner that tracks where a block sits in it.
+    static let scrollSpace = "smartShiftPageScroll"
+
     static func usesTwoColumns(width: Double, isAccessibilitySize: Bool) -> Bool {
         !isAccessibilitySize && width >= twoColumnMinimumWidth
     }
@@ -20,12 +23,26 @@ enum SmartShiftPageLayout {
 /// position survive a change of layout. `supporting` is rebuilt, so what the owner needs kept (the picked
 /// trip, the map's camera) belongs in the owner, not inside it.
 struct SmartShiftPage<Primary: View, Supporting: View, Footer: View>: View {
-    var supportingScrolls = true
-    @ViewBuilder let primary: Primary
-    @ViewBuilder let supporting: Supporting
-    @ViewBuilder let footer: Footer
+    let supportingScrolls: Bool
+    let primary: Primary
+    let supporting: Supporting
+    let footer: Footer
+    /// Told how far the scrolling column has moved under the bar, so the owner can hand a headline to the bar.
+    let onScrollOffsetChange: (Double) -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    init(
+        supportingScrolls: Bool = true, onScrollOffsetChange: @escaping (Double) -> Void = { _ in },
+        @ViewBuilder primary: () -> Primary, @ViewBuilder supporting: () -> Supporting,
+        @ViewBuilder footer: () -> Footer
+    ) {
+        self.supportingScrolls = supportingScrolls
+        self.onScrollOffsetChange = onScrollOffsetChange
+        self.primary = primary()
+        self.supporting = supporting()
+        self.footer = footer()
+    }
 
     private static var spacing: CGFloat { 14 }
     private static var inset: CGFloat { 20 }
@@ -53,6 +70,14 @@ struct SmartShiftPage<Primary: View, Supporting: View, Footer: View>: View {
                 }
                 .padding(EdgeInsets(top: Self.inset, leading: Self.inset, bottom: Self.inset,
                                     trailing: isWide ? Self.inset / 2 : Self.inset))
+                .coordinateSpace(name: SmartShiftPageLayout.scrollSpace)
+            }
+            // Measured against the edge below the bar: visibility APIs count content under the
+            // translucent bar as on screen, so a headline would seem visible too long.
+            .onScrollGeometryChange(for: Double.self) { geometry in
+                geometry.contentOffset.y + geometry.contentInsets.top
+            } action: { _, visibleTop in
+                onScrollOffsetChange(visibleTop)
             }
             if isWide {
                 rightColumn

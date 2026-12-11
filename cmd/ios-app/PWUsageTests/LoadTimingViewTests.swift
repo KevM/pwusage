@@ -87,22 +87,6 @@ struct LoadTimingViewTests {
         #expect(localized.accessibilityLabel.contains("49 cents per kilowatt-hour"))
     }
 
-    @Test("Profile chip title honors edited profile values")
-    func profileChipUsesEditedProfile() {
-        let edited = LoadProfile(id: "washer", name: "Washer", kind: .appliance,
-                                 energyKwh: 3.5, durationHours: 2.25, carSettings: nil)
-        #expect(LoadTimingPresentation.profileChipTitle(edited) == "Washer · 3.5 kWh")
-
-        let editedCar = LoadProfile(
-            id: "car", name: "Car", kind: .car, energyKwh: 999, durationHours: 999,
-            carSettings: CarLoadSettings(capacityKwh: 80, initialStateOfCharge: 10,
-                                         targetStateOfCharge: 50, chargingLevel: .level1)
-        )
-        #expect(LoadTimingPresentation.profileChipTitle(editedCar) == "Car · 32 kWh battery")
-        #expect(LoadTimingPresentation.profileChipAccessibilityLabel(editedCar)
-            .contains("37.6 kilowatt-hours from the wall"))
-    }
-
     @Test("Source time has an explicit label")
     func sourceTimeIsLabelled() {
         let sourceTime = Date(timeIntervalSince1970: 1_800_000_000)

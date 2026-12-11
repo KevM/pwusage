@@ -4,9 +4,11 @@ struct SmartShiftSelection: Equatable {
     private(set) var isReturning = false
     private var available: [SmartShiftChoiceID]
 
-    init(choices: [SmartShiftChoice]) {
-        available = choices.map(\.id)
-        selected = choices.first?.id ?? .now
+    /// `initial` is the choice to open on, when it is one of `choices`; otherwise the first.
+    init(choices: [SmartShiftChoice], initial: SmartShiftChoiceID? = nil) {
+        let ids = choices.map(\.id)
+        available = ids
+        selected = initial.flatMap { ids.contains($0) ? $0 : nil } ?? ids.first ?? .now
         marks = selected
     }
 

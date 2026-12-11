@@ -16,6 +16,15 @@ enum SmartShiftNotice: Equatable {
         return nil
     }
 
+    /// A car's plan couldn't be refreshed: the request failed, or a later refresh did after one loaded.
+    static func isOutOfDate(state: EvForecastState, hasLoadError: Bool) -> Bool {
+        switch state {
+        case .failed: true
+        case .loaded: hasLoadError
+        case .waiting, .unsupported: false
+        }
+    }
+
     static let outOfDateText = "This may be out of date. We couldn't refresh it just now."
     static let settingsTitle = "Settings"
 

@@ -199,11 +199,6 @@ enum EvCalendarDateFormatting {
         }
     }
 
-    static func plugInHeadline(_ iso: String, timeZoneID: String, now: Date, locale: Locale) -> String {
-        guard parseISO(iso) != nil else { return "Plug in \(iso)" }
-        return "Plug in \(startPhrase(iso, timeZoneID: timeZoneID, now: now, locale: locale).headline)"
-    }
-
     /// `start <= now < end`; false when either time doesn't parse.
     static func isWithin(start: String, end: String, now: Date) -> Bool {
         guard let start = parseISO(start), let end = parseISO(end) else { return false }

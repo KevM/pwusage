@@ -20,6 +20,25 @@ struct SmartShiftPageTests {
         #expect(!SmartShiftPageLayout.usesTwoColumns(width: 640, isAccessibilitySize: true))
     }
 
+    // MARK: - Out of date
+
+    @Test func aFailedRequestIsOutOfDateWhateverIsSaved() {
+        let saved = EvPlanSnapshot(forecast: EvPlanFixtures.forecast(), trips: [], savedAt: Date())
+        #expect(SmartShiftNotice.isOutOfDate(state: .failed(saved: saved), hasLoadError: true))
+        #expect(SmartShiftNotice.isOutOfDate(state: .failed(saved: nil), hasLoadError: true))
+    }
+
+    @Test func aLoadedPlanIsOutOfDateOnlyWhenALaterRefreshFailed() {
+        let loaded = EvForecastState.loaded(EvPlanFixtures.forecast())
+        #expect(!SmartShiftNotice.isOutOfDate(state: loaded, hasLoadError: false))
+        #expect(SmartShiftNotice.isOutOfDate(state: loaded, hasLoadError: true))
+    }
+
+    @Test func waitingAndUnsupportedAreNeverOutOfDate() {
+        #expect(!SmartShiftNotice.isOutOfDate(state: .waiting(saved: nil), hasLoadError: true))
+        #expect(!SmartShiftNotice.isOutOfDate(state: .unsupported, hasLoadError: true))
+    }
+
     // MARK: - Notices
 
     static func detected(candidates: [EvDetectedChargeCandidate]) -> EvDetectedChargePrompt {
