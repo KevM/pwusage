@@ -36,7 +36,13 @@ struct SmartShiftBatteryLevel: Equatable {
     }
 
     var title: String { "Battery now: \(isEstimate ? "about " : "")\(Int(percent.rounded()))%" }
-    var targetLine: String { "Charging to \(Int(target.rounded()))%" }
+
+    /// Compared as shown, so "80%" never sits above a line that says it still has to reach 80%.
+    var targetLine: String {
+        let level = Int(percent.rounded()), goal = Int(target.rounded())
+        if level == goal { return "At your \(goal)% target" }
+        return level > goal ? "Above your \(goal)% target" : "Charges to \(goal)%"
+    }
 
     private static func clamped(_ value: Double) -> Double { min(max(value, 0), 100) }
 }

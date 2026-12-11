@@ -116,7 +116,7 @@ struct SmartShiftPageTests {
         let level = try #require(SmartShiftBatteryLevel(profile: Self.car(), plan: Self.plan()))
         #expect(level.title == "Battery now: about 64%")
         // The target is the owner's saved one, even when the plan was made with another.
-        #expect(level.targetLine == "Charging to 80%")
+        #expect(level.targetLine == "Charges to 80%")
         #expect(level.isEstimate)
     }
 
@@ -126,10 +126,19 @@ struct SmartShiftPageTests {
         #expect(!level.isEstimate)
     }
 
+    @Test(arguments: [
+        (79.4, "Charges to 80%"), (79.6, "At your 80% target"), (80, "At your 80% target"),
+        (90, "Above your 80% target")
+    ])
+    func batterySaysWhenTheCarIsAtItsTarget(level: Double, line: String) throws {
+        let battery = try #require(SmartShiftBatteryLevel(profile: Self.car(level: level), plan: nil))
+        #expect(battery.targetLine == line)
+    }
+
     @Test func batteryWithoutAPlanUsesTheSavedLevelWithoutAbout() throws {
         let level = try #require(SmartShiftBatteryLevel(profile: Self.car(level: 70, target: 80), plan: nil))
         #expect(level.title == "Battery now: 70%")
-        #expect(level.targetLine == "Charging to 80%")
+        #expect(level.targetLine == "Charges to 80%")
         #expect(level.percent == 70)
         #expect(level.target == 80)
     }
