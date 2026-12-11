@@ -46,11 +46,14 @@ final class EvTripsModel: Identifiable {
 
     @ObservationIgnored private let api: (any EvCalendarAPI)?
     @ObservationIgnored private let siteID: String
-    @ObservationIgnored private let jobID: String?
+    @ObservationIgnored let jobID: String?
     /// False once the sign-in or home this screen opened for has changed: nothing is then written or reported.
     @ObservationIgnored private let isCurrent: @MainActor () -> Bool
     /// Told, after a batch of changes was sent, so the page behind can fetch its forecast, trips and stops.
     @ObservationIgnored private let onChanged: @MainActor (EvCalendarForecast?) -> Void
+    /// What the server last answered with, before this screen's waiting changes were laid over it, so a change it
+    /// rejected can be taken back even when the reload that follows fails too.
+    @ObservationIgnored private var serverTrips: [EvTripForecast] = []
     @ObservationIgnored private var pendingMutations: [String: PendingTripMutation] = [:]
     @ObservationIgnored private var mutationQueueOrder: [String] = []
     @ObservationIgnored private var mutationTask: Task<Void, Never>?
@@ -112,9 +115,16 @@ final class EvTripsModel: Identifiable {
         }
     }
 
-    /// The stops to frame: the focus's, from those the page holds.
+    /// The stops to frame: the focus's, from those the page holds, and never a trip that is out of the plan (it has
+    /// no pin to frame, though the page may still hold its stop).
     func framedStops(in stops: [EvTransientMapStop]) -> [EvTransientMapStop] {
-        SmartShiftTripFraming.stops(for: focusedKeys, in: stops)
+        let planned = Set(plannedKeys)
+        return SmartShiftTripFraming.stops(for: focusedKeys.filter(planned.contains), in: stops)
+    }
+
+    /// Whether the screen should stay open with these jobs: its car is among them, or it shows every car.
+    func isOpen(forJobs jobIDs: [String]) -> Bool {
+        jobID.map(jobIDs.contains) ?? true
     }
 
     /// The pins on the map: every planned trip's stop.
@@ -213,8 +223,10 @@ final class EvTripsModel: Identifiable {
                 guard isCurrent() else { return dropQueue() }
                 mutationError = (error as? PWUsageAPIError)?.errorDescription ?? "Could not update trip."
                 // What is on screen is no longer what the server holds, and neither are the changes that were
-                // waiting. A change made while the reload runs is kept, sent next, and shown over its answer.
+                // waiting: back to the last answer now, in case the reload fails too. A change made while the
+                // reload runs is kept, sent next, and shown over its answer.
                 dropQueue()
+                setTripsKeepingPending(serverTrips)
                 await reload()
             }
         }
@@ -252,8 +264,9 @@ final class EvTripsModel: Identifiable {
         reconcileFocus()
     }
 
-    private func setTripsKeepingPending(_ serverTrips: [EvTripForecast]) {
-        setTrips(serverTrips.map { trip in
+    private func setTripsKeepingPending(_ answer: [EvTripForecast]) {
+        serverTrips = answer
+        setTrips(answer.map { trip in
             pendingMutations[trip.stableKey].map { Self.applied($0, to: trip) } ?? trip
         })
     }

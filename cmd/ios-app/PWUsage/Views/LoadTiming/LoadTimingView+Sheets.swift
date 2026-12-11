@@ -69,8 +69,13 @@ extension LoadTimingView {
             },
             onChanged: { [coordinator] forecast in
                 Task {
-                    if let forecast { await coordinator.applyEvCalendarForecast(forecast, generation: generation) }
-                    await coordinator.refreshEvTripsIfNeeded(force: true)
+                    // A new forecast makes the page fetch its trips; forcing them as well would fetch them twice.
+                    if let forecast {
+                        await coordinator.applyEvCalendarForecast(forecast, generation: generation)
+                        await coordinator.refreshEvTripsIfNeeded(force: false)
+                    } else {
+                        await coordinator.refreshEvTripsIfNeeded(force: true)
+                    }
                     await coordinator.refreshEvMapStopsIfNeeded(force: false)
                 }
             })

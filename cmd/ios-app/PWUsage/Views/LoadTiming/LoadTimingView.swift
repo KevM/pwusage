@@ -135,9 +135,16 @@ struct LoadTimingView: View {
                 await applyReminderLink()
         }
         .onChange(of: profileStore.profiles.map(\.id)) { _, ids in
-            // A car deleted elsewhere closes its charge sheet rather than leaving it blank.
+            // A car deleted elsewhere closes its charge sheet and its full-screen trips rather than leaving
+            // them blank.
             carSheet = carSheet?.staying(jobIDs: ids)
+            if let model = allTrips, !model.isOpen(forJobs: ids) { allTrips = nil }
         }
+        // These are here and not on the page, which gives way to the loading page and takes its handlers with it:
+        // another job has other trips, so its pick and map position start over, and a trip that is gone can't
+        // stay picked.
+        .onChange(of: Self.shownJobID(store: profileStore)) { tripMap.reset() }
+        .onChange(of: coordinator.evTrips.map(\.stableKey)) { _, keys in tripMap.selection.reconcile(with: keys) }
         .onChange(of: isProfileSheetPresented) { wasPresented, isNowPresented in
             if wasPresented && !isNowPresented { refreshCalendarForecast() }
         }

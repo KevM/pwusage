@@ -28,6 +28,7 @@ struct EvTripsScreen: View {
     @State private var showAllCount = 0
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var smallDetentHeight: CGFloat = 150
 
@@ -94,8 +95,9 @@ struct EvTripsScreen: View {
             EvTripsList(
                 model: model, timeZoneID: timeZoneID,
                 noMapNote: stopsSettled && model.plannedCount > 0 && model.phase == .ready
-                    ? "No trip locations to show on a map" : nil)
-                .navigationTitle("Upcoming trips")
+                    ? "No trip locations to show on a map" : nil,
+                selectsOnMap: false)
+                .navigationTitle("Upcoming Trips")
                 .inlineNavigationTitle()
                 .toolbar { toolbar(showsDone: true) }
         }
@@ -104,7 +106,7 @@ struct EvTripsScreen: View {
     private var panel: some View {
         NavigationStack {
             EvTripsList(model: model, timeZoneID: timeZoneID)
-                .navigationTitle("Upcoming trips")
+                .navigationTitle("Upcoming Trips")
                 .inlineNavigationTitle()
                 .toolbar { toolbar(showsDone: true) }
         }
@@ -113,9 +115,9 @@ struct EvTripsScreen: View {
     private var sheetList: some View {
         NavigationStack {
             EvTripsList(model: model, timeZoneID: timeZoneID)
-                .navigationTitle("Upcoming trips")
+                .navigationTitle("Upcoming Trips")
                 .inlineNavigationTitle()
-                .toolbar { toolbar(showsDone: detent == .large) }
+                .toolbar { toolbar(showsDone: sheetHasDone) }
         }
         .presentationDetents([.height(smallDetentHeight), .medium, .large], selection: $detent)
         .presentationBackgroundInteraction(.enabled)
@@ -123,10 +125,15 @@ struct EvTripsScreen: View {
         .interactiveDismissDisabled()
     }
 
-    /// A way out that doesn't depend on the sheet: on the map itself. At the large detent the sheet covers it, and
-    /// the sheet's own Done takes over, so there is one close button at a time.
+    /// Whether the sheet carries Done, which is when it can cover the map's: at the large detent, and wherever
+    /// the screen is too short to show the map beside a sheet (a phone on its side, where the sheet takes the
+    /// whole height whatever its detent). Never the choice of columns, which is by width alone.
+    private var sheetHasDone: Bool { detent == .large || verticalSizeClass == .compact }
+
+    /// A way out that doesn't depend on the sheet: on the map itself. When the sheet covers it, the sheet's own
+    /// Done takes over, so there is one close button at a time.
     @ViewBuilder private var closeButton: some View {
-        if detent != .large {
+        if !sheetHasDone {
             Button("Done", action: onClose)
                 .font(.body.weight(.semibold))
                 .padding(.horizontal, 16)
@@ -169,6 +176,8 @@ struct EvTripsScreen: View {
         .safeAreaPadding(.bottom, inset)
         .opacity(mapState.hasFit ? 1 : 0)
         .onChange(of: FitTrigger(region: region, layout: layout, key: fitKey), initial: true) { fit(layout) }
+        // Contain, so the label names the map and its pins stay reachable one by one.
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(mapLabel)
         .ignoresSafeArea(edges: layout == .wide ? [] : .all)
     }
@@ -198,7 +207,8 @@ struct EvTripsScreen: View {
         if case .overlaid(let inset) = layout, inset == 0 { return }
         mapState.selection.tripKey = fitKey
         guard let step = mapState.nextFit(
-            region: region, layout: layout, cameraMovedByUser: mapState.camera.positionedByUser) else { return }
+            region: region, layout: layout, cameraMovedByUser: mapState.camera.positionedByUser,
+            keepsDraggedCamera: true) else { return }
         let target = MapCameraPosition.region(MKCoordinateRegion(
             center: SmartShiftTripPins.coordinate(step.region.center.latitude, step.region.center.longitude),
             span: MKCoordinateSpan(

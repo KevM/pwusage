@@ -15,6 +15,10 @@ Phases 1–4 (server ingestion/pruning, Next-2-Charges planner, Smart Shift + Bi
   `APPLE_MAPS_*` names to `example.env` (agents are blocked from editing it).
 - [ ] **Apple Maps terms (Attachment 6) legal review:** confirm the DPLA Attachment 6 retention and
   side-by-side MapKit display reading with Apple or counsel.
+- [ ] **Re-included trip with no pin (server change):** a trip excluded and then re-included may have no map pin
+  until its stops are fetched again, because the server caches stops for 60 minutes and the cached answer left the
+  trip out while it was excluded. The app can't tell; the stops route needs to answer for the planned trips
+  (or let a forced fetch bypass its cache).
 - [ ] **Phase 5 (future):** direct telemetry webhooks (WiCAN Pro / Tesla Vehicle OAuth writing `measured`
   `VehicleSocSnapshot` rows) and optional on-device EventKit ingestion for iOS calendars.
 

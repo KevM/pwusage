@@ -8,9 +8,11 @@ struct EvTripsList: View {
     let timeZoneID: String
     /// Why there is no map, when trips exist but none has a place to show.
     var noMapNote: String?
+    /// False with no map: tapping a trip or a day then has nothing to show, so they are plain rows.
+    var selectsOnMap = true
 
-    /// The trip the person is asked to confirm ignoring the place of.
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The trip the person is asked to confirm ignoring the place of.
     @State private var ignoring: EvTripForecast?
 
     var body: some View {
@@ -73,24 +75,33 @@ struct EvTripsList: View {
 
     // MARK: - Days
 
-    private func dayHeader(_ day: EvTripDay) -> some View {
-        let isSelected = model.focus == .day(day.date)
-        return Button { model.tapDay(day.date) } label: {
-            HStack {
-                Text(EvCalendarDateFormatting.coveredThrough(day.date, locale: .current) ?? day.date)
-                    .font(.subheadline.weight(.semibold))
-                Spacer(minLength: 8)
-                Image(systemName: isSelected ? "scope" : "viewfinder")
-                    .accessibilityHidden(true)
+    @ViewBuilder private func dayHeader(_ day: EvTripDay) -> some View {
+        let isSelected = selectsOnMap && model.focus == .day(day.date)
+        let title = EvCalendarDateFormatting.coveredThrough(day.date, locale: .current) ?? day.date
+        if selectsOnMap {
+            Button { model.tapDay(day.date) } label: {
+                HStack {
+                    Text(title).font(.subheadline.weight(.semibold))
+                    Spacer(minLength: 8)
+                    Image(systemName: isSelected ? "scope" : "viewfinder")
+                        .accessibilityHidden(true)
+                }
+                .foregroundStyle(isSelected ? Color.emphasis : .primary)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .foregroundStyle(isSelected ? Color.emphasis : .primary)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
+            .buttonStyle(.borderless)
+            .textCase(nil)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+            .accessibilityHint("Shows this day's trips on the map")
+        } else {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .textCase(nil)
+                .accessibilityAddTraits(.isHeader)
         }
-        .buttonStyle(.borderless)
-        .textCase(nil)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityHint("Shows this day's trips on the map")
     }
 
     // MARK: - Rows
@@ -127,34 +138,38 @@ struct EvTripsList: View {
     }
 
     private func row(_ trip: EvTripForecast, connector: (isFirst: Bool, isLast: Bool)?) -> some View {
-        let isSelected = model.focus == .trip(trip.stableKey)
+        let isSelected = selectsOnMap && model.focus == .trip(trip.stableKey)
         let isPlanned = model.isPlanned(trip)
-        return HStack(spacing: 4) {
-            Button { model.tapTrip(trip.stableKey) } label: {
-                HStack(spacing: 10) {
-                    if let connector {
-                        EvTripRouteConnector(isFirst: connector.isFirst, isLast: connector.isLast)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(trip.displayTitle)
-                            .multilineTextAlignment(.leading)
-                            .font(.subheadline.weight(isSelected ? .bold : .medium))
-                            .strikethrough(trip.excluded)
-                        Text(trip.detail(timeZoneID: timeZoneID))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                    Spacer(minLength: 4)
-                }
-                .foregroundStyle(isSelected ? Color.emphasis : (isPlanned ? Color.primary : Color.secondary))
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
+        let content = HStack(spacing: 10) {
+            if let connector {
+                EvTripRouteConnector(isFirst: connector.isFirst, isLast: connector.isLast)
             }
-            .buttonStyle(.borderless)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
-            .accessibilityHint("Shows this trip on the map")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(trip.displayTitle)
+                    .multilineTextAlignment(.leading)
+                    .font(.subheadline.weight(isSelected ? .bold : .medium))
+                    .strikethrough(trip.excluded)
+                Text(trip.detail(timeZoneID: timeZoneID))
+                    .multilineTextAlignment(.leading)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            Spacer(minLength: 4)
+        }
+        .foregroundStyle(isSelected ? Color.emphasis : (isPlanned ? Color.primary : Color.secondary))
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+        return HStack(spacing: 4) {
+            if selectsOnMap {
+                Button { model.tapTrip(trip.stableKey) } label: { content }
+                    .buttonStyle(.borderless)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    .accessibilityHint("Shows this trip on the map")
+            } else {
+                content.accessibilityElement(children: .combine)
+            }
             EvTripActionMenu(
                 trip: trip, previousTripTitle: model.previousActiveTrip(before: trip)?.displayTitle,
                 onToggleExcluded: { model.toggleExcluded(trip) },

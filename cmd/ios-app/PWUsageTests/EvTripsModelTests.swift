@@ -239,6 +239,29 @@ struct EvTripsModelTests {
         #expect(model.trips.count == 1)
         #expect(model.phase == .ready)
         #expect(model.mutationError != nil)
+        // The rejected change isn't what the server holds, so it doesn't stay applied.
+        #expect(!model.trips[0].excluded)
+    }
+
+    @Test("A trip that was taken out of the plan is never framed, even when it is the focus")
+    func excludedTripIsNotFramed() async {
+        let model = await make([Self.trip("a", id: 1), Self.trip("b", id: 2, hour: 17, excluded: true)])
+        let stops = [Self.stop("a", lat: 37.1, lon: -122.1), Self.stop("b", lat: 37.2, lon: -122.2)]
+        model.tapTrip(Self.key("b"))
+        #expect(model.framedStops(in: stops).isEmpty)
+        #expect(model.region(stops: stops, home: Self.home) == nil)
+        #expect(model.pinnedStops(in: stops).map(\.eventUidHash) == ["a"])
+        model.tapTrip(Self.key("a"))
+        #expect(model.framedStops(in: stops).map(\.eventUidHash) == ["a"])
+    }
+
+    @Test("The screen stays open only while its car is among the jobs")
+    func staysOpenWithItsCar() async {
+        let model = await make([Self.trip("a", id: 1)])
+        #expect(model.isOpen(forJobs: ["car-1", "car-2"]))
+        #expect(!model.isOpen(forJobs: ["car-2"]))
+        let allCars = await make([Self.trip("a", id: 1)], jobID: nil)
+        #expect(allCars.isOpen(forJobs: []))
     }
 
     @Test("Nothing is sent once the sign-in or home has changed, even before the first request")
