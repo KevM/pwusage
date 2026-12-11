@@ -52,7 +52,7 @@ extension LoadTimingView {
                     Task { await coordinator.dismissDetectedEvCharge(chargeEndedAt: prompt.chargeEndedAt) }
                 })
         }
-        SmartShiftAnswerCard(answer: answer, onRemind: remindAction(for: pass.job))
+        SmartShiftAnswerCard(answer: answer)
             .onGeometryChange(for: CGRect.self) {
                 $0.frame(in: .named(SmartShiftPageLayout.scrollSpace))
             } action: {
@@ -92,12 +92,6 @@ extension LoadTimingView {
         }
         return SmartShiftBatteryLevel.serverPlan(
             in: coordinator.loadedEvForecast, jobID: pass.job.id, now: pass.now, predatingEdit: beforeEdit)
-    }
-
-    private func remindAction(for job: LoadProfile) -> (() -> Void)? {
-        guard job.kind == .car, coordinator.loadedEvForecast?.hasCalendars == true,
-              coordinator.evNotificationStatus == .notDetermined else { return nil }
-        return { Task { await coordinator.enableEvChargeNotifications() } }
     }
 
     // MARK: - Notices

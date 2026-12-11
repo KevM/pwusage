@@ -1,7 +1,10 @@
 import PWUsageCore
 import SwiftUI
+import UIKit
+import UserNotifications
 
 struct LoadTimingView: View {
+    @Environment(\.openURL) private var openURL
     @ObservedObject var coordinator: DashboardCoordinator
     let site: MobileSite
     let isSelected: Bool
@@ -169,6 +172,11 @@ struct LoadTimingView: View {
     }
 
     @ToolbarContentBuilder private var toolbarContent: some ToolbarContent {
+        if showsEvNotificationButton {
+            ToolbarItem(placement: .topBarLeading) {
+                evNotificationButton
+            }
+        }
         ToolbarItem(placement: .principal) {
             SmartShiftTitleMenu(
                 jobs: SmartShiftTitleMenu.items(jobs: profileStore.profiles, answers: menuAnswers),
@@ -191,6 +199,42 @@ struct LoadTimingView: View {
             }
             jobMenu
         }
+    }
+
+    private var showsEvNotificationButton: Bool {
+        selectedProfile?.kind == .car && coordinator.loadedEvForecast?.hasCalendars == true
+    }
+
+    private var evNotificationButton: some View {
+        let status = coordinator.evNotificationStatus
+        let symbol: String = switch status {
+        case .authorized, .provisional, .ephemeral: "bell.fill"
+        case .denied: "bell.slash"
+        case .notDetermined: "bell"
+        @unknown default: "bell"
+        }
+        let label: String = switch status {
+        case .authorized, .provisional, .ephemeral: "Charging notifications on"
+        case .denied: "Charging notifications off"
+        case .notDetermined: "Notify me when to plug in"
+        @unknown default: "Charging notifications"
+        }
+        return Button {
+            if status == .notDetermined {
+                Task { await coordinator.enableEvChargeNotifications() }
+            } else if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                openURL(url)
+            }
+        } label: {
+            Image(systemName: symbol)
+                .foregroundStyle(status == .authorized || status == .provisional || status == .ephemeral
+                    ? Color.emphasis : Color.primary)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(label)
+        .accessibilityHint(status == .notDetermined ? "" : "Opens notification settings")
+        .accessibilityIdentifier("ev-notifications-toolbar")
     }
 
     /// The ••• menu: this job's settings, the calendars for a car, and the jobs list.
