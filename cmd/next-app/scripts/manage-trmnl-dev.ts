@@ -2,10 +2,11 @@ import './bootstrap-env';
 import { pool } from '../src/lib/db';
 import { writeFile, readFile } from 'fs/promises';
 
-const BACKUP_FILE = 'trmnl-dev-backup.json';
+// One backup per site, so a restore can never move one site's devices onto another.
+const backupFile = (siteId: string) => `trmnl-${siteId}-backup.json`;
 
-async function main() {
-    const args = process.argv.slice(2);
+export async function main(argv: string[]) {
+    const args = [...argv];
     // Naming the site is the guard against changing the wrong one.
     const flag = args.indexOf('--site-name');
     const siteName = flag >= 0 ? args.splice(flag, 2)[1] : undefined;
@@ -26,9 +27,12 @@ async function main() {
         // Using strict name check for safety
         const siteRes = await pool.query('SELECT id, name FROM "Site" WHERE name = $1', [siteName]);
 
-        if (siteRes.rows.length === 0) {
-            console.error(`Site "${siteName}" not found!`);
-            process.exit(1);
+        if (siteRes.rows.length !== 1) {
+            console.error(siteRes.rows.length === 0
+                ? `Site "${siteName}" not found!`
+                : `${siteRes.rows.length} sites are named "${siteName}". Rename yours before using this.`);
+            process.exitCode = 1;
+            return;
         }
 
         const site = siteRes.rows[0];
@@ -40,7 +44,8 @@ async function main() {
         } else if (command === 'set') {
             if (!uuid) {
                 console.error('Error: UUID required for set command');
-                process.exit(1);
+                process.exitCode = 1;
+                return;
             }
             await setInstallation(site.id, uuid);
         } else if (command === 'capture' || command === 'backup') {
@@ -102,15 +107,16 @@ async function captureInstallation(siteId: string) {
 
     // Capture ALL rows (even duplicates or bad data, to be safe)
     const data = res.rows;
-    await writeFile(BACKUP_FILE, JSON.stringify(data, null, 2));
-    console.log(`Saved ${data.length} installation records to ${BACKUP_FILE}`);
+    await writeFile(backupFile(siteId), JSON.stringify(data, null, 2));
+    console.log(`Saved ${data.length} installation records to ${backupFile(siteId)}`);
 }
 
 async function restoreInstallation(siteId: string) {
-    console.log(`Restoring Trmnl Installation for site ${siteId} from ${BACKUP_FILE}...`);
+    const file = backupFile(siteId);
+    console.log(`Restoring Trmnl Installation for site ${siteId} from ${file}...`);
 
     try {
-        const fileContent = await readFile(BACKUP_FILE, 'utf-8');
+        const fileContent = await readFile(file, 'utf-8');
         let data = JSON.parse(fileContent);
 
         // Normalize to array
@@ -176,11 +182,13 @@ async function restoreInstallation(siteId: string) {
 
     } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-            console.error(`Backup file ${BACKUP_FILE} not found.`);
+            console.error(`Backup file ${file} not found.`);
         } else {
             console.error('Error restoring:', err);
         }
     }
 }
 
-main();
+if (process.argv[1]?.endsWith('manage-trmnl-dev.ts')) {
+    void main(process.argv.slice(2));
+}
