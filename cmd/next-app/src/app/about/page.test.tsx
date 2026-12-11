@@ -67,6 +67,12 @@ describe('About page', () => {
         expect(callout).not.toContain('/trmnl');
     });
 
+    it('shows the app Home screen in a phone frame inside the callout', () => {
+        const callout = html.match(/<aside aria-label="iPhone and iPad app"[\s\S]*?<\/aside>/)?.[0] ?? '';
+        expect(callout).toContain('%2Fios%2Fhome.png');
+        expect(callout).toMatch(/alt="[^"]*Home screen[^"]*"/);
+    });
+
     it('lists TRMNL and AI apps as integrations', () => {
         const integrations = html.match(/<section aria-label="Integrations"[\s\S]*?<\/section>/)?.[0] ?? '';
         expect(integrations).toContain('href="/trmnl"');
