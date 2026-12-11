@@ -289,7 +289,7 @@ if [ -n "$install" ]; then
         done
     ) &
 fi
-# Keep the server as the foreground process while timestamping both output streams.
+# Timestamp HTTP request lines while keeping the server in the foreground.
 exec node node_modules/next/dist/bin/next dev -p "$port" \
-    > >(perl -pe 'BEGIN { $| = 1 } print scalar(localtime), " "') \
-    2> >(perl -pe 'BEGIN { $| = 1 } print scalar(localtime), " "' >&2)
+    > >(perl -pe 'BEGIN { $| = 1 } print scalar(localtime), " " if /^\s*(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\//') \
+    2> >(perl -pe 'BEGIN { $| = 1 } print scalar(localtime), " " if /^\s*(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\//' >&2)
