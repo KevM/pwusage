@@ -45,8 +45,10 @@ injected dependencies:
    `forecastBasis` is unchanged; otherwise re-plans (Maps results cached in memory), up to 3 times.
 7. **Plan** (`charge-planner.ts`, `ev-calendar-forecast-service.ts`, `ev-charge-detection.ts`):
    walks up to 10 days of daily driving + `dailyBaselineMiles` from the resolved `VehicleSocSnapshot`,
-   finds deadlines `D1` and `D2` before dipping below `comfortFloorPct`, compares 1 big charge vs.
-   2 smaller charges against a charge-right-before-driving baseline, detects recent home EV-scale loads
+   finds deadlines `D1` and `D2` before dipping below `comfortFloorPct`, compares a full pre-`D1`
+   charge against an urgent split (minimum for `D1` plus a 5% margin before departure, followed by a
+   cheaper post-trip top-up to target when the same total energy saves at least `$0.50` and no
+   cheaper pre-`D1` window fits the full charge), detects recent home EV-scale loads
    for 1-tap confirmation, and produces headless-safe DTOs + Bill Outlook totals (per-charge/day totals
    only; per-trip distances appear only on trip routes paired with MapKit / MapKit JS via transient
    in-memory `map-stops`).
