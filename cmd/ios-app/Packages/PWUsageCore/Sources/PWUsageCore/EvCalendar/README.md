@@ -13,7 +13,8 @@ Pure-Foundation domain for the calendar-driven EV charging forecast:
 **App side**
 
 - `PWUsage/Networking/PWUsageAPI+EvCalendar.swift`: HTTP client over `EvCalendarAPI`.
-- `PWUsage/State/EvCalendar/EvChargeNotificationScheduler.swift` & `DashboardCoordinator+EvCalendar.swift`: `UNUserNotificationCenter` bridge and coordinator state.
+- `PWUsage/State/EvCalendar/EvChargeNotificationScheduler.swift` & `DashboardCoordinator+EvCalendar.swift`: `UNUserNotificationCenter` bridge and coordinator state (`evForecastState`, `evTrips`, `refreshEvTripsIfNeeded`). Notifications and the detected-charge prompt read only a loaded forecast, never a saved one.
+- `PWUsage/State/EvCalendar/EvPlanStore.swift`: the `EvPlanSnapshot` on disk (`EvPlans/`, one file per account and home, protected and not backed up). Removed at sign-out by `SolarSessionCleanup`.
 - `PWUsage/Views/LoadTiming/`, `PWUsage/Views/Bill/BillPlannedEvCard.swift`, `PWUsage/Views/Settings/EvCalendarSettingsView.swift`: Smart Shift EV card + MapKit planned stops, Bill Outlook callout, and calendar settings.
 
 **Tests:** `Tests/PWUsageCoreTests/EvCalendar/`.

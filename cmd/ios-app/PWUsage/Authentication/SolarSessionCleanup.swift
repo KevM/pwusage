@@ -13,6 +13,7 @@ final class SolarSessionCleanup: SolarForecastSessionCleanup {
     private let serverRecords: ServerSolarLayoutRecords
     private let deepHistoryStore: SiteDeepHistoryStore
     private let ratePlanTimelineStore: RatePlanTimelineStore
+    private let evPlanStore: EvPlanStore
     private var inFlight: Task<Result<Void, any Error>, Never>?
     var additionalCleanup: (@Sendable () async throws -> Void)?
 
@@ -21,13 +22,15 @@ final class SolarSessionCleanup: SolarForecastSessionCleanup {
         historyStore: SolarHistoryStore = .shared,
         serverRecords: ServerSolarLayoutRecords = .shared,
         deepHistoryStore: SiteDeepHistoryStore = .shared,
-        ratePlanTimelineStore: RatePlanTimelineStore = .shared
+        ratePlanTimelineStore: RatePlanTimelineStore = .shared,
+        evPlanStore: EvPlanStore = .shared
     ) {
         self.service = service
         self.historyStore = historyStore
         self.serverRecords = serverRecords
         self.deepHistoryStore = deepHistoryStore
         self.ratePlanTimelineStore = ratePlanTimelineStore
+        self.evPlanStore = evPlanStore
     }
 
     /// Overlapping sign-outs and retries wait for the same cleanup before a new account can load.
@@ -56,6 +59,7 @@ final class SolarSessionCleanup: SolarForecastSessionCleanup {
             { try await self.deepHistoryStore.removeAll() },
             { try await self.ratePlanTimelineStore.removeAll() },
             { try SolarAnalysisStore.shared.removeAll() },
+            { try self.evPlanStore.removeAll() },
             { try await self.additionalCleanup?() }
         ]
         for step in steps {

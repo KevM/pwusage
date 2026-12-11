@@ -63,7 +63,8 @@ final class DashboardCoordinator: ObservableObject {
     @Published var batteryHold = BatteryHoldState()
     /// Told about confirmed hold state only; it can never change the hold.
     weak var batteryHoldActivityObserver: (any BatteryHoldActivityObserving)?
-    @Published var evCalendarForecast: EvCalendarForecast?
+    @Published var evForecastState: EvForecastState = .unsupported
+    @Published var evTrips: [EvSavedTrip] = []
     @Published var evCalendarError: String?
     @Published var evNotificationStatus: UNAuthorizationStatus = .notDetermined
     @Published var focusedEvVehicleJobID: String?
@@ -185,6 +186,9 @@ final class DashboardCoordinator: ObservableObject {
     var planningContextTasks: [String: PlanningContextTask] = [:]
     var evCalendarTask: Task<EvCalendarForecast?, Error>?
     var evCalendarLastLoadedAt: Date?
+    var evPlanStore = EvPlanStore.shared
+    /// The forecast `generatedAt` whose trips were requested, so each forecast fetches its trips once.
+    var evTripsRequestedFor: String?
     var evChargeNotificationScheduler: EvChargeNotificationScheduler? = EvChargeNotificationScheduler()
 
     struct PlanningContextCacheEntry {
@@ -316,7 +320,7 @@ final class DashboardCoordinator: ObservableObject {
         cancelInFlightRequests()
         refreshSettled = false
         batteryHold = BatteryHoldState()
-        evCalendarForecast = nil
+        restoreEvPlan(loadSaved: false)
         evCalendarError = nil
         evCalendarLastLoadedAt = nil
         focusedEvVehicleJobID = nil
@@ -355,7 +359,6 @@ final class DashboardCoordinator: ObservableObject {
         historySync?.cancel()
         refreshSettled = false
         batteryHold = BatteryHoldState()
-        evCalendarForecast = nil
         evCalendarError = nil
         evCalendarLastLoadedAt = nil
         focusedEvVehicleJobID = nil

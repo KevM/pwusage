@@ -4,7 +4,7 @@ import PWUsageCore
 import Testing
 
 @MainActor
-private final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI {
+final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI {
     struct ConfirmCall: Equatable {
         let siteID: String
         let vehicleJobID: String
@@ -16,6 +16,34 @@ private final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCale
     private(set) var confirmCalls: [ConfirmCall] = []
     private(set) var dismissCalls = 0
     private(set) var fetchCount = 0
+    var failure: (any Error)?
+    var holdForecast = false
+    private var pendingForecast: CheckedContinuation<Void, Never>?
+    var trips: [EvTripForecast] = []
+    private(set) var tripsFetchCount = 0
+    var holdTrips = false
+    private var pendingTrips: CheckedContinuation<Void, Never>?
+
+    var forecastIsPending: Bool { pendingForecast != nil }
+    var tripsArePending: Bool { pendingTrips != nil }
+
+    func releaseForecast() {
+        pendingForecast?.resume()
+        pendingForecast = nil
+    }
+
+    func releaseTrips() {
+        pendingTrips?.resume()
+        pendingTrips = nil
+    }
+
+    private func answerForecast() async throws -> EvCalendarForecast {
+        fetchCount += 1
+        let answer = forecast
+        if holdForecast { await withCheckedContinuation { pendingForecast = $0 } }
+        if let failure { throw failure }
+        return answer
+    }
 
     init(forecast: EvCalendarForecast) {
         self.forecast = forecast
@@ -34,17 +62,18 @@ private final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCale
     }
 
     func fetchEvCalendarForecast(siteID _: String, syncIfStale _: Bool) async throws -> EvCalendarForecast {
-        fetchCount += 1
-        return forecast
+        try await answerForecast()
     }
 
     func syncEvCalendar(siteID _: String, force _: Bool) async throws -> EvCalendarForecast {
-        fetchCount += 1
-        return forecast
+        try await answerForecast()
     }
 
     func fetchEvCalendarTrips(siteID _: String) async throws -> EvCalendarTripsResponse {
-        EvCalendarTripsResponse(trips: [], ignoredLocations: [], home: nil)
+        tripsFetchCount += 1
+        let answer = trips
+        if holdTrips { await withCheckedContinuation { pendingTrips = $0 } }
+        return EvCalendarTripsResponse(trips: answer, ignoredLocations: [], home: nil)
     }
 
     func fetchEvTransientMapStops(siteID _: String, date _: String?) async throws -> EvTransientMapStopsResponse {
