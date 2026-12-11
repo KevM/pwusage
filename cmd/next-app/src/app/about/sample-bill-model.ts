@@ -5,13 +5,26 @@ const TIME_ZONE = 'America/Chicago';
 const TARIFF = 'Sample rate plan';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** A typical day for a home with solar and a Powerwall: the battery covers most of Peak,
- * extra solar is exported Off-Peak, and the car charges overnight. */
-const DAILY: { periodName: string; netGridKwh: number; buyRate: number; sellRate: number }[] = [
-    { periodName: 'PEAK', netGridKwh: 0.6, buyRate: 0.31, sellRate: 0.055 },
-    { periodName: 'OFF_PEAK', netGridKwh: -2.0, buyRate: 0.106, sellRate: 0.055 },
-    { periodName: 'SUPER_OFF_PEAK', netGridKwh: 9.0, buyRate: 0.08, sellRate: 0.055 },
+/** Rates match the example on the About page. */
+const PERIODS = [
+    { periodName: 'PEAK', buyRate: 0.31, sellRate: 0.055 },
+    { periodName: 'OFF_PEAK', buyRate: 0.106, sellRate: 0.055 },
+] as const;
+
+/**
+ * Daily net grid kWh `[Peak, Off-Peak]` from five weeks of a real home with solar and a Powerwall,
+ * scaled and rounded so it identifies no one. Starts on a Sunday; weekends are all Off-Peak.
+ * Negative is a net export.
+ */
+const REAL_DAYS: readonly (readonly [number, number])[] = [
+    [0.0, 11.5], [-3.1, 8.0], [0.9, 14.8], [-4.4, 16.7], [21.5, 11.3], [-4.1, 16.7], [0.0, 27.4],
+    [0.0, 10.1], [12.4, 7.5], [-14.0, 13.7], [0.2, 35.9], [-7.7, 13.0], [-5.0, 8.6], [0.0, 28.1],
+    [0.0, 47.4], [0.4, 55.0], [-9.5, 15.3], [-9.5, 9.4], [-8.7, 10.0], [12.0, 10.6], [0.0, 8.0],
+    [0.0, 18.7], [-3.4, 12.8], [7.4, 27.0], [-6.7, 12.6], [0.0, 14.6], [-2.4, 10.5], [0.0, 8.3],
+    [0.0, 20.3], [39.2, 24.3], [-2.8, 14.4], [-7.6, 39.3], [-4.0, 20.6], [2.8, 16.5], [0.0, 58.0],
 ];
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 function costOf(netGridKwh: number, buyRate: number, sellRate: number): number {
     return netGridKwh >= 0 ? netGridKwh * buyRate : netGridKwh * sellRate;
@@ -33,13 +46,18 @@ function localMidnight(year: number, month: number): Date {
     return new Date(guess.getTime() + (utc.getTime() - local.getTime()));
 }
 
-function pointAt(date: Date, days: number): BillOutlookPoint {
-    const buckets: BillOutlookBucket[] = DAILY.map((d) => ({
+function weekdayIndex(date: Date): number {
+    const name = new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, weekday: 'short' }).format(date);
+    return WEEKDAYS.indexOf(name);
+}
+
+function pointAt(date: Date, totals: readonly number[]): BillOutlookPoint {
+    const buckets: BillOutlookBucket[] = PERIODS.map((period, i) => ({
         tariffName: TARIFF,
-        periodName: d.periodName,
-        netGridKwh: d.netGridKwh * days,
-        buyRate: d.buyRate,
-        sellRate: d.sellRate,
+        periodName: period.periodName,
+        netGridKwh: totals[i],
+        buyRate: period.buyRate,
+        sellRate: period.sellRate,
     }));
     return {
         date: date.toISOString(),
@@ -50,20 +68,38 @@ function pointAt(date: Date, days: number): BillOutlookPoint {
     };
 }
 
-function pointsBetween(from: Date, to: Date, cycleStart: Date): BillOutlookPoint[] {
-    const points: BillOutlookPoint[] = [];
-    for (let t = from.getTime(); t < to.getTime(); t += DAY_MS) {
-        points.push(pointAt(new Date(t), (t - cycleStart.getTime()) / DAY_MS));
-    }
-    points.push(pointAt(to, (to.getTime() - cycleStart.getTime()) / DAY_MS));
-    return points;
-}
-
 /** Sample current-cycle bill for the About page, built around `now` so it never shows a stale month. */
 export function buildSampleBillModel(now: Date): BillOutlookViewModel {
     const { start, end } = cycleBounds(now);
-    const recordedPoints = pointsBetween(new Date(start.getTime() + DAY_MS), now, start);
-    const current = recordedPoints[recordedPoints.length - 1];
+    // Start the real days on the cycle's weekday so weekends land on weekends.
+    const offset = weekdayIndex(new Date(start.getTime() + 12 * 60 * 60 * 1000));
+    const dayOf = (i: number) => REAL_DAYS[(offset + i) % REAL_DAYS.length];
+
+    const elapsedDays = (now.getTime() - start.getTime()) / DAY_MS;
+    const fullDays = Math.floor(elapsedDays);
+    const totals = PERIODS.map(() => 0);
+    const recordedPoints: BillOutlookPoint[] = [];
+    for (let i = 0; i < fullDays; i++) {
+        dayOf(i).forEach((kwh, p) => (totals[p] += kwh));
+        recordedPoints.push(pointAt(new Date(start.getTime() + (i + 1) * DAY_MS), totals));
+    }
+    const fraction = elapsedDays - fullDays;
+    dayOf(fullDays).forEach((kwh, p) => (totals[p] += kwh * fraction));
+    const current = pointAt(now, totals);
+    recordedPoints.push(current);
+
+    // Project the rest of the cycle from the average day so far, as an estimate would.
+    const perDay = totals.map((total) => total / Math.max(elapsedDays, 1));
+    const projectedPoints: BillOutlookPoint[] = [current];
+    for (let t = start.getTime() + (fullDays + 1) * DAY_MS; t <= end.getTime(); t += DAY_MS) {
+        const days = (t - now.getTime()) / DAY_MS;
+        projectedPoints.push(pointAt(new Date(t), totals.map((total, p) => total + perDay[p] * days)));
+    }
+    if (projectedPoints[projectedPoints.length - 1].date !== end.toISOString()) {
+        const days = (end.getTime() - now.getTime()) / DAY_MS;
+        projectedPoints.push(pointAt(end, totals.map((total, p) => total + perDay[p] * days)));
+    }
+
     return {
         siteId: 'sample',
         siteName: 'Sample home',
@@ -81,7 +117,7 @@ export function buildSampleBillModel(now: Date): BillOutlookViewModel {
             cost: costOf(b.netGridKwh, b.buyRate, b.sellRate),
         })),
         recordedPoints,
-        projectedPoints: [current, ...pointsBetween(new Date(now.getTime() + DAY_MS), end, start)],
+        projectedPoints,
         usesSolar: true,
         usesHistory: true,
         bestShift: null,
