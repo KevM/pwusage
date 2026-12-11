@@ -28,6 +28,14 @@ describe('About page', () => {
         expect(grid).toContain('Paid back about');
     });
 
+    it('charts the Smart Shift window against the rate, noon to noon', () => {
+        const card = featureGrid().match(/>Smart Shift<\/h3>[\s\S]*?<\/p>\s*<div aria-hidden="true">[\s\S]*?<\/div>\s*<p/)?.[0] ?? '';
+        for (const label of ['Peak', 'Charging', '12 PM', '6 PM', '12 AM', '6 AM']) {
+            expect(card).toContain(`>${label}<`);
+        }
+        expect(card).toContain('<svg');
+    });
+
     it('prices the bill card from the live sample bill', () => {
         const cost = buildSampleBillModel(NOW).estimatedCostSoFar ?? 0;
         expect(featureGrid()).toContain(`$${cost.toFixed(2)}`);

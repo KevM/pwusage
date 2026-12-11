@@ -31,21 +31,48 @@ function Bar({ fraction, className }: { fraction: number; className: string }) {
     );
 }
 
-/** A day of rate periods with the cheapest start window (11 PM to 3 AM) picked out. */
-function ShiftStrip() {
-    const hours = Array.from({ length: 24 }, (_, h) => h);
+/**
+ * The rate from noon to noon, stepping up for Peak (2 to 8 PM), with the cheapest start window
+ * (11 PM to 3 AM) under the low overnight price. Noon to noon keeps that window in one piece.
+ */
+function ShiftChart() {
+    // x is hours after noon (0 to 24); y runs 0 (top) to 10 (bottom).
+    const at = (hoursAfterNoon: number) => `${(hoursAfterNoon / 24) * 100}%`;
     return (
-        <div className="flex h-6 w-full gap-px overflow-hidden rounded-md">
-            {hours.map((h) => {
-                const peak = h >= 14 && h < 20;
-                const chosen = h >= 23 || h < 3;
-                const tone = chosen
-                    ? 'bg-emerald-500 dark:bg-emerald-400'
-                    : peak
-                      ? 'bg-amber-300 dark:bg-amber-700'
-                      : 'bg-gray-200 dark:bg-gray-700';
-                return <div key={h} className={`flex-1 ${tone}`} />;
-            })}
+        <div className="space-y-1">
+            <div className="relative h-4">
+                <span
+                    className="absolute -translate-x-1/2 text-xs font-medium text-amber-800 dark:text-amber-300"
+                    style={{ left: at(5) }}
+                >
+                    Peak
+                </span>
+                <span
+                    className="absolute -translate-x-1/2 text-xs font-medium text-emerald-800 dark:text-emerald-300"
+                    style={{ left: at(13) }}
+                >
+                    Charging
+                </span>
+            </div>
+            <svg viewBox="0 0 24 10" preserveAspectRatio="none" className="block h-10 w-full">
+                <path d="M0 10 V7 H2 V1 H8 V7 H24 V10 Z" className="fill-gray-200 dark:fill-gray-700" />
+                <path d="M2 1 H8 V10 H2 Z" className="fill-amber-300 dark:fill-amber-700" />
+                <path d="M11 7 H15 V10 H11 Z" className="fill-emerald-500 dark:fill-emerald-400" />
+                <path
+                    d="M0 7 H2 V1 H8 V7 H24"
+                    fill="none"
+                    vectorEffect="non-scaling-stroke"
+                    strokeWidth="2"
+                    className="stroke-gray-500 dark:stroke-gray-400"
+                />
+            </svg>
+            <div className="flex justify-between text-xs text-gray-700 dark:text-gray-300">
+                <span>12 PM</span>
+                <span>6 PM</span>
+                <span>12 AM</span>
+                <span>6 AM</span>
+                <span>12 PM</span>
+            </div>
         </div>
     );
 }
@@ -94,7 +121,7 @@ export function FeatureGrid({ bill }: { bill: BillOutlookViewModel }) {
             <FeatureCard
                 title="Smart Shift"
                 headline="Plug in at 11:00 PM"
-                visual={<ShiftStrip />}
+                visual={<ShiftChart />}
                 detail="Finds the cheapest time to start a job, like charging the car or running the dishwasher, and shows about how much you save. It can plan car charging around your calendar."
             />
             <FeatureCard
