@@ -19,7 +19,7 @@ function FeatureCard({ title, headline, subhead, detail, visual, wide = false }:
         >
             <h3 className="text-sm font-semibold uppercase tracking-wide text-gray-700 dark:text-gray-300">{title}</h3>
             <div>
-                <p className="text-xl font-semibold text-gray-900 dark:text-gray-100">{headline}</p>
+                <p className="text-balance text-xl font-semibold text-gray-900 dark:text-gray-100">{headline}</p>
                 {subhead && <p className="text-lg font-medium text-blue-800 dark:text-blue-300">{subhead}</p>}
             </div>
             <div aria-hidden="true">{visual}</div>
@@ -78,7 +78,7 @@ function BatterySaverActivity() {
     const charge = 86;
     const hold = 80;
     return (
-        <div className="relative pr-2.5">
+        <div className="@container relative pr-2.5">
             <div className="relative overflow-hidden rounded-2xl border-[1.5px] border-gray-900/15 bg-white px-3.5 py-2.5 dark:border-white/20 dark:bg-gray-900">
                 <div
                     className="absolute inset-y-0 left-0 bg-linear-to-r from-green-500/5 to-green-500/30"
@@ -96,12 +96,14 @@ function BatterySaverActivity() {
                     />
                 </svg>
                 <div className="relative space-y-0.5">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-700 dark:text-gray-300">
+                    <div className="flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-gray-700 dark:text-gray-300">
                         <Glyph className="h-4 w-4 text-[#0077B6] dark:text-[#4CC2F1]" />
                         Cedar House
                     </div>
-                    <p className="font-semibold text-gray-900 dark:text-gray-100">Saving your Powerwall at {hold}%</p>
-                    <div className="flex items-center gap-3 text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100">
+                    <p className="truncate text-[0.8125rem] font-semibold text-gray-900 @2xs:text-base dark:text-gray-100">
+                        Saving your Powerwall at {hold}%
+                    </p>
+                    <div className="flex items-center gap-2 whitespace-nowrap text-xs font-medium tabular-nums text-gray-900 @2xs:gap-3 @2xs:text-sm dark:text-gray-100">
                         <span className="flex items-center gap-1">
                             <svg viewBox="0 0 24 24" className="h-3 w-3 fill-green-600 dark:fill-green-400">
                                 <path d="M13 2 4 14h7l-1 8 9-12h-7z" />
@@ -114,7 +116,8 @@ function BatterySaverActivity() {
                             </svg>
                             8.4 kW
                         </span>
-                        <span className="text-gray-700 dark:text-gray-300">peak 9.1 kW</span>
+                        {/* Like the app, the peak drops out when the line has no room for it. */}
+                        <span className="hidden text-gray-700 @2xs:inline dark:text-gray-300">peak 9.1 kW</span>
                     </div>
                 </div>
             </div>
