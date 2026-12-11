@@ -327,8 +327,9 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
                                 <Input
                                     id={`${fieldId}-miles`}
                                     type="number"
-                                    min={1}
+                                    min={10}
                                     max={2000}
+                                    step={10}
                                     required
                                     value={maxRoundTripMiles}
                                     onChange={e => setMaxRoundTripMiles(e.target.value)}

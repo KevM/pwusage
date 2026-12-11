@@ -116,7 +116,7 @@ struct EvCalendarSettingsView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
             Toggle("Only events with a car #tag", isOn: $taggedOnly)
-            Stepper(value: $maxRoundTripMiles, in: 20 ... 1000, step: 20) {
+            Stepper(value: $maxRoundTripMiles, in: 20 ... 1000, step: 10) {
                 HStack {
                     Text("Max round trip")
                     Spacer()
