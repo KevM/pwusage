@@ -127,6 +127,29 @@ struct EvTripsModelTests {
         #expect(model.focusedRowKey == Self.key("b"))
     }
 
+    @Test("Routes: none for all, the way there for a trip, and a day's combined trips as a loop")
+    func routeLegs() async {
+        let model = await make([
+            Self.trip("a", id: 1, hour: 9), Self.trip("b", id: 2, hour: 12, chained: true),
+            Self.trip("c", id: 3, hour: 18), Self.trip("d", id: 4, hour: 20, excluded: true),
+            Self.trip("e", id: 5, day: "2026-12-12")
+        ])
+        let places = ["a": 37.1, "b": 37.2, "c": 37.3, "d": 37.4, "e": 37.5]
+        let stops = places.map { Self.stop($0.key, lat: $0.value, lon: -122) }
+        func leg(_ from: Double, _ to: Double) -> EvRouteLeg {
+            EvRouteLeg(
+                from: EvLatLng(latitude: from, longitude: -122), to: EvLatLng(latitude: to, longitude: -122))
+        }
+        #expect(model.routeLegs(stops: stops, home: Self.home).isEmpty)
+        model.tapDay("2026-12-11")
+        #expect(model.routeLegs(stops: stops, home: Self.home)
+            == [leg(37, 37.1), leg(37.1, 37.2), leg(37.2, 37), leg(37, 37.3)])
+        model.tapTrip(Self.key("b"))
+        #expect(model.routeLegs(stops: stops, home: Self.home) == [leg(37, 37.2)])
+        model.tapTrip(Self.key("d"))
+        #expect(model.routeLegs(stops: stops, home: Self.home).isEmpty, "a trip out of the plan has no route")
+    }
+
     @Test("Excluding the focused trip returns to all; excluding another leaves the focus")
     func excludingFocusedTrip() async {
         let model = await make([Self.trip("a", id: 1), Self.trip("b", id: 2, hour: 17)])
