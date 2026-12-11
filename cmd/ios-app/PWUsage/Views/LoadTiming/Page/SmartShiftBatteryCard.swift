@@ -22,6 +22,15 @@ struct SmartShiftBatteryLevel: Equatable {
         }
     }
 
+    /// This car's plan from the server's forecast, for its battery level. A current plan is used. One that has
+    /// run out still carries the server's estimate of the level when that was computed (it is newer than the
+    /// level saved on the job); a level the owner entered is the saved one, so it adds nothing.
+    static func serverPlan(in forecast: EvCalendarForecast?, jobID: String, now: Date) -> EvVehicleChargePlan? {
+        guard let forecast, let plan = forecast.vehicles.first(where: { $0.vehicleJobId == jobID }) else { return nil }
+        if forecast.isCurrent(for: jobID, savedAt: forecast.generatedDate ?? now, now: now) { return plan }
+        return plan.estimatedSoc.source == "manual" ? nil : plan
+    }
+
     var title: String { "Battery now: \(isEstimate ? "about " : "")\(Int(percent.rounded()))%" }
     var targetLine: String { "Charging to \(Int(target.rounded()))%" }
 

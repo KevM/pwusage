@@ -74,7 +74,8 @@ struct SmartShiftNoticeView: View {
                 Label(SmartShiftNotice.outOfDateText, systemImage: "clock.badge.exclamationmark")
                     .font(.subheadline)
             case let .calendarProblem(text):
-                // At the largest text sizes the words would squeeze into a sliver beside the button.
+                // The words sit beside the button only when they fit on a line with it; a longer sentence, at
+                // any text size, puts the button under it instead of squeezing the words into a sliver.
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 10) {
                         Label(text, systemImage: "exclamationmark.triangle.fill").font(.subheadline)

@@ -68,7 +68,7 @@ struct EvPlanCoordinatorTests {
         try await eventually { api.forecastIsPending }
         #expect(coordinator.evForecastState == .waiting(saved: saved))
         api.releaseForecast()
-        await refresh.value
+        _ = await refresh.value
         #expect(coordinator.evForecastState == .loaded(api.forecast))
     }
 
@@ -158,7 +158,7 @@ struct EvPlanCoordinatorTests {
         try await eventually { api.forecastIsPending }
         coordinator.authenticationInvalidated()
         api.releaseForecast()
-        await refresh.value
+        _ = await refresh.value
         #expect(coordinator.evForecastState == .waiting(saved: nil))
         #expect(coordinator.evCalendarForecast == nil)
         #expect(store.snapshot(for: scope) == nil)
@@ -174,7 +174,7 @@ struct EvPlanCoordinatorTests {
         try await eventually { api.forecastIsPending }
         coordinator.selectSite("site-2")
         api.releaseForecast()
-        await refresh.value
+        _ = await refresh.value
         #expect(coordinator.evForecastState == .waiting(saved: nil))
         #expect(store.snapshot(for: scope) == nil)
         #expect(store.snapshot(for: SolarForecastSiteScope(accountScopeID: "account", siteID: "site-2")) == nil)
@@ -191,7 +191,7 @@ struct EvPlanCoordinatorTests {
         try await eventually { api.forecastIsPending }
         coordinator.selectSite("site-2")
         api.releaseForecast()
-        await refresh.value
+        _ = await refresh.value
         #expect(coordinator.evForecastState == .waiting(saved: nil))
         #expect(coordinator.evCalendarError == nil)
     }

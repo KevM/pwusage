@@ -10,7 +10,8 @@ struct SmartShiftEfficiencyPrompt: View {
 
     var body: some View {
         LoadTimingCard {
-            // At the largest text sizes the words would squeeze into a sliver beside the button.
+            // The words sit beside the button only when they fit on a line with it; a longer sentence, at any
+            // text size, puts the button under it instead of squeezing the words into a sliver.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
                     Text(Self.text).font(.subheadline).foregroundStyle(.secondary)

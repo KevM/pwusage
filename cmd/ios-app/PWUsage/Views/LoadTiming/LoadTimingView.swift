@@ -104,6 +104,7 @@ struct LoadTimingView: View {
         .task(id: isSelected) {
             if isSelected { await profileStore.refreshIfStale() }
         }
+        .task(id: expiryWatch) { await watchPlanExpiry() }
         .task(id: tripsLoadKey) {
             if tripsLoadKey != nil { await coordinator.refreshEvTripsIfNeeded(force: false) }
         }
@@ -181,6 +182,26 @@ struct LoadTimingView: View {
         if tripsLoadKey != nil { await coordinator.refreshEvTripsIfNeeded(force: true) }
         await coordinator.refreshBatteryHold()
         await profileStore.refresh()
+    }
+
+    /// Asks for a new plan the moment one has run out, whatever the page is showing: the request lives in its own
+    /// task, because the page gives way to the loading page as the plan is judged expired and this one ends
+    /// with the view's redraw. Until then it waits for the end of the soonest plan, and redraws to judge it.
+    private var expiryWatch: SmartShiftExpiryWatch {
+        SmartShiftExpiryWatch(state: coordinator.evForecastState, isSelected: isSelected, now: coordinator.now())
+    }
+
+    private func watchPlanExpiry() async {
+        let watch = expiryWatch
+        if watch.expired != nil {
+            Task { await coordinator.refetchExpiredEvForecast() }
+            return
+        }
+        guard let next = watch.next else { return }
+        let delay = max(0, next.timeIntervalSince(coordinator.now())) + 1
+        do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+        Task { await coordinator.refetchExpiredEvForecast() }
+        staleRefreshes &+= 1
     }
 
     /// Set while a car with a calendar is on screen in the selected tab, so trips load only when they are

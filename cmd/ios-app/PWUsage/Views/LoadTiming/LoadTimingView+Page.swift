@@ -24,9 +24,6 @@ extension LoadTimingView {
             // A second past the boundary, so the next pass sees it as passed.
             let delay = max(0, refresh.timeIntervalSinceNow) + 1
             do { try await Task.sleep(for: .seconds(delay)) } catch { return }
-            // A plan that has run out is asked for again. The request lives on its own: this task ends with
-            // the page, which gives way to the loading page the moment the plan is judged expired.
-            Task { await coordinator.refetchExpiredEvForecast() }
             staleRefreshes &+= 1
         }
     }
@@ -78,11 +75,7 @@ extension LoadTimingView {
     /// Never another car's.
     private func batteryPlan(for pass: SmartShiftPass) -> EvVehicleChargePlan? {
         if let plan = pass.priced.plan { return plan }
-        // A loaded plan that has run out says nothing about the battery now.
-        guard let forecast = coordinator.loadedEvForecast,
-              forecast.isCurrent(for: pass.job.id, savedAt: forecast.generatedDate ?? pass.now, now: pass.now)
-        else { return nil }
-        return forecast.vehicles.first { $0.vehicleJobId == pass.job.id }
+        return SmartShiftBatteryLevel.serverPlan(in: coordinator.loadedEvForecast, jobID: pass.job.id, now: pass.now)
     }
 
     private func remindAction(for job: LoadProfile) -> (() -> Void)? {

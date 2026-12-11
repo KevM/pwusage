@@ -54,6 +54,8 @@ final class DashboardCoordinator: ObservableObject {
     weak var batteryHoldActivityObserver: (any BatteryHoldActivityObserving)?
     @Published var evForecastState: EvForecastState = .unsupported
     @Published var evTrips: [EvSavedTrip] = []
+    /// The `generatedAt` of the forecast whose trips have landed, so "no trips" is only claimed from real data.
+    var evTripsLoadedFor: String?
     @Published var evCalendarError: String?
     @Published var evForecastRefreshFailed = false
     /// The latest plan end already answered with a fresh fetch, so a still-expired answer isn't asked for again.
@@ -183,6 +185,8 @@ final class DashboardCoordinator: ObservableObject {
     var evPlanStore = EvPlanStore.shared
     /// The forecast `generatedAt` whose trips were requested, so each forecast fetches its trips once.
     var evTripsRequestedFor: String?
+    /// The launch site check failed and hasn't passed since, so a home switched to is failed too.
+    var launchSiteCheckHasFailed = false
     /// Counts trips requests so only the newest one may apply its answer.
     var evTripsRequestToken = 0
     var evChargeNotificationScheduler: EvChargeNotificationScheduler? = EvChargeNotificationScheduler()
@@ -290,7 +294,7 @@ final class DashboardCoordinator: ObservableObject {
         sessionVerified = true
         requiresSignIn = false
         siteStore?.selectWidgetSite(selectedSiteID)
-        fetchEvForecastHeldBackBySession()
+        resumeAfterSiteCheck()
         today.cadence.reset()
         power.cadence.reset()
         bill.cadence.reset()
@@ -318,6 +322,7 @@ final class DashboardCoordinator: ObservableObject {
         refreshSettled = false
         batteryHold = BatteryHoldState()
         restoreEvPlan(loadSaved: false)
+        launchSiteCheckHasFailed = false
         evCalendarError = nil
         evCalendarLastLoadedAt = nil
         focusedEvVehicleJobID = nil
@@ -375,6 +380,7 @@ final class DashboardCoordinator: ObservableObject {
         // until then the card waits rather than showing a forecast-free answer.
         resetForecastEnhancement(state: .basic, connection: .checking)
         clearSolarLayoutState()
+        reapplyLaunchSiteCheckFailure()
         historyEnabled = true
         layoutInvalidated = false
         // The pattern belongs to the old site; connecting or disconnecting

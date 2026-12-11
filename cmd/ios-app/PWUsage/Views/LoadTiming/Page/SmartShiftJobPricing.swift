@@ -26,8 +26,11 @@ struct SmartShiftJobPricing {
     let refreshUnavailable: Bool
     let forecastState: EvForecastState
     let now: Date
-    /// The saved trips, for telling "nothing on your calendar" from "trips we couldn't place".
+    /// The saved trips, for telling "trips we couldn't place" from a calendar with nothing on it.
     var evTrips: [EvSavedTrip] = []
+    /// Whether the trips have loaded for this forecast. "Nothing on your calendar" is claimed only when they
+    /// have: an empty list that hasn't loaded yet, or failed to, says nothing.
+    var tripsAreKnown = true
     /// The last attempt to refresh the car forecast failed, so an expired plan gives way to the estimate.
     var refreshFailed = false
 
@@ -56,7 +59,7 @@ struct SmartShiftJobPricing {
             let trips = plan.dailyTotals.reduce(0) { $0 + $1.tripCount }
             let unlocated = EvTripSummary(trips: evTrips, jobID: job.id, now: now).unlocatedCount
             return SmartShiftAnswer.plan(
-                plan, plannedTripCount: trips, unlocatedTripCount: unlocated,
+                plan, plannedTripCount: trips, unlocatedTripCount: unlocated, tripsAreKnown: tripsAreKnown,
                 currencyCode: forecast?.currencyCode ?? screen.currencyCode,
                 timeZoneID: forecast?.timeZone ?? screen.timeZone, now: now)
         case .estimate:

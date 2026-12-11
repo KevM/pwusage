@@ -156,7 +156,7 @@ extension LoadTimingView {
         let pricing = SmartShiftJobPricing(
             evaluate: evaluate, screen: screenInputs, refreshUnavailable: coordinator.bill.isUnavailable,
             forecastState: coordinator.evForecastState, now: now, evTrips: coordinator.evTrips,
-            refreshFailed: coordinator.evForecastRefreshFailed)
+            tripsAreKnown: coordinator.evTripsAreKnown, refreshFailed: coordinator.evForecastRefreshFailed)
         let priced = pricing.priceAll(profileStore.profiles)
         guard let selected = priced[job.id] else { return nil }
         let refreshUnavailable = coordinator.bill.isUnavailable

@@ -22,6 +22,7 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
     var trips: [EvTripForecast] = []
     private(set) var tripsFetchCount = 0
     var holdTrips = false
+    var tripsFailure: (any Error)?
     private var pendingTrips: [CheckedContinuation<Void, Never>] = []
 
     var forecastIsPending: Bool { pendingForecast != nil }
@@ -80,6 +81,7 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
         tripsFetchCount += 1
         let answer = trips
         if holdTrips { await withCheckedContinuation { pendingTrips.append($0) } }
+        if let tripsFailure { throw tripsFailure }
         return EvCalendarTripsResponse(trips: answer, ignoredLocations: [], home: nil)
     }
 

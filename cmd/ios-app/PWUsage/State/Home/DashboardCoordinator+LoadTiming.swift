@@ -30,9 +30,9 @@ extension DashboardCoordinator {
             return
         }
         if let surface { solarSurfaceAppeared(surface) }
-        async let evRefresh: Void = refreshEvCalendarForecast(forceSync: manual)
+        async let evRefresh: Bool = refreshEvCalendarForecast(forceSync: manual)
         await loadSolarPlanningDetail(manual: manual)
-        await evRefresh
+        _ = await evRefresh
     }
 
     private func loadSolarPlanningDetail(manual: Bool) async {

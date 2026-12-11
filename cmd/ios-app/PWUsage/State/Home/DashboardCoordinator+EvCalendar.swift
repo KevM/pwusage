@@ -32,6 +32,7 @@ extension DashboardCoordinator {
         evForecastAwaitsSession = false
         evTrips = []
         evTripsRequestedFor = nil
+        evTripsLoadedFor = nil
         guard evCalendarAPI != nil else {
             evForecastState = .unsupported
             return
@@ -43,6 +44,12 @@ extension DashboardCoordinator {
         }
         evForecastState = .waiting(saved: saved)
         evTrips = saved?.trips ?? []
+    }
+
+    /// Trips have landed for the forecast on screen; before that, or after a failed request, nothing is known of
+    /// the calendar.
+    var evTripsAreKnown: Bool {
+        evTripsLoadedFor != nil && evTripsLoadedFor == evForecastState.forecast?.generatedAt
     }
 
     /// Whether an answer that began under `generation` for `siteID` may still be shown or saved.
@@ -82,6 +89,7 @@ extension DashboardCoordinator {
                 return
             }
             evTrips = response.trips.map(EvSavedTrip.init)
+            evTripsLoadedFor = key
             saveEvPlan(forecast: current)
         } catch {
             releaseEvTripsGate(key: key, token: token, generation: generation)
@@ -111,22 +119,44 @@ extension DashboardCoordinator {
         guard canRequestAccountData, evCalendarAPI != nil,
               let expired = evForecastState.latestExpiredPlan(now: now()),
               evHandledExpiry.map({ expired > $0 }) ?? true else { return }
+        // Claimed first so a second caller waits for this answer; given back if no answer came (cancelled, dropped).
         evHandledExpiry = expired
-        await refreshEvCalendarForecast(bypassCooldown: true)
-        guard canRequestAccountData else { return }
+        let answered = await refreshEvCalendarForecast(bypassCooldown: true)
+        guard answered, canRequestAccountData else {
+            if evHandledExpiry == expired { evHandledExpiry = nil }
+            return
+        }
         if evForecastState.latestExpiredPlan(now: now()) != nil { evForecastRefreshFailed = true }
     }
 
-    /// The launch site check failed (no network, say), so nothing can be fetched yet. A forecast that is still
-    /// waiting becomes a failed one, so the page shows the estimate or its saved plan with the notice rather
-    /// than gray blocks, and the estimate stops waiting for readings that can't arrive. Recovery comes with
-    /// `authenticationRestored`. After sign-out this does nothing.
+    /// The launch site check failed (no network, say), so nothing can be fetched yet. Everything the page waits
+    /// on settles as unavailable, so it shows the estimate or its saved plan with the notice rather than gray
+    /// blocks: the solar forecast gives up checking, a car's forecast that is still waiting becomes a failed one,
+    /// and the estimate stops waiting for readings that can't arrive. Recovery comes with `authenticationRestored`.
+    /// After sign-out this does nothing.
     func launchSiteCheckFailed() {
-        guard !requiresSignIn, !sessionVerified, evCalendarAPI != nil,
-              case let .waiting(saved) = evForecastState else { return }
+        guard !requiresSignIn, !sessionVerified else { return }
+        launchSiteCheckHasFailed = true
+        refreshSettled = true
+        if solarForecastConnection == .checking { solarForecastConnection = .notConnected }
+        guard evCalendarAPI != nil, case let .waiting(saved) = evForecastState else { return }
         evForecastState = .failed(saved: saved)
         evForecastRefreshFailed = true
-        refreshSettled = true
+    }
+
+    /// A home switched to while the launch check is still failing is failed too, not left waiting.
+    func reapplyLaunchSiteCheckFailure() {
+        if launchSiteCheckHasFailed { launchSiteCheckFailed() }
+    }
+
+    /// The site check passed. After a failed launch check the page's lookups run again, solar and car forecast
+    /// together; otherwise only a car forecast that was held back for the check is fetched.
+    func resumeAfterSiteCheck() {
+        guard launchSiteCheckHasFailed else { return fetchEvForecastHeldBackBySession() }
+        launchSiteCheckHasFailed = false
+        evForecastAwaitsSession = false
+        if solarForecastConnection == .notConnected { solarForecastConnection = .checking }
+        Task { await loadTimingDetailAppeared(surface: nil) }
     }
 
     /// Runs the forecast fetch that had to wait for the site check, or retries one that failed because of it.
@@ -138,14 +168,17 @@ extension DashboardCoordinator {
         Task { await refreshEvCalendarForecast(bypassCooldown: true) }
     }
 
-    func refreshEvCalendarForecast(forceSync: Bool = false, bypassCooldown: Bool = false) async {
-        guard canRequestAccountData, let evCalendarAPI, !Task.isCancelled else { return }
+    /// Whether the request was answered: the forecast applied or the failure recorded. False when it was held
+    /// back, cancelled or dropped for a changed home, so a caller can try again.
+    @discardableResult
+    func refreshEvCalendarForecast(forceSync: Bool = false, bypassCooldown: Bool = false) async -> Bool {
+        guard canRequestAccountData, let evCalendarAPI, !Task.isCancelled else { return false }
         if !forceSync,
            !bypassCooldown,
            let lastLoaded = evCalendarLastLoadedAt,
            now().timeIntervalSince(lastLoaded) < 20 {
             await syncEvNotificationsIfNeeded()
-            return
+            return false
         }
 
         let siteID = selectedSiteID
@@ -159,16 +192,18 @@ extension DashboardCoordinator {
         }
         evCalendarTask = task
         do {
-            guard let forecast = try await task.value else { return }
-            guard canApplyEvAnswer(siteID: siteID, generation: generation) else { return }
+            guard let forecast = try await task.value else { return false }
+            guard canApplyEvAnswer(siteID: siteID, generation: generation) else { return false }
             await applyEvCalendarForecast(forecast, generation: generation)
+            return true
         } catch is CancellationError {
-            return
+            return false
         } catch {
-            guard generation == siteGeneration, siteID == selectedSiteID, canRequestAccountData else { return }
+            guard generation == siteGeneration, siteID == selectedSiteID, canRequestAccountData else { return false }
             if loadedEvForecast == nil { evForecastState = .failed(saved: evSavedPlan) }
             evForecastRefreshFailed = true
             evCalendarError = (error as? PWUsageAPIError)?.errorDescription ?? "Could not load EV charging forecast."
+            return true
         }
     }
 
@@ -181,6 +216,7 @@ extension DashboardCoordinator {
         if !forecast.hasCalendars {
             evTrips = []
             evTripsRequestedFor = nil
+            evTripsLoadedFor = nil
         }
         saveEvPlan(forecast: forecast)
         evCalendarLastLoadedAt = now()

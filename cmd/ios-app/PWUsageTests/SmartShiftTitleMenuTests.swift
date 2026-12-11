@@ -137,7 +137,8 @@ struct SmartShiftTitleMenuTests {
         var jobIDs: [String] = []
     }
 
-    static func countingPricing(state: EvForecastState, trips: [EvSavedTrip] = [], log: EvaluationLog)
+    static func countingPricing(state: EvForecastState, trips: [EvSavedTrip] = [], tripsAreKnown: Bool = true,
+                                log: EvaluationLog)
         -> SmartShiftJobPricing {
         var pricing = Self.pricing(state: state)
         let inner = pricing.evaluate
@@ -146,7 +147,8 @@ struct SmartShiftTitleMenuTests {
                 log.jobIDs.append(job.id)
                 return inner(job)
             },
-            screen: pricing.screen, refreshUnavailable: false, forecastState: state, now: Base.now, evTrips: trips)
+            screen: pricing.screen, refreshUnavailable: false, forecastState: state, now: Base.now, evTrips: trips,
+            tripsAreKnown: tripsAreKnown)
         return pricing
     }
 
@@ -197,6 +199,19 @@ struct SmartShiftTitleMenuTests {
         let skippedForAnotherReason = Self.countingPricing(
             state: state, trips: [Self.trip("a", skip: "ignored_location")], log: log).price(Self.car)
         #expect(skippedForAnotherReason.answer?.detail == "Nothing on your calendar for the next 10 days")
+    }
+
+    @Test func noDrivingSaysNothingAboutTheCalendarUntilTripsHaveLoaded() {
+        let plan = EvPlanFixtures.plan(jobID: "car")
+        let state = EvForecastState.loaded(EvPlanFixtures.forecast(
+            generatedAt: Date.ISO8601FormatStyle().format(Base.now), vehicles: [noDriving(plan)]))
+        let unknown = Self.countingPricing(state: state, tripsAreKnown: false, log: EvaluationLog()).price(Self.car)
+        #expect(unknown.answer?.headline == "No trips planned")
+        #expect(unknown.answer?.detail == nil, "not 'nothing on your calendar' before trips have loaded")
+        let unplaced = Self.countingPricing(
+            state: state, trips: [Self.trip("a", skip: "location_not_found")], tripsAreKnown: false,
+            log: EvaluationLog()).price(Self.car)
+        #expect(unplaced.answer?.detail == "We couldn't find locations for your trips")
     }
 
     private func noDriving(_ plan: EvVehicleChargePlan) -> EvVehicleChargePlan {

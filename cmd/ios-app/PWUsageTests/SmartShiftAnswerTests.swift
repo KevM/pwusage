@@ -170,6 +170,10 @@ struct SmartShiftAnswerTests {
         #expect(raw.detail == "We couldn't find locations for your trips")
         let empty = Self.answer(Self.plan(status: "no_driving"), trips: 0)
         #expect(empty.detail == "Nothing on your calendar for the next 10 days")
+        let unknown = SmartShiftAnswer.plan(
+            Self.plan(status: "no_driving"), plannedTripCount: 0, tripsAreKnown: false, currencyCode: "USD",
+            timeZoneID: Self.zone, now: Self.now, locale: Self.locale)
+        #expect(unknown.detail == nil)
     }
 
     // MARK: - A start in the past is never a future one
