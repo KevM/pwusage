@@ -15,7 +15,10 @@ extension LoadTimingView {
                 SolarForecastSettingsSheet(coordinator: coordinator, site: site)
             }
             .sheet(isPresented: $isCalendarSettingsPresented) { calendarSettingsSheet }
-            .sheet(isPresented: $isTripsSheetPresented) { tripsMapSheet }
+            .fullScreenCover(item: $allTrips) { allTripsScreen($0) }
+            // The full-screen trips go with the sign-in or home they opened for.
+            .onChange(of: coordinator.selectedSiteID) { allTrips = nil }
+            .onChange(of: coordinator.requiresSignIn) { _, signedOut in if signedOut { allTrips = nil } }
             .sheet(item: $editingJobDraft) { draft in jobEditorSheet(draft) }
             // One sheet can't close and open another in a single step, so the details sheet only asks, and
             // the solar settings open once it has gone.
@@ -52,27 +55,37 @@ extension LoadTimingView {
         }
     }
 
-    private var tripsMapSheet: some View {
-        NavigationStack {
-            EvTripsMapSection(
-                api: coordinator.evCalendarAPI,
-                siteID: site.id,
-                focusedVehicleJobID: selectedProfile?.kind == .car ? selectedProfile?.id : nil
-            ) { updated in
-                // A change made in the list reaches the page's trips too, so they must be fetched again.
+    /// Opens every trip of the page's car on a full-screen map. A change made there reaches the page behind it:
+    /// the forecast, the trips and, through the usual gate, the stops. An answer that lands after sign-out or a
+    /// home switch is dropped by the model.
+    func openAllTrips() {
+        let siteID = site.id
+        let generation = coordinator.siteGeneration
+        allTrips = EvTripsModel(
+            api: coordinator.evCalendarAPI, siteID: siteID,
+            jobID: selectedProfile?.kind == .car ? selectedProfile?.id : nil,
+            isCurrent: { [coordinator] in
+                coordinator.isCurrentEvSession(siteID: siteID, generation: generation)
+            },
+            onChanged: { [coordinator] forecast in
                 Task {
-                    await coordinator.applyEvCalendarForecast(updated)
-                    await coordinator.refreshEvTripsIfNeeded(force: true)
+                    // A new forecast makes the page fetch its trips; forcing them as well would fetch them twice.
+                    if let forecast {
+                        await coordinator.applyEvCalendarForecast(forecast, generation: generation)
+                        await coordinator.refreshEvTripsIfNeeded(force: false)
+                    } else {
+                        await coordinator.refreshEvTripsIfNeeded(force: true)
+                    }
+                    await coordinator.refreshEvMapStopsIfNeeded(force: false)
                 }
-            }
-            .navigationTitle("Upcoming Trips")
-            .inlineNavigationTitle()
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { isTripsSheetPresented = false }
-                }
-            }
-        }
+            })
+    }
+
+    private func allTripsScreen(_ model: EvTripsModel) -> some View {
+        EvTripsScreen(
+            model: model, mapStops: coordinator.evMapStops, timeZoneID: tripsTimeZone,
+            requestStops: { await coordinator.refreshEvTripsAndMapStopsIfNeeded() },
+            onClose: { allTrips = nil })
     }
 
     // MARK: - Edit a job

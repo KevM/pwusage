@@ -143,17 +143,15 @@ final class DashboardCoordinator: ObservableObject {
     var sessionVerified = true
     var canRequestAccountData: Bool { sessionVerified && !requiresSignIn }
     let now: () -> Date
-    /// Monotonic time source for request cadence, kept separate from `now` so a
-    /// device clock change can never move a retry window. Injected so tests can
-    /// advance it without waiting out a real interval.
+    /// Monotonic time source for request cadence, kept separate from `now` so a device clock change
+    /// can never move a retry window. Injected so tests can advance it without waiting out a real interval.
     let cadenceNow: () -> ContinuousClock.Instant
     let timerInterval: Duration?
     var sceneIsActive = false
     /// When the app last left the foreground: the readings were on screen until then.
     var leftForegroundAt: Date?
     var timerTask: Task<Void, Never>?
-    /// Identity of the running timer loop, so a loop that exits can clear its
-    /// own handle without clobbering a newer loop started in the meantime.
+    /// Identity of the running timer loop, so an exiting loop clears only its own handle.
     var timerTaskToken: UUID?
     var todayTask: Task<Void, Never>?
     /// Whether `todayTask` asked the server to import today's history (`force: true`).
@@ -172,8 +170,7 @@ final class DashboardCoordinator: ObservableObject {
     var siteGeneration = 0
     var forecastGeneration = 0
     var billSuccessGeneration = 0
-    /// Counts bill launches so a refresh can tell whether another caller
-    /// attempted the bill while it waited on live.
+    /// Counts bill launches so a refresh can tell whether another caller attempted the bill while it waited on live.
     var billAttempts = 0
     /// The local history generation available when the latest bill request began.
     var latestBillHistoryGeneration = 0
@@ -183,12 +180,12 @@ final class DashboardCoordinator: ObservableObject {
     var evCalendarTask: Task<EvCalendarForecast?, Error>?
     var evCalendarLastLoadedAt: Date?
     var evPlanStore = EvPlanStore.shared
-    /// The forecast `generatedAt` whose trips were requested, so each forecast fetches its trips once.
-    var evTripsRequestedFor: String?
+    var evTripsRequest = EvTripsRequest()
     /// The launch site check failed and hasn't passed since, so a home switched to is failed too.
     var launchSiteCheckHasFailed = false
-    /// Counts trips requests so only the newest one may apply its answer.
-    var evTripsRequestToken = 0
+    /// Trip stops for the map: memory only, never saved or logged (Apple Maps terms).
+    @Published var evMapStops: EvMapStops?
+    var evMapStopsRequest = EvMapStopsRequest()
     var evChargeNotificationScheduler: EvChargeNotificationScheduler? = EvChargeNotificationScheduler()
 
     struct PlanningContextCacheEntry {

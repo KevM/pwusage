@@ -17,9 +17,11 @@ enum SmartShiftTripsCopy {
     }
 }
 
-/// A car's next three trips, "See all", and a line about trips with no location. The list only: a map can
-/// sit behind this card later without changing it. Excluded and skipped trips are not in the three or the count.
+/// A car's next three trips, "See all", and a line about trips with no location. Excluded and skipped trips are
+/// not in the three or the count. On its own it is a card; over the map it is a translucent panel.
 struct SmartShiftTripsSection: View {
+    enum Style { case card, overlay }
+
     let summary: EvTripSummary
     let timeZoneID: String
     var locale: Locale = .current
@@ -28,22 +30,35 @@ struct SmartShiftTripsSection: View {
     /// When set, rows are buttons that report the trip. Without it they are plain rows.
     var onSelect: ((EvSavedTrip) -> Void)?
     let onSeeAll: () -> Void
+    var style: Style = .card
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        LoadTimingCard {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(summary.next) { trip in
-                    row(trip)
-                    Divider()
-                }
-                if let line = SmartShiftTripsCopy.unlocated(count: summary.unlocatedCount) {
-                    link(line, systemImage: "mappin.slash", action: onSeeAll)
-                        .foregroundStyle(.secondary)
-                    Divider()
-                }
-                link(SmartShiftTripsCopy.seeAll(plannedCount: summary.plannedCount), action: onSeeAll)
-                    .foregroundStyle(Color.emphasis)
+        switch style {
+        case .card:
+            LoadTimingCard { rows }
+        case .overlay:
+            rows
+                .padding(.horizontal, 16)
+                .padding(.vertical, 4)
+                .background(.thickMaterial)
+        }
+    }
+
+    private var rows: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(summary.next) { trip in
+                row(trip)
+                Divider()
             }
+            if let line = SmartShiftTripsCopy.unlocated(count: summary.unlocatedCount) {
+                link(line, systemImage: "mappin.slash", action: onSeeAll)
+                    .foregroundStyle(.secondary)
+                Divider()
+            }
+            link(SmartShiftTripsCopy.seeAll(plannedCount: summary.plannedCount), action: onSeeAll)
+                .foregroundStyle(Color.emphasis)
         }
     }
 
@@ -61,12 +76,17 @@ struct SmartShiftTripsSection: View {
     }
 
     private func rowContent(_ trip: EvSavedTrip, isSelected: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        // At accessibility sizes the time goes under the title; side by side the title would be a few letters wide.
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        let arrangement = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        return arrangement {
             Text(trip.title).font(.subheadline).lineLimit(2)
-            Spacer(minLength: 8)
+            if !stacked { Spacer(minLength: 8) }
             Text(EvCalendarDateFormatting.shortSessionTime(trip.startAt, timeZoneID: timeZoneID, locale: locale))
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondary)
         }
         .fontWeight(isSelected ? .bold : .regular)
         .foregroundStyle(isSelected ? Color.emphasis : .primary)

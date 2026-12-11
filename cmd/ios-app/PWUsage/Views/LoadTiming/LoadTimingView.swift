@@ -24,7 +24,9 @@ struct LoadTimingView: View {
     @State var carSheet: SmartShiftCarSheetTarget?
     @State var isSolarForecastSheetPresented = false
     @State var isCalendarSettingsPresented = false
-    @State var isTripsSheetPresented = false
+    /// The full-screen trips map while it is open, opened by "See all trips" or a tap on the page's map. It is
+    /// made when opened, so it holds the car, home and sign-in it was opened for.
+    @State var allTrips: EvTripsModel?
     @State var editingJobDraft: ProfileDraft?
     @State var jobEditorError: String?
     /// True while Retry's fetch runs, so the button can't start a second one.
@@ -46,6 +48,10 @@ struct LoadTimingView: View {
     @State var barAnswer = SmartShiftBarAnswer()
     /// Every job's short answer, kept for the title menu for the same reason.
     @State var menuAnswers: [String: SmartShiftAnswer] = [:]
+
+    /// The trip picked on the page and where the map looks, kept here because the page rebuilds its trips when the
+    /// width crosses the two-column line.
+    @State var tripMap = SmartShiftTripMapState()
 
     /// What re-arms the page's refresh task: the next time one is due, and how many have fired.
     struct RefreshKey: Equatable {
@@ -113,7 +119,18 @@ struct LoadTimingView: View {
         }
         .task(id: expiryWatch) { await watchPlanExpiry() }
         .task(id: tripsLoadKey) {
-            if tripsLoadKey != nil { await coordinator.refreshEvTripsIfNeeded(force: false) }
+            guard tripsLoadKey != nil else { return }
+            await coordinator.refreshEvTripsIfNeeded(force: false)
+            // The wait outlives a switch to another job, which may have no map to fetch stops for.
+            guard !Task.isCancelled else { return }
+            // The stops wait for the trips: they are fetched for the planned ones.
+            await coordinator.refreshEvMapStopsIfNeeded(force: false)
+        }
+        // Stops follow the planned trips while the page is open (a trip excluded in the sheet, say), through the
+        // same gate as everywhere else rather than a forced fetch.
+        .task(id: EvMapStops.plannedKeys(of: coordinator.evTrips)) {
+            guard tripsLoadKey != nil else { return }
+            await coordinator.refreshEvMapStopsIfNeeded(force: false)
         }
         .task(id: ReminderLinkKey(
             jobID: coordinator.focusedEvVehicleJobID, loadState: profileStore.loadState,
@@ -121,9 +138,16 @@ struct LoadTimingView: View {
                 await applyReminderLink()
         }
         .onChange(of: profileStore.profiles.map(\.id)) { _, ids in
-            // A car deleted elsewhere closes its charge sheet rather than leaving it blank.
+            // A car deleted elsewhere closes its charge sheet and its full-screen trips rather than leaving
+            // them blank.
             carSheet = carSheet?.staying(jobIDs: ids)
+            if let model = allTrips, !model.isOpen(forJobs: ids) { allTrips = nil }
         }
+        // These are here and not on the page, which gives way to the loading page and takes its handlers with it:
+        // another job has other trips, so its pick and map position start over, and a trip that is gone can't
+        // stay picked.
+        .onChange(of: Self.shownJobID(store: profileStore)) { tripMap.reset() }
+        .onChange(of: coordinator.evTrips.map(\.stableKey)) { _, keys in tripMap.selection.reconcile(with: keys) }
         .onChange(of: profileStore.lastLevelEdit) { _, edit in
             guard let edit else { return }
             forecastsBeforeEdit[edit.jobID] = coordinator.evForecastState.forecast?.generatedAt
@@ -187,11 +211,14 @@ struct LoadTimingView: View {
         .accessibilityLabel("More")
     }
 
-    /// Pull to refresh asks for a new forecast and calendar sync, and forces the trips a car's page shows.
+    /// Pull to refresh asks for a new forecast and calendar sync, and forces a car page's trips and map stops.
     func refreshAll() async {
         await retrySiteCheck?()
         await coordinator.loadTimingDetailRefreshed()
-        if tripsLoadKey != nil { await coordinator.refreshEvTripsIfNeeded(force: true) }
+        if tripsLoadKey != nil {
+            await coordinator.refreshEvTripsIfNeeded(force: true)
+            await coordinator.refreshEvMapStopsIfNeeded(force: true)
+        }
         await coordinator.refreshBatteryHold()
         await profileStore.refresh()
     }
@@ -228,7 +255,7 @@ struct LoadTimingView: View {
     /// waits (the store keeps its message) and appears when the last sheet closes.
     var isPresentingSheet: Bool {
         isProfileSheetPresented || carSheet != nil || isSolarForecastSheetPresented
-            || isCalendarSettingsPresented || isTripsSheetPresented || editingJobDraft != nil
+            || isCalendarSettingsPresented || allTrips != nil || editingJobDraft != nil
             || detailsSnapshot != nil
     }
 

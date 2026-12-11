@@ -8,16 +8,27 @@ extension LoadTimingView {
             comparison: pass.priced.plan == nil ? pass.priced.evaluation?.result.comparison : nil,
             plan: pass.priced.plan, planExpiry: coordinator.evForecastState.nextPlanExpiry(now: pass.now),
             now: pass.now)
-        return SmartShiftPage(onScrollOffsetChange: scrollOffsetChanged) {
+        let summary = tripSummary(pass)
+        let hasMap = summary.map(tripsHaveMap) ?? false
+        return SmartShiftPage(supportingScrolls: !hasMap, onScrollOffsetChange: scrollOffsetChanged) {
             primary(pass, answer: answer)
+        } wideLeading: {
+            // In two columns the list and the other cards sit on the left and the map alone fills the right.
+            if let summary, hasMap {
+                tripsList(summary, job: pass.job)
+                supportingCards(pass)
+            }
         } supporting: {
-            supporting(pass)
+            supporting(pass, summary: summary, hasMap: hasMap)
         } footer: {
             let snapshot = detailsSnapshotBuilder(pass)
             SmartShiftDetailsRow { detailsSnapshot = snapshot() }
         }
         // A new job starts at the top, with a headline to track.
         .id(pass.job.id)
+        // A trip that leaves the list can't stay picked. (Another job's pick and a pick whose trip is gone are
+        // also dealt with in the body, which stays while the loading page replaces this one.)
+        .onChange(of: summary?.next.map(\.stableKey) ?? []) { _, keys in tripMap.selection.reconcile(with: keys) }
         // The counter is part of the id, so a scheduled refresh re-runs the pass and re-arms the task.
         .task(id: RefreshKey(dueAt: refresh, count: staleRefreshes)) {
             guard let refresh else { return }
@@ -120,25 +131,46 @@ extension LoadTimingView {
 
     /// A car's trips when its server plan answers; otherwise the start times, then the one prompt that fits.
     @ViewBuilder
-    private func supporting(_ pass: SmartShiftPass) -> some View {
-        if pass.priced.plan != nil {
-            tripsSection(pass.job)
+    private func supporting(_ pass: SmartShiftPass, summary: EvTripSummary?, hasMap: Bool) -> some View {
+        if let summary {
+            SmartShiftTripMap(
+                summary: summary, timeZoneID: tripsTimeZone, mapStops: coordinator.evMapStops, state: $tripMap,
+                onSeeAll: { openAllTrips() })
         } else if let verdict = pass.verdict {
             SmartShiftStartTimesSection(choices: verdict.choices, suggested: verdict.choices.first?.id ?? .recommended)
         }
+        // With a map, two columns give the right side to it alone and these cards move to the left.
+        SmartShiftHiddenInTwoColumns(isHidden: hasMap) { supportingCards(pass) }
+    }
+
+    @ViewBuilder
+    private func supportingCards(_ pass: SmartShiftPass) -> some View {
         // A car with a calendar but an on-device answer still reaches its trips.
         if pass.job.kind == .car, pass.priced.plan == nil, coordinator.evCalendarForecast?.hasCalendars == true {
-            SmartShiftSeeAllTripsCard { isTripsSheetPresented = true }
+            SmartShiftSeeAllTripsCard { openAllTrips() }
         }
         carPrompt(pass)
         SolarLocationInvitationCard(coordinator: coordinator)
     }
 
-    private func tripsSection(_ job: LoadProfile) -> some View {
+    /// The car's next trips, once its server plan answers.
+    private func tripSummary(_ pass: SmartShiftPass) -> EvTripSummary? {
+        pass.priced.plan == nil ? nil : EvTripSummary(trips: coordinator.evTrips, jobID: pass.job.id, now: Date())
+    }
+
+    var tripsTimeZone: String { coordinator.evCalendarForecast?.timeZone ?? timeZone }
+
+    /// Whether any shown trip has a stop in memory, which is what makes room for a map.
+    private func tripsHaveMap(_ summary: EvTripSummary) -> Bool {
+        !SmartShiftTripFraming.stops(
+            for: summary.next.map(\.stableKey), in: coordinator.evMapStops?.stops ?? []).isEmpty
+    }
+
+    private func tripsList(_ summary: EvTripSummary, job: LoadProfile) -> some View {
         SmartShiftTripsSection(
-            summary: EvTripSummary(trips: coordinator.evTrips, jobID: job.id, now: Date()),
-            timeZoneID: coordinator.evCalendarForecast?.timeZone ?? timeZone,
-            onSeeAll: { isTripsSheetPresented = true })
+            summary: summary, timeZoneID: tripsTimeZone,
+            selectedKey: tripMap.selection.pick(among: summary.next.map(\.stableKey)),
+            onSelect: { tripMap.selection.tap($0.stableKey) }, onSeeAll: { openAllTrips() })
     }
 
     /// An estimate for a car says why it isn't the plan: no efficiency set, or no calendar linked yet.

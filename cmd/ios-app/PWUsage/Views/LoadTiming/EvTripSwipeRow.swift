@@ -1,6 +1,8 @@
 import PWUsageCore
 import SwiftUI
 
+/// What a person can do to a trip. Shown the same three ways: swipes, the long-press menu and the visible
+/// actions button, so no action rests on a swipe alone.
 struct EvTripRowActionsModifier: ViewModifier {
     let trip: EvTripForecast
     let previousTripTitle: String?
@@ -12,7 +14,13 @@ struct EvTripRowActionsModifier: ViewModifier {
         content
             .swipeActions(edge: .trailing, allowsFullSwipe: true) { trailingActions }
             .swipeActions(edge: .leading, allowsFullSwipe: true) { leadingActions }
-            .contextMenu { menuActions }
+            .contextMenu { items }
+    }
+
+    private var items: some View {
+        EvTripActionItems(
+            trip: trip, previousTripTitle: previousTripTitle, onToggleExcluded: onToggleExcluded,
+            onToggleCombined: onToggleCombined, onIgnorePlace: onIgnorePlace)
     }
 
     @ViewBuilder
@@ -40,9 +48,17 @@ struct EvTripRowActionsModifier: ViewModifier {
             .tint(trip.chainedFromPrevious ? .orange : .accentColor)
         }
     }
+}
 
-    @ViewBuilder
-    private var menuActions: some View {
+/// The buttons for one trip, with words.
+struct EvTripActionItems: View {
+    let trip: EvTripForecast
+    let previousTripTitle: String?
+    let onToggleExcluded: () -> Void
+    let onToggleCombined: () -> Void
+    let onIgnorePlace: () -> Void
+
+    var body: some View {
         if let previousTripTitle {
             Button(
                 trip.chainedFromPrevious ? "Separate into own trip" : "Combine with \(previousTripTitle)",
@@ -58,6 +74,29 @@ struct EvTripRowActionsModifier: ViewModifier {
         if !trip.excluded {
             Button("Ignore place", systemImage: "mappin.slash", role: .destructive, action: onIgnorePlace)
         }
+    }
+}
+
+/// A button with the trip's actions in a menu, at least 44 pt, for the person who doesn't swipe.
+struct EvTripActionMenu: View {
+    let trip: EvTripForecast
+    let previousTripTitle: String?
+    let onToggleExcluded: () -> Void
+    let onToggleCombined: () -> Void
+    let onIgnorePlace: () -> Void
+
+    var body: some View {
+        Menu {
+            EvTripActionItems(
+                trip: trip, previousTripTitle: previousTripTitle, onToggleExcluded: onToggleExcluded,
+                onToggleCombined: onToggleCombined, onIgnorePlace: onIgnorePlace)
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .font(.title3)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Actions for \(trip.displayTitle)")
     }
 }
 
@@ -114,16 +153,22 @@ struct EvTripGroup: Identifiable {
 }
 
 extension EvTripForecast {
-    func subtitle(isCombinedMember: Bool, locale: Locale = .current) -> String {
-        let dateLabel = EvCalendarDateFormatting.coveredThrough(date, locale: locale) ?? date
-        if excluded { return "\(dateLabel) · Excluded" }
-        if let skipReason { return "\(dateLabel) · \(Self.reasonLabel(skipReason))" }
-        var parts = isCombinedMember ? [] : [dateLabel]
-        if let distanceMiles {
-            parts.append("\(distanceMiles.formatted(.number.precision(.fractionLength(0 ... 1)))) mi")
+    /// The line under a trip's title: its start, then why it isn't in the plan, or how far and how much.
+    func detail(timeZoneID: String, locale: Locale = .current) -> String {
+        var parts: [String] = []
+        if let start = EvCalendarDateFormatting.parseISO(startAt) {
+            var style = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale)
+            style.timeZone = TimeZone(identifier: timeZoneID) ?? .gmt
+            parts.append(style.format(start))
         }
-        if let estimatedWallKwh {
-            parts.append("\(estimatedWallKwh.formatted(.number.precision(.fractionLength(0 ... 1)))) kWh")
+        if excluded {
+            parts.append("Excluded")
+        } else if let skipReason {
+            parts.append(Self.reasonLabel(skipReason))
+        } else {
+            let number = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0 ... 1)).locale(locale)
+            if let distanceMiles { parts.append("\(distanceMiles.formatted(number)) mi") }
+            if let estimatedWallKwh { parts.append("\(estimatedWallKwh.formatted(number)) kWh") }
         }
         return parts.joined(separator: " · ")
     }

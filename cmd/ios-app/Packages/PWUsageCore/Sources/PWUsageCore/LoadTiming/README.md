@@ -44,6 +44,13 @@ equal to the saved level when the page showed another.
   picks the server plan or the on-device estimate; `SmartShiftPresentation` holds card copy and display
   decisions (its `evaluate` wraps `SmartShiftEvaluator` and supplies the forecast note);
   `SmartShiftDetailsView` is the "How this is worked out" sheet, where the numbers and bank chart live.
+  For a car, the trips section is `SmartShiftTripMap` (`Page/`): the next three trips over a map of home and
+  their stops. One column: the list sits over the lower part of a map that can't be dragged, and a tap on it
+  opens all trips; at accessibility text sizes the map goes above the list. Two columns (640 pt): the list
+  moves left and the map fills the right, draggable. Picking a row highlights its pin and fits the map to it;
+  with no stop for any shown trip, the list stands alone. `LoadTiming/Trips/` is the full-screen map of every
+  trip (`EvTripsScreen`, its list, and `EvTripsModel` with the exclude / combine / ignore-place queue); closing
+  it returns to the page's own pick. Stops come only from the in-memory `EvMapStops`, never saved.
 - `PWUsage/State/Home/DashboardCoordinator+LoadTiming.swift`: when a pass runs.
 
 **Tests:** `Tests/PWUsageCoreTests/LoadTiming/`. Shared fixtures: `Support/SmartShiftFixtures.swift`
