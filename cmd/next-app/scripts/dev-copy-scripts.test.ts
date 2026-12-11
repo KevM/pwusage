@@ -11,7 +11,7 @@ const PORT = 55442;
 
 // The parts of the real schema the dev-only scripts touch.
 const SCHEMA = `
-CREATE TABLE public."Site" (id text PRIMARY KEY, last_live_refresh_at bigint DEFAULT 0);
+CREATE TABLE public."Site" (id text PRIMARY KEY, last_live_refresh_at bigint DEFAULT 0, user_id text);
 CREATE TABLE public."Tariff" (id serial PRIMARY KEY);
 CREATE TABLE public."TariffSchedule" (id serial PRIMARY KEY);
 INSERT INTO public."Tariff" VALUES (1);
@@ -25,7 +25,7 @@ INSERT INTO public."TrmnlManageHandoff" VALUES ('00000000-0000-0000-0000-0000000
 INSERT INTO public."TrmnlInstallation" VALUES ('t1', 'inbound-token', 'unused-refresh-token');
 CREATE TABLE public."User" (id text PRIMARY KEY, email text, access_token text, refresh_token text, auth_status text,
     tesla_refresh_state text, is_refreshing integer, refresh_lock_expires bigint, tesla_refresh_attempt_id text,
-    refresh_token_fp text);
+    refresh_token_fp text, roles text[]);
 INSERT INTO public."User" VALUES ('u1', 'owner@example.com', 'prod-access', 'prod-refresh', 'active', 'in_flight', 1, 99, 'prod-attempt', 'prod-fingerprint');
 CREATE TABLE public."BatteryHoldActivity" (id serial PRIMARY KEY, push_token text);
 INSERT INTO public."BatteryHoldActivity" (push_token) VALUES ('device-token');
@@ -60,8 +60,6 @@ INSERT INTO public."ArchiveObjectTombstone" (bucket, object_key) VALUES ('pwusag
 
 const MARK_DEV = `CREATE SCHEMA pwusage_env; CREATE TABLE pwusage_env.environment (name text PRIMARY KEY); INSERT INTO pwusage_env.environment VALUES ('dev');`;
 const DEV_SCRIPTS = ['scripts/assert-dev-database.sql', 'scripts/sanitize-dev-copy.sql'];
-// Harrison, the one site whose rate estimate checks stay live on Dev.
-const PINNED_SITE = '2252268092126997';
 
 // Each case loads and dumps real data through psql; shared CI runners can exceed
 // Vitest's 5s unit-test default even when the database operations succeed.
@@ -179,17 +177,19 @@ describe.skipIf(!safeSocket)('dev-only SQL scripts against isolated PostgreSQL',
         expect(await rows(`SELECT count(*)::int AS n FROM public."TrmnlManageHandoff"`)).toEqual([{ n: 0 }]);
     });
 
-    it('parks rate estimate checks for every copied site except Harrison', async () => {
+    // The admin's own sites are what live checks use, so theirs keep running on Dev.
+    it('parks rate estimate checks for every copied site except an admin’s', async () => {
         await target!.query(`${MARK_DEV}
-            INSERT INTO public."Site" (id) VALUES ('${PINNED_SITE}'), ('s-pending'), ('s-ready');
+            INSERT INTO public."User" (id, roles) VALUES ('u-admin', ARRAY['admin']), ('u-beta', ARRAY['beta']);
+            INSERT INTO public."Site" (id, user_id) VALUES ('s-admin', 'u-admin'), ('s-pending', 'u-beta'), ('s-ready', NULL);
             CREATE TABLE public."SiteUtility" (site_id text PRIMARY KEY REFERENCES public."Site"(id), choice text NOT NULL,
                 status text NOT NULL, next_check_at timestamptz, updated_at timestamptz NOT NULL DEFAULT now());
             INSERT INTO public."SiteUtility" (site_id, choice, status, next_check_at) VALUES
-                ('${PINNED_SITE}', 'auto', 'pending', NULL), ('s-pending', 'auto', 'running', NULL),
+                ('s-admin', 'auto', 'pending', NULL), ('s-pending', 'auto', 'running', NULL),
                 ('s-ready', 'owner', 'needs_plan', now());`);
         expect((await psql('scripts/sanitize-dev-copy.sql')).code).toBe(0);
         expect(await rows(`SELECT site_id, choice, status, next_check_at = 'infinity' AS parked FROM public."SiteUtility" ORDER BY site_id`)).toEqual([
-            { site_id: PINNED_SITE, choice: 'auto', status: 'pending', parked: null },
+            { site_id: 's-admin', choice: 'auto', status: 'pending', parked: null },
             { site_id: 's-pending', choice: 'auto', status: 'ready', parked: true },
             { site_id: 's-ready', choice: 'owner', status: 'needs_plan', parked: true },
             { site_id: 's1', choice: 'auto', status: 'ready', parked: true },

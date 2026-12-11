@@ -12,8 +12,8 @@
 
 ## Context and boundaries
 
-- Work on the existing `codex/ios-foundation` branch in `/Users/kevm/github/pwusage/.worktrees/ios-foundation`. Its Next.js test baseline is 785 passing and one opt-in database trace skipped.
-- Follow the peer `/Users/kevm/github/sleepdaddy/project.yml` structure for XcodeGen. Use provisional `fm.rodeo.pwusage` bundle ID, with `DEVELOPMENT_TEAM` supplied externally for later device signing. Simulator builds set `CODE_SIGNING_ALLOWED=NO`. Do not copy SleepDaddy's app name, HealthKit entitlements, document types, or release settings.
+- Work on the existing `codex/ios-foundation` branch in `<repo>/.worktrees/ios-foundation`. Its Next.js test baseline is 785 passing and one opt-in database trace skipped.
+- Follow the peer `~/github/sleepdaddy/project.yml` structure for XcodeGen. Use provisional `fm.rodeo.pwusage` bundle ID, with `DEVELOPMENT_TEAM` supplied externally for later device signing. Simulator builds set `CODE_SIGNING_ALLOWED=NO`. Do not copy SleepDaddy's app name, HealthKit entitlements, document types, or release settings.
 - The login callback is exactly `pwusage://auth/callback` (host `auth`, path `/callback`). `/api/mobile/session` requires `Content-Type: application/json` and issues `site_auth` in the HTTP response. Use a persistent default `URLSession` cookie store for the exchange and subsequent API calls.
 - The generated `MobileLoginHandoff` migration was validated inside a rollback transaction but is unapplied. Native login against a deployed server requires that migration to be applied there. Do not deploy or apply it to production during this plan.
 - The development egress route trace is a JSON-row byte proxy, not PostgreSQL wire bytes. A populated late-cycle snapshot modeled about 13.7 MB/month per phone at one foreground hour/day and 329.6 MB at 24 hours/day. Each phone adds requests. Keep the actual database egress acceptance gate open.

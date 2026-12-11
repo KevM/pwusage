@@ -29,7 +29,7 @@
 - **Charge unknown:** The battery chip is left out, and home and solar still show.
 - **Stale or unavailable:** If every card in the flow has role `.unknown` (stale over 15 minutes, request failed, or no data), there's no scoreboard and the bar keeps the site name. The stale banner and the card already explain why.
 - **Motion:** The name and the scoreboard swap with `.opacity` plus `.move(edge: .bottom)` over 0.2 s, like Sports. With Reduce Motion on, the swap uses opacity only. Values use `.contentTransition(.numericText())` unless Reduce Motion is on.
-- **VoiceOver:** The scoreboard is one element. Its label is the site name followed by the stats, for example "Harrison. Battery 82%, charging 1.2 kW, Home 900 W, Solar 4.0 kW, Exporting 2.0 kW".
+- **VoiceOver:** The scoreboard is one element. Its label is the site name followed by the stats, for example "Oakridge. Battery 82%, charging 1.2 kW, Home 900 W, Solar 4.0 kW, Exporting 2.0 kW".
 - **Out of scope:** Tapping the scoreboard to scroll to the top (the status bar tap already does this). Other tabs. The iPad sidebar header.
 
 ## Global Constraints
@@ -95,8 +95,8 @@ func exportingScoreboard() throws {
     #expect(board.solar.value == "4.0 kW")
     #expect(board.grid?.value == "2.0 kW")
     #expect(board.grid?.symbol == "arrow.up.to.line")
-    #expect(board.accessibilityLabel(siteName: "Harrison")
-        == "Harrison. Battery 82%, charging 1.1 kW, Home 900 W, Solar 4.0 kW, Exporting 2.0 kW")
+    #expect(board.accessibilityLabel(siteName: "Oakridge")
+        == "Oakridge. Battery 82%, charging 1.1 kW, Home 900 W, Solar 4.0 kW, Exporting 2.0 kW")
 }
 
 @Test("Night at full battery keeps zero solar and drops idle extras")
@@ -202,7 +202,7 @@ Expected: build succeeds and all tests PASS
 
 - [ ] **Step 5: Verify in the Simulator**
 
-Launch the app on an iPhone simulator with the preview or the Harrison site, and screenshot each of these:
+Launch the app on an iPhone simulator with the preview or the Oakridge site, and screenshot each of these:
 1. At rest, the bar shows the site name.
 2. Scrolling until the Live card is gone swaps in the scoreboard.
 3. Scrolling back restores the name.

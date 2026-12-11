@@ -10,7 +10,7 @@ extension SmartShiftPresentationTests {
 
     static let cycleEnd = at(24 * 24)
 
-    /// Harrison's tariff and car (52.7 kWh at 9 kW) with the bill-date projection filled in.
+    /// Oakridge's tariff and car (52.7 kWh at 9 kW) with the bill-date projection filled in.
     static func cycleComparison(
         now: Date,
         recommendedStart: Date,
@@ -66,11 +66,11 @@ extension SmartShiftPresentationTests {
     }
 
     static func cycleVerdict(_ comparison: Estimator.Comparison, now: Date, forecast: ForecastAvailability = .ready,
-                             profile: LoadProfile = harrisonSunday().car) throws -> SmartShiftVerdict {
+                             profile: LoadProfile = oakridgeSunday().car) throws -> SmartShiftVerdict {
         try verdict(SmartShiftPresentation.make(
             profile: profile, result: .init(comparison: comparison, unavailableReason: nil),
             forecast: forecast, refreshUnavailable: false,
-            inputs: .init(timing: harrisonSunday().timing, now: now, billingCycleEnd: cycleEnd,
+            inputs: .init(timing: oakridgeSunday().timing, now: now, billingCycleEnd: cycleEnd,
                           currencyCode: "USD", timeZone: "UTC")))
     }
 
@@ -127,9 +127,9 @@ extension SmartShiftPresentationTests {
 
     @Test func bankNoteGivesTheBillDateProjectionBeforeAndAfterTheCharge() throws {
         let (comparison, now) = Self.morningDip()
-        let harrison = Self.harrisonSunday()
+        let oakridge = Self.oakridgeSunday()
         let breakdowns = SmartShiftPresentation.costBreakdowns(.init(
-            comparison: comparison, profile: harrison.car, timing: harrison.timing, now: now,
+            comparison: comparison, profile: oakridge.car, timing: oakridge.timing, now: now,
             billingCycleEnd: Self.cycleEnd, currencyCode: "USD", timeZone: "UTC"))
         let later = try #require(breakdowns.first)
         // Draws use the bill-date bank, not the chart edge (where On-Peak ends at -19.7).
@@ -144,9 +144,9 @@ extension SmartShiftPresentationTests {
 
     @Test func bankNoteSaysWhenRatesChange() throws {
         let (comparison, now) = Self.morningDip(endsAtRateChange: true)
-        let harrison = Self.harrisonSunday()
+        let oakridge = Self.oakridgeSunday()
         let breakdowns = SmartShiftPresentation.costBreakdowns(.init(
-            comparison: comparison, profile: harrison.car, timing: harrison.timing, now: now,
+            comparison: comparison, profile: oakridge.car, timing: oakridge.timing, now: now,
             billingCycleEnd: Self.at(24 * 30), currencyCode: "USD", timeZone: "UTC"))
         #expect(try #require(breakdowns.first).notes
             == ["On-Peak bank is +5 now, projecting +60 by \(Self.shortDate(Self.cycleEnd)), "
@@ -155,22 +155,22 @@ extension SmartShiftPresentationTests {
 
     @Test func ruledOutLineExplainsARejectedCheaperStart() throws {
         let (comparison, now) = Self.morningDip(ruledOut: .init(start: Self.at(36), cost: 1.5, periodKey: "ON_PEAK"))
-        let harrison = Self.harrisonSunday()
-        let note = SmartShiftPresentation.ruledOutNote(comparison: comparison, profile: harrison.car,
-                                                       timing: harrison.timing, now: now, timeZone: "UTC")
+        let oakridge = Self.oakridgeSunday()
+        let note = SmartShiftPresentation.ruledOutNote(comparison: comparison, profile: oakridge.car,
+                                                       timing: oakridge.timing, now: now, timeZone: "UTC")
         #expect(note.map(Self.normalized)
             == "Charging tomorrow at 12:00 PM would be cheaper if the sun holds, but a cloudy week could leave On-Peak "
             + "more than 3 kWh short by \(Self.shortDate(comparison.safetyEnd)), so it isn't suggested.")
         let dishes = LoadProfile(id: "dishwasher", name: "Wash the dishes", kind: .appliance, energyKwh: 1.5,
                                  durationHours: 2, carSettings: nil)
         #expect(SmartShiftPresentation.ruledOutNote(
-            comparison: comparison, profile: dishes, timing: harrison.timing, now: now, timeZone: "UTC")?
+            comparison: comparison, profile: dishes, timing: oakridge.timing, now: now, timeZone: "UTC")?
             .hasPrefix("Washing ") == true)
         #expect(SmartShiftPresentation.ruledOutNote(
-            comparison: comparison, profile: Self.pump, timing: harrison.timing, now: now, timeZone: "UTC")?
+            comparison: comparison, profile: Self.pump, timing: oakridge.timing, now: now, timeZone: "UTC")?
             .hasPrefix("Starting ") == true)
-        #expect(SmartShiftPresentation.ruledOutNote(comparison: Self.morningDip().comparison, profile: harrison.car,
-                                                    timing: harrison.timing, now: now, timeZone: "UTC") == nil)
+        #expect(SmartShiftPresentation.ruledOutNote(comparison: Self.morningDip().comparison, profile: oakridge.car,
+                                                    timing: oakridge.timing, now: now, timeZone: "UTC") == nil)
     }
 
     @Test func noForecastNoteFollowsHistory() throws {

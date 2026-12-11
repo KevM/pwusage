@@ -148,7 +148,7 @@ list per write. That is well under 1 MB/day across all users. The builder measur
 - TDD on both sides. Web: `npm run lint`, `typecheck`, `test -- --run`, `build`. iOS: `lint.sh`
   clean, zero warnings, `run-core-tests.sh`, `run-tests.sh` (capped with
   `PWUSAGE_TEST_TIMEOUT_SECONDS`).
-- Live checks only on the Harrison site (Dev DB).
+- Live checks only on the Oakridge site (Dev DB).
 - Contract rule: if `SiteJob` changes, keep it in step with `SiteLoadProfile` in the same PR.
 
 ## Left to the builder

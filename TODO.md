@@ -31,7 +31,7 @@ Spec: [docs/superpowers/specs/2026-11-30-day-year-files-design.md](docs/superpow
 - [ ] **Watch the first fill-in on Prod:** check `yearFilesBuilt` on the `archive-history` cron summary until
   candidates drain. On 2026-12-04 two recent runs built 2 and 4 files with no failures; both stopped on the
   overall budget while also archiving months. Check that the archive queue keeps up with backfill.
-- [ ] **On-device check:** on Harrison, start Load Older History from a fresh install. The walk should skip
+- [ ] **On-device check:** on Oakridge, start Load Older History from a fresh install. The walk should skip
   the settled years without fills (no `POST /days` in the logs for them) and the payback and Solar Health
   views should match a fill-based install.
 - [ ] **Bootstrap sync:** the first 365-day sync still pages `/days`. Use the previous year's file there
@@ -78,25 +78,25 @@ Spec: [docs/superpowers/specs/2026-11-28-ios-jobs-server-sync-design.md](docs/su
 
 ## Server bill cutover (2026-11-29)
 
-Harrison's **Bill so far** matched the web on the pre-cutover iOS build. **Energy through
+Oakridge's **Bill so far** matched the web on the pre-cutover iOS build. **Energy through
 10:35 a.m.** survived a force-quit and offline relaunch. The 30-day Axiom window had no
 preview-pricing comparisons or mobile shadow mismatch reports. The cutover uses the existing
-TypeScript bill endpoint. The Harrison Dev route and web pricing path both returned
+TypeScript bill endpoint. The Oakridge Dev route and web pricing path both returned
 $39.47 with identical rate-period totals. A warm bill revalidation returned 304 with
 1,454 bytes of PostgreSQL protocol traffic. A cold full response used 23,847 bytes.
 The old conditional timeline and unchanged flow reads used 21,925 and 2,558 bytes.
 
-- [ ] Reduce egress on unchanged Bill refreshes with Savings timeline revalidation. The Harrison
+- [ ] Reduce egress on unchanged Bill refreshes with Savings timeline revalidation. The Oakridge
   Dev trace measured 23,379 PostgreSQL protocol bytes for the conditional bill and timeline
   reads together, compared with 22,745 bytes for the old conditional timeline and unchanged
   flow reads. This sample assumes the phone already has current flows.
-- [ ] Repeat Harrison's Bill, Home, widget and offline relaunch checks on the server-only build
+- [ ] Repeat Oakridge's Bill, Home, widget and offline relaunch checks on the server-only build
   (device). TestFlight builds 11–14 (2026-11-30 to 2026-12-02) all postdate the server-only bill (#479) and
   the shadow reporter removal (#480). On 2026-12-04 the Prod server bill (deploy `ffd31073`, read through
-  MCP `get_current_bill`) returned Harrison's $54.55 with OFF_PEAK 532.853 kWh and ON_PEAK −5.681 kWh,
+  MCP `get_current_bill`) returned Oakridge's $54.55 with OFF_PEAK 532.853 kWh and ON_PEAK −5.681 kWh,
   data through 9:05 p.m. Still to do on the phone: Bill and Home match that figure, the widget shows it,
   and a force-quit and offline relaunch keeps it.
-- [ ] Compare the inputs to the cycle-end forecasts. Harrison showed 502.4 kWh off-peak and
+- [ ] Compare the inputs to the cycle-end forecasts. Oakridge showed 502.4 kWh off-peak and
   52.6 kWh on-peak on iOS, compared with 497.2 and 49.8 kWh on the web (2026-11-29). Both run the
   same PWUsageCore `BillOutlook` on the same server `outlook` history and server household pattern,
   so a gap comes from inputs that are not shared, not from the pricing code:
@@ -111,17 +111,17 @@ The old conditional timeline and unchanged flow reads used 21,925 and 2,558 byte
 ## Server Solar Health, Savings, and Payback
 
 - [x] Scheduled refresh in Prod (checked 2026-12-04, deploy `ffd31073`): the `solar-analysis-trigger` pg_cron
-  job runs every 10 minutes (739 succeeded since 2026-11-30). Harrison's snapshot refreshes about hourly:
+  job runs every 10 minutes (739 succeeded since 2026-11-30). Oakridge's snapshot refreshes about hourly:
   history 2023-11-14 to 2026-12-04, coverage complete, 8.4 KB result, no weather requests on the recent runs.
   Recent `solar-analysis.refresh` runs took 16–29 s (`healthMs` 12–24 s, 1 of 37 Savings cycles recomputed).
   The 21 `IO_DEADLINE_EXCEEDED` failures were all on 2026-11-30, before the checkpoint release (#526).
 - [ ] Cached reads in Prod: `/api/site/[id]/solar-analysis` has served only two reads (2026-11-30, ~1 s), so
-  the warm read is untimed in Prod. Harrison is the only snapshot row. Its demand stamp is
+  the warm read is untimed in Prod. Oakridge is the only snapshot row. Its demand stamp is
   2026-11-30 20:12 UTC, so the scheduled refresh stops after 2026-12-07 20:12 UTC unless the web Bill page
   or the iOS app reads it again. That is the intended demand window. Time a warm read and check that a
   read past the window queues a refresh.
-- [ ] Verify the web panels and System Costs editing on deployed Harrison Dev (needs a signed-in browser).
-  Prod and Dev each hold Harrison's two System Costs rows (last saved 2026-11-19); nothing was edited.
+- [ ] Verify the web panels and System Costs editing on deployed Oakridge Dev (needs a signed-in browser).
+  Prod and Dev each hold Oakridge's two System Costs rows (last saved 2026-11-19); nothing was edited.
 - [ ] Verify the server-backed iOS screens on a signed-in device after the snapshot worker deploys. Check first-open
   pending analysis, Savings and Payback through a billing-cycle rollover, the Solar Health inspector, and offline relaunch.
   The cutover and fixture tests are in `feat/ios-server-solar-analysis` (#558, merged 2026-12-04). No
@@ -150,7 +150,7 @@ Spec: [docs/superpowers/specs/2026-11-19-sync-rate-plan-to-tesla-design.md](docs
 
 Payback, System Costs and the Powerwall install date (spec and plan are local to the branch's SDD notes).
 
-- [ ] **Owner's live check on beta (ruling 9):** after PR #381's server deploys, save system costs on the Harrison site, relaunch, confirm they persist, and confirm a second account on the site sees them. Do this before merging PR 2.
+- [ ] **Owner's live check on beta (ruling 9):** after PR #381's server deploys, save system costs on the Oakridge site, relaunch, confirm they persist, and confirm a second account on the site sees them. Do this before merging PR 2.
 - [ ] **Manual simulator pass of System Costs and Payback:** check the sheet and section in light and dark and at the largest Dynamic Type. The automated pass got stuck on the demo fixed-rate sheet, likely pre-existing; reproduce at `57d2fed4` first.
 - [ ] **Battery capacity from the gateway:** replace the fixed 3% a year fade and 30% floor with the usable capacity from the gateway reading once it exists (spec §7.3).
 
@@ -158,7 +158,7 @@ Payback, System Costs and the Powerwall install date (spec and plan are local to
 
 Design: [Web editor](docs/plans/2026-11-17-rate-plan-selection-design.md#web-editor-2026-11-29).
 
-- [ ] **Live Dev check of the web editor in a browser:** the server flow was verified on Dev on 2026-11-29 (Harrison: Option A from Nov 1, 2025 ongoing, replacing two plans, reprice of 45 days, bill $53.85/$80.63 → $30.83/$65.48, then reverted to the original plans and bill). Still to do: click through the same flow signed in on the beta preview deploy.
+- [ ] **Live Dev check of the web editor in a browser:** the server flow was verified on Dev on 2026-11-29 (Oakridge: Option A from Nov 1, 2025 ongoing, replacing two plans, reprice of 45 days, bill $53.85/$80.63 → $30.83/$65.48, then reverted to the original plans and bill). Still to do: click through the same flow signed in on the beta preview deploy.
 - [ ] **Date-only edits and deletes on the web:** like iOS, the reviewed editor can't shorten a plan; the web has no Edit Dates or Delete yet.
 
 ## iOS: Solar Health follow-ups from the degradation backtest (2026-11-13)
@@ -228,7 +228,7 @@ Audit and evidence: [multiplatform readiness audit](docs/superpowers/specs/2026-
 
 Smart Shift now projects rate-period banks to the bill date from 7 days of Solcast and the site's last 28 days of grid history. See the [design](docs/superpowers/specs/2026-10-18-smart-shift-cycle-projection-design.md).
 
-- [ ] **Backfill and per-slot rollups:** the projection reads whatever raw 5-minute history a site has (28 days, about 835 KB per read for Harrison, memoised per site per day). A new or patchy site gets flat banks or a noisy dull day until history fills in. Do this as part of the rollup-storage migration (the R2 archive above moves payload bytes only; per-slot rollups are still open), and read the household pattern from rollups once they exist.
+- [ ] **Backfill and per-slot rollups:** the projection reads whatever raw 5-minute history a site has (28 days, about 835 KB per read for Oakridge, memoised per site per day). A new or patchy site gets flat banks or a noisy dull day until history fills in. Do this as part of the rollup-storage migration (the R2 archive above moves payload bytes only; per-slot rollups are still open), and read the household pattern from rollups once they exist.
 - [ ] **A measured 1-in-4 cloudy *week* for the cautious history:** the phone approximates one by moving each typical slot 1/√7 of the way toward the server's 1-in-4 dull day, which assumes days are independent (real cloudy spells cluster). Replace it with weeks ranked from months of history once backfill lands.
 - [ ] **14-day projected-bill views using `pv_estimate10`:** a separate PR. The per-slot solar history (`solarKw`) added here is meant to feed it and to compare Solcast against what the roof actually did.
 
@@ -245,7 +245,7 @@ The server is again the one place for a site's home location, layout and onboard
   - [x] Debug "Ignore Existing Layout" removed (with the background-pass rows).
 - [x] **Server solar setup (d), remove CloudKit:** iCloud layout sync, the phone's layout records, the one-time upload and its ledger, the iCloud entitlement, and the retired background task identifiers. Launch maintenance deletes the files and defaults they left.
 
-- [ ] **Provider decision rule:** Open-Meteo is the preferred automatic beta provider. A retrospective Harrison backtest found corrected Open-Meteo beat the 14-day history median on daily and hourly error across 996 days, but used fixed-lead weather data and one site. Before wider release, score at least 20 matched prospective day-ahead forecasts against the same baseline on both daily and hourly error. The local capture and scoring tools are in `.forecast-compare/`.
+- [ ] **Provider decision rule:** Open-Meteo is the preferred automatic beta provider. A retrospective Oakridge backtest found corrected Open-Meteo beat the 14-day history median on daily and hourly error across 996 days, but used fixed-lead weather data and one site. Before wider release, score at least 20 matched prospective day-ahead forecasts against the same baseline on both daily and hourly error. The local capture and scoring tools are in `.forecast-compare/`.
 - [ ] **Location check threshold:** the solar-noon check flags a location more than 3° of longitude off (not the spec's 1.5°): terrain shifts one research site's sunrise/sunset edges by ~2.4°. Revisit with more sites.
 
 ## Single compact store follow-ups (2026-10-27)
@@ -263,8 +263,8 @@ Settled day-record payloads now live in Cloudflare R2 for all sites, with year r
 Results: 7,008 day records from 50 sites archived; `EnergyDayArchive` went from 29 MB to 9.7 MB and the Prod database from 98 MB to 79 MB. Reading one day from R2 added about 60-75 ms in Prod, and year objects were no slower than monthly ones.
 
 - [ ] **Time a full-year read:** only one-day reads were timed in Prod (and up to three months on Dev, through the store rather than a route). The spec's bar is a cold year no more than about 300 ms slower than before.
-- [ ] **Check the first full-history Dev copy (`chore/dev-copy-full-history`):** in that PR's `verify-db`, confirm "Copy Archive Objects to Dev Bucket" copies ~210 objects and passes, "Report Dev DB Size" shows about 60 MB, and a multi-year Harrison read works on beta. The 45-day copy already ran it once (Dev's archived rows point at `pwusage-history-dev`).
-- [ ] **Confirm the uncached history read in Prod (`perf/archive-month-cache`):** the settled-month data cache is gone and reads go straight to Postgres and R2. After deploy, compare `solar-analysis.refresh` `daysReadMs` for Harrison (~3.3 s sequential before #505; estimated ~0.5 s now) and check `readDbMs`/`readR2Ms`/`readR2Requests`/`readR2Bytes`/`readDecodeMs`, plus `request.completed` for `/api/site/[id]/days` (and the share of `status: 304` / `notModified` revalidations since `perf/days-client-cache`). Expect a few GETs per multi-year read once years are rolled up. If `readR2Ms` dominates, cache compressed payloads (not decoded JSON); see `DesignDecisions.md`, "Day-record archive in R2".
+- [ ] **Check the first full-history Dev copy (`chore/dev-copy-full-history`):** in that PR's `verify-db`, confirm "Copy Archive Objects to Dev Bucket" copies ~210 objects and passes, "Report Dev DB Size" shows about 60 MB, and a multi-year Oakridge read works on beta. The 45-day copy already ran it once (Dev's archived rows point at `pwusage-history-dev`).
+- [ ] **Confirm the uncached history read in Prod (`perf/archive-month-cache`):** the settled-month data cache is gone and reads go straight to Postgres and R2. After deploy, compare `solar-analysis.refresh` `daysReadMs` for Oakridge (~3.3 s sequential before #505; estimated ~0.5 s now) and check `readDbMs`/`readR2Ms`/`readR2Requests`/`readR2Bytes`/`readDecodeMs`, plus `request.completed` for `/api/site/[id]/days` (and the share of `status: 304` / `notModified` revalidations since `perf/days-client-cache`). Expect a few GETs per multi-year read once years are rolled up. If `readR2Ms` dominates, cache compressed payloads (not decoded JSON); see `DesignDecisions.md`, "Day-record archive in R2".
 - [ ] **Solar Health current year (~20 s on Vercel):** Savings is now per-cycle cached and reads only the years it
   prices (`perf/solar-analysis-years`), so Solar Health's current year, recomputed whenever today's data
   changes, is the floor of a refresh (`healthMs`, `healthFinishMs`). Splitting the current year by month or

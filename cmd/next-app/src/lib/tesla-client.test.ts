@@ -278,7 +278,7 @@ describe('TeslaClient.getSoeHistory', () => {
             }));
 
         const client = new TeslaClient({ accessToken: 'test-access-token' });
-        const siteId = '2252268092126997';
+        const siteId = '1000000000000001';
         const start = new Date('2026-02-16T06:00:00.000Z');
         const end = new Date('2026-02-16T15:06:03.000Z');
 
@@ -304,7 +304,7 @@ describe('TeslaClient.getSoeHistory', () => {
     });
 });
 
-// Shapes observed from Tesla (Harrison, 2026-10-25): a day with no data answers
+// Shapes observed from Tesla (Oakridge, 2026-10-25): a day with no data answers
 // energy with an empty serial_number and no time_series, and SOE with "".
 const EMPTY_DAY_ENERGY = { response: { serial_number: '', period: 'day', SmartBreakerEnergyLogs: null } };
 const EMPTY_DAY_SOE = { response: '' };
@@ -398,7 +398,7 @@ describe('TeslaClient.setBackupReserve', () => {
             .mockResolvedValue(makeJsonResponse({ response: { Code: 200, Message: 'Backup reserve updated' } }));
 
         const client = new TeslaClient({ accessToken: 'test-access-token' });
-        const siteId = '2252268092126997';
+        const siteId = '1000000000000001';
 
         const result = await client.setBackupReserve(siteId, 30);
 

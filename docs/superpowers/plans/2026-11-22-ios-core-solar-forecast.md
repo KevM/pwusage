@@ -10,7 +10,7 @@
 
 ## Global Constraints
 
-- **Worktree & Branch:** `/Users/kevm/github/pwusage/.worktrees/ios-core-solar-forecast` on branch `feat/ios-core-solar-forecast` (branched off `origin/main`).
+- **Worktree & Branch:** `<repo>/.worktrees/ios-core-solar-forecast` on branch `feat/ios-core-solar-forecast` (branched off `origin/main`).
 - **Orthogonality (strict):** Do **not** touch `Models/Bill/`, `State/Bill/`, `Models/Savings/`, `State/Savings/`, `Views/Bill/`, `Views/Savings/`, `Package.swift`, `project.yml`, or `.github/workflows/ios.yml` unless an import line (`import PWUsageCore`) is required by a caller of a moved `SolarForecast` type.
 - **Zero lint violations:** `./cmd/ios-app/lint.sh` must exit 0 after every task. Never add `swiftlint:disable` comments.
 - **SwiftLint rules to watch when adding `public`:**

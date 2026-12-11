@@ -70,5 +70,5 @@ No push or pull request was made. Unrelated staged ignore files remain excluded 
 For further on-device checks:
 
 ```sh
-open /Users/kevm/github/pwusage/cmd/ios-app/PWUsage.xcodeproj
+open <repo>/cmd/ios-app/PWUsage.xcodeproj
 ```

@@ -78,15 +78,15 @@ not in the repo). Summary in `.forecast-compare/RESULTS.md`.
 
 | Site | History | Reported layout | Detected | Generic south 20° |
 |---|---|---|---|---|
-| Harrison WI (east/west) | 1 yr | 22.1% | 21.5% | 26.5% |
-| San Diego | 10 mo | 17.9% | 17.6% | 21.6% |
-| Vermont (heavy shade) | 4 mo | 41.4% | 40.6% (flagged low confidence) | 38.1% |
-| Rancho Palos Verdes | 8 wk | 23.0% | 16.0% | 16.3% |
-| Granada Hills | 1 yr | 22.6% | 14.9% | 25.9% |
+| Site A (east/west) | 1 yr | 22.1% | 21.5% | 26.5% |
+| Site B | 10 mo | 17.9% | 17.6% | 21.6% |
+| Site C (heavy shade) | 4 mo | 41.4% | 40.6% (flagged low confidence) | 38.1% |
+| Site D | 8 wk | 23.0% | 16.0% | 16.3% |
+| Site E | 1 yr | 22.6% | 14.9% | 25.9% |
 
   - With 8+ weeks and moderate shade, detection matches or beats what owners
     reported. A full year separates east/west from flat; 7 weeks did not.
-  - At Granada Hills it recovered the 5/12 pitch (23°) and the 7.6 kW inverter
+  - At Site E it recovered the 5/12 pitch (23°) and the 7.6 kW inverter
     (clip at 7.68 kW).
   - It fails under heavy shade with short history, and says so.
   - Detected DC sizes run 6-19% high (0.85 loss assumption).
@@ -156,7 +156,7 @@ not in the repo). Summary in `.forecast-compare/RESULTS.md`.
   1.3 MB per site).
 - **Detection must fit in the 60 s Hobby limit per site.** If the full grid is
   too slow, coarsen the grid and refine continuously, or split a site across
-  runs. Measure on Harrison's year.
+  runs. Measure on Oakridge's year.
 
 ### 3. Delivery to the phone
 

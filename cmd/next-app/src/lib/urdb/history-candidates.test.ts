@@ -21,7 +21,7 @@ function teslaFrom(rate: UrdbRate): Tariff {
   const parsed = compileSeasonsToParsedTariff(converted.name, converted.seasons);
   return { id: 1, site_id: 's', updated: new Date('2026-04-28T12:00:00Z'), name: rate.utility, plan_name: rate.name, plan_code: 'Rg 2', seasons: parsed.seasons as unknown as Tariff['seasons'] };
 }
-const harrisonTesla = () => teslaFrom(rates(y2025).find(rate => rate.label === OPTION_B) as UrdbRate);
+const oakridgeTesla = () => teslaFrom(rates(y2025).find(rate => rate.label === OPTION_B) as UrdbRate);
 const defaults = new Set(rates(weDefaults).filter(rate => rate.is_default).map(rate => rate.label));
 const rg2 = (plans: ReturnType<typeof historyPlans>) => plans.find(plan => plan.name === 'Residential Time-of-Use (Single-Phase) Rg 2');
 
@@ -48,12 +48,12 @@ describe('historyPlans', () => {
     expect(names).not.toContain('Industrial Power');
   });
   it('historyPlansFlagsOnlyTheClosest', () => {
-    const plans = historyPlans(rates(y2025), harrisonTesla(), defaults);
+    const plans = historyPlans(rates(y2025), oakridgeTesla(), defaults);
     expect(plans.filter(plan => plan.closest)).toHaveLength(1);
     expect(plans[0].closest).toBe(true);
   });
   it('groupsOptionsThatDifferOnlyInPeakHours', () => {
-    const plans = historyPlans(rates(y2025), harrisonTesla(), defaults);
+    const plans = historyPlans(rates(y2025), oakridgeTesla(), defaults);
     expect(plans.map(plan => plan.name)).toEqual(['Residential Time-of-Use (Single-Phase) Rg 2', 'Farm (Single-Phase) Fg 1', 'Residential (Single-Phase) Rg 1']);
     const group = rg2(plans)!;
     expect(group.kind).toBe('time_of_use');
@@ -100,9 +100,9 @@ function fakeApi(delay = 0) {
   return { api: { ratesEffectiveOn, defaultRates, rateByLabel: vi.fn(), utilityNames: vi.fn() } as unknown as UrdbApi, ratesEffectiveOn, defaultRates, peak: () => peak };
 }
 describe('buildRatePlanHistory', () => {
-  it('buildsHarrisonYearsNewestFirst', async () => {
+  it('buildsOakridgeYearsNewestFirst', async () => {
     const { api } = fakeApi();
-    const result = await buildRatePlanHistory({ api, utilityName: 'Wisconsin Electric Power Co', timeZone: 'America/Chicago', today: '2026-11-16', window, tesla: harrisonTesla() });
+    const result = await buildRatePlanHistory({ api, utilityName: 'Wisconsin Electric Power Co', timeZone: 'America/Chicago', today: '2026-11-16', window, tesla: oakridgeTesla() });
     expect(result.years.map(year => [year.year, year.askDate])).toEqual([[2025, '2025-07-01'], [2024, '2024-07-01'], [2023, '2023-11-14']]);
     expect(result).toMatchObject({ utilityName: 'Wisconsin Electric Power Co', historyStart: '2023-11-14', fillThrough: '2026-04-27', teslaShape: 'time_of_use' });
     expect(result.current.length).toBe(3);
@@ -111,7 +111,7 @@ describe('buildRatePlanHistory', () => {
   it('currentListsThePlansInEffectWhereTheFillEnds', async () => {
     // The owner's answer covers the days up to the Tesla start, so a later switch must not leak in.
     const { api, ratesEffectiveOn } = fakeApi();
-    await buildRatePlanHistory({ api, utilityName: 'U', timeZone: 'America/Chicago', today: '2026-11-16', window, tesla: harrisonTesla() });
+    await buildRatePlanHistory({ api, utilityName: 'U', timeZone: 'America/Chicago', today: '2026-11-16', window, tesla: oakridgeTesla() });
     expect(ratesEffectiveOn.mock.calls.map(call => call[1])).toContain('2026-04-27');
     expect(ratesEffectiveOn.mock.calls.map(call => call[1])).not.toContain('2026-11-16');
     const open = fakeApi();

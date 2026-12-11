@@ -3,7 +3,7 @@ export const SAMPLE_INTERVAL_MS = 5 * 60 * 1000;
 
 /**
  * How long after its label a new 5-minute sample can be relied on to be in
- * Tesla's history. Measured 2026-10-24 on Harrison (15 s polling for ~25 min,
+ * Tesla's history. Measured 2026-10-24 on Oakridge (15 s polling for ~25 min,
  * plus a 7-minute follow-up): each new sample first appeared 16–97 s after its
  * label, typically 75–85 s, and its values never changed afterwards.
  */

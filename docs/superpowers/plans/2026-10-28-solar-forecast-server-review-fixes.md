@@ -95,7 +95,7 @@ Checklist:
 
 **Repo-root files:** original server plan and design spec; add a concise review/validation note in `docs/` if the evidence does not fit cleanly there. Use the implementation PR description for results.
 
-The published PR reports one medium-confidence site (Rancho Palos Verdes) with Python one plane versus TypeScript two, despite the original gate requiring equal plane counts. Reported calibrated hourly error improves from 16.0% to 15.3%. That is evidence for considering an exception, not evidence that the existing gate passed.
+The published PR reports one medium-confidence site (Site D) with Python one plane versus TypeScript two, despite the original gate requiring equal plane counts. Reported calibrated hourly error improves from 16.0% to 15.3%. That is evidence for considering an exception, not evidence that the existing gate passed.
 
 Checklist:
 - [ ] Mark original parity as partially met, with the exact plane-count exception and the fact that Python confidence was calculated using the TS rule. Label figures as reported by #244 unless actually rerun.

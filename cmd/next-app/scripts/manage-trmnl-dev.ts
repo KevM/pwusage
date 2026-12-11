@@ -2,30 +2,32 @@ import './bootstrap-env';
 import { pool } from '../src/lib/db';
 import { writeFile, readFile } from 'fs/promises';
 
-const SITE_NAME = 'Harrison';
-const BACKUP_FILE = 'trmnl-harrison-backup.json';
+const BACKUP_FILE = 'trmnl-dev-backup.json';
 
 async function main() {
     const args = process.argv.slice(2);
+    // Naming the site is the guard against changing the wrong one.
+    const flag = args.indexOf('--site-name');
+    const siteName = flag >= 0 ? args.splice(flag, 2)[1] : undefined;
     const command = args[0];
     const uuid = args[1];
 
-    if (!command) {
+    if (!command || !siteName) {
         console.log('Usage:');
-        console.log('  npx tsx scripts/manage-trmnl-dev.ts capture');
-        console.log('  npx tsx scripts/manage-trmnl-dev.ts restore');
-        console.log('  npx tsx scripts/manage-trmnl-dev.ts clear');
-        console.log('  npx tsx scripts/manage-trmnl-dev.ts set <uuid>');
+        console.log('  npx tsx scripts/manage-trmnl-dev.ts capture --site-name <name>');
+        console.log('  npx tsx scripts/manage-trmnl-dev.ts restore --site-name <name>');
+        console.log('  npx tsx scripts/manage-trmnl-dev.ts clear --site-name <name>');
+        console.log('  npx tsx scripts/manage-trmnl-dev.ts set <uuid> --site-name <name>');
         process.exit(1);
     }
 
     try {
         // 1. Find Site
         // Using strict name check for safety
-        const siteRes = await pool.query('SELECT id, name FROM "Site" WHERE name = $1', [SITE_NAME]);
+        const siteRes = await pool.query('SELECT id, name FROM "Site" WHERE name = $1', [siteName]);
 
         if (siteRes.rows.length === 0) {
-            console.error(`Site "${SITE_NAME}" not found!`);
+            console.error(`Site "${siteName}" not found!`);
             process.exit(1);
         }
 

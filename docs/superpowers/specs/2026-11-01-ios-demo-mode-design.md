@@ -23,7 +23,7 @@ they're in a demo, and can leave it.
 
 - A **Try the demo** affordance on the sign-in screen, and only there.
   Signed-in users never see it.
-- A static, anonymized sample home modeled on the owner's "Harrison" site
+- A static, anonymized sample home modeled on the owner's "Oakridge" site
   (see Demo data).
 - A persistent **In Demo Mode** bar while in demo.
 - Clear ways out: the bar's sheet, and **Exit Demo** in Settings.
@@ -44,7 +44,7 @@ they're in a demo, and can leave it.
 - Demo state leaking into real state: the Control Center site store, the
   dashboard cache, standard `UserDefaults`, iCloud (CloudKit solar-layout sync),
   saved Smart Shift jobs, or anything that survives a relaunch.
-- Real identifying data from Harrison shipped in the app: name, address,
+- Real identifying data from Oakridge shipped in the app: name, address,
   location/coordinates, site or user IDs, utility account details.
 - A user unsure whether they're looking at their own home.
 - Getting stuck in demo mode.
@@ -63,9 +63,9 @@ not appear anywhere once signed in.
 A still snapshot whose timestamps are anchored relative to "now" at launch
 (the screenshot run already does this with a `launchedAt` two minutes in the
 past), but whose *scenario* always reads as **a weekday afternoon in the peak
-period**, regardless of the real day or time. (Today's real Harrison data falls
+period**, regardless of the real day or time. (Today's real Oakridge data falls
 on a Sunday, which is all off-peak and would show no Smart Shift saving; that's
-why the demo is modeled on Harrison rather than a literal copy.)
+why the demo is modeled on Oakridge rather than a literal copy.)
 
 - **Home:** plausible live power (solar producing, battery partly charged,
   some grid import/export), today's totals, the active tariff showing the peak
@@ -81,16 +81,16 @@ why the demo is modeled on Harrison rather than a literal copy.)
 
 ### Demo data
 
-Modeled on Harrison (site `2252268092126997`, billing cycle starts on the 11th,
+Modeled on Oakridge (site `1000000000000001`, billing cycle starts on the 11th,
 America/Chicago), anonymized:
 
 - Name: an invented home (the screenshot run uses "Cedar House" with utility
   "Hill Country Electric"; reuse unless a better name falls out).
-- Rates (Harrison's winter season): **On-peak $0.31/kWh buy, $0.04 sell,
+- Rates (Oakridge's winter season): **On-peak $0.31/kWh buy, $0.04 sell,
   weekdays 08:00–20:00; Off-peak $0.10 buy, $0.03 sell** at all other times and
   all weekend.
 - Bill cycle: start/end chosen relative to "now" so ~10 days remain.
-- Usage and solar shaped like Harrison's (household pattern, solar curve) but
+- Usage and solar shaped like Oakridge's (household pattern, solar curve) but
   not copied verbatim from its records; no coordinates.
 
 The screenshot run and the demo should share one fixture source so App Store
@@ -156,7 +156,7 @@ is a no-op and no Live Activity starts.
 - Entry only on the sign-in screen; signed-in users never see demo mode.
 - Static snapshot, not animated; bill ~10 days from cycle end; a clear "wait to
   charge" saving.
-- Modeled on Harrison, anonymized.
+- Modeled on Oakridge, anonymized.
 - Bar below the tab bar, colored, white centered "In Demo Mode".
 - Exit via tappable bar sheet and Settings "Exit Demo"; never survives relaunch.
 - No changes possible; battery hold simulated in-app; Live Activity and a demo

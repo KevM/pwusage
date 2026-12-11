@@ -23,7 +23,7 @@
 - Web: `npm run lint`, `npm run typecheck`, and `npx vitest --run` all pass in `cmd/next-app`.
 - On-screen wording follows `docs/voice-and-terms.md` ("Usage", "Solar", "Grid", "Battery").
 - Commit with `git -c commit.gpgsign=false commit`, ending messages with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Run git without a leading `cd`.
-- Worktree: `/Users/kevm/github/pwusage-day-records` (branch `feat/day-records`). Copy `cmd/next-app/.env` from the main checkout before running web tests that need it.
+- Worktree: `<repo>-day-records` (branch `feat/day-records`). Copy `cmd/next-app/.env` from the main checkout before running web tests that need it.
 
 ## Review Focus
 

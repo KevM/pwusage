@@ -34,7 +34,7 @@
 
 ## Review Focus
 
-1. **DST fall-back inside the projection** (Nov 1 falls in Harrison's cycle): the 01:00 history slot applies to both 01:00 hours, so the 25-hour day projects 25 hours of grid flow, with no gap and no double day. Pinned in Task 5 (`historyFillFollowsFallBack`).
+1. **DST fall-back inside the projection** (Nov 1 falls in Oakridge's cycle): the 01:00 history slot applies to both 01:00 hours, so the 25-hour day projects 25 hours of grid flow, with no gap and no double day. Pinned in Task 5 (`historyFillFollowsFallBack`).
 2. **App against an older server** (no history fields) with Solcast: the projection and search behave exactly as today. Every pre-existing `LoadTimingForecastEstimatorTests` case passes unchanged. Pinned in Task 5.
 3. **No start passes the safety rule:** the headline names the least risky start and says a cloudy week could still leave the bank short. It never claims a saving. Pinned in Tasks 6 and 8.
 4. **Rate change before the bill date:** the projection and safety window end at the change, and the bank note says "when rates change", not "bill date". Pinned in Tasks 5 and 8.
@@ -99,10 +99,10 @@
   - Fetch 28 days once, and pass the rows to both builders (`buildLoadPlanningContext` already ignores rows outside its 14-day window).
   - Merge `GridHistorySlot` values into the slots by `localMinute`.
   - Memo key: `siteId + historyEnd ISO`. The window ends at local midnight, so the result is fixed for the day. Cache only successful builds.
-- [ ] **Step 4: Measure the read on the Dev DB.** For Harrison (`2252268092126997`), run:
+- [ ] **Step 4: Measure the read on the Dev DB.** For Oakridge (`1000000000000001`), run:
   ```sql
   select count(*), sum(pg_column_size(e.*)) from "EnergyData" e
-  where site_id = '2252268092126997' and timestamp >= now() - interval '28 days';
+  where site_id = '1000000000000001' and timestamp >= now() - interval '28 days';
   ```
   Record the rows and bytes for the PR. Expected: about 8,000 rows. If the bytes are more than about 2 MB, stop and report before continuing.
 - [ ] **Step 5: Run** `npm test` and `npm run lint` from `cmd/next-app`. Expected: pass.
@@ -196,7 +196,7 @@
 - [ ] **Step 1: Write failing tests:**
   - `historyProjectsBanksToTheBillDate`: `.history` with On-Peak slots at `+2` kW and Off-Peak at `-0.5`, over 10 days, `cycleEnd` = now + 10 d. Expect On-Peak `projectedKwh` = start + 2 × (On-Peak hours to cycle end), and `projectionEnd == cycleEnd`.
   - `forecastWindowThenHistory`: `.forecast` with 2 days of intervals and grid history. Expect `projectedKwh` = forecast-window flows + history flows after coverage.
-  - `overdrawnBankRecoversByBillDate` (Harrison-like): Sunday, On-Peak +5, Off-Peak −64, car 52.7 kWh at 9 kW, history On-Peak +3 kW in weekday daylight slots, `cycleEnd` 23 days out. Expect the recommended run to lie entirely in On-Peak, and `recommendedCost ≈ 52.7 × 0.04`.
+  - `overdrawnBankRecoversByBillDate` (Oakridge-like): Sunday, On-Peak +5, Off-Peak −64, car 52.7 kWh at 9 kW, history On-Peak +3 kW in weekday daylight slots, `cycleEnd` 23 days out. Expect the recommended run to lie entirely in On-Peak, and `recommendedCost ≈ 52.7 × 0.04`.
   - `runsMayFinishAfterTheSearchWindow`: `.flat`. A start at 20:00 tomorrow with a 6 h run is in `evaluatedStarts`, and `recommendedEnd > horizonEnd` when chosen.
   - `rateChangeEndsProjection`: a buy-rate change on day 5. Expect `projectionEnd` at the change, and `projectionEndsAtRateChange == true`.
   - `historyFillFollowsFallBack`: `America/Chicago` across 2026-11-01. The 25-hour day adds 25 hours of slot flow.
@@ -249,7 +249,7 @@
 **Files:**
 - Modify: `cmd/ios-app/PWUsage/Models/LoadTimingForecastEstimator.swift`
 
-- [ ] **Step 1: Measure** with a scratch timing test (do not commit it), like the energy weather branch's: six default Jobs, a Harrison-like tariff, `cycleEnd` 23 days out, `.forecast` with 7 days of intervals plus grid history, and `.history`. Record the ms per pass.
+- [ ] **Step 1: Measure** with a scratch timing test (do not commit it), like the energy weather branch's: six default Jobs, a Oakridge-like tariff, `cycleEnd` 23 days out, `.forecast` with 7 days of intervals plus grid history, and `.history`. Record the ms per pass.
 - [ ] **Step 2: If over budget** (40 ms forecast / 10 ms history), make these changes, keeping behavior:
   - binary-search forecast intervals and tariff segments by time;
   - precompute a `[localMinute: PlanningSlot]` map;
@@ -294,7 +294,7 @@
   - Both add: `"A start that dips into a bank must leave it no more than 3 kWh short after a cloudy week."`
   - Keep the existing "typical", "evaluated" and flat lines.
 
-- [ ] **Step 1: Write failing tests**, one per copy line above, using the `harrisonSunday()` fixture extended with the Task 5–6 fields. Also add `evaluateUsesHistoryWithoutSolcast` (an assumptions line proves `.history` was used) and `draws use bill-date bank` (the 4:30 PM block for the Harrison numbers with a recovering bank prices all 52.7 kWh at 4¢).
+- [ ] **Step 1: Write failing tests**, one per copy line above, using the `oakridgeSunday()` fixture extended with the Task 5–6 fields. Also add `evaluateUsesHistoryWithoutSolcast` (an assumptions line proves `.history` was used) and `draws use bill-date bank` (the 4:30 PM block for the Oakridge numbers with a recovering bank prices all 52.7 kWh at 4¢).
 - [ ] **Step 2: Run** `./run-tests.sh SmartShiftPresentationTests`. Expected: FAIL.
 - [ ] **Step 3: Implement** the copy, the `evaluate` choice, the breakdown draws, the ruled-out line in `SmartShiftDetailsView` (above "Rate periods"), and the `.connectSolcast(usesHistory:)` rendering in `SmartShiftVerdictView`.
 - [ ] **Step 4: Run** `./run-tests.sh`. Expected: `** TEST SUCCEEDED **`.
@@ -307,7 +307,7 @@
   - a 1-in-4 *week* cautious history once months of history exist;
   - 14-day projected-bill views using `pv_estimate10`.
 - [ ] **Step 2:** Run `npm test` and `npm run lint` (in `cmd/next-app`) and `./run-tests.sh` (in `cmd/ios-app`). Expected: all green.
-- [ ] **Step 3:** Hand the owner the device check. Run `open <worktree>/cmd/ios-app/PWUsage.xcodeproj` against a server built from this branch, then check, for Harrison on a weekend with a sunny Monday:
+- [ ] **Step 3:** Hand the owner the device check. Run `open <worktree>/cmd/ios-app/PWUsage.xcodeproj` against a server built from this branch, then check, for Oakridge on a weekend with a sunny Monday:
   - the suggestion and both bars;
   - the bill-date bank note;
   - the ruled-out line when a dip is too risky;

@@ -3,7 +3,7 @@ import Foundation
 
 /// Research inputs for the solar degradation backtest. They live outside the repo, in the folder named
 /// by PWUSAGE_SOLAR_BACKTEST_DIR (passed as TEST_RUNNER_PWUSAGE_SOLAR_BACKTEST_DIR=/abs/path to
-/// ./run-tests.sh). The folder holds harrison.csv (timestamp,solar_wh), weather-daily.csv
+/// ./run-tests.sh). The folder holds production.csv (timestamp,solar_wh), weather-daily.csv
 /// (day,rain_mm,snow_cm), irradiance-hourly.csv (time,ghi,dni,dhi; UTC hour end), place.json
 /// ({timezone, lat, lon}) and inputs.json (calibration and hold-out windows, `now`, manual layout).
 /// See docs/plans/2026-11-13-solar-degradation-backtest.md.
@@ -60,7 +60,7 @@ struct DegradationBacktestInputs {
         let weather = try rows(directory.appending(path: "weather-daily.csv"))
         return try Self(
             directory: directory, config: config, timeZone: timeZone, latitude: place.lat, longitude: place.lon,
-            samples: samples(directory.appending(path: "harrison.csv")),
+            samples: samples(directory.appending(path: "production.csv")),
             snowDays: Set(weather.filter { (Double($0[2]) ?? 0) > 0 }.map { $0[0] }),
             rainDays: Set(weather.filter { (Double($0[1]) ?? 0) > 0 }.map { $0[0] }),
             hours: hours(directory.appending(path: "irradiance-hourly.csv")))

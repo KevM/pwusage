@@ -121,7 +121,7 @@ describe('estimate freshness', () => {
     expect(estimateMayBeOutdated({ today: '2026-08-31', newestRevisionStart: '2025-06-01', revisionStarts: revisions })).toBe(false);
     expect(estimateMayBeOutdated({ today: '2026-09-02', newestRevisionStart: '2025-06-01', revisionStarts: revisions })).toBe(true);
   });
-  it('flags the Harrison-like fixture (newest 2025-06-01, today 2026-11-16)', () => {
+  it('flags the Oakridge-like fixture (newest 2025-06-01, today 2026-11-16)', () => {
     expect(estimateMayBeOutdated({ today: '2026-11-16', newestRevisionStart: '2025-06-01', revisionStarts: starts('2014-01-01', '2020-01-01', '2025-06-01') })).toBe(true);
   });
   it('derives the newest revision and its staleness from the estimate covering today', () => {
@@ -176,7 +176,7 @@ describe('closeness to the Tesla plan', () => {
     weekdayPeriods: [window('OFF_PEAK', 0, 8, 0.1), window('ON_PEAK', 8, 20, peak), window('OFF_PEAK', 20, 24, 0.1)],
     weekendPeriods: [window('OFF_PEAK', 0, 24, 0.1)],
   });
-  const harrison = teslaFrom([touSeason('Summer', 6, 9, 0.3), touSeason('Winter', 10, 5, 0.31)]);
+  const oakridge = teslaFrom([touSeason('Summer', 6, 9, 0.3), touSeason('Winter', 10, 5, 0.31)]);
   const flatSeason = (rateValue: number): TariffSeasonInput => ({ name: 'All', fromMonth: 1, toMonth: 12, weekdayPeriods: [window('OFF_PEAK', 0, 24, rateValue)], weekendPeriods: [window('OFF_PEAK', 0, 24, rateValue)] });
   const flatRate = (rateValue: number, adj: number): UrdbRate => ({ ...rate('flat', '2020-01-01'), energyratestructure: [[{ rate: rateValue, adj }]] });
 
@@ -187,13 +187,13 @@ describe('closeness to the Tesla plan', () => {
     const tesla = teslaFrom(converted.seasons);
     expect(buyRateDistance(tesla, optionA)).toBeLessThan(0.0001);
   });
-  it('harrisonPlanIsClosestToOptionB', () => {
+  it('oakridgePlanIsClosestToOptionB', () => {
     const options = weEnergiesEffective.filter(item => /Single-Phase, Option [A-D]\) Rg 2/.test(item.name)) as UrdbRate[];
     expect(options).toHaveLength(4);
-    const ranked = options.map(item => ({ name: item.name, distance: buyRateDistance(harrison, item) as number })).sort((a, b) => a.distance - b.distance);
+    const ranked = options.map(item => ({ name: item.name, distance: buyRateDistance(oakridge, item) as number })).sort((a, b) => a.distance - b.distance);
     expect(ranked[0].name).toContain('Option B');
     expect(ranked[0].distance).toBeLessThan(ranked[1].distance);
-    expect(buyRateDistance(harrison, optionB)).toBeLessThan(0.03);
+    expect(buyRateDistance(oakridge, optionB)).toBeLessThan(0.03);
   });
   it('distanceUsesTheSmallerOfWithAndWithoutAdj', () => {
     expect(buyRateDistance(teslaFrom([flatSeason(0.1)]), flatRate(0.1, 0.01))).toBeCloseTo(0, 10);
@@ -201,7 +201,7 @@ describe('closeness to the Tesla plan', () => {
     expect(buyRateDistance(teslaFrom([flatSeason(0.105)]), flatRate(0.1, 0.01))).toBeCloseTo(0.005, 10);
   });
   it('distanceIsNullWhenACellHasNoRate', () => {
-    expect(buyRateDistance(harrison, { ...flatRate(0.1, 0), energyratestructure: [[{}]] })).toBeNull();
+    expect(buyRateDistance(oakridge, { ...flatRate(0.1, 0), energyratestructure: [[{}]] })).toBeNull();
   });
   it('teslaShapeTimeOfUseWithTwoPrices', () => {
     expect(teslaShape(teslaFrom([touSeason('Summer', 6, 9, 0.3), touSeason('Winter', 10, 5, 0.3)]))).toBe('time_of_use');

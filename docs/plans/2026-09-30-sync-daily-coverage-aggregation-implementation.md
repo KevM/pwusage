@@ -334,7 +334,7 @@ The tz-database equivalence in the spec is the one assumption unit tests cannot 
 `.env` is gitignored, so copy the main checkout's into this worktree:
 
 ```bash
-cp /Users/kevm/github/pwusage/cmd/next-app/.env .env
+cp <repo>/cmd/next-app/.env .env
 ```
 
 Confirm `DEV_DATABASE_URL` is present in it; the script refuses to run without it.

@@ -11,7 +11,7 @@ export function calculate(balances: number[], rates: (number | null)[] = [0.3, 0
         from_hour: 0, to_hour: 24, from_minute: 0, to_minute: 0,
     }));
     const site: SiteWithTariffs = {
-        id: 'site', name: 'Harrison', timezone: 'America/Chicago', billing_start_day: 11,
+        id: 'site', name: 'Oakridge', timezone: 'America/Chicago', billing_start_day: 11,
         updated: new Date(), installed: new Date(), json: {},
         tariffs: [{ id: 1, site_id: 'site', name: 'We energies', updated: new Date(),
             seasons: schedules.map((period, index) => ({

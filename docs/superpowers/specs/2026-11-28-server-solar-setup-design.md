@@ -141,9 +141,9 @@ route stays available for phase (b) and (c) builds.
   can be rolled back.
 - **Detected layout:** uploaded, not re-detected. Re-detecting would decode about a year of
   `EnergyDayArchive` payloads per site (about 1.3 MB of egress each) and run the Wasm fit inside the
-  60-second Hobby limit, for a layout we already have. PR (a) measures one Wasm detection on Harrison
+  60-second Hobby limit, for a layout we already have. PR (a) measures one Wasm detection on Oakridge
   and records the time in this spec.
-- **Measured 2026-11-29** (Dev, Harrison, Wasm in Node; `scripts/measure-solar-system-egress.ts`): 44 stored
+- **Measured 2026-11-29** (Dev, Oakridge, Wasm in Node; `scripts/measure-solar-system-egress.ts`): 44 stored
   days (12,675 samples) detect in a median 320 ms of 5 runs (first run 699 ms with Wasm start-up). Scaled
   linearly to 365 days that is about 2.7 s, far under the 30 s line, so upload-not-redetect stands for the
   egress it saves (about 1.4 MB read per site) rather than for the time. The read of the 44 days took about
@@ -184,9 +184,9 @@ replays without touching the server flag.
   all small, so the 304 mainly saves response bytes and the phone's decoding. PR (a) measures the
   database bytes to confirm this.
 - **Measure** in PR (a) on the Dev database (positive dev marker), using the socket byte count from the
-  cron egress method: bytes per 200 and per 304 for a year-long Harrison history. Estimate monthly
+  cron egress method: bytes per 200 and per 304 for a year-long Oakridge history. Estimate monthly
   egress for 90 sites at the cadence above and record it here.
-- **Measured 2026-11-29** (Dev, Harrison, dedicated client, socket `bytesRead`, 20 iterations after a
+- **Measured 2026-11-29** (Dev, Oakridge, dedicated client, socket `bytesRead`, 20 iterations after a
   warm-up): the four database reads behind `readSolarSystemRows` cost a median 3,382 bytes per request
   (min and max equal). A 304 saves response bytes only; the database bytes are the same. Estimated monthly
   egress, 90 sites x 30 days, each site assumed to be in the named state every day: watching (40 reads a day

@@ -7,7 +7,7 @@ both report PostgreSQL 17.6; transaction-wide timeout support was verified again
 PostgreSQL 17 documentation. No production data, switches or migrations changed.
 
 The dotenv-first rehearsal refuses production by checking the known Dev project
-reference. Selected one previously archived, raw-retained Harrison day: August 1,
+reference. Selected one previously archived, raw-retained Oakridge day: August 1,
 2026 (site-local), 288 samples. Exercised the new daily job service and repository
 using an explicit one-site/one-day cohort and a one-day/45s/4MiB admission budget.
 

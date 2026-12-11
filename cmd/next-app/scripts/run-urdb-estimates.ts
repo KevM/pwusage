@@ -1,4 +1,5 @@
 import './bootstrap-env';
+import { parseArgs } from 'node:util';
 import { pool } from '../src/lib/db';
 import * as api from '../src/lib/urdb/client';
 import { previewUrdbEstimatesForSite, runUrdbEstimatesForSite } from '../src/lib/urdb/estimate-job';
@@ -7,12 +8,15 @@ let poolInitialized = false;
 
 async function main() {
   const args = process.argv.slice(2);
-  const siteIndex = args.indexOf('--site');
-  const siteId = siteIndex >= 0 ? args[siteIndex + 1] : undefined;
-  const dryRun = args.includes('--dry-run');
-  if (!siteId || siteId.startsWith('--') || args.filter((arg) => arg === '--site').length !== 1 ||
-      args.some((arg, index) => arg !== '--site' && arg !== '--dry-run' && index !== siteIndex + 1)) {
-    throw new Error('Usage: npx tsx scripts/run-urdb-estimates.ts --site <id> [--dry-run]');
+  const { values } = parseArgs({
+    args,
+    options: { site: { type: 'string' }, 'expect-name': { type: 'string' }, 'dry-run': { type: 'boolean' } },
+  });
+  const siteId = values.site;
+  const expectedName = values['expect-name'];
+  const dryRun = values['dry-run'] ?? false;
+  if (!siteId || !expectedName) {
+    throw new Error('Usage: npx tsx scripts/run-urdb-estimates.ts --site <id> --expect-name <name> [--dry-run]');
   }
 
   if (!process.env.OPENEI_API_KEY?.trim()) throw new Error('Refusing: OPENEI_API_KEY is required');
@@ -27,8 +31,8 @@ async function main() {
   const dev = await pool.query("SELECT 1 FROM pwusage_env.environment WHERE name = 'dev'");
   if (dev.rowCount !== 1) throw new Error('Refusing: database has no Dev marker');
   const site = await pool.query<{ name: string }>('SELECT name FROM "Site" WHERE id = $1', [siteId]);
-  if (site.rows.length !== 1 || site.rows[0].name !== 'Harrison') {
-    throw new Error('Refusing: site ID must identify Harrison');
+  if (site.rows.length !== 1 || site.rows[0].name !== expectedName) {
+    throw new Error('Refusing: the site ID and --expect-name do not match');
   }
   const now = new Date();
   const result = dryRun

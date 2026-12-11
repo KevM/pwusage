@@ -30,7 +30,7 @@ writer since the migration script that set it was deleted in #230.
 | Days between install and the oldest stored day, sites with data | 44,177 |
 | Missing days between the oldest stored day and today, sites with data | 5,364 |
 | Days install → today, sites with no records | 39,758 |
-| Sites already back to install | 7 (Harrison: installed 2023-11-14, `history_backfill_from` 2023-11-29) |
+| Sites already back to install | 7 (Oakridge: installed 2023-11-14, `history_backfill_from` 2023-11-29) |
 | Prod `EnergyDayArchive` + `EnergyDaySummary` | 16.8 MB for 7,444 days = **≈ 2.25 KB per archived day** |
 | Prod database / Dev database | 83 MB / 74 MB |
 

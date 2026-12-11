@@ -31,18 +31,18 @@ describe('same-month season spanning the year', () => {
     });
 });
 
-// Reproduces the "Harrison" site (We energies / CGS NM):
+// Reproduces the "Oakridge" site (We energies / CGS NM):
 //   timezone: America/Chicago (site metadata)
 //   Winter (Oct 1 – May 31): Off-Peak 20:00–08:00 every day, Off-Peak all-day Sat–Sun, On-Peak 08:00–20:00 every day
 //   Summer (Jun 1 – Sep 30): same structure, different rates
 // Tesla day-of-week encoding: 0 = Mon … 6 = Sun
-const HARRISON_TIMEZONE = 'America/Chicago'; // from site metadata
+const OAKRIDGE_TIMEZONE = 'America/Chicago'; // from site metadata
 
-function makeHarrisonTariff(): Tariff[] {
+function makeOakridgeTariff(): Tariff[] {
     return [
         {
             id: 1,
-            site_id: 'harrison',
+            site_id: 'oakridge',
             name: 'We energies',
             updated: new Date('2026-01-01'),
             seasons: [
@@ -116,7 +116,7 @@ function makeHarrisonTariff(): Tariff[] {
     ];
 }
 
-const TZ = HARRISON_TIMEZONE;
+const TZ = OAKRIDGE_TIMEZONE;
 
 function makeMinuteBoundaryTariff(): Tariff[] {
     return [
@@ -192,11 +192,11 @@ function makeDstBoundaryTariff(): Tariff[] {
     ];
 }
 
-describe('Schedule – Harrison / We energies smoke tests', () => {
+describe('Schedule – Oakridge / We energies smoke tests', () => {
     it('Winter weekday midday → On-Peak', () => {
         // Tue Jan 27 2026, 10:00 CST = 16:00 UTC
         const ts = new Date('2026-01-27T16:00:00Z');
-        const tp = new Schedule(makeHarrisonTariff(), TZ).getTariffPeriod(ts);
+        const tp = new Schedule(makeOakridgeTariff(), TZ).getTariffPeriod(ts);
         expect(tp?.schedule.name).toBe('On-Peak');
         expect(tp?.season.name).toBe('Winter');
     });
@@ -204,7 +204,7 @@ describe('Schedule – Harrison / We energies smoke tests', () => {
     it('Winter weekday evening → Off-Peak', () => {
         // Tue Jan 27 2026, 21:00 CST = Wed 03:00 UTC
         const ts = new Date('2026-01-28T03:00:00Z');
-        const tp = new Schedule(makeHarrisonTariff(), TZ).getTariffPeriod(ts);
+        const tp = new Schedule(makeOakridgeTariff(), TZ).getTariffPeriod(ts);
         expect(tp?.schedule.name).toBe('Off-Peak');
         expect(tp?.season.name).toBe('Winter');
     });
@@ -212,7 +212,7 @@ describe('Schedule – Harrison / We energies smoke tests', () => {
     it('Winter weekday early morning → Off-Peak', () => {
         // Tue Jan 27 2026, 06:00 CST = 12:00 UTC
         const ts = new Date('2026-01-27T12:00:00Z');
-        const tp = new Schedule(makeHarrisonTariff(), TZ).getTariffPeriod(ts);
+        const tp = new Schedule(makeOakridgeTariff(), TZ).getTariffPeriod(ts);
         expect(tp?.schedule.name).toBe('Off-Peak');
         expect(tp?.season.name).toBe('Winter');
     });
@@ -220,7 +220,7 @@ describe('Schedule – Harrison / We energies smoke tests', () => {
     it('Winter Saturday midday → Off-Peak', () => {
         // Sat Jan 31 2026, 10:00 CST = 16:00 UTC
         const ts = new Date('2026-01-31T16:00:00Z');
-        const tp = new Schedule(makeHarrisonTariff(), TZ).getTariffPeriod(ts);
+        const tp = new Schedule(makeOakridgeTariff(), TZ).getTariffPeriod(ts);
         expect(tp?.schedule.name).toBe('Off-Peak');
         expect(tp?.season.name).toBe('Winter');
     });
@@ -228,7 +228,7 @@ describe('Schedule – Harrison / We energies smoke tests', () => {
     it('Winter Sunday midday → Off-Peak', () => {
         // Sun Feb 1 2026, 10:00 CST = 16:00 UTC
         const ts = new Date('2026-02-01T16:00:00Z');
-        const tp = new Schedule(makeHarrisonTariff(), TZ).getTariffPeriod(ts);
+        const tp = new Schedule(makeOakridgeTariff(), TZ).getTariffPeriod(ts);
         expect(tp?.schedule.name).toBe('Off-Peak');
         expect(tp?.season.name).toBe('Winter');
     });
@@ -236,7 +236,7 @@ describe('Schedule – Harrison / We energies smoke tests', () => {
     it('Summer weekday midday → On-Peak', () => {
         // Tue Jul 7 2026, 10:00 CDT = 15:00 UTC
         const ts = new Date('2026-07-07T15:00:00Z');
-        const tp = new Schedule(makeHarrisonTariff(), TZ).getTariffPeriod(ts);
+        const tp = new Schedule(makeOakridgeTariff(), TZ).getTariffPeriod(ts);
         expect(tp?.schedule.name).toBe('On-Peak');
         expect(tp?.season.name).toBe('Summer');
     });
@@ -244,7 +244,7 @@ describe('Schedule – Harrison / We energies smoke tests', () => {
     it('Summer weekday evening → Off-Peak', () => {
         // Tue Jul 7 2026, 21:00 CDT = Wed 02:00 UTC
         const ts = new Date('2026-07-08T02:00:00Z');
-        const tp = new Schedule(makeHarrisonTariff(), TZ).getTariffPeriod(ts);
+        const tp = new Schedule(makeOakridgeTariff(), TZ).getTariffPeriod(ts);
         expect(tp?.schedule.name).toBe('Off-Peak');
         expect(tp?.season.name).toBe('Summer');
     });
@@ -252,13 +252,13 @@ describe('Schedule – Harrison / We energies smoke tests', () => {
     it('Summer Saturday midday → Off-Peak', () => {
         // Sat Jul 11 2026, 12:00 CDT = 17:00 UTC
         const ts = new Date('2026-07-11T17:00:00Z');
-        const tp = new Schedule(makeHarrisonTariff(), TZ).getTariffPeriod(ts);
+        const tp = new Schedule(makeOakridgeTariff(), TZ).getTariffPeriod(ts);
         expect(tp?.schedule.name).toBe('Off-Peak');
         expect(tp?.season.name).toBe('Summer');
     });
 
     it('both Off-Peak and On-Peak periods exist in each season', () => {
-        const tariffs = makeHarrisonTariff();
+        const tariffs = makeOakridgeTariff();
         for (const season of tariffs[0].seasons!) {
             const names = season.schedules!.map(s => s.name);
             expect(names).toContain('Off-Peak');
@@ -392,7 +392,7 @@ describe('Schedule – Harrison / We energies smoke tests', () => {
 
 describe('Schedule observed holidays', () => {
     it('bills observed Independence Day (Fri 2026-07-03, Jul 4 is a Saturday) as weekend Off-Peak', () => {
-        const schedule = new Schedule(makeHarrisonTariff(), HARRISON_TIMEZONE);
+        const schedule = new Schedule(makeOakridgeTariff(), OAKRIDGE_TIMEZONE);
         // 14:00 Central on Friday Jul 3 2026 — normally On-Peak (08:00-20:00 weekday).
         const period = schedule.getTariffPeriod(new Date('2026-07-03T19:00:00Z'));
 
@@ -403,7 +403,7 @@ describe('Schedule observed holidays', () => {
     });
 
     it('bills an ordinary summer Friday afternoon as On-Peak', () => {
-        const schedule = new Schedule(makeHarrisonTariff(), HARRISON_TIMEZONE);
+        const schedule = new Schedule(makeOakridgeTariff(), OAKRIDGE_TIMEZONE);
         // 14:00 Central on Friday Jul 10 2026.
         const period = schedule.getTariffPeriod(new Date('2026-07-10T19:00:00Z'));
 
@@ -412,7 +412,7 @@ describe('Schedule observed holidays', () => {
     });
 
     it('bills a Monday observing a Sunday holiday as weekend Off-Peak (Jul 5 2027)', () => {
-        const schedule = new Schedule(makeHarrisonTariff(), HARRISON_TIMEZONE);
+        const schedule = new Schedule(makeOakridgeTariff(), OAKRIDGE_TIMEZONE);
         const period = schedule.getTariffPeriod(new Date('2027-07-05T19:00:00Z'));
 
         expect(period).not.toBeNull();
@@ -558,7 +558,7 @@ describe('Schedule – DST transitions (America/Chicago 2026)', () => {
     });
 
     it('season boundary flips at site-local midnight, not UTC midnight', () => {
-        const schedule = new Schedule(makeHarrisonTariff(), HARRISON_TIMEZONE);
+        const schedule = new Schedule(makeOakridgeTariff(), OAKRIDGE_TIMEZONE);
         // Sun May 31 2026 23:00 CDT = Jun 1 04:00 UTC — locally still May 31 → Winter.
         const lateMay = schedule.getTariffPeriod(new Date('2026-06-01T04:00:00Z'));
         expect(lateMay?.season.name).toBe('Winter');

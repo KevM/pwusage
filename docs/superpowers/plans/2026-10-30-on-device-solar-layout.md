@@ -205,7 +205,7 @@ Query: `siteId` (required), `from` (site-local `YYYY-MM-DD`, required, not earli
 - [ ] **Step 2:** `npm test -- src/app/api/mobile/solar-history`. Expected: FAIL.
 - [ ] **Step 3:** Implement `readSolarDays` by reusing the store's existing day-record decoding (decode only the solar channel), then the route, structured like `src/app/api/mobile/solar-actuals/route.ts`.
 - [ ] **Step 4:** Rerun, then `npm run lint && npm run build`. Expected: PASS.
-- [ ] **Step 5: Egress check.** On the Dev DB, measure one year's first sync (sum of response sizes and query bytes) for the Harrison site and note it in the PR, per the cron egress practice.
+- [ ] **Step 5: Egress check.** On the Dev DB, measure one year's first sync (sum of response sizes and query bytes) for the Oakridge site and note it in the PR, per the cron egress practice.
 - [ ] **Step 6:** Commit, push, open the PR: `feat(api): serve solar day history to the phone`.
 
 ## Phase C: iOS wiring

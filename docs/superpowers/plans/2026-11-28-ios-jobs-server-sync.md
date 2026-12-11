@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Worktree: `/Users/kevm/github/pwusage-ios-jobs-sync`, branch `feat/ios-jobs-server-sync` (web, Tasks 1). The iOS work goes on `feat/ios-jobs-server-sync-ios`, branched from it (Tasks 2–7).
+- Worktree: `<repo>-ios-jobs-sync`, branch `feat/ios-jobs-server-sync` (web, Tasks 1). The iOS work goes on `feat/ios-jobs-server-sync-ios`, branched from it (Tasks 2–7).
 - No migration of phone Jobs. The legacy key `pwusage.loadProfiles.v1` is deleted, never uploaded.
 - No new web route, no schema change, no `/api/mobile/...` copy. Selection stays per site; web behavior is unchanged.
 - No polling and no fetch per render. Fetch only on Smart Shift appear when the cache is older than **60 s** or missing, and on pull-to-refresh.
@@ -409,7 +409,7 @@ If `api` isn't a `SmartShiftJobsTransport`, that's a programming error. Make `PW
 - Modify: `TODO.md`. Remove any entry about iOS/web Job parity. Add deferred items: per-user selection if households complain; an offline write queue if asked.
 - Modify: `Authentication.md`, Workflow 3. Add `/api/site/[id]/jobs` to the list of existing APIs the native app calls with `site_auth`.
 
-- [ ] **Step 1: Measure egress on Dev** (Supabase Dev MCP `execute_sql`). Take the Harrison site's id from `"Site"`, then run `select length(json_agg(t)::text) from "SiteLoadProfile" t where site_id = '<id>'`. Record the bytes per `GET /jobs` in the PR body, with the projection: fetches per user per day ≤ (tab opens / 60 s throttle).
+- [ ] **Step 1: Measure egress on Dev** (Supabase Dev MCP `execute_sql`). Take the Oakridge site's id from `"Site"`, then run `select length(json_agg(t)::text) from "SiteLoadProfile" t where site_id = '<id>'`. Record the bytes per `GET /jobs` in the PR body, with the projection: fetches per user per day ≤ (tab opens / 60 s throttle).
 - [ ] **Step 2:** Run every gate.
   - In `cmd/next-app`: `npm run lint && npm run typecheck && npm test -- --run && npm run build`.
   - Then `./cmd/ios-app/lint.sh && ./cmd/ios-app/run-core-tests.sh`.
@@ -419,8 +419,8 @@ If `api` isn't a `SmartShiftJobsTransport`, that's a programming error. Make `PW
 - [ ] **Step 4:** Push `feat/ios-jobs-server-sync-ios` and open a **draft** PR against `feat/ios-jobs-server-sync` (retarget to `main` after the web PR merges). The body covers:
   - what changed, and that phone Jobs are not migrated (beta)
   - the egress number
-  - this on-device checklist, with `open /Users/kevm/github/pwusage-ios-jobs-sync/cmd/ios-app/PWUsage.xcodeproj`:
-    - Harrison: a Job made on the web appears in iOS after a pull-to-refresh, and the reverse.
+  - this on-device checklist, with `open <repo>-ios-jobs-sync/cmd/ios-app/PWUsage.xcodeproj`:
+    - Oakridge: a Job made on the web appears in iOS after a pull-to-refresh, and the reverse.
     - A second account on the shared home sees the same Jobs and selection.
     - Car quick-edit: tap +5% fast five times. It stays smooth and ends at the right value on the web.
     - Airplane mode: cached Jobs and the offline note show; a change rolls back with the alert.

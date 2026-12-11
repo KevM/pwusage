@@ -130,7 +130,7 @@
 
 - [ ] **Step 1: Run web checks:** `cd cmd/next-app && npm run lint && npm run typecheck && npx vitest run && npm run build`. Expected: all pass.
 - [ ] **Step 2: Run iOS checks:** `cd cmd/ios-app && ./lint.sh && ./run-tests.sh` (default Debug mode). Expected: all pass, zero warnings.
-- [ ] **Step 3: Apply the migration to the Dev database** (marker present, sanity-check counts: sites with day ≠ 1 are confirmed, day 1 are not) and exercise the endpoint with a Harrison-site session, never against live Tesla.
+- [ ] **Step 3: Apply the migration to the Dev database** (marker present, sanity-check counts: sites with day ≠ 1 are confirmed, day 1 are not) and exercise the endpoint with a Oakridge-site session, never against live Tesla.
 - [ ] **Step 4: Open a draft PR** from this branch; wrap up with the worktree path and the `open …/PWUsage.xcodeproj` command for any on-device checks.
 
 ## Notes and risks

@@ -4,7 +4,7 @@ import Testing
 
 @Suite("Rate plan history walk-back")
 struct RatePlanHistoryFlowTests {
-    // MARK: - Fixtures (Harrison: We Energies, history 2023-11-14, Tesla from 2026-04-28)
+    // MARK: - Fixtures (Oakridge: We Energies, history 2023-11-14, Tesla from 2026-04-28)
 
     static let timeOfUseName = "Residential Time-of-Use Rg 2"
     static let fixedName = "Residential Rg 1"
@@ -41,7 +41,7 @@ struct RatePlanHistoryFlowTests {
         )
     }
 
-    static func harrison(
+    static func oakridge(
         current: [RatePlanHistoryPlanDTO]? = nil,
         years: [RatePlanHistoryYearDTO]? = nil,
         fillThrough: String? = "2026-04-27",
@@ -62,7 +62,7 @@ struct RatePlanHistoryFlowTests {
     }
 
     /// Picks Time of Use, Option B, as the current plan.
-    static func onOptionB(_ history: RatePlanHistoryDTO = harrison()) -> RatePlanHistoryFlow {
+    static func onOptionB(_ history: RatePlanHistoryDTO = oakridge()) -> RatePlanHistoryFlow {
         var flow = RatePlanHistoryFlow(history: history, hasTeslaPlan: true)
         flow.chooseKind(.timeOfUse)
         flow.choosePeakWindow(optionB(2026))
@@ -72,20 +72,20 @@ struct RatePlanHistoryFlowTests {
     // MARK: - First steps
 
     @Test func preselectsTeslaShape() {
-        let flow = RatePlanHistoryFlow(history: Self.harrison(), hasTeslaPlan: true)
+        let flow = RatePlanHistoryFlow(history: Self.oakridge(), hasTeslaPlan: true)
         #expect(flow.step == .currentKind)
         #expect(flow.preselectedKind == .timeOfUse)
-        let fixedShape = RatePlanHistoryFlow(history: Self.harrison(teslaShape: .fixed), hasTeslaPlan: true)
+        let fixedShape = RatePlanHistoryFlow(history: Self.oakridge(teslaShape: .fixed), hasTeslaPlan: true)
         #expect(fixedShape.preselectedKind == .fixed)
     }
 
     @Test func asksPeakHoursOnlyForGroupedPlans() {
-        var timeOfUse = RatePlanHistoryFlow(history: Self.harrison(), hasTeslaPlan: true)
+        var timeOfUse = RatePlanHistoryFlow(history: Self.oakridge(), hasTeslaPlan: true)
         timeOfUse.chooseKind(.timeOfUse)
         #expect(timeOfUse.step == .peakHours(year: 2026))
         #expect(timeOfUse.pickedPlan?.name == Self.timeOfUseName)
 
-        var fixed = RatePlanHistoryFlow(history: Self.harrison(), hasTeslaPlan: true)
+        var fixed = RatePlanHistoryFlow(history: Self.oakridge(), hasTeslaPlan: true)
         fixed.chooseKind(.fixed)
         #expect(fixed.step == .sinceStart)
         #expect(fixed.spans.first?.plan.name == Self.fixedName)
@@ -97,7 +97,7 @@ struct RatePlanHistoryFlowTests {
             Self.timeOfUse(2026), Self.fixed(2026),
             Self.fixed(2026, name: "Residential Rg 3", isDefault: false)
         ]
-        var flow = RatePlanHistoryFlow(history: Self.harrison(current: current), hasTeslaPlan: true)
+        var flow = RatePlanHistoryFlow(history: Self.oakridge(current: current), hasTeslaPlan: true)
         flow.chooseKind(.fixed)
         #expect(flow.step == .currentPlan(.fixed))
         #expect(flow.plans(for: flow.step).map(\.name) == [Self.fixedName, "Residential Rg 3"])
@@ -111,7 +111,7 @@ struct RatePlanHistoryFlowTests {
     }
 
     @Test func preselectsTheClosestPeakWindow() {
-        var flow = RatePlanHistoryFlow(history: Self.harrison(), hasTeslaPlan: true)
+        var flow = RatePlanHistoryFlow(history: Self.oakridge(), hasTeslaPlan: true)
         flow.chooseKind(.timeOfUse)
         #expect(flow.preselectedWindowLabel == "Rg 2 Option B 2026")
     }
@@ -177,7 +177,7 @@ struct RatePlanHistoryFlowTests {
 
     @Test func olderPlansFallBackToTodaysWhenTheYearHasNone() {
         let years = [Self.year(2025), Self.year(2024, []), Self.year(2023)]
-        var flow = Self.onOptionB(Self.harrison(years: years))
+        var flow = Self.onOptionB(Self.oakridge(years: years))
         flow.answerSinceStart(false)
         flow.chooseSwitchMonth("2026-02")
         #expect(flow.step == .kind(year: 2026))
@@ -189,7 +189,7 @@ struct RatePlanHistoryFlowTests {
     }
 
     @Test func openPeriodWithoutTesla() {
-        let history = Self.harrison(fillThrough: nil, teslaShape: nil)
+        let history = Self.oakridge(fillThrough: nil, teslaShape: nil)
         var flow = RatePlanHistoryFlow(history: history, hasTeslaPlan: false, today: "2026-11-16")
         #expect(flow.preselectedKind == nil)
         flow.chooseKind(.fixed)
@@ -203,7 +203,7 @@ struct RatePlanHistoryFlowTests {
     // MARK: - Not sure
 
     @Test func stillNotSureWithTeslaPicksClosest() {
-        var flow = RatePlanHistoryFlow(history: Self.harrison(), hasTeslaPlan: true)
+        var flow = RatePlanHistoryFlow(history: Self.oakridge(), hasTeslaPlan: true)
         flow.stillNotSure()
         #expect(flow.step == .sinceStart)
         #expect(flow.spans.count == 1)
@@ -213,13 +213,13 @@ struct RatePlanHistoryFlowTests {
     }
 
     @Test func stillNotSureWithoutTeslaPicksDefault() {
-        var flow = RatePlanHistoryFlow(history: Self.harrison(teslaShape: nil), hasTeslaPlan: false)
+        var flow = RatePlanHistoryFlow(history: Self.oakridge(teslaShape: nil), hasTeslaPlan: false)
         flow.stillNotSure()
         #expect(flow.spans.first?.plan.name == Self.fixedName)
         #expect(flow.spans.first?.assumed == true)
 
         let current = [Self.timeOfUse(2026, closest: false), Self.fixed(2026)]
-        let history = Self.harrison(current: current, teslaShape: nil)
+        let history = Self.oakridge(current: current, teslaShape: nil)
         var onHours = RatePlanHistoryFlow(history: history, hasTeslaPlan: false)
         onHours.chooseKind(.timeOfUse)
         onHours.stillNotSure() // no closest window without Tesla: the first

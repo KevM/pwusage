@@ -162,7 +162,7 @@ payloads.
 
 Measured per day: about 4.3 KB of `/days` JSON, about 1 KB gzipped, and 1.4–1.8 KB stored.
 
-- A year file is about 365 × 1 KB, roughly 350–400 KB gzipped. Harrison's three years are
+- A year file is about 365 × 1 KB, roughly 350–400 KB gzipped. Oakridge's three years are
   about 1.1 MB in R2. At 53 sites with about 2–3 settled years each, that's under 60 MB of R2,
   well within the free tier.
 - Phone download for eight years: about 3 MB in 8 GETs, plus one small manifest call, compared

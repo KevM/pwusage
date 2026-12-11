@@ -32,10 +32,10 @@ struct SmartShiftDiagnosticsTests {
     static func diagnostics(forecast: ForecastAvailability = .ready, intervals: [SolarForecastInterval]? = intervals,
                             context: Estimator.PlanningContext?,
                             balanceSourceTime: Date? = nil) -> (SmartShiftDiagnostics, SmartShiftEvaluation) {
-        let harrison = Fixtures.harrisonSunday()
-        let timing = harrison.timing
-        let now = harrison.now
-        let car = harrison.car
+        let oakridge = Fixtures.oakridgeSunday()
+        let timing = oakridge.timing
+        let now = oakridge.now
+        let car = oakridge.car
         let source = balanceSourceTime ?? now
         let evaluation = SmartShiftEvaluator.evaluate(
             profile: car,
@@ -126,7 +126,7 @@ struct SmartShiftDiagnosticsTests {
 
     @Test func recordsTheHistoryFallbackAndWhyTheForecastWasSkipped() throws {
         // A forecast that doesn't reach the present rules itself out; grid history still prices the run.
-        let now = Fixtures.harrisonSunday().now
+        let now = Fixtures.oakridgeSunday().now
         let (diagnostics, evaluation) = Self.diagnostics(
             intervals: Self.intervals.filter { $0.periodStart > now.addingTimeInterval(3600) },
             context: Fixtures.historyContext(asOf: now))
@@ -139,10 +139,10 @@ struct SmartShiftDiagnosticsTests {
     }
 
     @Test func recordsAnUnavailableFlatPass() throws {
-        let harrison = Fixtures.harrisonSunday()
-        var timing = harrison.timing
-        let now = harrison.now
-        let car = harrison.car
+        let oakridge = Fixtures.oakridgeSunday()
+        var timing = oakridge.timing
+        let now = oakridge.now
+        let car = oakridge.car
         timing = LoadTiming(hasTariff: false, hasCycleData: true, activeIsCheapest: false, periods: timing.periods,
                             pricingPeriods: timing.pricingPeriods, tariffTimeline: timing.tariffTimeline,
                             nextCheaper: nil, nextCheaperPhrase: nil, nextStartPhraseByKey: [:])

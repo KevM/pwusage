@@ -35,7 +35,7 @@ extension LoadTimingForecastEstimatorTests {
 
     @Test("Against a server without grid history, Smart Shift keeps today's recommendation")
     func olderServerKeepsTodaysRecommendation() throws {
-        // Harrison's Sunday: Off-Peak owed, On-Peak +5. Monday's median solar lifts On-Peak to +33 by
+        // Oakridge's Sunday: Off-Peak owed, On-Peak +5. Monday's median solar lifts On-Peak to +33 by
         // midnight; a cloudy Monday (pv_estimate10) adds nothing. Without history the projection ends at
         // midnight tomorrow, so before the bill-date projection the answer was 4:30 PM tomorrow ($3.38).
         var calendar = Calendar(identifier: .gregorian)

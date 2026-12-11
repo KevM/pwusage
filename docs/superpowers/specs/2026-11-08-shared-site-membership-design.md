@@ -55,17 +55,17 @@ Recommendations:
 
 ## 3. What Tesla does
 
-### Confirmed by production testing on the Harrison site
+### Confirmed by production testing on the Oakridge site
 
 Results below came from a separate testing session and its report. This spec didn't re-run them.
 
 | Finding | Evidence | What it means |
 | --- | --- | --- |
-| Each invited account gets a different ID | Owner `2252268092126997`, partner `2252280026496352`, son `2534053021086015`, with matching hardware ID and installation details | `energy_site_id` can't identify a home |
-| Invited accounts can read site info | The partner's login fetched `site_info` | The join flow can read hardware |
+| Each invited account gets a different ID | Owner `1000000000000001`, second account `1000000000000002`, third account `1000000000000003`, with matching hardware ID and installation details | `energy_site_id` can't identify a home |
+| Invited accounts can read site info | The second account's login fetched `site_info` | The join flow can read hardware |
 | Removal shows up in `getProducts()` | Four sign-ins after removal succeeded at Tesla and returned zero sites | The product list is a usable access signal, and an empty list can be real |
-| A re-invite issues another new ID | Son's next sign-in returned `2534048291823253` | One person's ID can change, so the mapping must be updatable. It looks like an ID belongs to an invite, not to a person. That is an inference from one example |
-| pwusage keeps stale rows | The son now sees two Harrison sites | Production bug, fixed in Phase 1 |
+| A re-invite issues another new ID | The third account's next sign-in returned `1000000000000004` | One person's ID can change, so the mapping must be updatable. It looks like an ID belongs to an invite, not to a person. That is an inference from one example |
+| pwusage keeps stale rows | The third account now sees two Oakridge sites | Production bug, fixed in Phase 1 |
 
 ### Tesla's documentation
 
@@ -85,7 +85,7 @@ Results below came from a separate testing session and its report. This spec did
 
 `Site.json` holds Tesla's `site_info`, and its `id` field works as the identifier. A read-only count on 2026-11-08, using the
 Supabase connector, found `json.id` on all 88 site rows, with 85 distinct values. The only value shared by several rows is
-Harrison's, across its 4 rows. So one home among 85 has duplicates, and the backfill needs no Tesla calls. The check compared
+Oakridge's, across its 4 rows. So one home among 85 has duplicates, and the backfill needs no Tesla calls. The check compared
 values without reading them, so what `id` physically refers to is still unconfirmed, and I didn't confirm whether that project
 is production or a recent copy of it. Check that before running the backfill.
 
@@ -94,7 +94,7 @@ is production or a recent copy of it. Check that before running the backfill.
 | # | Question | How to answer | Effect |
 | --- | --- | --- | --- |
 | U2 | Can an invited account's token change the reserve using its own current ID? **Owner confirmed yes on 2026-11-08.** | The owner confirmed invited-account reserve changes work. This implementation session did not rerun the beta script. | Invited members can start Battery Saver with their own grant. |
-| U3 | What does a removed account's token get when it calls its old ID? **Reads are answered:** on 2026-11-08 production gap heal called the son's replaced ID, refreshed the token after a 401, then got `404 not_found` from `calendar_history`. Commands are still unknown. | Same script, after removal. | Sets what a removed connection user's failed reads look like while they wait for the daily check (section 6.3). Not a blocker. |
+| U3 | What does a removed account's token get when it calls its old ID? **Reads are answered:** on 2026-11-08 production gap heal called the third account's replaced ID, refreshed the token after a 401, then got `404 not_found` from `calendar_history`. Commands are still unknown. | Same script, after removal. | Sets what a removed connection user's failed reads look like while they wait for the daily check (section 6.3). Not a blocker. |
 | U4 | What happens at the API during a real ownership transfer? | Asked Tesla in [SUPPORT-2194](https://fleetapi-support.tesla.com/servicedesk/customer/portal/1/SUPPORT-2194), opened 2026-11-08, no answer yet. A real sale can't be simulated. | Sets how much the seller-removal timing risk (section 5) matters. |
 | U5 | Does hardware ID survive a gateway or Powerwall replacement? | Ask Tesla, or watch for it. | If not, a replaced system becomes a fresh site. Acceptable, but known. |
 
@@ -488,7 +488,7 @@ host (`fleet-auth.prd.na.vn.cloud.tesla.com`) differs from the token host in `Au
 
 ## 10. Merging existing duplicates
 
-Only rows with matching hardware need this. Today that is Harrison alone, with three rows: the stale fourth (`2534053021086015`) was deleted from production on 2026-11-08. Automatic merging of real history is too risky for something this rare, so this is an admin script,
+Only rows with matching hardware need this. Today that is Oakridge alone, with three rows: the stale fourth (`1000000000000003`) was deleted from production on 2026-11-08. Automatic merging of real history is too risky for something this rare, so this is an admin script,
 `scripts/merge-duplicate-site.ts`, dry run by default:
 
 1. Report groups by `tesla_hardware_id`, with members, day counts, tariff versions, tags and TRMNL devices.
@@ -539,7 +539,7 @@ Each phase is its own draft PR with lint, typecheck, tests and build passing.
 - Migration (section 4). Backfill the hardware ID.
 - Battery Saver start claim and guard across rows with the same hardware.
 - At login, clear `user_id` on rows this user holds that a successful product list doesn't include. This removes stale
-  sites like the son's, and stops removed people reading stored data.
+  sites like the third account's, and stops removed people reading stored data.
 - Membership-based `AccountDeletionService`, and `Site_user_id_fkey` to `SET NULL`.
 - Identity fixes that are right either way: `/profile`, `syncUserEmail`, `verifyUserStatus`, pinned clients.
 - `assignSiteToUser` mirrors into `SiteMember` and the connection, so the table matches `user_id` exactly. Check after
@@ -563,7 +563,7 @@ deploys need the CI env overrides, never `vercel redeploy`. Then production. Wat
 `site.member.joined`, `site.member.removed`, `site.connection.moved` and `site.connection.request-rejected` events, and measure `check-users` egress.
 
 **Phase 4: Product and cleanup.** Member list (Q5), reconnect and `commands_denied` states on web and iOS, privacy and
-deletion copy, and the merge script. Merge Harrison with the owner's approval. iOS wrap-up needs an on-device check with
+deletion copy, and the merge script. Merge Oakridge with the owner's approval. iOS wrap-up needs an on-device check with
 the worktree path and `open` command.
 
 **Phase 5: Contract.** After a soak of one to two weeks, remove the flag, `user_id` writes, then the column in a separate
@@ -582,7 +582,7 @@ migration file, and require PostgreSQL 15+. Use a short socket path, as that scr
 | --- | --- |
 | Migration | Backfill matches owners with `tesla_energy_site_id = Site.id`; runs twice; RLS and grants; missing hardware field stays NULL. |
 | Keys | Connection must be a member; removal nulls it; user delete and the section 9 site delete succeed, with a bare site delete on a site with summaries rejected. |
-| Joining | Each row of the section 5 table, including all three-account Harrison IDs. A re-invite updates the row and creates no site. Member check error fails the login. Two first logins make one site, including when both finished their Tesla checks before either wrote; a changed membership set redoes the check, then fails the login after 2 attempts. |
+| Joining | Each row of the section 5 table, including all three-account Oakridge IDs. A re-invite updates the row and creates no site. Member check error fails the login. Two first logins make one site, including when both finished their Tesla checks before either wrote; a changed membership set redoes the check, then fails the login after 2 attempts. |
 | Sold home | Seller unlisted or dead gives a fresh site, and the buyer can't read the seller's site. Seller still listed joins, then is removed at the next reconcile (documents the known risk). |
 | Translation | Each Tesla call sends the token owner's ID; unmapped throws; no call ever sends `Site.id` unless it is that member's mapping. |
 | Reconcile | Listed; re-invited; missing; empty; failed call; removing the last member ends an active hold with `no_members` and sends no Tesla command, while a remaining member keeps it active; a removed sole member who returns gets a fresh site; a stale list can't remove a mapping a re-invite login just updated; a failed site request starts no reconcile and logs `site.connection.request-rejected` only after the retry, including a final 404; recently imported connection user is still reconciled; dead grant removal only when another member works. |
@@ -597,7 +597,7 @@ reconnect wording, flag off matches current behaviour, and `DELETE /api/user` on
 
 **iOS (`run-tests.sh`, clean lint, zero warnings):** `commands_denied`, "can't restore", saved site gone after a merge.
 
-**Manual on beta with real accounts:** owner, partner and son all on one site at once; removal and re-invite give no new sites;
+**Manual on beta with real accounts:** owner and two invited accounts all on one site at once; removal and re-invite give no new sites;
 Battery Saver started by one and stopped by another; connection user disconnected while data and a running hold carry on; account
 deletions in each order.
 

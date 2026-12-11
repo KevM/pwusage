@@ -15,7 +15,7 @@ Replace the scheduled GitHub Actions workflow for battery reserve auto-restorati
 
 ### Database Migrations
 
-#### [NEW] [20260525030000_supabase_cron_trigger.sql](file:///Users/kevm/github/pwusage/.worktrees/tesla-backup-reserve/cmd/next-app/db-migrations/20260525030000_supabase_cron_trigger.sql)
+#### [NEW] [20260525030000_supabase_cron_trigger.sql](file://<repo>/.worktrees/tesla-backup-reserve/cmd/next-app/db-migrations/20260525030000_supabase_cron_trigger.sql)
 Create SQL migration to:
 1. Enable `pg_cron` and `pg_net` extensions.
 2. Grant schema and table privileges to the connection role `postgres`.
@@ -25,7 +25,7 @@ Create SQL migration to:
 
 ### Clean Up
 
-#### [DELETE] [restore-reserve-cron.yml](file:///Users/kevm/github/pwusage/.worktrees/tesla-backup-reserve/.github/workflows/restore-reserve-cron.yml)
+#### [DELETE] [restore-reserve-cron.yml](file://<repo>/.worktrees/tesla-backup-reserve/.github/workflows/restore-reserve-cron.yml)
 Delete the scheduled GitHub Actions workflow file to prevent duplicate runs.
 
 ---

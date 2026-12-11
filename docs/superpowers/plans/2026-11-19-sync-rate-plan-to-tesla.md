@@ -197,5 +197,5 @@ Banner: when `sync.syncAvailable`, add **Sync to Tesla** (`.borderedProminent`) 
 
 - [ ] **Step 1:** `cd cmd/next-app && npm run lint && npm run typecheck && npx vitest run && npm run build` → all clean.
 - [ ] **Step 2:** `./cmd/ios-app/run-tests.sh` (default mode) → PASS.
-- [ ] **Step 3: Live check** on the Harrison Dev-linked site (Dev DB, never Prod tokens). Set a manual plan differing by one rate, preview, commit, expect `confirmed` and the banner cleared. Then Restore Original Tesla Rate Plan and sync again, and confirm with the probe's read-only run that Tesla holds the original.
+- [ ] **Step 3: Live check** on the Oakridge Dev-linked site (Dev DB, never Prod tokens). Set a manual plan differing by one rate, preview, commit, expect `confirmed` and the banner cleared. Then Restore Original Tesla Rate Plan and sync again, and confirm with the probe's read-only run that Tesla holds the original.
 - [ ] **Step 4: Commit** `docs: Sync to Tesla shipped; update probe notes and TODO`
