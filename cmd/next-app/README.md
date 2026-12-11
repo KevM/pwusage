@@ -162,24 +162,27 @@ Open [http://localhost:5173](http://localhost:5173) with your browser to see the
 so pushes to beta and the Dev database cannot disturb it:
 
 ```bash
-./dev.sh 574             # the folder that has PR #574's branch, uncommitted work included
+./dev.sh 574             # the web app, from the folder that has PR #574's branch
 ./dev.sh                 # this checkout
-./dev.sh 574 --install   # also build the app, install it on your iPhone and open it
+./dev.sh 574 --install   # also build the iOS app, install it on your iPhone and open it
+./dev.sh 574 --xcode     # also open it in Xcode, for its debugger and console logs
 ./dev.sh 574 --restore   # a migration was edited after it ran: go back to before it
 ```
 
-It starts Docker and the database, applies the folder's new migrations (after a snapshot),
-installs dependencies and builds the shared core when needed, opens the iOS project in Xcode
-pointed at your Mac (press Run), and serves the web app. Branches need this support merged in.
+It uses the folder that has the PR's branch checked out, uncommitted work included. It starts
+Docker and the database, applies the folder's new migrations (after a snapshot), installs
+dependencies and builds the shared core when needed, and serves the web app. Branches need this
+support merged in.
 
-Xcode is set to run on your iPhone: the one paired with your Mac, or, if there are several, the
-one named by `SANDBOX_DEVICE` (name or UDID) in the settings file. The first time, macOS asks
-whether your terminal may control Xcode; allow it.
+`--install` and `--xcode` point the iOS app at your Mac and use your iPhone: the one paired with
+it, or, if there are several, the one named by `SANDBOX_DEVICE` (name or UDID) in the settings
+file.
 
-`--install` saves pressing Run. It makes a Debug build, never Release (which talks to
-production), and replaces the PWUsage already on the phone, using the same one as Xcode.
-If the phone cannot be found, built for or installed on, the web app is still served and the
-reason is printed.
+- `--install` needs no Xcode window. It makes a Debug build, never Release (which talks to
+  production), and replaces the PWUsage already on the phone. If the phone cannot be found,
+  built for or installed on, the web app is still served and the reason is printed.
+- `--xcode` sets Xcode to run on your phone (press Run). The first time, macOS asks whether your
+  terminal may control Xcode; allow it.
 
 Scheduled jobs go nowhere in the sandbox. **A battery hold started there changes the real
 Powerwall and is not restored automatically.**
