@@ -185,6 +185,10 @@ extension DashboardCoordinatorTests {
         try await eventually { api.powerSiteIDs.count == 2 && coordinator.powerTask == nil }
         #expect(api.todaySiteIDs.count == 1)
         #expect(api.billSiteIDs.isEmpty)
+        // `powerTask` clears just before the second refresh resumes from it. Let that resumption
+        // reach the held today request first: releasing it earlier lets the first refresh finish
+        // and clear `todayTask`, so the second legitimately starts a fresh request.
+        for _ in 0 ..< 20 { await Task.yield() }
         api.resumeRequests()
         await first.value
         await secondRefresh.value

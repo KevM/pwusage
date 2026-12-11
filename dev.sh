@@ -289,4 +289,7 @@ if [ -n "$install" ]; then
         done
     ) &
 fi
-exec node node_modules/next/dist/bin/next dev -p $port
+# Timestamp HTTP request lines while keeping the server in the foreground.
+exec node node_modules/next/dist/bin/next dev -p "$port" \
+    > >(perl -pe 'BEGIN { $| = 1 } print scalar(localtime), " " if /^\s*(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\//') \
+    2> >(perl -pe 'BEGIN { $| = 1 } print scalar(localtime), " " if /^\s*(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\//' >&2)
