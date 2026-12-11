@@ -121,7 +121,7 @@ The job's name isn't in the headline because it's the page title.
 
 ### Battery card
 
-- "Battery now: about 70%" with **Edit**, a bar, and "Charging to 80%". "about" is dropped when the level was
+- "Battery now: about 70%" with **Edit**, a bar, and "Charges to 80%" ("At your 80% target" once there). "about" is dropped when the level was
   entered by the owner and no estimate has replaced it.
 - The level is the server's estimate when there is one, otherwise the job's saved level. The predicted level at
   plug-in appears only in the details sheet.

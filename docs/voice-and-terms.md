@@ -86,7 +86,7 @@ and simplify the sentence.
     days". "Next charge: Sat at 9:00 PM" is one quiet line under a second
     charge.
   - Battery card: "Battery now: about 70%" (no "about" once the owner entered
-    it), "Charging to 80%".
+    it), "Charges to 80%" (or "At your 80% target" once it is there).
   - Details row: "How this is worked out". The numbers the page leaves out
     (rates, kWh, the export cushion, the billing cycle, freshness, forecast
     notes) live in that sheet, where the word list above applies.
