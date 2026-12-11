@@ -25,8 +25,9 @@ export function MobileAppCallout() {
                     </h2>
                 </div>
                 <p className="text-gray-700 dark:text-gray-300">
-                    See your home&apos;s power live, start Smart Shift and Battery Saver from your pocket, and keep an eye
-                    on things with widgets and Live Activities. Now in beta on TestFlight.
+                    Your home&apos;s power at a glance on your Home Screen and Lock Screen. Smart Shift plans the car&apos;s
+                    charging around your calendar, and Battery Saver turns on from Control Center. Free in beta on
+                    TestFlight.
                 </p>
                 <Link tabIndex={0} href="/ios">
                     <Button renderAs="span" size="lg">
