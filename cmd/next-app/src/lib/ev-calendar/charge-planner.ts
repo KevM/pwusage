@@ -1229,8 +1229,10 @@ export function planVehicleCharges(params: {
             }
         }
 
-        // Compare for the same total energy (`bigWallKwh`): the marginal cost of putting
-        // `deltaWallKwh` into Charge 1 before D1 vs deferring that same energy into Charge 2.
+        // Compare for the same total energy: when Charge 2 adds more energy than `deltaWallKwh`
+        // (e.g. replenishing the D1 trip to reach target), price that non-deferred extra energy in
+        // Charge 2's window against `bigWindow.best.remainingBanks` so both plans deliver the same
+        // total kWh and account for export-cushion depletion.
         const deltaWallKwh = bigWallKwh - small1WallKwh;
         const marginalBigCost = bigWindow.best.cost - small1Window.best.cost;
         let splitSavings = 0;
@@ -1239,30 +1241,31 @@ export function planVehicleCharges(params: {
                 const comparableBigCost = marginalBigCost * (small2WallKwh / deltaWallKwh);
                 splitSavings = comparableBigCost - small2Window.best.cost;
             } else {
-                const deltaDurationSec = Math.max(300, Math.round((deltaWallKwh / powerKw) * 3600));
-                const deferredAtStart = scoreWindow({
+                const extraWallKwh = small2WallKwh - deltaWallKwh;
+                const extraDurationSec = Math.max(300, Math.round((extraWallKwh / powerKw) * 3600));
+                const extraAtStart = scoreWindow({
                     startSec: small2Window.best.startSec,
-                    wallKwh: deltaWallKwh,
-                    durationSec: deltaDurationSec,
+                    wallKwh: extraWallKwh,
+                    durationSec: extraDurationSec,
                     timeline,
-                    initialBanks: small1Window.best.remainingBanks,
+                    initialBanks: bigWindow.best.remainingBanks,
                     ratesByKey,
                     billingCycleEndSec: params.billingCycleEndSec,
                 });
-                const deferredAtEnd = scoreWindow({
-                    startSec: Math.max(small2Window.best.startSec, small2Window.best.endSec - deltaDurationSec),
-                    wallKwh: deltaWallKwh,
-                    durationSec: deltaDurationSec,
+                const extraAtEnd = scoreWindow({
+                    startSec: Math.max(small2Window.best.startSec, small2Window.best.endSec - extraDurationSec),
+                    wallKwh: extraWallKwh,
+                    durationSec: extraDurationSec,
                     timeline,
-                    initialBanks: small1Window.best.remainingBanks,
+                    initialBanks: bigWindow.best.remainingBanks,
                     ratesByKey,
                     billingCycleEndSec: params.billingCycleEndSec,
                 });
-                const deferredCandidates = [deferredAtStart, deferredAtEnd].filter((w): w is ScoredWindow => w !== null);
-                const deferredCost = deferredCandidates.length > 0
-                    ? Math.min(...deferredCandidates.map(w => w.cost))
-                    : small2Window.best.cost * (deltaWallKwh / small2WallKwh);
-                splitSavings = marginalBigCost - deferredCost;
+                const extraCandidates = [extraAtStart, extraAtEnd].filter((w): w is ScoredWindow => w !== null);
+                const extraCost = extraCandidates.length > 0
+                    ? Math.min(...extraCandidates.map(w => w.cost))
+                    : small2Window.best.cost * (extraWallKwh / small2WallKwh);
+                splitSavings = (bigWindow.best.cost + extraCost) - (small1Window.best.cost + small2Window.best.cost);
             }
         }
 

@@ -1913,7 +1913,7 @@ describe('planVehicleCharges — urgent charge split sizing', () => {
     it('caps Charge 2 to fit when a second trip leaves soon after the first', () => {
         const now = new Date('2026-12-11T15:20:00Z'); // Fri 9:20 AM CST
         const trip1EndMs = Date.parse('2026-12-11T23:30:00Z'); // Fri 5:30 PM CST
-        const trip2StartMs = Date.parse('2026-12-12T04:00:00Z'); // Fri 10:00 PM CST (2 hours into Off-Peak)
+        const trip2StartMs = Date.parse('2026-12-12T03:30:00Z'); // Fri 9:30 PM CST (4 hours at home, 1.5 hours Off-Peak)
         const offPeakStartMs = Date.parse('2026-12-12T02:00:00Z'); // Fri 8:00 PM CST
         const soc: VehicleCurrentSoc = {
             socPct: 38,
@@ -1926,12 +1926,12 @@ describe('planVehicleCharges — urgent charge split sizing', () => {
             initialStateOfCharge: 38,
             targetStateOfCharge: 80,
             comfortFloorPct: 30,
-            chargingLevel: 'level2', // 9 kW -> max 18 kWh in 8–10 PM Off-Peak, max 40.5 kWh in 5:30–10 PM
+            chargingLevel: 'level2', // 9 kW -> max 36 kWh in 5:30–9:30 PM (< 38.5 kWh needed for 80%)
             chargingEfficiency: 0.9,
         });
         const trips = [
             makeChicagoTrip(1, '2026-12-11', 16, 30, 11, 60), // Fri 4:30–5:30 PM
-            makeChicagoTrip(2, '2026-12-11', 22, 0, 18, 60),  // Fri 10:00–11:00 PM (16.2 battery kWh -> triggers D2)
+            makeChicagoTrip(2, '2026-12-11', 21, 30, 30, 60), // Fri 9:30–10:30 PM (27 battery kWh -> triggers D2, caps Charge 2)
         ];
         const plan = planVehicleCharges({
             car,
@@ -1950,6 +1950,8 @@ describe('planVehicleCharges — urgent charge split sizing', () => {
         expect(plan.charge1).not.toBeNull();
         expect(plan.charge2).not.toBeNull();
         expect(plan.charge1!.wallKwh).toBeLessThan(12);
+        // Charge 2 is capped to fit the 4-hour home window (<= 36 kWh at 9 kW) instead of 38.5 kWh.
+        expect(plan.charge2!.wallKwh).toBeLessThanOrEqual(36);
         expect(Date.parse(plan.charge2!.startAt)).toBeGreaterThanOrEqual(trip1EndMs);
         expect(Date.parse(plan.charge2!.endAt)).toBeLessThanOrEqual(trip2StartMs);
         // At least part of Charge 2 lands in Off-Peak after 8 PM.
@@ -2056,5 +2058,81 @@ describe('planVehicleCharges — urgent charge split sizing', () => {
         expect(plan.charge2!.periodName).toBe('Super Off-Peak');
         // Charge 2 runs Sunday after Saturday's 4 wall-kWh trip and must resize to still reach 80%.
         expect(plan.charge2!.toSocPct).toBe(80);
+    });
+
+    it('accounts for post-trip export cushion depletion so it does not pick a more expensive split', () => {
+        // Pre-trip rate $0.15/kWh; post-trip rate $0.45/kWh with a 28 kWh cushion at $0.05/kWh.
+        // A full pre-trip charge ($5.39) + replenishing the 11 kWh trip on cushion ($0.55) = $5.94,
+        // whereas splitting pushes 10.5 kWh past the 28 kWh cushion onto $0.45 grid ($7.39 total).
+        const now = new Date('2026-12-11T15:20:00Z'); // Fri 9:20 AM CST
+        const nowSec = Math.floor(now.getTime() / 1000);
+        const switchSec = Math.floor(Date.parse('2026-12-11T23:30:00Z') / 1000); // Fri 5:30 PM CST (after trip)
+        const timing: SmartShiftLoadTimingDTO = {
+            hasTariff: true,
+            hasCycleData: true,
+            activeIsCheapest: true,
+            periods: [
+                { name: 'PRE_TRIP', basis: 'buy', cycleNetExportKwh: 0, isActive: true, buyRate: 0.15, sellRate: 0.04 },
+                { name: 'POST_TRIP', basis: 'sell', cycleNetExportKwh: 28, isActive: false, buyRate: 0.45, sellRate: 0.05 },
+            ],
+            pricingPeriods: [
+                { name: 'PRE_TRIP', basis: 'buy', cycleNetExportKwh: 0, isActive: true, buyRate: 0.15, sellRate: 0.04 },
+                { name: 'POST_TRIP', basis: 'sell', cycleNetExportKwh: 28, isActive: false, buyRate: 0.45, sellRate: 0.05 },
+            ],
+            tariffTimeline: [
+                {
+                    start: nowSec - 3600,
+                    end: switchSec,
+                    periodKey: 'PRE_TRIP',
+                    tariffName: 'Partial Cushion Plan',
+                    name: 'Pre-Trip',
+                    buyRate: 0.15,
+                    sellRate: 0.04,
+                },
+                {
+                    start: switchSec,
+                    end: nowSec + 12 * 86_400,
+                    periodKey: 'POST_TRIP',
+                    tariffName: 'Partial Cushion Plan',
+                    name: 'Post-Trip',
+                    buyRate: 0.45,
+                    sellRate: 0.05,
+                },
+            ],
+            nextCheaper: null,
+            nextCheaperPhrase: null,
+            nextStartPhraseByKey: {},
+        };
+        const soc: VehicleCurrentSoc = {
+            socPct: 38,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const car = makeCar({
+            capacityKwh: 77,
+            initialStateOfCharge: 38,
+            targetStateOfCharge: 80,
+            comfortFloorPct: 30,
+            chargingLevel: 'level2',
+            chargingEfficiency: 0.9,
+        });
+        const plan = planVehicleCharges({
+            car,
+            estimatedSoc: soc,
+            trips: [makeChicagoTrip(1, '2026-12-11', 16, 30, 11)],
+            timing,
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: nowSec + 30 * 86_400,
+            timeZone: CHICAGO_TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.mode).toBe('single_big_charge');
+        expect(plan.charge1).not.toBeNull();
+        expect(plan.charge2).toBeNull();
+        expect(plan.charge1!.toSocPct).toBe(80);
     });
 });
