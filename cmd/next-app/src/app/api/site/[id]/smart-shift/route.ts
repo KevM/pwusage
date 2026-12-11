@@ -5,6 +5,7 @@ import { verifySiteAccess } from '@/lib/auth-checks';
 import { observeRoute, setLogContext } from '@/lib/observability';
 import { warmPWUsageCoreWasm } from '@/lib/pwusage-core-wasm';
 import { buildSmartShiftPresentation } from '@/lib/smart-shift-presentation';
+import { parseSmartShiftJobPick, smartShiftJobCookieName } from '@/lib/smart-shift-job-pick';
 import { evaluateSmartShiftForSite } from '@/lib/smart-shift-service';
 
 const json = (body: unknown, status = 200) =>
@@ -23,8 +24,12 @@ export function GET(req: NextRequest, context: { params: Promise<{ id: string }>
         const refreshStale = req.nextUrl.searchParams.get('refreshStale') === '1';
         const jobId = req.nextUrl.searchParams.get('jobId') ?? undefined;
 
+        const jobPick =
+            jobId ?? parseSmartShiftJobPick(req.cookies.get(smartShiftJobCookieName(siteId))?.value);
+
         const model = await evaluateSmartShiftForSite(siteId, {
             refreshStale,
+            jobPick,
             scheduleBackground: fn => {
                 try {
                     after(fn);
