@@ -53,6 +53,11 @@ struct EvTripsScreen: View {
     private var home: EvLatLng? { mapStops?.home ?? model.home }
     private var pinned: [EvTransientMapStop] { model.pinnedStops(in: stops) }
     private var hasMap: Bool { !pinned.isEmpty }
+    /// The trips that stay pins when a day or trip is in focus; the others become dots. Nil for all of them.
+    private var focusedPins: Set<String>? {
+        model.focus == .all ? nil : Set(model.framedStops(in: stops).map(\.id))
+    }
+
     /// The picked trip, when it has a place in the plan: a skipped one has no pin, and must not gray the others.
     private var pick: String? {
         if case .trip(let key) = model.focus, model.plannedKeys.contains(key) { key } else { nil }
@@ -189,7 +194,7 @@ struct EvTripsScreen: View {
 
     private func map(layout: SmartShiftTripMapLayout, inset: CGFloat) -> some View {
         Map(position: $mapState.camera) {
-            SmartShiftTripPins.content(stops: pinned, home: home, pick: pick)
+            SmartShiftTripPins.content(stops: pinned, home: home, focus: focusedPins, pick: pick)
         }
         .mapStyle(.standard)
         .safeAreaPadding(.top, Self.pinHeadroom)

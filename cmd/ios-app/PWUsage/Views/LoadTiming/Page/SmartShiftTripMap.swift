@@ -120,8 +120,9 @@ struct SmartShiftTripMap: View {
     }
 
     private var mapContent: some MapContent {
-        SmartShiftTripPins.content(
-            stops: shownStops, home: mapStops?.home, pick: state.selection.pick(among: shownKeys))
+        let pick = state.selection.pick(among: shownKeys)
+        return SmartShiftTripPins.content(
+            stops: shownStops, home: mapStops?.home, focus: pick.map { [$0] }, pick: pick)
     }
 
     private var mapLabel: String {

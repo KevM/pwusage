@@ -6,28 +6,64 @@ import SwiftUI
 /// the full-screen map, so a trip looks the same in both.
 @MainActor
 enum SmartShiftTripPins {
-    /// MapKit draws its own pins above custom annotations, so a pin at the picked trip's place (another trip, or
-    /// home) is left out and the picked trip is drawn there as an annotation, which MapKit doesn't thin out where
-    /// pins collide. The picked trip is therefore always visible and on top. A trip at home is not drawn over the
-    /// Home pin, which would otherwise carry its name.
+    /// What each stop is drawn as. With nothing in focus every trip is a pin. Otherwise only the trips in focus
+    /// are, and the rest are small dots, which keep their place on the map without competing.
+    struct Layers: Equatable {
+        var pins: [EvTransientMapStop] = []
+        var dots: [EvTransientMapStop] = []
+        var picked: EvTransientMapStop?
+        var showsHome = false
+
+        /// `focus` holds the keys of the trips in focus, or nil for all of them, which is also what a focus with no
+        /// stop on the map gets. `pick` is the one picked trip.
+        ///
+        /// MapKit draws its own pins above custom annotations, so a pin at the picked trip's place (another trip,
+        /// or home) is left out and the picked trip is drawn there as an annotation, which MapKit doesn't thin out
+        /// where pins collide. A trip at home is not drawn over the Home pin, which would otherwise carry its
+        /// name, and a dot is left out where a pin already stands.
+        init(stops: [EvTransientMapStop], home: EvLatLng?, focus: Set<String>?, pick: String?) {
+            func isTaken(_ stop: EvTransientMapStop, by others: [EvTransientMapStop]) -> Bool {
+                others.contains { SmartShiftTripFraming.sharePlace(Self.place($0), Self.place(stop)) }
+            }
+            let focus = focus.flatMap { $0.isDisjoint(with: stops.map(\.id)) ? nil : $0 }
+            picked = stops.first { $0.id == pick }
+            let pickedOnly = picked.map { [$0] } ?? []
+            showsHome = home.map { home in
+                !pickedOnly.contains { SmartShiftTripFraming.sharePlace(Self.place($0), home) }
+            } ?? false
+            let away = stops.filter { stop in
+                stop.id != pick && !(home.map { SmartShiftTripFraming.sharePlace(Self.place(stop), $0) } ?? false)
+                    && !isTaken(stop, by: pickedOnly)
+            }
+            pins = away.filter { focus?.contains($0.id) ?? true }
+            if let focus {
+                dots = away.filter { !focus.contains($0.id) && !isTaken($0, by: pins) }
+            }
+        }
+
+        private static func place(_ stop: EvTransientMapStop) -> EvLatLng {
+            EvLatLng(latitude: stop.latitude, longitude: stop.longitude)
+        }
+    }
+
     @MapContentBuilder
-    static func content(stops: [EvTransientMapStop], home: EvLatLng?, pick: String?) -> some MapContent {
-        let picked = stops.first { $0.id == pick }
-        let pickedPlace = picked.map { EvLatLng(latitude: $0.latitude, longitude: $0.longitude) }
-        if let home, !(pickedPlace.map { SmartShiftTripFraming.sharePlace($0, home) } ?? false) {
+    static func content(
+        stops: [EvTransientMapStop], home: EvLatLng?, focus: Set<String>?, pick: String?
+    ) -> some MapContent {
+        let layers = Layers(stops: stops, home: home, focus: focus, pick: pick)
+        ForEach(layers.dots) { stop in
+            Annotation(stop.title, coordinate: coordinate(stop.latitude, stop.longitude)) { OtherTripDot() }
+                .annotationTitles(.hidden)
+        }
+        if let home, layers.showsHome {
             Marker("Home", systemImage: "house.fill", coordinate: coordinate(home.latitude, home.longitude))
                 .tint(.gray)
         }
-        ForEach(stops.filter { stop in
-            let place = EvLatLng(latitude: stop.latitude, longitude: stop.longitude)
-            // A trip at home is home's pin alone, unless it is the picked trip.
-            if let home, SmartShiftTripFraming.sharePlace(place, home) { return false }
-            return stop.id != pick && !(pickedPlace.map { SmartShiftTripFraming.sharePlace($0, place) } ?? false)
-        }) { stop in
+        ForEach(layers.pins) { stop in
             Marker(stop.title, systemImage: "car.fill", coordinate: coordinate(stop.latitude, stop.longitude))
-                .tint(pick == nil ? Color.emphasis : .gray)
+                .tint(Color.emphasis)
         }
-        if let stop = picked {
+        if let stop = layers.picked {
             Annotation(stop.title, coordinate: coordinate(stop.latitude, stop.longitude), anchor: .bottom) {
                 PickedPin()
             }
@@ -51,5 +87,16 @@ private struct PickedPin: View {
             .background(Color.emphasis, in: Circle())
             .overlay(Circle().stroke(.white, lineWidth: 2))
             .shadow(radius: 2)
+    }
+}
+
+/// A trip outside the day or trip in focus: still on the map, but quiet.
+private struct OtherTripDot: View {
+    var body: some View {
+        Circle()
+            .fill(.gray)
+            .frame(width: 10, height: 10)
+            .overlay(Circle().stroke(.white, lineWidth: 1.5))
+            .opacity(0.75)
     }
 }
