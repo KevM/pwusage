@@ -115,7 +115,8 @@ struct SmartShiftPageTests {
     @Test func batteryShowsTheServersEstimateWithAbout() throws {
         let level = try #require(SmartShiftBatteryLevel(profile: Self.car(), plan: Self.plan()))
         #expect(level.title == "Battery now: about 64%")
-        #expect(level.targetLine == "Charging to 85%")
+        // The target is the owner's saved one, even when the plan was made with another.
+        #expect(level.targetLine == "Charging to 80%")
         #expect(level.isEstimate)
     }
 

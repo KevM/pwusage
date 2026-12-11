@@ -187,8 +187,8 @@ struct EvForecastExpiryTests {
         try store.updateCarCharge(id: "car", current: 55, target: nil)
         let refresh = Task { await coordinator.refreshEvCalendarForecast(afterJobEditsIn: store, siteID: "site-1") }
         try await eventuallyAsync { await gate.arrivals == 1 }
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(api.fetchCount == 0, "the plan must not be fetched while the write is still on its way")
+        // The plan must not be fetched while the write is still on its way.
+        try await staysTrue { api.fetchCount == 0 }
         await gate.open()
         await refresh.value
         #expect(api.fetchCount == 1)
@@ -292,7 +292,6 @@ struct EvForecastExpiryTests {
         let coordinator = makeCoordinator(api, clock: clock)
         coordinator.sessionVerified = false
         coordinator.authenticationRestored()
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(api.fetchCount == 0)
+        try await staysTrue { api.fetchCount == 0 }
     }
 }
