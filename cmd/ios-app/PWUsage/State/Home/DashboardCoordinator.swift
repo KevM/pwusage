@@ -189,6 +189,8 @@ final class DashboardCoordinator: ObservableObject {
     var evPlanStore = EvPlanStore.shared
     /// The forecast `generatedAt` whose trips were requested, so each forecast fetches its trips once.
     var evTripsRequestedFor: String?
+    /// Counts trips requests so only the newest one may apply its answer.
+    var evTripsRequestToken = 0
     var evChargeNotificationScheduler: EvChargeNotificationScheduler? = EvChargeNotificationScheduler()
 
     struct PlanningContextCacheEntry {

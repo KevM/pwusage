@@ -22,10 +22,11 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
     var trips: [EvTripForecast] = []
     private(set) var tripsFetchCount = 0
     var holdTrips = false
-    private var pendingTrips: CheckedContinuation<Void, Never>?
+    private var pendingTrips: [CheckedContinuation<Void, Never>] = []
 
     var forecastIsPending: Bool { pendingForecast != nil }
-    var tripsArePending: Bool { pendingTrips != nil }
+    var tripsArePending: Bool { !pendingTrips.isEmpty }
+    var pendingTripsCount: Int { pendingTrips.count }
 
     func releaseForecast() {
         pendingForecast?.resume()
@@ -33,8 +34,14 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
     }
 
     func releaseTrips() {
-        pendingTrips?.resume()
-        pendingTrips = nil
+        let all = pendingTrips
+        pendingTrips = []
+        all.forEach { $0.resume() }
+    }
+
+    /// Releases one held trips request, so tests can land answers out of order.
+    func releaseTrips(at index: Int) {
+        pendingTrips.remove(at: index).resume()
     }
 
     private func answerForecast() async throws -> EvCalendarForecast {
@@ -72,7 +79,7 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
     func fetchEvCalendarTrips(siteID _: String) async throws -> EvCalendarTripsResponse {
         tripsFetchCount += 1
         let answer = trips
-        if holdTrips { await withCheckedContinuation { pendingTrips = $0 } }
+        if holdTrips { await withCheckedContinuation { pendingTrips.append($0) } }
         return EvCalendarTripsResponse(trips: answer, ignoredLocations: [], home: nil)
     }
 

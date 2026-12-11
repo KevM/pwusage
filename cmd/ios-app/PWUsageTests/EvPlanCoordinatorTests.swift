@@ -237,4 +237,115 @@ struct EvPlanCoordinatorTests {
         await coordinator.refreshEvTripsIfNeeded(force: true)
         #expect(api.tripsFetchCount == 0)
     }
+
+    @Test("A forecast applied after sign-out is not published or saved")
+    func applyAfterSignOutIsDropped() async throws {
+        let store = EvPlanFixtures.makeStore()
+        let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
+        let coordinator = makeCoordinator(api, store: store)
+        coordinator.authenticationInvalidated()
+        await coordinator.applyEvCalendarForecast(EvPlanFixtures.forecast())
+        #expect(coordinator.evForecastState == .waiting(saved: nil))
+        #expect(store.snapshot(for: scope) == nil)
+    }
+
+    @Test("A forecast for another home applied after a home switch is not published or saved")
+    func applyForOtherHomeIsDropped() async throws {
+        let store = EvPlanFixtures.makeStore()
+        let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
+        let coordinator = makeCoordinator(api, store: store)
+        coordinator.selectSite("site-2")
+        await coordinator.applyEvCalendarForecast(EvPlanFixtures.forecast(siteID: "site-1"))
+        #expect(coordinator.evForecastState == .waiting(saved: nil))
+        #expect(store.snapshot(for: scope) == nil)
+        #expect(store.snapshot(for: SolarForecastSiteScope(accountScopeID: "account", siteID: "site-2")) == nil)
+    }
+
+    @Test("A forecast from before sign-out and sign-in again is dropped when its generation is known")
+    func applyFromEarlierGenerationIsDropped() async throws {
+        let store = EvPlanFixtures.makeStore()
+        let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
+        let coordinator = makeCoordinator(api, store: store)
+        let earlier = coordinator.siteGeneration
+        coordinator.authenticationInvalidated()
+        coordinator.authenticationRestored()
+        await coordinator.applyEvCalendarForecast(EvPlanFixtures.forecast(), generation: earlier)
+        #expect(coordinator.evForecastState == .waiting(saved: nil))
+        #expect(store.snapshot(for: scope) == nil)
+    }
+
+    @Test("Confirming a charge after sign-out publishes and saves nothing")
+    func confirmAfterSignOutIsDropped() async throws {
+        let store = EvPlanFixtures.makeStore()
+        let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
+        let coordinator = makeCoordinator(api, store: store)
+        coordinator.authenticationInvalidated()
+        let confirmed = await coordinator.confirmDetectedEvCharge(
+            vehicleJobID: "car-1", socPct: 70, chargeEndedAt: "2026-12-10T01:00:00Z"
+        )
+        #expect(confirmed == false)
+        #expect(coordinator.evForecastState == .waiting(saved: nil))
+        #expect(store.snapshot(for: scope) == nil)
+    }
+
+    @Test("Trips for a forecast that a no-calendars forecast replaced mid-flight are dropped")
+    func lateTripsAfterNoCalendarsForecast() async throws {
+        let store = EvPlanFixtures.makeStore()
+        let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
+        api.trips = [EvPlanFixtures.trip("a")]
+        let coordinator = makeCoordinator(api, store: store)
+        await coordinator.refreshEvCalendarForecast()
+        api.holdTrips = true
+        let refresh = Task { await coordinator.refreshEvTripsIfNeeded(force: false) }
+        try await eventually { api.tripsArePending }
+        await coordinator.applyEvCalendarForecast(
+            EvPlanFixtures.forecast(hasCalendars: false, generatedAt: "2026-12-10T03:00:00Z", vehicles: [])
+        )
+        api.releaseTrips()
+        await refresh.value
+        #expect(coordinator.evTrips.isEmpty)
+        #expect(store.snapshot(for: scope)?.trips.isEmpty == true)
+    }
+
+    @Test("A dropped trips answer does not make the gate think the current forecast has its trips")
+    func droppedTripsLeaveTheGateOpen() async throws {
+        let store = EvPlanFixtures.makeStore()
+        let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
+        api.trips = [EvPlanFixtures.trip("a")]
+        let coordinator = makeCoordinator(api, store: store)
+        await coordinator.refreshEvCalendarForecast()
+        api.holdTrips = true
+        let refresh = Task { await coordinator.refreshEvTripsIfNeeded(force: false) }
+        try await eventually { api.tripsArePending }
+        let newer = EvPlanFixtures.forecast(generatedAt: "2026-12-10T03:00:00Z")
+        await coordinator.applyEvCalendarForecast(newer)
+        api.releaseTrips()
+        await refresh.value
+        #expect(coordinator.evTrips.isEmpty)
+        api.holdTrips = false
+        await coordinator.refreshEvTripsIfNeeded(force: false)
+        #expect(api.tripsFetchCount == 2)
+        #expect(coordinator.evTrips.map(\.stableKey) == ["a:car-1"])
+    }
+
+    @Test("Of two overlapping trips requests, the newest wins even if the older lands last")
+    func newestTripsRequestWins() async throws {
+        let store = EvPlanFixtures.makeStore()
+        let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
+        let coordinator = makeCoordinator(api, store: store)
+        await coordinator.refreshEvCalendarForecast()
+        api.holdTrips = true
+        api.trips = [EvPlanFixtures.trip("old")]
+        let first = Task { await coordinator.refreshEvTripsIfNeeded(force: true) }
+        try await eventually { api.pendingTripsCount == 1 }
+        api.trips = [EvPlanFixtures.trip("new")]
+        let second = Task { await coordinator.refreshEvTripsIfNeeded(force: true) }
+        try await eventually { api.pendingTripsCount == 2 }
+        api.releaseTrips(at: 1)
+        await second.value
+        api.releaseTrips(at: 0)
+        await first.value
+        #expect(coordinator.evTrips.map(\.stableKey) == ["new:car-1"])
+        #expect(store.snapshot(for: scope)?.trips.map(\.stableKey) == ["new:car-1"])
+    }
 }

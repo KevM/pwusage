@@ -1,5 +1,8 @@
 import Foundation
+import OSLog
 import PWUsageCore
+
+private let evPlanLogger = Logger(subsystem: "fm.rodeo.pwusage", category: "ev-plan")
 
 extension DashboardCoordinator {
     var evCalendarAPI: (any EvCalendarAPI)? { api as? any EvCalendarAPI }
@@ -47,7 +50,12 @@ extension DashboardCoordinator {
     private func saveEvPlan(forecast: EvCalendarForecast) {
         guard let scope = solarScope, forecast.siteId == selectedSiteID else { return }
         let snapshot = EvPlanSnapshot(forecast: forecast, trips: evTrips, savedAt: now())
-        try? evPlanStore.save(snapshot, for: scope)
+        do {
+            try evPlanStore.save(snapshot, for: scope)
+        } catch {
+            let kind = String(describing: type(of: error))
+            evPlanLogger.error("Could not save the charging plan: \(kind, privacy: .public)")
+        }
     }
 
     /// Fetches the trips once per forecast `generatedAt`; `force` fetches again. Needs a loaded forecast
@@ -58,18 +66,29 @@ extension DashboardCoordinator {
         let key = forecast.generatedAt
         if !force, evTripsRequestedFor == key { return }
         evTripsRequestedFor = key
+        evTripsRequestToken += 1
+        let token = evTripsRequestToken
         let siteID = selectedSiteID
         let generation = siteGeneration
         do {
             let response = try await evCalendarAPI.fetchEvCalendarTrips(siteID: siteID)
-            guard canApplyEvAnswer(siteID: siteID, generation: generation) else {
-                if generation == siteGeneration, evTripsRequestedFor == key { evTripsRequestedFor = nil }
+            // Only the newest request, for the forecast still on screen, may publish or save.
+            guard canApplyEvAnswer(siteID: siteID, generation: generation), token == evTripsRequestToken,
+                  let current = loadedEvForecast, current.hasCalendars, current.generatedAt == key else {
+                releaseEvTripsGate(key: key, token: token, generation: generation)
                 return
             }
             evTrips = response.trips.map(EvSavedTrip.init)
-            if let current = loadedEvForecast { saveEvPlan(forecast: current) }
+            saveEvPlan(forecast: current)
         } catch {
-            if generation == siteGeneration, evTripsRequestedFor == key { evTripsRequestedFor = nil }
+            releaseEvTripsGate(key: key, token: token, generation: generation)
+        }
+    }
+
+    /// A request that did not land must not leave the gate claiming trips were fetched for `key`.
+    private func releaseEvTripsGate(key: String, token: Int, generation: Int) {
+        if generation == siteGeneration, token == evTripsRequestToken, evTripsRequestedFor == key {
+            evTripsRequestedFor = nil
         }
     }
 
@@ -96,7 +115,7 @@ extension DashboardCoordinator {
         do {
             guard let forecast = try await task.value else { return }
             guard canApplyEvAnswer(siteID: siteID, generation: generation) else { return }
-            await applyEvCalendarForecast(forecast)
+            await applyEvCalendarForecast(forecast, generation: generation)
         } catch is CancellationError {
             return
         } catch {
@@ -106,7 +125,11 @@ extension DashboardCoordinator {
         }
     }
 
-    func applyEvCalendarForecast(_ forecast: EvCalendarForecast) async {
+    /// `generation` is the `siteGeneration` the caller's request began under, when it knows it. Without it the
+    /// answer is still dropped after sign-out or for another home, but not across sign-out and sign-in again.
+    func applyEvCalendarForecast(_ forecast: EvCalendarForecast, generation: Int? = nil) async {
+        guard canRequestAccountData, forecast.siteId == selectedSiteID,
+              generation.map({ $0 == siteGeneration }) ?? true else { return }
         evForecastState = .loaded(forecast)
         if !forecast.hasCalendars {
             evTrips = []
@@ -147,8 +170,8 @@ extension DashboardCoordinator {
                 socPct: socPct,
                 chargeEndedAt: chargeEndedAt
             )
-            guard generation == siteGeneration, siteID == selectedSiteID else { return false }
-            await applyEvCalendarForecast(forecast)
+            guard generation == siteGeneration, siteID == selectedSiteID, canRequestAccountData else { return false }
+            await applyEvCalendarForecast(forecast, generation: generation)
             return true
         } catch {
             guard generation == siteGeneration, siteID == selectedSiteID else { return false }
@@ -166,8 +189,8 @@ extension DashboardCoordinator {
                 siteID: siteID,
                 chargeEndedAt: chargeEndedAt
             )
-            guard generation == siteGeneration, siteID == selectedSiteID else { return }
-            await applyEvCalendarForecast(forecast)
+            guard generation == siteGeneration, siteID == selectedSiteID, canRequestAccountData else { return }
+            await applyEvCalendarForecast(forecast, generation: generation)
         } catch {
             guard generation == siteGeneration, siteID == selectedSiteID else { return }
             evCalendarError = (error as? PWUsageAPIError)?.errorDescription ?? "Could not dismiss prompt."
