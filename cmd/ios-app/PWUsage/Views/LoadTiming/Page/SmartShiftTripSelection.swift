@@ -16,6 +16,12 @@ struct SmartShiftTripSelection: Equatable {
         if let tripKey, !keys.contains(tripKey) { self.tripKey = nil }
     }
 
+    /// The pick to draw on the pins: only a trip that is shown. A pick can outlive its trip while the page isn't
+    /// built (a loading page), and a pick that matches no pin would gray every one.
+    func pick(among shown: [String]) -> String? {
+        tripKey.flatMap { shown.contains($0) ? $0 : nil }
+    }
+
     /// The trips the map should hold: the picked one alone, or all that are shown.
     func framedKeys(shown: [String]) -> [String] {
         guard let tripKey, shown.contains(tripKey) else { return shown }

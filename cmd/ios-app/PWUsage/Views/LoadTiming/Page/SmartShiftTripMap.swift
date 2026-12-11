@@ -50,7 +50,7 @@ struct SmartShiftTripMap: View {
 
     var body: some View {
         if shownStops.isEmpty {
-            list(.card)
+            list(.card, selectsOnMap: false)
         } else {
             switch layout {
             case .wide:
@@ -82,10 +82,11 @@ struct SmartShiftTripMap: View {
         .clipShape(RoundedRectangle(cornerRadius: Self.corner))
     }
 
-    private func list(_ style: SmartShiftTripsSection.Style) -> some View {
+    /// Without a map the rows are plain: there is nothing to show a trip on.
+    private func list(_ style: SmartShiftTripsSection.Style, selectsOnMap: Bool = true) -> some View {
         SmartShiftTripsSection(
-            summary: summary, timeZoneID: timeZoneID, selectedKey: state.selection.tripKey,
-            onSelect: { state.selection.tap($0.stableKey) }, onSeeAll: onSeeAll, style: style)
+            summary: summary, timeZoneID: timeZoneID, selectedKey: state.selection.pick(among: shownKeys),
+            onSelect: selectsOnMap ? { state.selection.tap($0.stableKey) } : nil, onSeeAll: onSeeAll, style: style)
     }
 
     /// A map that can't be dragged: a tap on it opens the full map. The tap area stops short of the bottom of
@@ -119,7 +120,8 @@ struct SmartShiftTripMap: View {
     }
 
     private var mapContent: some MapContent {
-        SmartShiftTripPins.content(stops: shownStops, home: mapStops?.home, pick: state.selection.tripKey)
+        SmartShiftTripPins.content(
+            stops: shownStops, home: mapStops?.home, pick: state.selection.pick(among: shownKeys))
     }
 
     private var mapLabel: String {

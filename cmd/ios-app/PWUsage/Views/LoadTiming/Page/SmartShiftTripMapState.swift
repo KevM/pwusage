@@ -41,14 +41,24 @@ struct SmartShiftTripMapState {
     /// fit, and when the pick changed after the person had moved the map themselves (so letting go of a trip
     /// with no stop brings the overview back). Otherwise it stays, so a redraw never undoes a drag. No region
     /// (the picked trip has no stop) leaves the camera where it is.
+    ///
+    /// `keepsDraggedCamera` is for a map the person can drag in every layout (the full-screen one): when only the
+    /// layout changed (a resize, the sheet's height) a camera they moved stays, and the new layout is recorded.
+    /// The page's one-column map can't be dragged, so a moved flag left over from its wide form is stale and the
+    /// map is refitted.
     mutating func nextFit(
-        region: EvMapRegion?, layout: SmartShiftTripMapLayout, cameraMovedByUser: Bool
+        region: EvMapRegion?, layout: SmartShiftTripMapLayout, cameraMovedByUser: Bool,
+        keepsDraggedCamera: Bool = false
     ) -> SmartShiftTripFitStep? {
         let pickChanged = selection.tripKey != seenKey
         seenKey = selection.tripKey
         guard let region else { return nil }
-        if let framed, framed.region == region, framed.layout == layout, !(pickChanged && cameraMovedByUser) {
-            return nil
+        if let framed, framed.region == region, !(pickChanged && cameraMovedByUser) {
+            if framed.layout == layout { return nil }
+            if keepsDraggedCamera, cameraMovedByUser {
+                self.framed = Fit(region: region, layout: layout)
+                return nil
+            }
         }
         let animated = framed?.layout == layout
         framed = Fit(region: region, layout: layout)

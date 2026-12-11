@@ -113,4 +113,33 @@ struct SmartShiftTripMapStateTests {
         state.selection.tap("nostop:car")
         #expect(state.nextFit(region: overview, layout: .wide, cameraMovedByUser: false) == nil)
     }
+
+    @Test("A resize that changes only the inset leaves a map the person moved, and remembers the new layout")
+    func resizeKeepsADraggedCamera() {
+        var state = SmartShiftTripMapState()
+        _ = state.nextFit(region: overview, layout: .overlaid(inset: 220), cameraMovedByUser: false)
+        #expect(state.nextFit(
+            region: overview, layout: .overlaid(inset: 300), cameraMovedByUser: true,
+            keepsDraggedCamera: true) == nil)
+        // Recorded: the same layout again moves nothing, moved or not.
+        #expect(state.nextFit(
+            region: overview, layout: .overlaid(inset: 300), cameraMovedByUser: false,
+            keepsDraggedCamera: true) == nil)
+        // A map that hasn't been moved is still refitted to the new layout.
+        #expect(state.nextFit(
+            region: overview, layout: .overlaid(inset: 400), cameraMovedByUser: false,
+            keepsDraggedCamera: true) != nil)
+    }
+
+    @Test("A moved map is still refitted for a new region or a new pick, and a map that can't be dragged for a layout")
+    func resizeStillFitsWhenSomethingElseChanged() {
+        var state = SmartShiftTripMapState()
+        _ = state.nextFit(region: overview, layout: .overlaid(inset: 220), cameraMovedByUser: false)
+        #expect(state.nextFit(
+            region: picked, layout: .overlaid(inset: 300), cameraMovedByUser: true,
+            keepsDraggedCamera: true) != nil)
+        // The page's one-column map can't be dragged: a flag left over from the wide map is stale, so it refits.
+        #expect(state.nextFit(region: picked, layout: .overlaid(inset: 220), cameraMovedByUser: true) != nil)
+        #expect(state.nextFit(region: picked, layout: .wide, cameraMovedByUser: true) != nil)
+    }
 }

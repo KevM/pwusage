@@ -26,9 +26,8 @@ extension LoadTimingView {
         }
         // A new job starts at the top, with a headline to track.
         .id(pass.job.id)
-        // Another job has other trips: its pick and map position start over. A trip that leaves the list
-        // can't stay picked.
-        .onChange(of: pass.job.id) { tripMap.reset() }
+        // A trip that leaves the list can't stay picked. (Another job's pick and a pick whose trip is gone are
+        // also dealt with in the body, which stays while the loading page replaces this one.)
         .onChange(of: summary?.next.map(\.stableKey) ?? []) { _, keys in tripMap.selection.reconcile(with: keys) }
         // The counter is part of the id, so a scheduled refresh re-runs the pass and re-arms the task.
         .task(id: RefreshKey(dueAt: refresh, count: staleRefreshes)) {
@@ -165,7 +164,8 @@ extension LoadTimingView {
 
     private func tripsList(_ summary: EvTripSummary, job: LoadProfile) -> some View {
         SmartShiftTripsSection(
-            summary: summary, timeZoneID: tripsTimeZone, selectedKey: tripMap.selection.tripKey,
+            summary: summary, timeZoneID: tripsTimeZone,
+            selectedKey: tripMap.selection.pick(among: summary.next.map(\.stableKey)),
             onSelect: { tripMap.selection.tap($0.stableKey) }, onSeeAll: { openAllTrips() })
     }
 

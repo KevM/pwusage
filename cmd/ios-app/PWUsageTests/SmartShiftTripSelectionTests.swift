@@ -35,6 +35,18 @@ struct SmartShiftTripSelectionTests {
         #expect(selection.framedKeys(shown: shown) == shown)
     }
 
+    @Test("The pins are offered the pick only while it is among the shown trips")
+    func pickForPins() {
+        var selection = SmartShiftTripSelection()
+        #expect(selection.pick(among: shown) == nil)
+        selection.tap("b:car")
+        #expect(selection.pick(among: shown) == "b:car")
+        // An old pick survives a loading page that kept the page from reconciling; it must not gray every pin.
+        #expect(selection.pick(among: ["a:car", "c:car"]) == nil)
+        #expect(selection.pick(among: []) == nil)
+        #expect(selection.tripKey == "b:car")
+    }
+
     @Test("Reconcile clears a trip that has gone and keeps one that is still shown")
     func reconcile() {
         var selection = SmartShiftTripSelection()
