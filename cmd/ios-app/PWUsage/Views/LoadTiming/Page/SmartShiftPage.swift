@@ -14,6 +14,19 @@ enum SmartShiftPageLayout {
     }
 }
 
+private struct SmartShiftTwoColumnsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// True inside `SmartShiftPage` while it shows two columns, so a block that draws differently there (the
+    /// trips with their map) can tell.
+    var smartShiftTwoColumns: Bool {
+        get { self[SmartShiftTwoColumnsKey.self] }
+        set { self[SmartShiftTwoColumnsKey.self] = newValue }
+    }
+}
+
 /// Order and width split only; the owner supplies the pieces. `primary` is the answer and battery;
 /// `supporting` is the trips or the start times; `footer` is the details row.
 ///
@@ -22,9 +35,12 @@ enum SmartShiftPageLayout {
 /// passes `supportingScrolls: false` so dragging it doesn't fight a scroll view. `primary` and its scroll
 /// position survive a change of layout. `supporting` is rebuilt, so what the owner needs kept (the picked
 /// trip, the map's camera) belongs in the owner, not inside it.
-struct SmartShiftPage<Primary: View, Supporting: View, Footer: View>: View {
+struct SmartShiftPage<Primary: View, WideLeading: View, Supporting: View, Footer: View>: View {
     let supportingScrolls: Bool
     let primary: Primary
+    /// Shown in the left column under `primary` in two columns only, for a block whose list moves there while
+    /// `supporting` keeps its map.
+    let wideLeading: WideLeading
     let supporting: Supporting
     let footer: Footer
     /// Told how far the scrolling column has moved under the bar, so the owner can hand a headline to the bar.
@@ -34,12 +50,13 @@ struct SmartShiftPage<Primary: View, Supporting: View, Footer: View>: View {
 
     init(
         supportingScrolls: Bool = true, onScrollOffsetChange: @escaping (Double) -> Void = { _ in },
-        @ViewBuilder primary: () -> Primary, @ViewBuilder supporting: () -> Supporting,
-        @ViewBuilder footer: () -> Footer
+        @ViewBuilder primary: () -> Primary, @ViewBuilder wideLeading: () -> WideLeading,
+        @ViewBuilder supporting: () -> Supporting, @ViewBuilder footer: () -> Footer
     ) {
         self.supportingScrolls = supportingScrolls
         self.onScrollOffsetChange = onScrollOffsetChange
         self.primary = primary()
+        self.wideLeading = wideLeading()
         self.supporting = supporting()
         self.footer = footer()
     }
@@ -52,6 +69,7 @@ struct SmartShiftPage<Primary: View, Supporting: View, Footer: View>: View {
             let isWide = SmartShiftPageLayout.usesTwoColumns(
                 width: proxy.size.width, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
             layout(isWide: isWide)
+                .environment(\.smartShiftTwoColumns, isWide)
                 .frame(maxWidth: isWide ? .infinity : SectionTheme.maxContentWidth)
                 .frame(maxWidth: .infinity)
         }
@@ -65,7 +83,7 @@ struct SmartShiftPage<Primary: View, Supporting: View, Footer: View>: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Self.spacing) {
                     primary
-                    if !isWide { supporting }
+                    if isWide { wideLeading } else { supporting }
                     footer
                 }
                 .padding(EdgeInsets(top: Self.inset, leading: Self.inset, bottom: Self.inset,
@@ -86,7 +104,7 @@ struct SmartShiftPage<Primary: View, Supporting: View, Footer: View>: View {
     }
 
     @ViewBuilder private var rightColumn: some View {
-        let padded = supporting
+        let padded = VStack(alignment: .leading, spacing: Self.spacing) { supporting }
             .padding(EdgeInsets(top: Self.inset, leading: Self.inset / 2, bottom: Self.inset, trailing: Self.inset))
             .frame(maxWidth: .infinity, alignment: .top)
         if supportingScrolls {
@@ -94,6 +112,18 @@ struct SmartShiftPage<Primary: View, Supporting: View, Footer: View>: View {
         } else {
             padded.frame(maxHeight: .infinity, alignment: .top)
         }
+    }
+}
+
+extension SmartShiftPage where WideLeading == EmptyView {
+    init(
+        supportingScrolls: Bool = true, onScrollOffsetChange: @escaping (Double) -> Void = { _ in },
+        @ViewBuilder primary: () -> Primary, @ViewBuilder supporting: () -> Supporting,
+        @ViewBuilder footer: () -> Footer
+    ) {
+        self.init(
+            supportingScrolls: supportingScrolls, onScrollOffsetChange: onScrollOffsetChange, primary: primary,
+            wideLeading: { EmptyView() }, supporting: supporting, footer: footer)
     }
 }
 

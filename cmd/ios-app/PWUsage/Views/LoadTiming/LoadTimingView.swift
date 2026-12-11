@@ -46,6 +46,10 @@ struct LoadTimingView: View {
     /// Every job's short answer, kept for the title menu for the same reason.
     @State var menuAnswers: [String: SmartShiftAnswer] = [:]
 
+    /// The trip picked on the page and where the map looks, kept here because the page rebuilds its trips when the
+    /// width crosses the two-column line.
+    @State var tripMap = SmartShiftTripMapState()
+
     /// What re-arms the page's refresh task: the next time one is due, and how many have fired.
     struct RefreshKey: Equatable {
         let dueAt: Date?
@@ -112,7 +116,10 @@ struct LoadTimingView: View {
         }
         .task(id: expiryWatch) { await watchPlanExpiry() }
         .task(id: tripsLoadKey) {
-            if tripsLoadKey != nil { await coordinator.refreshEvTripsIfNeeded(force: false) }
+            guard tripsLoadKey != nil else { return }
+            await coordinator.refreshEvTripsIfNeeded(force: false)
+            // The stops wait for the trips: they are fetched for the planned ones.
+            await coordinator.refreshEvMapStopsIfNeeded(force: false)
         }
         .task(id: ReminderLinkKey(
             jobID: coordinator.focusedEvVehicleJobID, loadState: profileStore.loadState,
@@ -182,11 +189,14 @@ struct LoadTimingView: View {
         .accessibilityLabel("More")
     }
 
-    /// Pull to refresh asks for a new forecast and calendar sync, and forces the trips a car's page shows.
+    /// Pull to refresh asks for a new forecast and calendar sync, and forces a car page's trips and map stops.
     func refreshAll() async {
         await retrySiteCheck?()
         await coordinator.loadTimingDetailRefreshed()
-        if tripsLoadKey != nil { await coordinator.refreshEvTripsIfNeeded(force: true) }
+        if tripsLoadKey != nil {
+            await coordinator.refreshEvTripsIfNeeded(force: true)
+            await coordinator.refreshEvMapStopsIfNeeded(force: true)
+        }
         await coordinator.refreshBatteryHold()
         await profileStore.refresh()
     }
