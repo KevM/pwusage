@@ -10,30 +10,6 @@ import { SectionCard } from '@/components/ui/SectionCard';
 
 import { buildSampleBillModel } from './sample-bill-model';
 
-const GLOSSARY: { term: string; definition: string; example?: string }[] = [
-    {
-        term: 'Time of Use rate plan',
-        definition:
-            'A rate plan where the price of grid power depends on the time of day. The day is split into rate periods, each with its own rate.',
-        example: 'Example: Peak $0.31/kWh · Off-Peak $0.106/kWh',
-    },
-    {
-        term: 'Rate period',
-        definition: 'A window of time in your rate plan with its own rate, like Peak or Off-Peak.',
-        example: 'Example: Monday to Friday, 8 AM to 8 PM · Peak',
-    },
-    {
-        term: 'Grid rate',
-        definition:
-            'What you pay per kWh for power from the grid in a rate period. Most plans credit exported solar at a separate, lower rate.',
-    },
-    {
-        term: 'Energy arbitrage',
-        definition:
-            'Storing energy when it is cheap and using it when it is expensive. With a Powerwall, that means filling the battery Off-Peak or from solar, and using it during Peak.',
-    },
-];
-
 /** Rebuild hourly so the sample bill's cycle and days left follow the calendar. */
 export const revalidate = 3600;
 
@@ -114,7 +90,8 @@ export default function AboutPage() {
                     <ul className="list-disc space-y-3 pl-6 text-gray-700 dark:text-gray-300">
                         <li>
                             <strong>Smart Shift</strong> finds the cheapest time to start a job, like charging the car or
-                            running the dishwasher, and shows about how much you save.
+                            running the dishwasher, and shows about how much you save. It can read your calendar to plan
+                            car charging around the trips you have coming up.
                         </li>
                         <li>
                             <strong>Battery Saver</strong> saves your Powerwall charge for when rates spike, then restores
@@ -125,10 +102,30 @@ export default function AboutPage() {
                             cycle and estimates the total.
                         </li>
                         <li>
-                            Take it with you in the <Link tabIndex={0} href="/ios" className="text-primary underline">iPhone and iPad app</Link>,
-                            now in beta.
+                            <strong>Savings and payback</strong> show what your Powerwall and solar have saved since they
+                            were installed, priced under the rate plan you had each day, and how much of the system they
+                            have paid back.
+                        </li>
+                        <li>
+                            <strong>Solar health and forecasts</strong> compare what your panels make with what they could
+                            make, and forecast your solar for the days ahead.
                         </li>
                     </ul>
+                    <p className="mt-4 text-gray-700 dark:text-gray-300">
+                        Take it with you in the{' '}
+                        <Link tabIndex={0} href="/ios" className="text-primary underline">
+                            iPhone and iPad app
+                        </Link>{' '}
+                        with widgets and Live Activities, on a{' '}
+                        <Link tabIndex={0} href="/trmnl" className="text-primary underline">
+                            TRMNL display
+                        </Link>
+                        , or ask about your home in{' '}
+                        <Link tabIndex={0} href="/mcp" className="text-primary underline">
+                            AI apps
+                        </Link>
+                        .
+                    </p>
                 </SectionCard>
 
                 <SectionCard title="Following your bill">
@@ -151,27 +148,6 @@ export default function AboutPage() {
                             can.
                         </p>
                     </div>
-                </SectionCard>
-
-                <SectionCard title="Glossary">
-                    <dl className="grid grid-cols-1 gap-x-4 gap-y-4 md:grid-cols-2">
-                        {GLOSSARY.map((entry) => (
-                            <Card key={entry.term} className="bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700">
-                                <CardBody className="space-y-1">
-                                    <dt className="font-bold text-gray-900 dark:text-gray-100">{entry.term}</dt>
-                                    <dd className="text-gray-700 dark:text-gray-300">
-                                        {entry.definition}
-                                        {entry.example ? (
-                                            <>
-                                                <br />
-                                                <span className="text-sm italic text-gray-500 dark:text-gray-400">{entry.example}</span>
-                                            </>
-                                        ) : null}
-                                    </dd>
-                                </CardBody>
-                            </Card>
-                        ))}
-                    </dl>
                 </SectionCard>
             </div>
         </PageShell>

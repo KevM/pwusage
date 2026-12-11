@@ -23,4 +23,23 @@ describe('About page', () => {
         expect(html).toContain(`$${cost.toFixed(2)}`);
         expect(html).not.toContain('estimated-bill-v2');
     });
+
+    it('lists the current features', () => {
+        for (const feature of ['Smart Shift', 'Battery Saver', 'Your bill, so far', 'Savings and payback', 'Solar health']) {
+            expect(html).toContain(feature);
+        }
+        expect(html).toMatch(/calendar/i);
+    });
+
+    it('links the apps that use your data', () => {
+        for (const href of ['/ios', '/trmnl', '/mcp']) {
+            expect(html).toContain(`href="${href}"`);
+        }
+    });
+
+    it('introduces terms in the prose instead of a glossary', () => {
+        expect(html).not.toContain('Glossary');
+        expect(html).toContain('energy arbitrage');
+        expect(html).not.toMatch(/On-Peak/);
+    });
 });
