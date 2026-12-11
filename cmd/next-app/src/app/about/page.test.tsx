@@ -35,6 +35,13 @@ describe('About page', () => {
         expect(grid).toContain('Charges to 80%');
     });
 
+    it('shows Battery Saver as its Lock Screen Live Activity', () => {
+        const grid = featureGrid();
+        expect(grid).toContain('Saving your Powerwall at 80%');
+        expect(grid).toContain('Cedar House');
+        expect(grid).toContain('stroke-dasharray');
+    });
+
     it('prices the bill card from the live sample bill', () => {
         const cost = buildSampleBillModel(NOW).estimatedCostSoFar ?? 0;
         expect(featureGrid()).toContain(`$${cost.toFixed(2)}`);

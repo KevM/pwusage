@@ -53,12 +53,72 @@ function ChargeBar() {
     );
 }
 
-/** Backup reserve raised from 20% to 80% while Battery Saver is on. */
-function ReserveGauge() {
+/** The pwusage glyph from the iOS app (a battery with a bolt, in a sunburst), in the current text color. */
+function Glyph({ className }: { className: string }) {
+    const rays: [number, number, number, number][] = [
+        [20.6, 12, 23, 12], [18.435, 18.435, 19.071, 19.071], [12, 20.6, 12, 23], [5.565, 18.435, 4.929, 19.071],
+        [3.4, 12, 1, 12], [5.565, 5.565, 4.929, 4.929], [12, 3.4, 12, 1], [18.435, 5.565, 19.071, 4.929],
+    ];
     return (
-        <div className="relative h-6 w-full overflow-hidden rounded-md bg-gray-200 dark:bg-gray-700">
-            <div className="absolute inset-y-0 left-0 w-1/5 bg-gray-400 dark:bg-gray-500" />
-            <div className="absolute inset-y-0 left-1/5 w-3/5 bg-teal-400/80 dark:bg-teal-600/80" />
+        <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeLinecap="round">
+            <rect x="8.7" y="6" width="6.6" height="12" rx="2" strokeWidth="1.7" />
+            <path d="M12.83 7.95 L10.07 12.55 L12.09 12.55 L11.17 16.05 L13.93 11.45 L11.91 11.45 Z" fill="currentColor" stroke="none" />
+            {rays.map(([x1, y1, x2, y2]) => (
+                <line key={`${x1}-${y1}`} x1={x1} y1={y1} x2={x2} y2={y2} strokeWidth="1.8" />
+            ))}
+        </svg>
+    );
+}
+
+/**
+ * Battery Saver's Lock Screen Live Activity, as the iOS app draws it: the card is the battery,
+ * filled green to the live charge, with a dashed cerulean line at the held reserve.
+ */
+function BatterySaverActivity() {
+    const charge = 86;
+    const hold = 80;
+    return (
+        <div className="relative pr-2.5">
+            <div className="relative overflow-hidden rounded-2xl border-[1.5px] border-gray-900/15 bg-white px-3.5 py-2.5 dark:border-white/20 dark:bg-gray-900">
+                <div
+                    className="absolute inset-y-0 left-0 bg-linear-to-r from-green-500/5 to-green-500/30"
+                    style={{ width: `${charge}%` }}
+                />
+                <svg className="absolute inset-y-1.5 h-[calc(100%-0.75rem)] w-0.5" style={{ left: `${hold}%` }}>
+                    <line
+                        x1="1"
+                        y1="0"
+                        x2="1"
+                        y2="100%"
+                        strokeWidth="2"
+                        strokeDasharray="5 4"
+                        className="stroke-[#0077B6] dark:stroke-[#4CC2F1]"
+                    />
+                </svg>
+                <div className="relative space-y-0.5">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-700 dark:text-gray-300">
+                        <Glyph className="h-4 w-4 text-[#0077B6] dark:text-[#4CC2F1]" />
+                        Cedar House
+                    </div>
+                    <p className="font-semibold text-gray-900 dark:text-gray-100">Saving your Powerwall at {hold}%</p>
+                    <div className="flex items-center gap-3 text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100">
+                        <span className="flex items-center gap-1">
+                            <svg viewBox="0 0 24 24" className="h-3 w-3 fill-green-600 dark:fill-green-400">
+                                <path d="M13 2 4 14h7l-1 8 9-12h-7z" />
+                            </svg>
+                            {charge}%
+                        </span>
+                        <span className="flex items-center gap-1">
+                            <svg viewBox="0 0 24 24" className="h-3 w-3 fill-gray-500 dark:fill-gray-400">
+                                <path d="M12 3 2 12h3v9h5v-6h4v6h5v-9h3z" />
+                            </svg>
+                            1.4 kW
+                        </span>
+                        <span className="text-gray-700 dark:text-gray-300">peak 3.2 kW</span>
+                    </div>
+                </div>
+            </div>
+            <div className="absolute right-0 top-1/2 h-[30%] w-1.5 -translate-y-1/2 rounded-full bg-gray-900/15 dark:bg-white/20" />
         </div>
     );
 }
@@ -104,8 +164,8 @@ export function FeatureGrid({ bill }: { bill: BillOutlookViewModel }) {
             <FeatureCard
                 title="Battery Saver"
                 headline="Saving your Powerwall for Peak"
-                visual={<ReserveGauge />}
-                detail="Saves your Powerwall charge for when rates spike by raising the backup reserve, then puts your previous reserve back."
+                visual={<BatterySaverActivity />}
+                detail="Saves your Powerwall charge for when rates spike by raising the backup reserve, then puts your previous reserve back. Follow it on your Lock Screen while it runs."
             />
             <FeatureCard
                 title="Your bill, so far"
