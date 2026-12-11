@@ -14,7 +14,12 @@ plan Task 4 covers the login hero.
 - [ ] **Login hero, day and evening:** replace `login-summary-v2.png` / `login-summary-dark-v2.png` on `/` with a
   wide midday scene (light mode) and a matching evening scene (dark mode), in the About page frames' style, with the
   product sentence in HTML. `hero-midday.png` exists in the image scratch; the evening one waits on Nano Banana quota
-  (exact prompt and crop recorded with it).
+  (exact prompt and crop recorded with it). `login-summary-v2.png` also feeds the home link preview
+  (`src/lib/og-hero-images.tsx`); move that to the new hero before deleting it.
+- [ ] **TRMNL link preview:** `public/social/trmnl-demo.png` (old "On-Peak" / "kWh owed" wording, no solar forecast)
+  feeds the `/trmnl` link preview. Add a script that screenshots `renderTrmnlDemoMarkup` to that PNG so it can be
+  re-run whenever the screen changes. The `/trmnl` page itself already renders live.
+- [ ] **Unused iPad screenshot:** `public/ios/ipad-home.png` (Nov 7, old wording) is referenced nowhere; delete it.
 - [ ] **Product tour page:** a separate page that walks through the app. `src/app/about/sample-bill-model.ts` (real-shaped
   sample bill) is ready to drive `BillEstimateHeaderCard` + `BillOutlookLanesCard` there.
 
