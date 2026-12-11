@@ -159,13 +159,13 @@ export function FeatureGrid({ bill }: { bill: BillOutlookViewModel }) {
                 headline="Plug in at 11:00 PM"
                 subhead="Save about $5.36"
                 visual={<ChargeBar />}
-                detail="Finds the cheapest time to start a job, like charging the car or running the dishwasher, and shows about how much you save. It can plan car charging around your calendar."
+                detail="Finds the cheapest time to start a job, like charging the car or running the dishwasher. It can plan car charging around your calendar."
             />
             <FeatureCard
                 title="Battery Saver"
-                headline="Saving your Powerwall for Peak"
+                headline="Your Powerwall, ready for Peak"
                 visual={<BatterySaverActivity />}
-                detail="Saves your Powerwall charge for when rates spike by raising the backup reserve, then puts your previous reserve back. Follow it on your Lock Screen while it runs."
+                detail="Raises the backup reserve before rates spike, then puts your previous reserve back. Follow it on your Lock Screen while it runs."
             />
             <FeatureCard
                 title="Your bill, so far"
@@ -177,7 +177,7 @@ export function FeatureGrid({ bill }: { bill: BillOutlookViewModel }) {
                 title="Savings and payback"
                 headline="Paid back about $9,050 of $26,250"
                 visual={<Bar fraction={9050 / 26250} className="bg-emerald-500 dark:bg-emerald-400" />}
-                detail="What your Powerwall and solar have saved since they were installed, priced under the rate plan you had each day."
+                detail="Adds up what your Powerwall and solar are worth since they were installed, priced under the rate plan you had each day."
             />
             <FeatureCard
                 title="Solar health and forecasts"
