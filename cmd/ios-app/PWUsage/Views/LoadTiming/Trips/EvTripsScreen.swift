@@ -132,13 +132,16 @@ struct EvTripsScreen: View {
         .interactiveDismissDisabled()
     }
 
-    /// Brings a full sheet down to medium once something on the map is picked. The picked row goes near the top
-    /// first, because the sheet shrinks from the bottom and would hide one tapped low in the list.
+    /// Brings a full sheet down to medium once something on the map is picked. The picked row is then scrolled
+    /// into the shorter list, since the sheet shrinks from the bottom and would hide one tapped low in it. Only
+    /// then, because the last rows can't go any higher while the list is at its full height.
     private func uncoverMap(_ scroller: ScrollViewProxy) {
         guard detent == .large, verticalSizeClass != .compact, let key = model.focusedRowKey else { return }
-        withAnimation(reduceMotion ? nil : .default) {
-            scroller.scrollTo(key, anchor: UnitPoint(x: 0.5, y: 0.1))
+        let animation: Animation? = reduceMotion ? nil : .default
+        withAnimation(animation) {
             detent = .medium
+        } completion: {
+            withAnimation(animation) { scroller.scrollTo(key, anchor: .center) }
         }
     }
 
