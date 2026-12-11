@@ -84,7 +84,7 @@ extension LoadTimingView {
     private func allTripsScreen(_ model: EvTripsModel) -> some View {
         EvTripsScreen(
             model: model, mapStops: coordinator.evMapStops, timeZoneID: tripsTimeZone,
-            requestStops: { await coordinator.refreshEvMapStopsIfNeeded(force: false) },
+            requestStops: { await coordinator.refreshEvTripsAndMapStopsIfNeeded() },
             onClose: { allTrips = nil })
     }
 

@@ -87,8 +87,10 @@ struct EvTripsScreen: View {
         }
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
         .task { await model.reload() }
-        .task {
+        // Asked again once the list has loaded, in case an earlier ask failed with it (then Try Again was tapped).
+        .task(id: model.phase == .ready) {
             await requestStops()
+            guard !Task.isCancelled else { return }
             stopsSettled = true
         }
         // The stored small height is for the old text size.

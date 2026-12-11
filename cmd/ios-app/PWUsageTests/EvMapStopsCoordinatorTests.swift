@@ -60,6 +60,26 @@ struct EvMapStopsCoordinatorTests {
         #expect(demo.evMapStops == nil)
     }
 
+    @Test("The full-screen map asks again for trips that failed on the page, and then gets its stops")
+    func retriesFailedTrips() async {
+        let (coordinator, api) = await makeReady(trips: [])
+        api.trips = [EvPlanFixtures.trip("a")]
+        api.mapStops = EvTransientMapStopsResponse(home: Self.home, stops: [Self.stop("a")])
+        api.tripsFailure = PWUsageAPIError.invalidResponse
+        api.forecast = EvPlanFixtures.forecast(generatedAt: "2026-12-10T01:59:00Z")
+        await coordinator.refreshEvCalendarForecast(bypassCooldown: true)
+        await coordinator.refreshEvTripsAndMapStopsIfNeeded()
+        #expect(!coordinator.evTripsAreKnown)
+        #expect(api.mapStopsFetchCount == 0)
+        api.tripsFailure = nil
+        await coordinator.refreshEvTripsAndMapStopsIfNeeded()
+        #expect(coordinator.evMapStops?.stops.map(\.id) == ["a:car-1"])
+        let tripsFetches = api.tripsFetchCount
+        await coordinator.refreshEvTripsAndMapStopsIfNeeded()
+        #expect(api.tripsFetchCount == tripsFetches)
+        #expect(api.mapStopsFetchCount == 1)
+    }
+
     @Test("Stops are reused for 30 minutes and fetched again after")
     func reuseWindow() async {
         let (coordinator, api) = await makeReady()
