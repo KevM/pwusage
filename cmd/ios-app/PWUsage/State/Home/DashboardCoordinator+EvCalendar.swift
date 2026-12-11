@@ -25,7 +25,7 @@ extension DashboardCoordinator {
     }
 
     /// Sets the state for the selected home: its saved plan if there is one, otherwise waiting.
-    /// A home without a calendar API (the demo) is `.unsupported` and never touches the disk.
+    /// A home without a calendar API (an isolated preview) is `.unsupported` and never touches the disk.
     func restoreEvPlan(loadSaved: Bool = true) {
         evForecastRefreshFailed = false
         evHandledExpiry = nil

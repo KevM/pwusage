@@ -74,12 +74,43 @@ final class AppStoreScreenshots: XCTestCase {
         open("Smart Shift")
         // The details row sits at the foot of the page, after the answer has loaded.
         waitFor(label("How this is worked out"))
+        waitForStillScreen()
         snapshot("04-smart-shift")
+        captureTrips()
         open("Settings")
         waitFor(app.staticTexts["Hill Country Electric"])
-        snapshot("05-settings")
+        snapshot("06-settings")
         openSolarSystem()
-        snapshot("06-solar-system")
+        snapshot("07-solar-system")
+    }
+
+    /// The full-screen map with the demo's soccer game picked, so its route is drawn. Tiles and routes come
+    /// from Apple, so this shot needs a network.
+    private func captureTrips() {
+        let seeAll = app.buttons["See all 6 trips"].firstMatch
+        XCTAssertTrue(seeAll.waitForExistence(timeout: timeout), "No See all trips row")
+        seeAll.tap()
+        let trip = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Soccer game")).firstMatch
+        XCTAssertTrue(trip.waitForExistence(timeout: timeout), "The trips never loaded")
+        trip.tap()
+        waitForStillScreen()
+        snapshot("05-trips")
+        app.buttons["Done"].firstMatch.tap()
+        waitFor(label("How this is worked out"))
+    }
+
+    /// Map tiles and routes arrive without changing any element, so wait for the picture itself to settle: the
+    /// same three times in a row.
+    private func waitForStillScreen() {
+        let deadline = Date(timeIntervalSinceNow: timeout)
+        var last = Data()
+        var matches = 0
+        while matches < 2, Date() < deadline {
+            _ = XCTWaiter.wait(for: [expectation(description: "a moment")], timeout: 1)
+            let shot = XCUIScreen.main.screenshot().pngRepresentation
+            matches = shot == last ? matches + 1 : 0
+            last = shot
+        }
     }
 
     /// The Settings row's label carries the found status, so reach it by

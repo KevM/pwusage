@@ -67,6 +67,25 @@ struct DemoSessionTests {
         #expect(coordinator.solarForecastState == .enhanced)
     }
 
+    @Test("Smart Shift has the demo's cars, trips and stops, and keeps them out of the real app's plans and reminders")
+    func showsCarsAndTrips() async throws {
+        let model = DemoSession.makeModel(suiteName: suiteName)
+        defer { DemoSession.tearDown(suiteName: suiteName) }
+        let coordinator = try #require(model.coordinator)
+        #expect(coordinator.evChargeNotificationScheduler == nil)
+        coordinator.scenePhaseChanged(isActive: true)
+        coordinator.authenticationRestored()
+        await coordinator.refreshEvCalendarForecast(bypassCooldown: true)
+        await coordinator.refreshEvTripsAndMapStopsIfNeeded()
+        #expect(coordinator.loadedEvForecast?.vehicles.map(\.vehicleName) == ["Family SUV", "Commuter"])
+        #expect(coordinator.evTrips.count == 10)
+        #expect(coordinator.evMapStops?.stops.count == 10)
+        let scope = SolarForecastSiteScope(
+            accountScopeID: DemoSession.accountScopeID, siteID: DemoFixtures.site.id)
+        #expect(coordinator.evPlanStore.snapshot(for: scope) != nil)
+        #expect(EvPlanStore.shared.snapshot(for: scope) == nil)
+    }
+
     @Test("Forecasts the demo fetches stay out of the real forecast history")
     func ownForecastHistory() throws {
         let model = DemoSession.makeModel(suiteName: suiteName)

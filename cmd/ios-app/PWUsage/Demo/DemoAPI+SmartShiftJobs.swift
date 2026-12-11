@@ -36,9 +36,25 @@ extension DemoAPI {
         return SiteJobsResult(jobs: demoJobs, job: touched.flatMap { id in demoJobs.first { $0.id == id } })
     }
 
+    /// The demo's two cars, then the starters every home gets for everything else. Family SUV's trips need more
+    /// than it holds, so it has a charge to plan; Commuter's don't.
     static func starterJobs() -> [SiteJob] {
-        let profiles = LoadProfileDefaults.defaultProfiles
-        return siteJobs(profiles)
+        siteJobs([
+            car(id: DemoCalendar.familyCarID, name: "Family SUV", capacityKwh: 75, level: 45, miPerKwh: 3),
+            car(id: DemoCalendar.commuterID, name: "Commuter", capacityKwh: 60, level: 70, miPerKwh: 4)
+        ] + LoadProfileDefaults.defaultProfiles.filter { $0.kind != .car })
+    }
+
+    private static func car(
+        id: String, name: String, capacityKwh: Double, level: Double, miPerKwh: Double
+    ) -> LoadProfile {
+        let target = LoadProfileDefaults.carTargetSOC
+        let energyKwh = (target - level) / 100 * capacityKwh
+        return LoadProfile(
+            id: id, name: name, kind: .car, energyKwh: energyKwh, durationHours: energyKwh / 9,
+            carSettings: CarLoadSettings(
+                capacityKwh: capacityKwh, initialStateOfCharge: level, targetStateOfCharge: target,
+                chargingLevel: .level2, efficiencyMiPerKwh: miPerKwh))
     }
 
     /// The list as the server sends it: in order.

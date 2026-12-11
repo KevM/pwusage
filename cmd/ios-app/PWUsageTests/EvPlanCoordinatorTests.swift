@@ -220,7 +220,7 @@ struct EvPlanCoordinatorTests {
     func unsupportedWritesNothing() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let coordinator = DashboardCoordinator(
-            siteID: "site-1", api: DemoAPI(), accountScopeID: "account", timerInterval: nil
+            siteID: "site-1", api: NoCalendarAPI(), accountScopeID: "account", timerInterval: nil
         )
         coordinator.evPlanStore = EvPlanStore(directory: directory)
         coordinator.restoreEvPlan()

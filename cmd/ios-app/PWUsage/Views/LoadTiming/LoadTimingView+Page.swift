@@ -96,6 +96,7 @@ extension LoadTimingView {
 
     private func remindAction(for job: LoadProfile) -> (() -> Void)? {
         guard job.kind == .car, coordinator.loadedEvForecast?.hasCalendars == true,
+              coordinator.evChargeNotificationScheduler != nil,
               coordinator.evNotificationStatus == .notDetermined else { return nil }
         return { Task { await coordinator.enableEvChargeNotifications() } }
     }
