@@ -108,14 +108,29 @@ struct EvMapStopsCoordinatorTests {
         #expect(api.mapStopsFetchCount == 1)
     }
 
-    @Test("Only one request is in flight at a time, even when forced")
+    @Test("A forced ask during a request waits for it, then fetches once more; forced asks share that one")
+    func forcedAskDuringARequestFetchesAgain() async throws {
+        let (coordinator, api) = await makeReady()
+        api.holdMapStops = true
+        let first = Task { await coordinator.refreshEvMapStopsIfNeeded(force: false) }
+        try await eventually { api.mapStopsArePending }
+        let forced = (0 ..< 2).map { _ in Task { await coordinator.refreshEvMapStopsIfNeeded(force: true) } }
+        try await staysTrue { api.mapStopsFetchCount == 1 }
+        api.holdMapStops = false
+        api.releaseMapStops()
+        await first.value
+        for ask in forced { await ask.value }
+        #expect(api.mapStopsFetchCount == 2)
+    }
+
+    @Test("Only one request is in flight at a time")
     func oneInFlight() async throws {
         let (coordinator, api) = await makeReady()
         api.holdMapStops = true
         let first = Task { await coordinator.refreshEvMapStopsIfNeeded(force: false) }
         try await eventually { api.mapStopsArePending }
         let others = [Task { await coordinator.refreshEvMapStopsIfNeeded(force: false) },
-                      Task { await coordinator.refreshEvMapStopsIfNeeded(force: true) }]
+                      Task { await coordinator.refreshEvMapStopsIfNeeded(force: false) }]
         for _ in 0 ..< 5 { await Task.yield() }
         #expect(api.mapStopsFetchCount == 1)
         api.releaseMapStops()

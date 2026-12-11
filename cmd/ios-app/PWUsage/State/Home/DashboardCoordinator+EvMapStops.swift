@@ -17,10 +17,19 @@ extension DashboardCoordinator {
     ///
     /// The coordinator owns the request, so a caller that is cancelled (its view's task restarting for another car)
     /// doesn't cancel it. A caller that finds one running waits for its answer, so it returns with the stops there.
+    /// A forced one then asks again, because the running request may have begun before the change it was forced for.
     func refreshEvMapStopsIfNeeded(force: Bool) async {
         guard canRequestAccountData, let evCalendarAPI, let forecast = loadedEvForecast, forecast.hasCalendars,
               evTripsAreKnown else { return }
-        if let running = evMapStopsRequest.task { return await running.value }
+        if let running = evMapStopsRequest.task {
+            let joined = evMapStopsRequest.token
+            await running.value
+            guard force else { return }
+            // Any request begun since is new enough; several forced callers share the first one's.
+            if evMapStopsRequest.token == joined { return await refreshEvMapStopsIfNeeded(force: true) }
+            await evMapStopsRequest.task?.value
+            return
+        }
         let keys = EvMapStops.plannedKeys(of: evTrips)
         let started = now()
         if !force {

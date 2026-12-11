@@ -121,6 +121,8 @@ struct LoadTimingView: View {
         .task(id: tripsLoadKey) {
             guard tripsLoadKey != nil else { return }
             await coordinator.refreshEvTripsIfNeeded(force: false)
+            // The wait outlives a switch to another job, which may have no map to fetch stops for.
+            guard !Task.isCancelled else { return }
             // The stops wait for the trips: they are fetched for the planned ones.
             await coordinator.refreshEvMapStopsIfNeeded(force: false)
         }

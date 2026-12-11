@@ -52,8 +52,9 @@ struct EvTripsScreen: View {
     private var home: EvLatLng? { mapStops?.home ?? model.home }
     private var pinned: [EvTransientMapStop] { model.pinnedStops(in: stops) }
     private var hasMap: Bool { !pinned.isEmpty }
+    /// The picked trip, when it has a place in the plan: a skipped one has no pin, and must not gray the others.
     private var pick: String? {
-        if case .trip(let key) = model.focus { key } else { nil }
+        if case .trip(let key) = model.focus, model.plannedKeys.contains(key) { key } else { nil }
     }
 
     var body: some View {
