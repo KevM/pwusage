@@ -157,7 +157,7 @@ struct LoadTimingView: View {
         }
         .jobsErrorAlert(profileStore, isSuppressed: isPresentingSheet)
         .onDisappear { coordinator.solarSurfaceDisappeared() }
-        .task(id: "\(coordinator.selectedSiteID):\(coordinator.isForeground)") {
+        .task(id: batteryHoldPollKey) {
             await refreshBatteryHoldWhileVisible()
         }
         .onChange(of: coordinator.isForeground) { _, isForeground in
@@ -259,12 +259,20 @@ struct LoadTimingView: View {
             || detailsSnapshot != nil
     }
 
+    private var batteryHoldPollKey: String {
+        let active = coordinator.batteryHold.response?.hold != nil
+        return "\(coordinator.selectedSiteID):\(coordinator.isForeground):\(isSelected):\(active)"
+    }
+
     func refreshBatteryHoldWhileVisible() async {
         guard coordinator.isForeground else { return }
-        var force = true
+        let hasActiveHold = coordinator.batteryHold.response?.hold != nil
+        guard isSelected || hasActiveHold else { return }
+        var force = !hasActiveHold
         while !Task.isCancelled {
             await coordinator.refreshBatteryHold(force: force)
             force = false
+            guard coordinator.batteryHold.response?.hold != nil else { return }
             do { try await Task.sleep(for: .seconds(60)) } catch { return }
         }
     }
