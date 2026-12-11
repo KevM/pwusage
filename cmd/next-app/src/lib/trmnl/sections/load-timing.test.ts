@@ -52,10 +52,10 @@ describe('loadTimingSection', () => {
         expect(html).not.toMatch(/text-(green|red)/);
     });
 
-    it('renders surplus/deficit as words', () => {
+    it('names the cycle balance as export cushion or import gap', () => {
         const html = loadTimingSection.render(ctx(view()), layout());
-        expect(html).toContain('kWh banked');
-        expect(html).toContain('kWh owed');
+        expect(html).toContain('9 kWh export cushion');
+        expect(html).toContain('12 kWh import gap');
     });
 
     it('renders the next-cheaper banner', () => {

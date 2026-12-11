@@ -4,7 +4,7 @@ import { formatTouName, formatCentsPerKwhShort } from '../../format-utils';
 
 function netLabel(basis: string, netExportKwh: number): string {
     if (basis === 'neutral') return '';
-    const word = netExportKwh > 0 ? 'banked' : 'owed';
+    const word = netExportKwh > 0 ? 'export cushion' : 'import gap';
     return `${Math.round(Math.abs(netExportKwh))} kWh ${word}`;
 }
 
