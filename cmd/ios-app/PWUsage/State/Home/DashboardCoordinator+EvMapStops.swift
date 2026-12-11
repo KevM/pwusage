@@ -9,6 +9,13 @@ extension DashboardCoordinator {
         evMapStopsRequest.reset()
     }
 
+    /// For the full-screen map, which loads its own list: asks for the page's trips again if they failed, because
+    /// the stops wait for them, and then for the stops. Both go through their usual gates.
+    func refreshEvTripsAndMapStopsIfNeeded() async {
+        await refreshEvTripsIfNeeded(force: false)
+        await refreshEvMapStopsIfNeeded(force: false)
+    }
+
     /// Fetches the stops for the trips' map. Asking is cheap by design, since a cold server cache downloads the
     /// calendar and geocodes every trip: one request at a time, an answer reused for 30 minutes, an early fetch
     /// only when a trip joins the plan or on `force`, and after a failure no new attempt for a few minutes (except
