@@ -27,6 +27,7 @@ while [ $# -gt 0 ]; do
         --install) install=yes ;;
         --repo) repo="$2"; shift ;;
         -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+        -*) die "unknown option: $1" ;;
         *) target="$1" ;;
     esac
     shift
