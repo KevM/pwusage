@@ -125,7 +125,7 @@ struct EvCalendarForecastSection<Header: View, Footer: View>: View {
         if let charge1 = plan.charge1 {
             VStack(alignment: .leading, spacing: 8) {
                 let headline = EvCalendarDateFormatting.plugInHeadline(
-                    charge1.startAt, timeZoneID: forecast.timeZone, locale: locale
+                    charge1.startAt, timeZoneID: forecast.timeZone, now: Date(), locale: locale
                 )
                 Text(headline)
                     .font(.title2.bold())
