@@ -1,13 +1,12 @@
-import Image from 'next/image';
 import Link from 'next/link';
 
 import { BillEstimateHeaderCard } from '@/components/site/bill/BillEstimateHeaderCard';
 import { BillOutlookLanesCard } from '@/components/site/bill/BillOutlookLanesCard';
-import { Card, CardBody } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
 
+import { ArbitrageScenarios } from './arbitrage-scenarios';
 import { buildSampleBillModel } from './sample-bill-model';
 
 /** Rebuild hourly so the sample bill's cycle and days left follow the calendar. */
@@ -26,23 +25,6 @@ export default function AboutPage() {
                     savings get even better.
                 </p>
 
-                <section>
-                    <SectionCard className="overflow-hidden">
-                        <div className="-m-6">
-                            <Image
-                                src="/energy-arbitrage.png"
-                                alt="Energy arbitrage infographic comparing selling excess solar to the grid with storing it in a battery"
-                                width={1024}
-                                height={1024}
-                                className="w-full h-auto"
-                            />
-                        </div>
-                    </SectionCard>
-                    <p className="mt-2 text-center text-sm text-gray-500 dark:text-gray-400">
-                        The cost difference between selling excess solar and using it from a battery.
-                    </p>
-                </section>
-
                 <SectionCard title="Time of Use rate plans">
                     <div className="space-y-6 text-gray-700 dark:text-gray-300">
                         <p>
@@ -57,27 +39,7 @@ export default function AboutPage() {
                             <strong>energy arbitrage</strong>, and it is where Powerwall Usage helps the most.
                         </p>
 
-                        <Card className="bg-gray-100 dark:bg-gray-800 border-gray-200 dark:border-gray-700">
-                            <CardBody>
-                                <h3 className="mb-2 text-lg font-semibold text-gray-900 dark:text-gray-100">
-                                    Example: selling solar at Peak, then buying power back Off-Peak
-                                </h3>
-                                <ul className="list-disc space-y-2 pl-6">
-                                    <li>
-                                        Export 500 kWh of solar during Peak, credited at $0.055/kWh:{' '}
-                                        <strong className="text-green-800 dark:text-green-400">$27.50</strong>
-                                    </li>
-                                    <li>
-                                        Buy 500 kWh back Off-Peak at $0.106/kWh:{' '}
-                                        <strong className="text-red-700 dark:text-red-400">$53.00</strong>
-                                    </li>
-                                </ul>
-                                <p className="mt-4 font-semibold text-gray-900 dark:text-gray-100">
-                                    You pay <span className="text-red-700 dark:text-red-400">$25.50</span> more each month than if your
-                                    Powerwall had stored that energy for later.
-                                </p>
-                            </CardBody>
-                        </Card>
+                        <ArbitrageScenarios />
 
                         <p>
                             The trick is knowing when to store, when to use the battery and when to run heavy jobs.{' '}

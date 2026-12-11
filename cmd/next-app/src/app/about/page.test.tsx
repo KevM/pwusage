@@ -24,6 +24,20 @@ describe('About page', () => {
         expect(html).not.toContain('estimated-bill-v2');
     });
 
+    it('shows the four scenario frames instead of the old infographic', () => {
+        for (const frame of ['grid-midday', 'grid-evening', 'battery-midday', 'battery-evening']) {
+            expect(html).toContain(`%2Fabout%2F${frame}.webp`);
+        }
+        expect(html).not.toContain('energy-arbitrage');
+    });
+
+    it('prices the example as a midday export bought back at Peak', () => {
+        for (const amount of ['$0.055', '$0.31', '$27.50', '$155.00', '$127.50']) {
+            expect(html).toContain(amount);
+        }
+        expect(html).not.toContain('$53.00');
+    });
+
     it('lists the current features', () => {
         for (const feature of ['Smart Shift', 'Battery Saver', 'Your bill, so far', 'Savings and payback', 'Solar health']) {
             expect(html).toContain(feature);
