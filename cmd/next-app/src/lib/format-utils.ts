@@ -1,5 +1,14 @@
+/** Word-list names for the standard rate periods (docs/voice-and-terms.md). */
+export const TOU_PERIOD_LABELS = {
+    ON_PEAK: 'Peak',
+    PARTIAL_PEAK: 'Mid-Peak',
+    OFF_PEAK: 'Off-Peak',
+    SUPER_OFF_PEAK: 'Super Off-Peak',
+} as const;
+
 export function formatTouName(name: string): string {
     if (!name) return '';
+    if (Object.hasOwn(TOU_PERIOD_LABELS, name)) return TOU_PERIOD_LABELS[name as keyof typeof TOU_PERIOD_LABELS];
     // Only format if it looks like an enum constant (ALL_CAPS_WITH_UNDERSCORES)
     if (/^[A-Z_]+$/.test(name)) {
         return name

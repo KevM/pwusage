@@ -65,7 +65,7 @@ export function buildTrmnlDemoContext(now: Date): RenderContext {
             tariffName: 'Demo ToU',
             periods: [
                 { touName: 'OFF_PEAK', label: 'Off-Peak', home: 420_000, solar: 150_000, grid: 260_000, battery: 10_000, cost: 31.2 },
-                { touName: 'ON_PEAK', label: 'On-Peak', home: 180_000, solar: 140_000, grid: 20_000, battery: 20_000, cost: 7.6 }
+                { touName: 'ON_PEAK', label: 'Peak', home: 180_000, solar: 140_000, grid: 20_000, battery: 20_000, cost: 7.6 }
             ]
         }],
         totalCost: 38.8,

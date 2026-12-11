@@ -15,7 +15,7 @@ const periods: LoadTimingPeriod[] = [
 
 describe('buildRunLoadTiles', () => {
     it('puts the active period first', () => {
-        expect(buildRunLoadTiles(periods, 60)[0].name).toBe('On-Peak');
+        expect(buildRunLoadTiles(periods, 60)[0].name).toBe('Peak');
     });
 
     it('prices each period for the selected load', () => {
