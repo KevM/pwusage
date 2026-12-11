@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
-import Image from 'next/image';
 import Link from 'next/link';
 import QRCode from 'qrcode';
 
+import { PhoneFrame } from '@/components/phone-frame';
 import { Button } from '@/components/ui/Button';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
@@ -77,22 +77,6 @@ async function makeJoinQrSvg(): Promise<string> {
         errorCorrectionLevel: 'M',
         color: { dark: '#000000', light: '#ffffff' },
     });
-}
-
-function PhoneFrame({ src, alt, priority = false }: { src: string; alt: string; priority?: boolean }) {
-    return (
-        <div className="mx-auto w-full max-w-[16rem] rounded-[2.25rem] border border-gray-300 bg-gray-900 p-1.5 shadow-xl dark:border-gray-700">
-            <Image
-                src={src}
-                alt={alt}
-                width={660}
-                height={1434}
-                sizes="(min-width: 768px) 16rem, 70vw"
-                className="h-auto w-full rounded-[1.85rem]"
-                priority={priority}
-            />
-        </div>
-    );
 }
 
 function JoinButton() {
