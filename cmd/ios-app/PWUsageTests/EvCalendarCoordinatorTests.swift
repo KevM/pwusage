@@ -24,6 +24,18 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
     var holdTrips = false
     var tripsFailure: (any Error)?
     private var pendingTrips: [CheckedContinuation<Void, Never>] = []
+    var mapStops = EvTransientMapStopsResponse(home: nil, stops: [])
+    private(set) var mapStopsFetchCount = 0
+    var holdMapStops = false
+    var mapStopsFailure: (any Error)?
+    private var pendingMapStops: [CheckedContinuation<Void, Never>] = []
+    var mapStopsArePending: Bool { !pendingMapStops.isEmpty }
+
+    func releaseMapStops() {
+        let all = pendingMapStops
+        pendingMapStops = []
+        all.forEach { $0.resume() }
+    }
 
     var forecastIsPending: Bool { pendingForecast != nil }
     var tripsArePending: Bool { !pendingTrips.isEmpty }
@@ -86,7 +98,11 @@ final class EvCalendarCoordinatorAPIStub: MobileDashboardDataAPI, EvCalendarAPI 
     }
 
     func fetchEvTransientMapStops(siteID _: String, date _: String?) async throws -> EvTransientMapStopsResponse {
-        EvTransientMapStopsResponse(home: nil, stops: [])
+        mapStopsFetchCount += 1
+        let answer = mapStops
+        if holdMapStops { await withCheckedContinuation { pendingMapStops.append($0) } }
+        if let mapStopsFailure { throw mapStopsFailure }
+        return answer
     }
 
     func setEvTripExcluded(siteID _: String, tripID _: Int, excluded _: Bool) async throws -> EvTripMutationResponse {

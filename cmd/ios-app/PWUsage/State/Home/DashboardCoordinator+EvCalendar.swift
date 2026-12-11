@@ -33,6 +33,7 @@ extension DashboardCoordinator {
         evTrips = []
         evTripsRequestedFor = nil
         evTripsLoadedFor = nil
+        dropEvMapStops()
         guard evCalendarAPI != nil else {
             evForecastState = .unsupported
             return
@@ -220,6 +221,7 @@ extension DashboardCoordinator {
             evTrips = []
             evTripsRequestedFor = nil
             evTripsLoadedFor = nil
+            dropEvMapStops()
         }
         saveEvPlan(forecast: forecast)
         evCalendarLastLoadedAt = now()
