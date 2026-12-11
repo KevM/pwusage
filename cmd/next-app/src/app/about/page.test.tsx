@@ -42,6 +42,13 @@ describe('About page', () => {
         expect(grid).toContain('stroke-dasharray');
     });
 
+    it('describes Battery Saver as sparing the Powerwall during a big job', () => {
+        const grid = featureGrid();
+        expect(grid).toContain('Spares your Powerwall during big jobs');
+        expect(grid).toContain('instead of your Powerwall');
+        expect(grid).not.toContain('rates spike');
+    });
+
     it('prices the bill card from the live sample bill', () => {
         const cost = buildSampleBillModel(NOW).estimatedCostSoFar ?? 0;
         expect(featureGrid()).toContain(`$${cost.toFixed(2)}`);

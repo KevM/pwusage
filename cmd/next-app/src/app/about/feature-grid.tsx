@@ -112,9 +112,9 @@ function BatterySaverActivity() {
                             <svg viewBox="0 0 24 24" className="h-3 w-3 fill-gray-500 dark:fill-gray-400">
                                 <path d="M12 3 2 12h3v9h5v-6h4v6h5v-9h3z" />
                             </svg>
-                            1.4 kW
+                            8.4 kW
                         </span>
-                        <span className="text-gray-700 dark:text-gray-300">peak 3.2 kW</span>
+                        <span className="text-gray-700 dark:text-gray-300">peak 9.1 kW</span>
                     </div>
                 </div>
             </div>
@@ -163,9 +163,9 @@ export function FeatureGrid({ bill }: { bill: BillOutlookViewModel }) {
             />
             <FeatureCard
                 title="Battery Saver"
-                headline="Your Powerwall, ready for Peak"
+                headline="Spares your Powerwall during big jobs"
                 visual={<BatterySaverActivity />}
-                detail="Raises the backup reserve before rates spike, then puts your previous reserve back. Follow it on your Lock Screen while it runs."
+                detail="A big job like charging the car runs on solar and the grid instead of your Powerwall. Your backup reserve goes back when the job finishes. Follow it on your Lock Screen while it runs."
             />
             <FeatureCard
                 title="Your bill, so far"
