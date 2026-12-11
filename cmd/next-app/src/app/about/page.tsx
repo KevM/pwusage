@@ -1,10 +1,14 @@
 import Image from 'next/image';
 import Link from 'next/link';
 
+import { BillEstimateHeaderCard } from '@/components/site/bill/BillEstimateHeaderCard';
+import { BillOutlookLanesCard } from '@/components/site/bill/BillOutlookLanesCard';
 import { Card, CardBody } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
+
+import { buildSampleBillModel } from './sample-bill-model';
 
 const GLOSSARY: { term: string; definition: string; example?: string }[] = [
     {
@@ -30,7 +34,11 @@ const GLOSSARY: { term: string; definition: string; example?: string }[] = [
     },
 ];
 
+/** Rebuild hourly so the sample bill's cycle and days left follow the calendar. */
+export const revalidate = 3600;
+
 export default function AboutPage() {
+    const sampleBill = buildSampleBillModel(new Date());
     return (
         <PageShell maxWidth="lg" padding="default" fullHeight={false}>
             <PageHeader title="About Powerwall Usage" className="mb-8" />
@@ -129,15 +137,15 @@ export default function AboutPage() {
                             Knowing how much energy you import and export in each rate period shows you where your money
                             goes, and when it is best to use energy in your home.
                         </p>
-                        <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-700">
-                            <Image
-                                src="/estimated-bill-v2.png"
-                                alt="Estimated bill example showing the cost in each rate period"
-                                width={1024}
-                                height={1024}
-                                className="w-full h-auto"
-                            />
-                        </div>
+                        <figure>
+                            <div role="group" aria-label="Sample estimated bill" className="space-y-4">
+                                <BillEstimateHeaderCard model={sampleBill} />
+                                <BillOutlookLanesCard model={sampleBill} />
+                            </div>
+                            <figcaption className="mt-2 text-center text-sm text-gray-600 dark:text-gray-400">
+                                Sample numbers. Your bill page shows your own.
+                            </figcaption>
+                        </figure>
                         <p>
                             Use your estimated bill to keep energy use in your most expensive rate periods as low as you
                             can.
