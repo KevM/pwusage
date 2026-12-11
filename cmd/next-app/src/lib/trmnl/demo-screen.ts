@@ -3,6 +3,7 @@
  * so the preview always matches what the plugin draws today. Only the clock time, active period
  * and billing-cycle dates follow `now`; the numbers are fixed sample values.
  */
+import { buildTrmnlPreviewDocument } from '../trmnl-preview-document';
 import { TrmnlRenderer } from '../trmnl-renderer';
 import type { LoadTimingPeriod, LoadTimingView } from '../load-timing';
 import type { RenderContext } from './types';
@@ -64,7 +65,7 @@ export function buildTrmnlDemoContext(now: Date): RenderContext {
             tariffName: 'Demo ToU',
             periods: [
                 { touName: 'OFF_PEAK', label: 'Off-Peak', home: 420_000, solar: 150_000, grid: 260_000, battery: 10_000, cost: 31.2 },
-                { touName: 'ON_PEAK', label: 'On-Peak', home: 180_000, solar: 140_000, grid: 20_000, battery: 20_000, cost: 7.6 }
+                { touName: 'ON_PEAK', label: 'Peak', home: 180_000, solar: 140_000, grid: 20_000, battery: 20_000, cost: 7.6 }
             ]
         }],
         totalCost: 38.8,
@@ -94,4 +95,9 @@ export function buildTrmnlDemoContext(now: Date): RenderContext {
 
 export function renderTrmnlDemoMarkup(now: Date): string {
     return TrmnlRenderer.renderFull(buildTrmnlDemoContext(now));
+}
+
+/** The demo screen as a standalone 800×480 page, for screenshots (see scripts/render-trmnl-demo-png.ts). */
+export function renderTrmnlDemoDocument(now: Date): string {
+    return buildTrmnlPreviewDocument(renderTrmnlDemoMarkup(now));
 }

@@ -7,6 +7,7 @@ import type {
   TimePeriodWindowInput,
 } from './tariff-contract';
 import { addCalendarDays, siteLocalDateString } from './tariff-timeline';
+import { TOU_PERIOD_LABELS } from './format-utils';
 
 /**
  * State for the web rate plan editor. Dates have no default; every draft change discards the
@@ -116,12 +117,7 @@ export interface ManualPlanDraft {
   seasons: SeasonDraft[];
 }
 
-export const PERIOD_LABELS: Record<TariffPeriodName, string> = {
-  ON_PEAK: 'Peak',
-  PARTIAL_PEAK: 'Mid-Peak',
-  OFF_PEAK: 'Off-Peak',
-  SUPER_OFF_PEAK: 'Super Off-Peak',
-};
+export const PERIOD_LABELS: Record<TariffPeriodName, string> = TOU_PERIOD_LABELS;
 
 /** Display order for a season's price list, most expensive first as utilities list them. */
 const PERIOD_ORDER: TariffPeriodName[] = ['ON_PEAK', 'PARTIAL_PEAK', 'OFF_PEAK', 'SUPER_OFF_PEAK'];
