@@ -161,7 +161,8 @@ aren't in the three or in the count.
 ### All trips, full screen (PR 2)
 
 - The map fills the screen. The list is a sheet that drags between small, medium and large, grouped by day, over a
-  map that can be dragged and zoomed.
+  map that can be dragged and zoomed. Swiping the list scrolls it rather than growing the sheet, and tapping a trip
+  while the sheet is at large brings it down to medium, so the map is in sight.
 - Tapping a trip behaves as above. Tapping a day's heading fits that day's stops, which replaces today's row of
   day buttons. "Show All" resets the view.
 - Skip, include, combine, separate and ignore-place stay as swipe actions and long-press menus, with the same

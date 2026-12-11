@@ -6,8 +6,9 @@ import SwiftUI
 ///
 /// - One column: the map fills the screen and the list is a sheet over it that drags between small, medium and
 ///   large. The sheet can't be swiped away, and it goes with the screen. Done is on the map, and in the sheet
-///   at large, where the sheet covers the map. The map is fitted to the part the sheet
-///   leaves free, and Apple's logo and legal link stay above its smallest height.
+///   at large, where the sheet covers the map. Swiping the list scrolls it and never grows the sheet, and a
+///   trip or day tapped at large brings the sheet down to medium, so the map it moves is in sight. The map is
+///   fitted to the part the sheet leaves free, and Apple's logo and legal link stay above its smallest height.
 /// - Two columns (640 pt of width, never at accessibility text sizes): the list is a panel on the left.
 /// - No stop for any trip: the list alone.
 ///
@@ -115,15 +116,30 @@ struct EvTripsScreen: View {
 
     private var sheetList: some View {
         NavigationStack {
-            EvTripsList(model: model, timeZoneID: timeZoneID)
-                .navigationTitle("Upcoming Trips")
-                .inlineNavigationTitle()
-                .toolbar { toolbar(showsDone: sheetHasDone) }
+            ScrollViewReader { scroller in
+                EvTripsList(model: model, timeZoneID: timeZoneID)
+                    .onChange(of: model.focus) { uncoverMap(scroller) }
+            }
+            .navigationTitle("Upcoming Trips")
+            .inlineNavigationTitle()
+            .toolbar { toolbar(showsDone: sheetHasDone) }
         }
         .presentationDetents([.height(smallDetentHeight), .medium, .large], selection: $detent)
+        // By default a swipe up the list grows the sheet over the map before it scrolls.
+        .presentationContentInteraction(.scrolls)
         .presentationBackgroundInteraction(.enabled)
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled()
+    }
+
+    /// Brings a full sheet down to medium once something on the map is picked. The picked row goes near the top
+    /// first, because the sheet shrinks from the bottom and would hide one tapped low in the list.
+    private func uncoverMap(_ scroller: ScrollViewProxy) {
+        guard detent == .large, verticalSizeClass != .compact, let key = model.focusedRowKey else { return }
+        withAnimation(reduceMotion ? nil : .default) {
+            scroller.scrollTo(key, anchor: UnitPoint(x: 0.5, y: 0.1))
+            detent = .medium
+        }
     }
 
     /// Whether the sheet carries Done, which is when it can cover the map's: at the large detent, and wherever

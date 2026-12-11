@@ -114,6 +114,19 @@ struct EvTripsModelTests {
         #expect(model.focus == .all)
     }
 
+    @Test("The row kept in sight is the picked trip, or the picked day's first")
+    func focusedRow() async {
+        let model = await make([
+            Self.trip("a", id: 1), Self.trip("b", id: 2, day: "2026-12-12", hour: 9),
+            Self.trip("c", id: 3, day: "2026-12-12", hour: 18)
+        ])
+        #expect(model.focusedRowKey == nil)
+        model.tapTrip(Self.key("c"))
+        #expect(model.focusedRowKey == Self.key("c"))
+        model.tapDay("2026-12-12")
+        #expect(model.focusedRowKey == Self.key("b"))
+    }
+
     @Test("Excluding the focused trip returns to all; excluding another leaves the focus")
     func excludingFocusedTrip() async {
         let model = await make([Self.trip("a", id: 1), Self.trip("b", id: 2, hour: 17)])

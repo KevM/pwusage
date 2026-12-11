@@ -106,6 +106,15 @@ final class EvTripsModel: Identifiable {
 
     func showAll() { focus = .all }
 
+    /// The row to keep in sight for the focus: the picked trip, or the first one of the picked day.
+    var focusedRowKey: String? {
+        switch focus {
+        case .all: nil
+        case .day(let date): days.first { $0.date == date }?.groups.first?.trips.first?.stableKey
+        case .trip(let key): key
+        }
+    }
+
     /// The trips the focus holds.
     private var focusedKeys: [String] {
         switch focus {

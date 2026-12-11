@@ -182,5 +182,6 @@ struct EvTripsList: View {
             onToggleExcluded: { model.toggleExcluded(trip) },
             onToggleCombined: { model.toggleCombined(trip) },
             onIgnorePlace: { ignoring = trip }))
+        .id(trip.stableKey)
     }
 }
