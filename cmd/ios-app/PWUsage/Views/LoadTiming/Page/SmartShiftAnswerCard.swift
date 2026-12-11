@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The first thing on the page: when to start, what that saves and one line why. Nothing else.
 struct SmartShiftAnswerCard: View {
-    static let remindTitle = "Remind me before charging"
+    static let remindTitle = "Notify me when to plug in"
 
     let answer: SmartShiftAnswer
     /// Shown until the owner answers the notification permission prompt.
