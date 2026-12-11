@@ -122,6 +122,54 @@ struct EvMapStopsCoordinatorTests {
         #expect(coordinator.evMapStops != nil)
     }
 
+    @Test("A plan that changes during a fetch is fetched again once, so the stops match what is shown")
+    func planChangesWhileFetching() async throws {
+        let (coordinator, api) = await makeReady()
+        api.holdMapStops = true
+        let first = Task { await coordinator.refreshEvMapStopsIfNeeded(force: false) }
+        try await eventually { api.mapStopsArePending }
+        api.trips = [EvPlanFixtures.trip("a"), EvPlanFixtures.trip("c")]
+        await coordinator.refreshEvTripsIfNeeded(force: true)
+        // Asking now finds the fetch in flight and gives up, which is the gap.
+        await coordinator.refreshEvMapStopsIfNeeded(force: false)
+        #expect(api.mapStopsFetchCount == 1)
+        api.holdMapStops = false
+        api.releaseMapStops()
+        await first.value
+        #expect(api.mapStopsFetchCount == 2)
+        #expect(coordinator.evMapStops?.plannedKeys == ["a:car-1", "c:car-1"])
+    }
+
+    @Test("A plan that changes during a fetch that then fails doesn't loop")
+    func planChangesWhileFailing() async throws {
+        let (coordinator, api) = await makeReady()
+        api.holdMapStops = true
+        api.mapStopsFailure = PWUsageAPIError.invalidResponse
+        let first = Task { await coordinator.refreshEvMapStopsIfNeeded(force: false) }
+        try await eventually { api.mapStopsArePending }
+        api.trips = [EvPlanFixtures.trip("a")]
+        await coordinator.refreshEvTripsIfNeeded(force: true)
+        api.releaseMapStops()
+        await first.value
+        #expect(api.mapStopsFetchCount == 1)
+    }
+
+    @Test("A fetch whose caller was cancelled, over a plan that has changed, is asked again")
+    func cancelledOverChangedPlan() async throws {
+        let (coordinator, api) = await makeReady()
+        api.holdMapStops = true
+        let first = Task { await coordinator.refreshEvMapStopsIfNeeded(force: false) }
+        try await eventually { api.mapStopsArePending }
+        api.trips = [EvPlanFixtures.trip("a")]
+        await coordinator.refreshEvTripsIfNeeded(force: true)
+        first.cancel()
+        api.holdMapStops = false
+        api.releaseMapStops()
+        await first.value
+        try await eventually { api.mapStopsFetchCount == 2 }
+        try await eventually { coordinator.evMapStops?.plannedKeys == ["a:car-1"] }
+    }
+
     @Test("A failure keeps earlier stops and does not retry in a loop until the wait passes or on force")
     func failureBacksOff() async {
         let (coordinator, api) = await makeReady()

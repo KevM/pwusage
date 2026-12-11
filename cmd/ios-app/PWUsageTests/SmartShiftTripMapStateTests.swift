@@ -82,6 +82,16 @@ struct SmartShiftTripMapStateTests {
             == SmartShiftTripFitStep(region: overview, animated: false))
     }
 
+    @Test("A reset after a fit always leads to a new fit, even for the same region and layout")
+    func resetThenSameFit() {
+        var state = SmartShiftTripMapState()
+        _ = state.nextFit(region: overview, layout: narrow, cameraMovedByUser: false)
+        state.reset()
+        #expect(!state.hasFit)
+        #expect(state.nextFit(region: overview, layout: narrow, cameraMovedByUser: false) != nil)
+        #expect(state.hasFit)
+    }
+
     @Test("After a drag, a trip with no stop leaves the map, and letting go of it returns to the overview")
     func deselectingAfterADragReturnsToTheOverview() {
         var state = SmartShiftTripMapState()

@@ -8,7 +8,8 @@ import SwiftUI
 enum SmartShiftTripPins {
     /// MapKit draws its own pins above custom annotations, so a pin at the picked trip's place (another trip, or
     /// home) is left out and the picked trip is drawn there as an annotation, which MapKit doesn't thin out where
-    /// pins collide. The picked trip is therefore always visible and on top.
+    /// pins collide. The picked trip is therefore always visible and on top. A trip at home is not drawn over the
+    /// Home pin, which would otherwise carry its name.
     @MapContentBuilder
     static func content(stops: [EvTransientMapStop], home: EvLatLng?, pick: String?) -> some MapContent {
         let picked = stops.first { $0.id == pick }
@@ -18,9 +19,10 @@ enum SmartShiftTripPins {
                 .tint(.gray)
         }
         ForEach(stops.filter { stop in
-            stop.id != pick && !(pickedPlace.map {
-                SmartShiftTripFraming.sharePlace($0, EvLatLng(latitude: stop.latitude, longitude: stop.longitude))
-            } ?? false)
+            let place = EvLatLng(latitude: stop.latitude, longitude: stop.longitude)
+            // A trip at home is home's pin alone, unless it is the picked trip.
+            if let home, SmartShiftTripFraming.sharePlace(place, home) { return false }
+            return stop.id != pick && !(pickedPlace.map { SmartShiftTripFraming.sharePlace($0, place) } ?? false)
         }) { stop in
             Marker(stop.title, systemImage: "car.fill", coordinate: coordinate(stop.latitude, stop.longitude))
                 .tint(pick == nil ? Color.emphasis : .gray)

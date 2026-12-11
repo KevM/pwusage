@@ -1,3 +1,4 @@
+import Foundation
 import PWUsageCore
 
 /// The trip picked on the page, by its stable key. It lives in the owner of the page, because the page rebuilds
@@ -32,9 +33,15 @@ enum SmartShiftTripFraming {
     }
 
     /// Whether two points are the same place for a map pin: about 50 m apart or less, where pins would cover
-    /// each other.
+    /// each other. Longitude is the shorter way round the globe, scaled by latitude (a degree of longitude is
+    /// shorter away from the equator).
     static func sharePlace(_ first: EvLatLng, _ second: EvLatLng) -> Bool {
-        abs(first.latitude - second.latitude) < 0.0005 && abs(first.longitude - second.longitude) < 0.0005
+        let limit = 0.0005
+        guard abs(first.latitude - second.latitude) < limit else { return false }
+        var longitude = abs(first.longitude - second.longitude).truncatingRemainder(dividingBy: 360)
+        if longitude > 180 { longitude = 360 - longitude }
+        let scale = cos((first.latitude + second.latitude) / 2 * .pi / 180)
+        return longitude * scale < limit
     }
 
     /// Home and the framed trips' stops, or nil to leave the map alone: no trip has a stop, or the picked trip

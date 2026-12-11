@@ -33,16 +33,33 @@ extension DashboardCoordinator {
             guard generation == siteGeneration, siteID == selectedSiteID, canRequestAccountData,
                   !Task.isCancelled, token == evMapStopsRequest.token else {
                 releaseEvMapStopsGate(token: token, generation: generation)
+                await askAgainIfPlanChanged(since: keys, token: token, generation: generation)
                 return
             }
             evMapStops = EvMapStops(home: response.home, stops: response.stops, fetchedAt: now(), plannedKeys: keys)
             evMapStopsRequest.isInFlight = false
             evMapStopsRequest.lastFailureAt = nil
+            await askAgainIfPlanChanged(since: keys, token: token, generation: generation)
         } catch {
             guard generation == siteGeneration, token == evMapStopsRequest.token else { return }
             evMapStopsRequest.isInFlight = false
             // A cancelled request is not the server's failure.
             if !(error is CancellationError) { evMapStopsRequest.lastFailureAt = now() }
+            await askAgainIfPlanChanged(since: keys, token: token, generation: generation)
+        }
+    }
+
+    /// A request that is in flight turns every other ask away, so a plan that changed meanwhile would be left
+    /// without stops. When one ends (answered, failed or cancelled) over a different plan, ask once more through
+    /// the normal gate: after a failure that waits for the retry interval, so it can't loop. A cancelled caller
+    /// (its view's task restarted for the new plan) asks from a task of its own.
+    private func askAgainIfPlanChanged(since keys: Set<String>, token: Int, generation: Int) async {
+        guard generation == siteGeneration, token == evMapStopsRequest.token,
+              EvMapStops.plannedKeys(of: evTrips) != keys else { return }
+        if Task.isCancelled {
+            Task { await refreshEvMapStopsIfNeeded(force: false) }
+        } else {
+            await refreshEvMapStopsIfNeeded(force: false)
         }
     }
 

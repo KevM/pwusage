@@ -108,11 +108,12 @@ struct SmartShiftTripMap: View {
             .safeAreaPadding(.top, Self.pinHeadroom)
             // Out of sight until the first fit, so it never shows its automatic camera and then jumps.
             .opacity(state.hasFit ? 1 : 0)
-            .onChange(of: FitTrigger(region: region, layout: layout, pick: state.selection.tripKey), initial: true) {
-                fit()
-            }
+            .onChange(of: fitTrigger, initial: true) { fit() }
+            // Contain, so the label names the map and its pins stay reachable one by one.
+            .accessibilityElement(children: .contain)
             .accessibilityLabel(mapLabel)
-            .accessibilityHint("See all trips opens the full map")
+            // Only where a tap on the map opens something; the draggable map opens nothing.
+            .accessibilityHint(isInteractive ? "" : "See all trips opens the full map")
     }
 
     private var mapContent: some MapContent {
@@ -124,10 +125,17 @@ struct SmartShiftTripMap: View {
         return count == 1 ? "Map of home and 1 upcoming trip" : "Map of home and \(count) upcoming trips"
     }
 
+    /// What sends the camera. `hasFit` is part of it: a reset (another job) can land after the new map's first
+    /// fit, and must always lead to a new one.
     private struct FitTrigger: Equatable {
         let region: EvMapRegion?
         let layout: SmartShiftTripMapLayout
         let pick: String?
+        let hasFit: Bool
+    }
+
+    private var fitTrigger: FitTrigger {
+        FitTrigger(region: region, layout: layout, pick: state.selection.tripKey, hasFit: state.hasFit)
     }
 
     /// Sends the camera where the state says, once the list has been measured.

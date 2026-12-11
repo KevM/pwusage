@@ -114,4 +114,17 @@ struct SmartShiftTripFramingTests {
         #expect(SmartShiftTripFraming.sharePlace(place, EvLatLng(latitude: 37.3902, longitude: -122.0803)))
         #expect(!SmartShiftTripFraming.sharePlace(place, EvLatLng(latitude: 37.40, longitude: -122.08)))
     }
+
+    @Test("Longitude wraps at the 180 degree meridian and shrinks away from the equator")
+    func sharedPlaceWrapsAndScales() {
+        #expect(SmartShiftTripFraming.sharePlace(
+            EvLatLng(latitude: 10, longitude: 179.9998), EvLatLng(latitude: 10, longitude: -179.9998)))
+        #expect(!SmartShiftTripFraming.sharePlace(
+            EvLatLng(latitude: 10, longitude: 179.9), EvLatLng(latitude: 10, longitude: -179.9)))
+        // 0.0008 degrees of longitude is about 44 m at 60 degrees north, but about 89 m at the equator.
+        #expect(SmartShiftTripFraming.sharePlace(
+            EvLatLng(latitude: 60, longitude: 10), EvLatLng(latitude: 60, longitude: 10.0008)))
+        #expect(!SmartShiftTripFraming.sharePlace(
+            EvLatLng(latitude: 0, longitude: 10), EvLatLng(latitude: 0, longitude: 10.0008)))
+    }
 }
