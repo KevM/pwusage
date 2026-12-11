@@ -289,4 +289,7 @@ if [ -n "$install" ]; then
         done
     ) &
 fi
-exec node node_modules/next/dist/bin/next dev -p $port
+# Keep the server as the foreground process while timestamping both output streams.
+exec node node_modules/next/dist/bin/next dev -p "$port" \
+    > >(perl -pe 'BEGIN { $| = 1 } print scalar(localtime), " "') \
+    2> >(perl -pe 'BEGIN { $| = 1 } print scalar(localtime), " "' >&2)
