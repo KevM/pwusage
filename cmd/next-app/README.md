@@ -175,6 +175,8 @@ pointed at your Mac (press Run), and serves the web app. Branches need this supp
 `--install` saves pressing Run. It makes a Debug build, never Release (which talks to
 production), and replaces the PWUsage already on the phone. It picks the one iPhone paired
 with your Mac; if there are several, name yours with `SANDBOX_DEVICE` in the settings file.
+If the phone cannot be found, built for or installed on, the web app is still served and the
+reason is printed.
 
 Scheduled jobs go nowhere in the sandbox. **A battery hold started there changes the real
 Powerwall and is not restored automatically.**

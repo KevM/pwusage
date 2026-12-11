@@ -50,6 +50,7 @@ describe('dev.sh', () => {
 echo "xcrun $*" >> "$LOG"
 case "$*" in
     *"list devices"*) for last; do :; done; cp "$HOME/devices.json" "$last" ;;
+    *"install app"*) [ ! -f "$HOME/install-broken" ] ;;
     *"process launch"*) [ ! -f "$HOME/phone-locked" ] ;;
 esac
 `, true);
@@ -121,30 +122,52 @@ echo '    PWUSAGE_DEBUG_API_ORIGIN = "https://pwusagebeta.fm.rodeo";' > "$(dirna
         expect(log).toContain('devicectl device process launch --device Test-Phone --terminate-existing fm.rodeo.pwusage');
     });
 
+    // The phone is an extra: whatever goes wrong with it, the web app is still served.
+    const served = () => read(path.join(home, 'server'));
+    const saying = (...parts: string[]) => ({ stderr: expect.stringMatching(new RegExp(parts.join('[\\s\\S]*'))) });
+
+    it('serves without installing when there is no iPhone', async () => {
+        await devices(['Test Pad', 'iPad']);
+
+        await expect(sandbox(repo, '--install')).resolves.toMatchObject(saying('not installed', 'SANDBOX_DEVICE'));
+        expect(await served()).not.toBe('');
+        expect(await read(path.join(root, 'log'))).not.toContain('xcodebuild');
+    });
+
     it('asks which phone when there are several, and takes the one named in the settings', async () => {
         await devices(['Test Phone', 'iPhone'], ['Other Phone', 'iPhone']);
 
-        await expect(sandbox(repo, '--install')).rejects.toMatchObject({ stderr: expect.stringContaining('Other Phone') });
-        expect(await read(path.join(root, 'log'))).not.toContain('docker');
+        await expect(sandbox(repo, '--install')).resolves.toMatchObject(saying('Other Phone', 'not installed'));
+        expect(await read(path.join(root, 'log'))).not.toContain('install app');
 
+        await rm(path.join(home, 'server'));
         await put(path.join(home, 'env'), `${SETTINGS}SANDBOX_DEVICE=Other Phone\n`);
         await sandbox(repo, '--install');
 
         expect(await read(path.join(root, 'log'))).toContain('device install app --device Other-Phone ');
     });
 
-    it('stops with the compiler’s errors when the build fails', async () => {
+    it('serves with the compiler’s errors on show when the build fails', async () => {
         await put(path.join(root, 'build-broken'), '');
 
-        await expect(sandbox(repo, '--install')).rejects.toMatchObject({ stderr: expect.stringContaining('error: no such thing') });
-        expect(await read(path.join(root, 'log'))).not.toContain('install app');
-        expect(await read(path.join(home, 'server'))).toBe('');
+        await expect(sandbox(repo, '--install')).resolves.toMatchObject(saying('error: no such thing', 'not installed', 'build\\.log'));
+        expect(await served()).not.toBe('');
+        expect(await read(path.join(root, 'log'))).not.toMatch(/install app|process launch/);
     });
 
     it('points at the log when a failed build names no error', async () => {
         await put(path.join(root, 'bin/xcodebuild'), '#!/bin/sh\nexit 70\n', true);
 
-        await expect(sandbox(repo, '--install')).rejects.toMatchObject({ stderr: expect.stringContaining('build.log') });
+        await expect(sandbox(repo, '--install')).resolves.toMatchObject(saying('build\\.log'));
+        expect(await served()).not.toBe('');
+    });
+
+    it('serves when the app cannot be put on the phone', async () => {
+        await put(path.join(root, 'install-broken'), '');
+
+        await expect(sandbox(repo, '--install')).resolves.toMatchObject(saying('not installed', 'nearby and unlocked'));
+        expect(await served()).not.toBe('');
+        expect(await read(path.join(root, 'log'))).not.toContain('process launch');
     });
 
     it('keeps serving when the phone is too locked to open the app', async () => {
