@@ -35,18 +35,29 @@ struct SmartShiftBatteryCard: View {
     var body: some View {
         LoadTimingCard {
             VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(level.title).font(.headline)
-                    Spacer(minLength: 8)
-                    Button("Edit", action: onEdit)
-                        .font(.subheadline.weight(.semibold))
-                        .frame(minWidth: 44, minHeight: 44)
-                        .accessibilityLabel("Edit battery level")
+                // At the largest text sizes the title would squeeze into a sliver beside the button.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(level.title).font(.headline).lineLimit(1)
+                        Spacer(minLength: 8)
+                        editButton
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(level.title).font(.headline)
+                        editButton
+                    }
                 }
                 bar
                 Text(level.targetLine).font(.subheadline).foregroundStyle(.secondary)
             }
         }
+    }
+
+    private var editButton: some View {
+        Button("Edit", action: onEdit)
+            .font(.subheadline.weight(.semibold))
+            .frame(minWidth: 44, minHeight: 44)
+            .accessibilityLabel("Edit battery level")
     }
 
     /// Battery is green. The target is a notch, so the bar reads without a legend.

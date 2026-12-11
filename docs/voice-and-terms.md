@@ -70,14 +70,38 @@ and simplify the sentence.
 - **Capitalization:** title case for navigation titles, tab labels and buttons
   ("Smart Shift", "Start Job", "Turn Off Battery Saver"); sentence case for
   body text, captions and VoiceOver hints.
-- **Smart Shift's energy weather uses "bank".** On the Smart Shift screen and
-  its dashboard summary, the projected kWh in a rate period is a **bank**:
-  positive is **banked**, negative is **owed** ("18 kWh banked now",
-  "6 kWh owed now"), and energy the bank cannot cover is bought at the
-  **full rate**. These are deliberate Smart Shift terms; do not replace them
-  with "export cushion", "import gap" or "grid rate" there. Everywhere else,
-  use the word list. **Net zero** is the bank's goal. The chart slot says
-  “Save <amount>” without “about”; the headline and VoiceOver include it.
+- **Smart Shift's main page has no numbers to decode.** The page answers
+  "when should I plug in, or start this job?" in plain words: no kWh, export
+  cushion, bank or billing-cycle text. Every job uses the same page, so these
+  lines are shared:
+  - Headline: "Plug in at 7:00 PM", "Plug in tomorrow at 7:00 PM", "Plug in
+    Wed at 7:00 PM", "Plug in now" for a car; "Start tomorrow at 8:00 AM",
+    "Start now" for the other jobs. A charge a week or more away adds the
+    date. The job's name is the page title, so the headline leaves it out.
+  - Savings: "Save about $7.56", or "No cheaper time today" when now is best.
+    Estimates keep "about". A charging plan from the server shows a saving
+    only when it is $0.25 or more.
+  - Supporting line: "Covers your trips through Sat, Dec 19", "Enough for
+    your next 10 days of trips", "Nothing on your calendar for the next 10
+    days". "Next charge: Sat at 9:00 PM" is one quiet line under a second
+    charge.
+  - Battery card: "Battery now: about 70%" (no "about" once the owner entered
+    it), "Charging to 80%".
+  - Details row: "How this is worked out". The numbers the page leaves out
+    (rates, kWh, the export cushion, the billing cycle, freshness, forecast
+    notes) live in that sheet, where the word list above applies.
+  - **Plug in** is the car's verb for "start". Use it for cars and "Start" for
+    every other job.
+- **The bank terms belong to the details sheet.** The "Distance to net zero"
+  chart, with its projected kWh in a rate period, is the on-device estimate's
+  bank, and only the details sheet shows it. There, positive is **banked**,
+  negative is **owed** ("18 kWh banked now", "6 kWh owed now"), and energy the
+  bank cannot cover is bought at the **full rate**. These are deliberate Smart
+  Shift terms; do not replace them with "export cushion", "import gap" or "grid
+  rate" there. A charging plan from the server has no bank chart and uses the
+  word list. Everywhere else, use the word list. **Net zero** is the bank's
+  goal. The chart slot says "Save <amount>" without "about"; the headline and
+  VoiceOver include it.
 - **Time of Use is the niche; say it where we explain it.** A Powerwall plus a
   Time of Use rate plan is the core of what pwusage helps with (solar is a
   bonus). Use "Time of Use" on explainer surfaces only: the About page,
@@ -100,7 +124,6 @@ and simplify the sentence.
 | Tariff data needed · An active tariff is missing, so load costs and surplus coverage cannot be estimated. | Add a Rate Plan · Smart Shift needs your rate plan to compare costs. |
 | Watching home usage for a large load to finish | Waiting for a job to finish |
 | Load 1.2 kW | Home 1.2 kW |
-| Explore another load | Try Another Job |
 | Load Profiles | Jobs |
 | View load timing and estimate appliance costs by tariff period | See the cheapest time to start your jobs |
 | Stopping a hold restores the reserve saved when it started. | Turning off Battery Saver restores your previous backup reserve. |

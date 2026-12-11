@@ -6,10 +6,10 @@ import Testing
 @MainActor
 @Suite("Saved charging plan in the coordinator")
 struct EvPlanCoordinatorTests {
-    private let scope = EvPlanFixtures.scope
-    private var launch: Date { EvPlanFixtures.date("2026-12-10T02:00:00Z") }
+    let scope = EvPlanFixtures.scope
+    var launch: Date { EvPlanFixtures.date("2026-12-10T02:00:00Z") }
 
-    private func makeCoordinator(
+    func makeCoordinator(
         _ api: any MobileDashboardDataAPI, store: EvPlanStore, account: String? = "account"
     ) -> DashboardCoordinator {
         let result = DashboardCoordinator(

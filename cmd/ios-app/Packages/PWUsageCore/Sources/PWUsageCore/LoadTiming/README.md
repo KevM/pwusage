@@ -38,8 +38,12 @@ equal to the saved level when the page showed another.
 
 **App side**
 
-- `PWUsage/Views/LoadTiming/`: `SmartShiftPresentation` (card copy and display decisions; its
-  `evaluate` wraps `SmartShiftEvaluator` and supplies the forecast note) and the views.
+- `PWUsage/Views/LoadTiming/`: `LoadTimingView` and its extensions build the one Smart Shift page that
+  every Job uses (`Page/`: `SmartShiftPage` owns the layout and the 640 pt two-column rule, with an
+  answer card, battery card, trips or start-time section, notices and the title menu). `SmartShiftAnswer`
+  picks the server plan or the on-device estimate; `SmartShiftPresentation` holds card copy and display
+  decisions (its `evaluate` wraps `SmartShiftEvaluator` and supplies the forecast note);
+  `SmartShiftDetailsView` is the "How this is worked out" sheet, where the numbers and bank chart live.
 - `PWUsage/State/Home/DashboardCoordinator+LoadTiming.swift`: when a pass runs.
 
 **Tests:** `Tests/PWUsageCoreTests/LoadTiming/`. Shared fixtures: `Support/SmartShiftFixtures.swift`
