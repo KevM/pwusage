@@ -72,11 +72,15 @@ extension LoadTimingView {
     }
 
     /// The open car's own plan, for its battery level: the one behind the answer, or a loaded forecast's.
-    /// Never another car's.
+    /// Never another car's, and never one made before the owner set the level.
     private func batteryPlan(for pass: SmartShiftPass) -> EvVehicleChargePlan? {
-        if let plan = pass.priced.plan { return plan }
+        let beforeEdit = forecastsBeforeEdit[pass.job.id]
+        if let plan = pass.priced.plan {
+            let predatesEdit = beforeEdit != nil && beforeEdit == coordinator.evForecastState.forecast?.generatedAt
+            return predatesEdit ? nil : plan
+        }
         return SmartShiftBatteryLevel.serverPlan(
-            in: coordinator.loadedEvForecast, jobID: pass.job.id, now: pass.now, predatingEdit: forecastBeforeEdit)
+            in: coordinator.loadedEvForecast, jobID: pass.job.id, now: pass.now, predatingEdit: beforeEdit)
     }
 
     private func remindAction(for job: LoadProfile) -> (() -> Void)? {

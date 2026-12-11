@@ -185,6 +185,23 @@ extension LoadProfileStoreTests {
         #expect(await sentSinceSetup(fixture) == [.quickEditCharge(id: "car", current: nil, target: 90)])
     }
 
+    @Test("Only a change of the car's level counts as a level edit, and each one counts again")
+    @MainActor
+    func levelEditsAreNoted() async throws {
+        let fixture = try await fixtureWithCar(savedAt: 70)
+        let store = fixture.store
+        let before = store.lastLevelEdit
+        try store.updateCarCharge(id: "car", current: nil, target: 90)
+        try store.updateCarCharge(id: "car", current: 70, target: nil, shownCurrent: 70)
+        #expect(store.lastLevelEdit == before)
+        try store.updateCarCharge(id: "car", current: 70, target: nil, shownCurrent: 55)
+        let first = try #require(store.lastLevelEdit)
+        #expect(first.jobID == "car")
+        #expect(first != before)
+        try store.updateCarCharge(id: "car", current: 60, target: nil)
+        #expect(store.lastLevelEdit != first)
+    }
+
     @Test("A pick made after the session ends is not saved")
     @MainActor
     func invalidatedStoreDoesNotSavePicks() async throws {

@@ -14,24 +14,24 @@ struct SmartShiftBatteryLevel: Equatable {
         if let plan {
             percent = Self.clamped(plan.estimatedSoc.socPct)
             isEstimate = plan.estimatedSoc.source != "manual"
-            target = Self.clamped(plan.targetStateOfCharge)
         } else {
             percent = Self.clamped(settings.initialStateOfCharge)
             isEstimate = false
-            target = Self.clamped(settings.targetStateOfCharge)
         }
+        // The owner sets the target, so the saved one is right even when the plan is older than it.
+        target = Self.clamped(settings.targetStateOfCharge)
     }
 
     /// This car's plan from the server's forecast, for its battery level. A current plan is used. One that has
     /// run out still carries the server's estimate of the level when that was computed (it is newer than the
-    /// level saved on the job), unless it was made before the owner's latest edit (`predatingEdit` is that
-    /// forecast's `generatedAt`); a level the owner entered is the saved one, so it adds nothing.
+    /// level saved on the job); a level the owner entered is the saved one, so it adds nothing. Current or not,
+    /// a forecast made before the owner's latest edit of the level is never used (`predatingEdit` is that
+    /// forecast's `generatedAt`).
     static func serverPlan(in forecast: EvCalendarForecast?, jobID: String, now: Date,
                            predatingEdit: String? = nil) -> EvVehicleChargePlan? {
         guard let forecast, let plan = forecast.vehicles.first(where: { $0.vehicleJobId == jobID }) else { return nil }
-        if forecast.isCurrent(for: jobID, savedAt: forecast.generatedDate ?? now, now: now) { return plan }
-        // A forecast made before the owner's edit knows nothing of the level they entered.
         if forecast.generatedAt == predatingEdit { return nil }
+        if forecast.isCurrent(for: jobID, savedAt: forecast.generatedDate ?? now, now: now) { return plan }
         return plan.estimatedSoc.source == "manual" ? nil : plan
     }
 

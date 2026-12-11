@@ -22,7 +22,15 @@ public final class LoadProfileStore: ObservableObject {
     @Published public private(set) var loadState: JobsLoadState
     /// Readable text for the last failed write; the view clears it after showing it.
     @Published public var lastError: String?
+    /// The last car whose current level the person set here, and how many such edits there have been. A plan
+    /// made before the edit doesn't know the level.
+    @Published public private(set) var lastLevelEdit: LevelEdit?
     public let chargeSource: any CarChargeSource
+
+    public struct LevelEdit: Equatable, Sendable {
+        public let jobID: String
+        let count: Int
+    }
 
     private let transport: any SmartShiftJobsTransport
     private let cache: SiteJobsCache
@@ -162,8 +170,12 @@ public final class LoadProfileStore: ObservableObject {
 
     public func editProfile(id: String, edit: ProfileEdit) throws {
         guard let current = profile(id: id) else { throw LoadProfileError.profileNotFound }
-        try Self.validate(current.applying(edit))
+        let updated = current.applying(edit)
+        try Self.validate(updated)
         enqueue(.update(id: id, edit: edit))
+        if updated.carSettings?.initialStateOfCharge != current.carSettings?.initialStateOfCharge {
+            noteLevelEdit(id)
+        }
     }
 
     public func deleteProfile(id: String) throws {
@@ -190,6 +202,11 @@ public final class LoadProfileStore: ObservableObject {
         guard updated.carSettings != existing.carSettings || currentDiffersFromShown else { return }
         try Self.validate(updated)
         enqueue(.quickEditCharge(id: id, current: current, target: target))
+        if current != nil { noteLevelEdit(id) }
+    }
+
+    private func noteLevelEdit(_ id: String) {
+        lastLevelEdit = LevelEdit(jobID: id, count: (lastLevelEdit?.count ?? 0) + 1)
     }
 
     public func moveProfiles(fromOffsets offsets: IndexSet, toOffset destination: Int) {

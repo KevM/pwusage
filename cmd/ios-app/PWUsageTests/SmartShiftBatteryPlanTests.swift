@@ -45,6 +45,12 @@ struct SmartShiftBatteryPlanTests {
             in: made, jobID: "car-1", now: after, predatingEdit: "2026-12-09T00:00:00Z")?.vehicleJobId == "car-1")
     }
 
+    @Test func aCurrentPlanOlderThanTheOwnersEditIsDropped() {
+        let made = forecast([plan(source: "manual")])
+        #expect(SmartShiftBatteryLevel.serverPlan(
+            in: made, jobID: "car-1", now: before, predatingEdit: Self.madeAt) == nil)
+    }
+
     @Test func neverAnotherCarsPlanOrNoForecast() {
         let other = forecast([plan(jobID: "car-2", source: "estimate")])
         #expect(SmartShiftBatteryLevel.serverPlan(in: other, jobID: "car-1", now: before) == nil)

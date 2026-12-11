@@ -35,8 +35,9 @@ struct LoadTimingView: View {
     @State var pickedChoice: PickedChoice?
     /// Bumped when the answer goes stale on its own (see `SmartShiftRefreshTimes`), to run a body pass.
     @State var staleRefreshes = 0
-    /// The `generatedAt` of the forecast on screen when the owner last edited a job: it predates the edit.
-    @State var forecastBeforeEdit: String?
+    /// By job, the `generatedAt` of the forecast on screen when the owner last set that car's level: it
+    /// predates the edit.
+    @State var forecastsBeforeEdit: [String: String] = [:]
     /// False once the answer headline scrolls away, which moves it into the bar under the title.
     @State var heroIsVisible = true
     @State var heroTracking = ScrollHero.Tracking()
@@ -122,6 +123,10 @@ struct LoadTimingView: View {
         .onChange(of: profileStore.profiles.map(\.id)) { _, ids in
             // A car deleted elsewhere closes its charge sheet rather than leaving it blank.
             carSheet = carSheet?.staying(jobIDs: ids)
+        }
+        .onChange(of: profileStore.lastLevelEdit) { _, edit in
+            guard let edit else { return }
+            forecastsBeforeEdit[edit.jobID] = coordinator.evForecastState.forecast?.generatedAt
         }
         .onChange(of: isProfileSheetPresented) { wasPresented, isNowPresented in
             if wasPresented && !isNowPresented { refreshCalendarForecast() }
@@ -269,7 +274,6 @@ struct LoadTimingView: View {
 
     /// Fetches the plan again once the jobs store has sent the person's edits, so it answers from them.
     func refreshCalendarForecast() {
-        forecastBeforeEdit = coordinator.evForecastState.forecast?.generatedAt
         let siteID = site.id
         Task { await coordinator.refreshEvCalendarForecast(afterJobEditsIn: profileStore, siteID: siteID) }
     }
