@@ -88,4 +88,40 @@ struct EvTripRoutesTests {
         #expect(directions.asked == [first])
         #expect(routes.drawn([first]).count == 1)
     }
+
+    @Test("Picking other drives in a hurry never has two requests out, and skips those passed over")
+    func oneRequestAtATime() async throws {
+        let third = EvRouteLeg(from: Self.place(37), to: Self.place(37.3))
+        let routes = makeRoutes()
+        directions.holds = true
+        let old = Task { await routes.load([first]) }
+        try await eventually { directions.isHolding }
+        old.cancel()
+        let passedOver = Task { await routes.load([second]) }
+        try await staysTrue { directions.asked == [first] }
+        passedOver.cancel()
+        let latest = Task { await routes.load([third]) }
+        try await staysTrue { directions.asked == [first] }
+        directions.release()
+        await old.value
+        await passedOver.value
+        await latest.value
+        #expect(directions.asked == [first, third])
+        #expect(routes.drawn([first, second, third]).map(\.leg) == [first, third])
+    }
+
+    @Test("A drive that fails while another pick waits for it is not asked for twice in a row")
+    func joinedFailure() async throws {
+        let routes = makeRoutes()
+        directions.holds = true
+        directions.fails = true
+        let old = Task { await routes.load([first]) }
+        try await eventually { directions.isHolding }
+        let joined = Task { await routes.load([first]) }
+        try await staysTrue { directions.asked == [first] }
+        directions.release()
+        await old.value
+        await joined.value
+        #expect(directions.asked == [first])
+    }
 }

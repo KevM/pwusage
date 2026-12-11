@@ -42,25 +42,33 @@ final class EvTripRoutes {
     typealias Fetch = @MainActor (EvRouteLeg) async throws -> MKPolyline?
 
     private(set) var lines: [EvRouteLeg: MKPolyline] = [:]
-    @ObservationIgnored private var requests: [EvRouteLeg: Task<Void, Never>] = [:]
+    /// The one request on the wire, whichever pick asked for it.
+    @ObservationIgnored private var running: (leg: EvRouteLeg, task: Task<Void, Never>)?
     @ObservationIgnored private let fetch: Fetch
 
     init(fetch: @escaping Fetch = EvTripRoutes.drivingRoute) {
         self.fetch = fetch
     }
 
-    /// Asks for the drives not known yet, one after another. When the person has moved on (the caller is
-    /// cancelled) no further ones are asked for, but the one on the wire is kept for when they come back. One that
-    /// failed is asked for again the next time it is picked.
+    /// Asks for the drives not known yet, one at a time across every pick. When the person has moved on (the
+    /// caller is cancelled) no further ones are asked for, but the one on the wire is kept for when they come back,
+    /// and the next pick waits for it. One that failed is asked for again the next time it is picked.
     func load(_ legs: [EvRouteLeg]) async {
-        for leg in legs where lines[leg] == nil {
-            guard !Task.isCancelled else { return }
-            let request = requests[leg] ?? Task {
-                if let line = try? await fetch(leg) { lines[leg] = line }
-                requests[leg] = nil
+        for leg in legs {
+            var isAnswered = lines[leg] != nil
+            while !isAnswered, let running {
+                await running.task.value
+                guard !Task.isCancelled else { return }
+                isAnswered = running.leg == leg || lines[leg] != nil
             }
-            requests[leg] = request
-            await request.value
+            guard !Task.isCancelled else { return }
+            guard !isAnswered else { continue }
+            let task = Task {
+                if let line = try? await fetch(leg) { lines[leg] = line }
+                running = nil
+            }
+            running = (leg, task)
+            await task.value
         }
     }
 
