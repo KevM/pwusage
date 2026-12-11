@@ -157,7 +157,7 @@ export function BatteryHoldCard({ siteId, soc, hasTariff, initialHold, initialNo
     body = (
       <div className="space-y-3">
         <p className="text-sm">
-          Saves your Powerwall charge for when rates spike. While it is on, a job like charging the car runs on solar and the grid instead of the battery.
+          While Battery Saver is on, a job like charging the car runs on solar and the grid instead of your Powerwall.
         </p>
         <div className="flex gap-2 items-center flex-wrap">
           <Button disabled={busy} onClick={() => setShowHoldModal(true)}>{holdButtonLabel(soc)}</Button>

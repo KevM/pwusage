@@ -48,7 +48,7 @@ export function ConfirmHoldModal({ soc, plan, busy = false, onConfirm, onClose }
       </div>
 
       <p className="text-sm text-gray-600 dark:text-gray-300 mb-4">
-        Battery at {Math.floor(soc)}%. Battery Saver saves your Powerwall charge for when rates spike. While it is on, a job like charging the car runs on solar and the grid instead of the battery.
+        Battery at {Math.floor(soc)}%. While Battery Saver is on, a job like charging the car runs on solar and the grid instead of your Powerwall.
       </p>
 
       {plan.ambiguous && (

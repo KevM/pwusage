@@ -34,7 +34,7 @@ export default function SupportPage() {
                     <p>pwusage reads your rate plan from Tesla. If your bill estimate or rate periods look wrong, check the rate plan in the Tesla app, then refresh it from your site&apos;s settings on the pwusage website.</p>
                 </SectionCard>
                 <SectionCard title="Battery Saver and solar forecasts" bodyClassName="space-y-4">
-                    <p>Battery Saver saves your Powerwall charge for when rates spike by raising your backup reserve after you confirm. Turning off Battery Saver restores your previous backup reserve. If its status is unavailable, try again before turning it on a second time. You can also check your current reserve in Tesla&apos;s app.</p>
+                    <p>Battery Saver keeps a big job, like charging the car, from running down your Powerwall: after you confirm, it raises your backup reserve so solar and the grid cover the job. Turning off Battery Saver restores your previous backup reserve. If its status is unavailable, try again before turning it on a second time. You can also check your current reserve in Tesla&apos;s app.</p>
                     <p>Solar forecasts are built in and automatic. The app estimates your rooftop solar production using your household usage history and weather reports, with no external account or API key required. If a solar forecast is unavailable or your panel layout is still being determined, Smart Shift falls back to your historical solar production patterns.</p>
                 </SectionCard>
                 <SectionCard title="Account and privacy requests" bodyClassName="space-y-4">

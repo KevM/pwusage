@@ -54,7 +54,7 @@ const SCREENSHOTS: Screenshot[] = [
 const EXTRAS: { title: string; body: string }[] = [
     {
         title: 'Battery Saver',
-        body: 'Saves your Powerwall charge for when rates spike, then restores your previous backup reserve.',
+        body: 'Keeps a big job, like charging the car, from running down your Powerwall.',
     },
     {
         title: 'Widgets and Live Activities',
