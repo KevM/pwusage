@@ -16,10 +16,11 @@ export function NoPowerwallYet() {
 
             <div className="mx-auto w-full max-w-md overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
                 <Image
-                    src="/energy-arbitrage.png"
-                    alt="Energy arbitrage: storing excess solar and using it in higher-cost periods"
-                    width={512}
-                    height={512}
+                    src="/about/battery-evening.webp"
+                    alt="Evening: a Powerwall on the wall of the house powers the home while the grid sits idle."
+                    width={1280}
+                    height={960}
+                    sizes="(max-width: 448px) 100vw, 448px"
                     className="h-auto w-full"
                 />
             </div>

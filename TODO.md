@@ -6,6 +6,24 @@ Cross-session work that didn't fit the current focus. Pull from this list when p
 
 When starting fresh work in this repo, check this file. If a session begins something here, leave a short note (date + branch/PR) under the item so the next session knows it's in flight. Once landed, delete the item.
 
+## Site images refresh (2026-12-11, branch `about-page-refresh`)
+
+Spec: [docs/superpowers/specs/2026-12-11-about-page-refresh-design.md](docs/superpowers/specs/2026-12-11-about-page-refresh-design.md);
+plan Task 4 covers the login hero.
+
+- [ ] **Login hero, day and evening:** replace `login-summary-v2.png` / `login-summary-dark-v2.png` on `/` with a
+  wide midday scene (light mode) and a matching evening scene (dark mode), in the About page frames' style, with the
+  product sentence in HTML. `hero-midday.png` exists in the image scratch; the evening one waits on Nano Banana quota
+  (exact prompt and crop recorded with it). `login-summary-v2.png` also feeds the home link preview
+  (`src/lib/og-hero-images.tsx`); move that to the new hero before deleting it.
+- [ ] **TRMNL link preview:** `public/social/trmnl-demo.png` (old "On-Peak" / "kWh owed" wording, no solar forecast)
+  feeds the `/trmnl` link preview. Add a script that screenshots `renderTrmnlDemoMarkup` to that PNG so it can be
+  re-run whenever the screen changes. The `/trmnl` page itself already renders live.
+- [ ] **Unused iPad screenshot:** `public/ios/ipad-home.png` (Nov 7, old wording) is referenced nowhere; delete it.
+- [ ] **Product tour page:** a separate page that walks through the app. `src/app/about/sample-bill-model.ts` (real-shaped
+  sample bill) can drive `BillEstimateHeaderCard` + `BillOutlookLanesCard` there; first step its points by local
+  calendar day (it steps fixed 24 h, so daylight-saving months shift dates by an hour and repeat the last point).
+
 ## Multi-provider data sources — parked (2026-12-11)
 
 Notes and outline plan: [docs/plans/2026-12-11-multi-provider-data-sources.md](docs/plans/2026-12-11-multi-provider-data-sources.md).
