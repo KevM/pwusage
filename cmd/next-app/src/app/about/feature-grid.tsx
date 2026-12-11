@@ -184,7 +184,7 @@ export function FeatureGrid({ bill }: { bill: BillOutlookViewModel }) {
                 wide
                 headline="Making about 94% of what it could"
                 visual={<SolarCurve />}
-                detail="Compares what your panels make with what they could make, and forecasts your solar for the days ahead."
+                detail="Checks out your solar panel health, and forecasts your solar production for the days ahead."
             />
         </section>
     );
