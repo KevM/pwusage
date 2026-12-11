@@ -17,10 +17,25 @@ afterAll(() => {
 });
 
 describe('About page', () => {
-    it('shows a live sample bill instead of the old screenshot', () => {
+    const featureGrid = () => html.match(/<section aria-label="Features"[\s\S]*?<\/section>/)?.[0] ?? '';
+
+    it('shows each feature as a card with a glanceable line', () => {
+        const grid = featureGrid();
+        for (const title of ['Smart Shift', 'Battery Saver', 'Your bill, so far', 'Savings and payback', 'Solar health and forecasts']) {
+            expect(grid).toContain(`>${title}</h3>`);
+        }
+        expect(grid).toContain('Plug in at');
+        expect(grid).toContain('Paid back about');
+    });
+
+    it('prices the bill card from the live sample bill', () => {
         const cost = buildSampleBillModel(NOW).estimatedCostSoFar ?? 0;
-        expect(html).toContain('aria-label="Sample estimated bill"');
-        expect(html).toContain(`$${cost.toFixed(2)}`);
+        expect(featureGrid()).toContain(`$${cost.toFixed(2)}`);
+    });
+
+    it('leaves the full bill chart for the tour', () => {
+        expect(html).not.toContain('Bill outlook');
+        expect(html).not.toContain('Following your bill');
         expect(html).not.toContain('estimated-bill-v2');
     });
 

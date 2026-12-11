@@ -1,16 +1,15 @@
 import Link from 'next/link';
 
-import { BillEstimateHeaderCard } from '@/components/site/bill/BillEstimateHeaderCard';
-import { BillOutlookLanesCard } from '@/components/site/bill/BillOutlookLanesCard';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
 
 import { ArbitrageScenarios } from './arbitrage-scenarios';
+import { FeatureGrid } from './feature-grid';
 import { MobileAppCallout } from './mobile-app-callout';
 import { buildSampleBillModel } from './sample-bill-model';
 
-/** Rebuild hourly so the sample bill's cycle and days left follow the calendar. */
+/** Rebuild hourly so the sample bill follows the calendar. */
 export const revalidate = 3600;
 
 export default function AboutPage() {
@@ -50,30 +49,10 @@ export default function AboutPage() {
                 </SectionCard>
 
                 <SectionCard title="How Powerwall Usage helps">
-                    <ul className="list-disc space-y-3 pl-6 text-gray-700 dark:text-gray-300">
-                        <li>
-                            <strong>Smart Shift</strong> finds the cheapest time to start a job, like charging the car or
-                            running the dishwasher, and shows about how much you save. It can read your calendar to plan
-                            car charging around the trips you have coming up.
-                        </li>
-                        <li>
-                            <strong>Battery Saver</strong> saves your Powerwall charge for when rates spike, then restores
-                            your previous backup reserve.
-                        </li>
-                        <li>
-                            <strong>Your bill, so far</strong> shows what you have spent in each rate period this billing
-                            cycle and estimates the total.
-                        </li>
-                        <li>
-                            <strong>Savings and payback</strong> show what your Powerwall and solar have saved since they
-                            were installed, priced under the rate plan you had each day, and how much of the system they
-                            have paid back.
-                        </li>
-                        <li>
-                            <strong>Solar health and forecasts</strong> compare what your panels make with what they could
-                            make, and forecast your solar for the days ahead.
-                        </li>
-                    </ul>
+                    <FeatureGrid bill={sampleBill} />
+                    <p className="mt-3 text-center text-sm text-gray-600 dark:text-gray-400">
+                        Sample numbers. Your pages show your own.
+                    </p>
                 </SectionCard>
 
                 <MobileAppCallout />
@@ -97,28 +76,6 @@ export default function AboutPage() {
                         </ul>
                     </SectionCard>
                 </section>
-
-                <SectionCard title="Following your bill">
-                    <div className="space-y-4 text-gray-700 dark:text-gray-300">
-                        <p>
-                            Knowing how much energy you import and export in each rate period shows you where your money
-                            goes, and when it is best to use energy in your home.
-                        </p>
-                        <figure>
-                            <div role="group" aria-label="Sample estimated bill" className="space-y-4">
-                                <BillEstimateHeaderCard model={sampleBill} />
-                                <BillOutlookLanesCard model={sampleBill} />
-                            </div>
-                            <figcaption className="mt-2 text-center text-sm text-gray-600 dark:text-gray-400">
-                                Sample numbers. Your bill page shows your own.
-                            </figcaption>
-                        </figure>
-                        <p>
-                            Use your estimated bill to keep energy use in your most expensive rate periods as low as you
-                            can.
-                        </p>
-                    </div>
-                </SectionCard>
             </div>
         </PageShell>
     );
