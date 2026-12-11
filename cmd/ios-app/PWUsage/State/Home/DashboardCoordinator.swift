@@ -66,6 +66,7 @@ final class DashboardCoordinator: ObservableObject {
     @Published var evForecastState: EvForecastState = .unsupported
     @Published var evTrips: [EvSavedTrip] = []
     @Published var evCalendarError: String?
+    @Published var evForecastRefreshFailed = false
     @Published var evNotificationStatus: UNAuthorizationStatus = .notDetermined
     @Published var focusedEvVehicleJobID: String?
     @Published var solarForecastState: SolarForecastEnhancementState = .basic
@@ -393,8 +394,7 @@ final class DashboardCoordinator: ObservableObject {
         Task { await refreshTodayFlowDay() }
         guard isForeground, canRequestAccountData else { return }
         Task { await refreshDue() }
-        // The destination view is not re-inserted on a site switch, so re-run the
-        // optional enhancement here or the new site stays on the basic estimate.
+        // The destination view isn't re-inserted on a site switch, so re-run the enhancement or it stays basic.
         Task { await loadTimingDetailAppeared(surface: nil) }
     }
 }

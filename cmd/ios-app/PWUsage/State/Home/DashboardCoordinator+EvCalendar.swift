@@ -27,6 +27,7 @@ extension DashboardCoordinator {
     /// Sets the state for the selected home: its saved plan if there is one, otherwise waiting.
     /// A home without a calendar API (the demo) is `.unsupported` and never touches the disk.
     func restoreEvPlan(loadSaved: Bool = true) {
+        evForecastRefreshFailed = false
         evTrips = []
         evTripsRequestedFor = nil
         guard evCalendarAPI != nil else {
@@ -121,6 +122,7 @@ extension DashboardCoordinator {
         } catch {
             guard generation == siteGeneration, siteID == selectedSiteID, canRequestAccountData else { return }
             if loadedEvForecast == nil { evForecastState = .failed(saved: evSavedPlan) }
+            evForecastRefreshFailed = true
             evCalendarError = (error as? PWUsageAPIError)?.errorDescription ?? "Could not load EV charging forecast."
         }
     }
@@ -138,6 +140,7 @@ extension DashboardCoordinator {
         saveEvPlan(forecast: forecast)
         evCalendarLastLoadedAt = now()
         evCalendarError = nil
+        evForecastRefreshFailed = false
         await syncEvNotificationsIfNeeded()
     }
 

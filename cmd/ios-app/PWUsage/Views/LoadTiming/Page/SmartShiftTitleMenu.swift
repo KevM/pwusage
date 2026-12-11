@@ -77,6 +77,7 @@ struct SmartShiftTitleMenu: View {
             label(shown?.name ?? Self.fallbackTitle, showsChevron: true)
         }
         .buttonStyle(.plain)
+        .tint(Color(uiColor: .label))
         .accessibilityLabel(shown?.name ?? Self.fallbackTitle)
         .accessibilityHint("Switches job")
     }
@@ -94,7 +95,8 @@ struct SmartShiftTitleMenu: View {
                 Text(answerInBar).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
         }
-        .foregroundStyle(.primary)
+        // An explicit color: inside a Menu label the system re-tints `.primary` with the accent.
+        .foregroundStyle(Color(uiColor: .label))
         .frame(minHeight: 44)
         .contentShape(Rectangle())
         .accessibilityAddTraits(.isHeader)

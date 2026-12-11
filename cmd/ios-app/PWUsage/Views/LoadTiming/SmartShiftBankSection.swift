@@ -6,9 +6,6 @@ import UIKit
 /// announcements.
 struct SmartShiftBankSection: View {
     let verdict: SmartShiftVerdict
-    var isSelected = true
-    /// Nil leaves out the ways into the details, for a section that already lives in them.
-    var onOpenDetails: ((SmartShiftChoiceID) -> Void)?
     /// The choice to open on, when the person already picked one elsewhere.
     var initialChoice: SmartShiftChoiceID?
     /// Told whenever the shown choice changes, so the owner can reopen on it.
@@ -20,14 +17,11 @@ struct SmartShiftBankSection: View {
     @State private var isPopping = false
     @State private var tappedBarKey: String?
 
-    init(verdict: SmartShiftVerdict, isSelected: Bool = true, initialChoice: SmartShiftChoiceID? = nil,
-         onChoiceChange: ((SmartShiftChoiceID) -> Void)? = nil,
-         onOpenDetails: ((SmartShiftChoiceID) -> Void)? = nil) {
+    init(verdict: SmartShiftVerdict, initialChoice: SmartShiftChoiceID? = nil,
+         onChoiceChange: ((SmartShiftChoiceID) -> Void)? = nil) {
         self.verdict = verdict
-        self.isSelected = isSelected
         self.initialChoice = initialChoice
         self.onChoiceChange = onChoiceChange
-        self.onOpenDetails = onOpenDetails
         _selection = State(initialValue: SmartShiftSelection(choices: verdict.choices, initial: initialChoice))
     }
 
@@ -35,16 +29,7 @@ struct SmartShiftBankSection: View {
         VStack(alignment: .leading, spacing: 12) {
             choiceTiles
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(verdict.chartTitle).font(.headline)
-                    if let onOpenDetails {
-                        Button { onOpenDetails(selection.selected) } label: {
-                            Image(systemName: "info.circle").foregroundStyle(Color.emphasis)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(SmartShiftPresentation.detailsTitle)
-                    }
-                }
+                Text(verdict.chartTitle).font(.headline)
                 Text(verdict.chartSubtitle).font(.caption).foregroundStyle(.secondary)
             }
             bankChart
@@ -52,12 +37,6 @@ struct SmartShiftBankSection: View {
         }
         .onChange(of: verdict) { _, updated in selection.reconcile(with: updated.choices) }
         .onChange(of: selection.selected) { _, choice in onChoiceChange?(choice) }
-        .onChange(of: isSelected) { _, active in
-            if active {
-                selection = SmartShiftSelection(choices: verdict.choices, initial: initialChoice)
-                tappedBarKey = nil
-            }
-        }
         .sensoryFeedback(.impact(weight: .light), trigger: landingCount)
     }
 
@@ -94,17 +73,6 @@ struct SmartShiftBankSection: View {
                 .font(.footnote)
                 .foregroundStyle(tapped == nil ? .secondary : .primary)
                 .fixedSize(horizontal: false, vertical: true)
-            if let onOpenDetails {
-                Button { onOpenDetails(selection.selected) } label: {
-                    HStack(spacing: 4) {
-                        Text(SmartShiftPresentation.detailsTitle)
-                        Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
-                    }
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Color.emphasis)
-                }
-                .buttonStyle(.plain)
-            }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)

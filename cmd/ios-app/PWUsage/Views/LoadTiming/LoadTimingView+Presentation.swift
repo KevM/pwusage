@@ -23,16 +23,6 @@ extension LoadTimingView {
         }
     }
 
-    /// While a foreground/sign-in refresh is still importing today's history, hold
-    /// back the stale-observations warning so it doesn't flash over readings about to be replaced.
-    static func waitsForFreshObservations(
-        unavailableReason: LoadTimingForecastEstimator.UnavailableReason?,
-        refreshSettled: Bool,
-        billUnavailable: Bool
-    ) -> Bool {
-        unavailableReason == .staleBalance && !refreshSettled && !billUnavailable
-    }
-
     /// One page for every job. Until the first answer is known it shows the page's own shape, never an
     /// estimate that is then swapped for a plan. Jobs that haven't loaded skip the evaluation.
     @ViewBuilder
@@ -44,20 +34,26 @@ extension LoadTimingView {
         } else if selectedProfile == nil {
             scrolling { noJobsCard }
         } else if let response, let pass = smartShiftPass(now: Date(), response: response) {
-            if let answer = pass.priced.answer, !Self.waitsForFreshObservations(
-                unavailableReason: pass.priced.evaluation.result.unavailableReason,
-                refreshSettled: coordinator.refreshSettled,
-                billUnavailable: coordinator.bill.isUnavailable
-            ) {
-                page(pass, answer: answer)
-            } else {
-                loadingPage
-            }
+            passContent(pass)
         } else if coordinator.bill.isUnavailable {
             noResponsePage
         } else {
             loadingPage
         }
+    }
+
+    /// Loading, the answer or the blocked explanation. Every job's answer reaches the title menu whichever
+    /// shows, so the menu keeps its lines while the open job loads.
+    private func passContent(_ pass: SmartShiftPass) -> some View {
+        let content = SmartShiftPageContent.resolve(
+            pass.priced, refreshSettled: coordinator.refreshSettled, billUnavailable: coordinator.bill.isUnavailable)
+        return Group {
+            switch content {
+            case .loading: loadingPage
+            case let .answer(answer), let .blocked(answer): page(pass, answer: answer)
+            }
+        }
+        .onChange(of: pass.answers, initial: true) { _, answers in menuAnswers = answers }
     }
 
     private var loadingPage: some View {

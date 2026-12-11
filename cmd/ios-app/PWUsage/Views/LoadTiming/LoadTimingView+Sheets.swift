@@ -20,28 +20,25 @@ extension LoadTimingView {
             // One sheet can't close and open another in a single step, so the details sheet only asks, and
             // the solar settings open once it has gone.
             .sheet(item: $detailsSnapshot, onDismiss: openPendingSolarSettings) { snapshot in
-                let jobID = selectedProfile?.id ?? ""
                 SmartShiftDetailsView(
                     snapshot: snapshot, solarForecast: { await coordinator.solarForecastDiagnostics() },
                     onChoiceChange: { choice in
-                        pickedChoice = PickedChoice(jobID: jobID, choice: choice)
+                        pickedChoice = PickedChoice(jobID: snapshot.jobID, choice: choice)
                     },
                     onOpenSolarSettings: {
-                        isSolarSettingsPending = true
+                        solarHandoff.request()
                         detailsSnapshot = nil
                     })
             }
     }
 
     private func openPendingSolarSettings() {
-        guard isSolarSettingsPending else { return }
-        isSolarSettingsPending = false
-        isSolarForecastSheetPresented = true
+        if solarHandoff.take() { isSolarForecastSheetPresented = true }
     }
 
     /// The charge sheet for the page's car, opened on the level its card shows.
     func openCarSheet(for car: LoadProfile, shownCharge: Double?) {
-        carSheet = CarSheetTarget(id: car.id, shownCharge: shownCharge)
+        carSheet = SmartShiftCarSheetTarget(id: car.id, shownCharge: shownCharge)
     }
 
     private var calendarSettingsSheet: some View {

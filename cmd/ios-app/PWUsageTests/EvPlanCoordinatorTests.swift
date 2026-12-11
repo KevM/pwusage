@@ -27,6 +27,31 @@ struct EvPlanCoordinatorTests {
         EvPlanSnapshot(forecast: forecast, trips: trips.map(EvSavedTrip.init), savedAt: launch)
     }
 
+    @Test("A coordinator built with an EV calendar API starts waiting, never unsupported")
+    func calendarAPIIsKnownBeforeTheFirstRender() {
+        let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
+        let coordinator = DashboardCoordinator(
+            siteID: "site-1", api: api, accountScopeID: "account", now: { launch }, timerInterval: nil)
+        guard case .waiting = coordinator.evForecastState else {
+            Issue.record("expected .waiting, got \(coordinator.evForecastState)")
+            return
+        }
+    }
+
+    @Test("Only a failed forecast refresh marks a loaded plan out of date")
+    func refreshFailureFlagIsSeparateFromChargeErrors() async throws {
+        let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
+        let coordinator = makeCoordinator(api, store: EvPlanFixtures.makeStore())
+        await coordinator.refreshEvCalendarForecast()
+        #expect(!coordinator.evForecastRefreshFailed)
+        api.failure = PWUsageAPIError.invalidResponse
+        await coordinator.refreshEvCalendarForecast(bypassCooldown: true)
+        #expect(coordinator.evForecastRefreshFailed)
+        api.failure = nil
+        await coordinator.refreshEvCalendarForecast(bypassCooldown: true)
+        #expect(!coordinator.evForecastRefreshFailed)
+    }
+
     @Test("A saved plan is published before any request returns")
     func savedPlanIsPublishedAtOnce() async throws {
         let store = EvPlanFixtures.makeStore()

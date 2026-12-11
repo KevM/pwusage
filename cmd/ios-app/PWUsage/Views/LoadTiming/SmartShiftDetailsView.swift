@@ -51,9 +51,13 @@ struct SmartShiftDetailsSnapshot: Identifiable {
         case estimate(SmartShiftVerdict, SmartShiftEstimateDetails)
         /// A server charging plan, which has no bank chart.
         case plan(EvPlanDetails)
+        /// No verdict to explain (a blocked estimate): only where the data comes from.
+        case dataOnly
     }
 
     let id = UUID()
+    /// The job it explains, so a start time picked here is filed under that job.
+    let jobID: String
     let content: Content
     let footer: SmartShiftDetailsFooter
     let capturedAt: Date
@@ -116,6 +120,8 @@ struct SmartShiftDetailsView: View {
                     estimateSections(verdict, estimate)
                 case .plan(let details):
                     planSections(details)
+                case .dataOnly:
+                    EmptyView()
                 }
                 footerSections
                 diagnosticsSection

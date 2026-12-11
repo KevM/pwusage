@@ -24,19 +24,19 @@ struct SmartShiftPageTests {
 
     @Test func aFailedRequestIsOutOfDateWhateverIsSaved() {
         let saved = EvPlanSnapshot(forecast: EvPlanFixtures.forecast(), trips: [], savedAt: Date())
-        #expect(SmartShiftNotice.isOutOfDate(state: .failed(saved: saved), hasLoadError: true))
-        #expect(SmartShiftNotice.isOutOfDate(state: .failed(saved: nil), hasLoadError: true))
+        #expect(SmartShiftNotice.isOutOfDate(state: .failed(saved: saved), refreshFailed: true))
+        #expect(SmartShiftNotice.isOutOfDate(state: .failed(saved: nil), refreshFailed: true))
     }
 
     @Test func aLoadedPlanIsOutOfDateOnlyWhenALaterRefreshFailed() {
         let loaded = EvForecastState.loaded(EvPlanFixtures.forecast())
-        #expect(!SmartShiftNotice.isOutOfDate(state: loaded, hasLoadError: false))
-        #expect(SmartShiftNotice.isOutOfDate(state: loaded, hasLoadError: true))
+        #expect(!SmartShiftNotice.isOutOfDate(state: loaded, refreshFailed: false))
+        #expect(SmartShiftNotice.isOutOfDate(state: loaded, refreshFailed: true))
     }
 
     @Test func waitingAndUnsupportedAreNeverOutOfDate() {
-        #expect(!SmartShiftNotice.isOutOfDate(state: .waiting(saved: nil), hasLoadError: true))
-        #expect(!SmartShiftNotice.isOutOfDate(state: .unsupported, hasLoadError: true))
+        #expect(!SmartShiftNotice.isOutOfDate(state: .waiting(saved: nil), refreshFailed: true))
+        #expect(!SmartShiftNotice.isOutOfDate(state: .unsupported, refreshFailed: true))
     }
 
     // MARK: - Notices

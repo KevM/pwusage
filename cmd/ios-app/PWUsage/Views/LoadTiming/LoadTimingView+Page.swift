@@ -12,22 +12,19 @@ extension LoadTimingView {
         } supporting: {
             supporting(pass)
         } footer: {
-            if let snapshot = detailsSnapshotBuilder(pass) {
-                SmartShiftDetailsRow { detailsSnapshot = snapshot() }
-            }
+            let snapshot = detailsSnapshotBuilder(pass)
+            SmartShiftDetailsRow { detailsSnapshot = snapshot() }
         }
         // A new job starts at the top, with a headline to track.
         .id(pass.job.id)
-        // Reading the counter re-runs this pass after a scheduled refresh so the task re-arms.
-        .onChange(of: staleRefreshes) { _, _ in }
-        .task(id: refresh) {
+        // The counter is part of the id, so a scheduled refresh re-runs the pass and re-arms the task.
+        .task(id: RefreshKey(dueAt: refresh, count: staleRefreshes)) {
             guard let refresh else { return }
             // A second past the boundary, so the next pass sees it as passed.
             let delay = max(0, refresh.timeIntervalSinceNow) + 1
             do { try await Task.sleep(for: .seconds(delay)) } catch { return }
             staleRefreshes &+= 1
         }
-        .onChange(of: pass.answers, initial: true) { _, answers in menuAnswers = answers }
     }
 
     // MARK: - Primary
@@ -88,7 +85,7 @@ extension LoadTimingView {
         let problem = isCar ? coordinator.evCalendarForecast.flatMap(calendarProblem) : nil
         return SmartShiftNotice.first(
             isOutOfDate: isCar && SmartShiftNotice.isOutOfDate(
-                state: coordinator.evForecastState, hasLoadError: coordinator.evCalendarError != nil),
+                state: coordinator.evForecastState, refreshFailed: coordinator.evForecastRefreshFailed),
             calendarProblem: problem,
             detected: coordinator.loadedEvForecast?.detectedCharge)
     }

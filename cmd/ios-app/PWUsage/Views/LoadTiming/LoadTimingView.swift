@@ -19,7 +19,7 @@ struct LoadTimingView: View {
     @StateObject var profileStore: LoadProfileStore
     @State var isProfileSheetPresented = false
     /// The car whose charge sheet is open, fixed when it opened so a switch of job can't change it.
-    @State var carSheet: CarSheetTarget?
+    @State var carSheet: SmartShiftCarSheetTarget?
     @State var isSolarForecastSheetPresented = false
     @State var isCalendarSettingsPresented = false
     @State var isTripsSheetPresented = false
@@ -29,7 +29,7 @@ struct LoadTimingView: View {
     @State var isRetrying = false
     @State var detailsSnapshot: SmartShiftDetailsSnapshot?
     /// Set when the details sheet asks for the solar settings; the second sheet opens once the first is gone.
-    @State var isSolarSettingsPending = false
+    @State var solarHandoff = SmartShiftSheetHandoff()
     @State var pickedChoice: PickedChoice?
     /// Bumped when the answer goes stale on its own (see `SmartShiftRefreshTimes`), to run a body pass.
     @State var staleRefreshes = 0
@@ -41,9 +41,10 @@ struct LoadTimingView: View {
     /// Every job's short answer, kept for the title menu for the same reason.
     @State var menuAnswers: [String: SmartShiftAnswer] = [:]
 
-    struct CarSheetTarget: Identifiable, Equatable {
-        let id: String
-        let shownCharge: Double?
+    /// What re-arms the page's refresh task: the next time one is due, and how many have fired.
+    struct RefreshKey: Equatable {
+        let dueAt: Date?
+        let count: Int
     }
 
     /// The start time chosen in the details sheet for one job, so reopening the sheet lands on it.
@@ -86,7 +87,7 @@ struct LoadTimingView: View {
         presentingSheets(
             screenContent
                 .refreshable { await refreshAll() }
-                .background { SectionTheme.loadTiming.screenBackground }
+                .background { SectionTheme.loadTiming.screenBackground.ignoresSafeArea() }
                 .navigationTitle("Smart Shift")
                 .inlineNavigationTitle()
                 .toolbar { toolbarContent }
@@ -105,7 +106,7 @@ struct LoadTimingView: View {
         }
         .onChange(of: profileStore.profiles.map(\.id)) { _, ids in
             // A car deleted elsewhere closes its charge sheet rather than leaving it blank.
-            if let carSheet, !ids.contains(carSheet.id) { self.carSheet = nil }
+            carSheet = carSheet?.staying(jobIDs: ids)
         }
         .onChange(of: isProfileSheetPresented) { wasPresented, isNowPresented in
             if wasPresented && !isNowPresented { refreshCalendarForecast() }

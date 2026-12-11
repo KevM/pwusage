@@ -3,14 +3,19 @@ import SwiftUI
 
 /// What "How this is worked out" shows for the open job, captured when it opens.
 extension LoadTimingView {
-    /// Builds the sheet's content on demand, so the page doesn't price breakdowns on every pass. Nil when
-    /// there is nothing to explain: a blocked estimate has no numbers.
-    func detailsSnapshotBuilder(_ pass: SmartShiftPass) -> (() -> SmartShiftDetailsSnapshot)? {
-        if let plan = pass.priced.plan {
-            return { detailsSnapshot(pass, content: planContent(plan)) }
+    /// Builds the sheet's content on demand, so the page doesn't price breakdowns on every pass. A blocked estimate has
+    /// no numbers, so its sheet holds only where the data comes from.
+    func detailsSnapshotBuilder(_ pass: SmartShiftPass) -> () -> SmartShiftDetailsSnapshot {
+        let kind = SmartShiftDetailsKind.resolve(plan: pass.priced.plan, hasVerdict: pass.verdict != nil)
+        return {
+            switch kind {
+            case let .plan(plan): detailsSnapshot(pass, content: planContent(plan))
+            case .estimate:
+                pass.verdict.map { detailsSnapshot(pass, content: estimateContent(pass, verdict: $0)) }
+                    ?? detailsSnapshot(pass, content: .dataOnly)
+            case .dataOnly: detailsSnapshot(pass, content: .dataOnly)
+            }
         }
-        guard let verdict = pass.verdict else { return nil }
-        return { detailsSnapshot(pass, content: estimateContent(pass, verdict: verdict)) }
     }
 
     private func detailsSnapshot(_ pass: SmartShiftPass,
@@ -24,6 +29,7 @@ extension LoadTimingView {
             intervals: pass.intervals, context: pass.context,
             forecastFetchedAt: coordinator.publishedForecastFetchedAt)
         return SmartShiftDetailsSnapshot(
+            jobID: pass.job.id,
             content: content,
             footer: detailsFooter(forecastNotes: notes, usesSolar: evaluation.projection == .forecast),
             capturedAt: pass.now,
