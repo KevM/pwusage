@@ -54,7 +54,7 @@ enum DemoSession {
             userDefaults: defaults,
             forecastService: forecastService,
             coordinatorFactory: { [solar, historySync] siteID, _ in
-                DashboardCoordinator(
+                let coordinator = DashboardCoordinator(
                     siteID: siteID, api: api, planningAPI: api,
                     accountScopeID: accountScopeID, timerInterval: timerInterval,
                     forecastService: forecastService,
@@ -63,6 +63,10 @@ enum DemoSession {
                     historySync: historySync
                     // The bill stays the demo's scripted one; flow history still syncs for savings.
                 )
+                // The sample cars' plan stays in the session's folder and never schedules a reminder on this phone.
+                coordinator.evPlanStore = EvPlanStore(directory: folder.appendingPathComponent("EvPlans"))
+                coordinator.evChargeNotificationScheduler = nil
+                return coordinator
             },
             siteStore: siteStore,
             controlSiteStore: nil,

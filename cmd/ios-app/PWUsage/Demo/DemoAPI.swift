@@ -23,6 +23,7 @@ final class DemoAPI: PWUsageApplicationAPI, SmartShiftJobsTransport, MobileBatte
     var nextPeriodID = 100
     var billingDayOverride: Int?
     var demoJobs = DemoAPI.starterJobs()
+    var demoCalendar = DemoCalendar()
 
     init(now: @escaping () -> Date = Date.init) {
         self.now = now

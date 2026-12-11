@@ -6,7 +6,7 @@
 
 /// Where the calendar forecast stands for the current home.
 public enum EvForecastState: Equatable, Sendable {
-    /// No calendar API, such as the demo.
+    /// No calendar API, such as an isolated preview.
     case unsupported
     case waiting(saved: EvPlanSnapshot?)
     case loaded(EvCalendarForecast)

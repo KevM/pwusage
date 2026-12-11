@@ -45,7 +45,7 @@ const SCREENSHOTS: Screenshot[] = [
     },
     {
         src: '/ios/smart-shift.png',
-        alt: 'The Smart Shift screen recommending charging the car at 5:49 PM for about $5.60 less than starting now',
+        alt: 'The Smart Shift screen for Family SUV showing a 45% battery charging to 80%, recommending plugging in at 2:52 PM to save about $6.12, and a map of upcoming trips',
         title: 'Smart Shift',
         caption: 'Find the cheapest time to start a job, like charging the car, and about how much you save.',
     },

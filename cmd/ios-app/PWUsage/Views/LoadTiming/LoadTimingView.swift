@@ -202,7 +202,9 @@ struct LoadTimingView: View {
     }
 
     private var showsEvNotificationButton: Bool {
-        selectedProfile?.kind == .car && coordinator.loadedEvForecast?.hasCalendars == true
+        selectedProfile?.kind == .car
+            && coordinator.loadedEvForecast?.hasCalendars == true
+            && coordinator.evChargeNotificationScheduler != nil
     }
 
     private var evNotificationButton: some View {
