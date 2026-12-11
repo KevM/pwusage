@@ -6,6 +6,13 @@ Cross-session work that didn't fit the current focus. Pull from this list when p
 
 When starting fresh work in this repo, check this file. If a session begins something here, leave a short note (date + branch/PR) under the item so the next session knows it's in flight. Once landed, delete the item.
 
+## Multi-provider data sources — parked (2026-12-11)
+
+Notes and outline plan: [docs/plans/2026-12-11-multi-provider-data-sources.md](docs/plans/2026-12-11-multi-provider-data-sources.md).
+
+- [ ] **Waiting on Enphase:** reply to the 2026-12-11 email about free API access for open-source apps.
+- [ ] **Resume when** a second provider offers free access at useful volume; don't re-architect before then.
+
 ## Calendar EV charging forecast (2026-12-07, PR #571 + Phase 2–4 follow-ups)
 
 Spec: [docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md](docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md).
