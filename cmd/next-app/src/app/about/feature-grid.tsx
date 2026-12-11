@@ -5,18 +5,23 @@ import type { BillOutlookViewModel } from '@/lib/bill-outlook-service';
 interface FeatureCardProps {
     title: string;
     headline: string;
+    /** A second line under the headline, like the app's blue "Save about" line. */
+    subhead?: string;
     detail: ReactNode;
     visual: ReactNode;
     wide?: boolean;
 }
 
-function FeatureCard({ title, headline, detail, visual, wide = false }: FeatureCardProps) {
+function FeatureCard({ title, headline, subhead, detail, visual, wide = false }: FeatureCardProps) {
     return (
         <div
             className={`flex flex-col gap-3 rounded-xl border border-gray-200 bg-gray-50 p-5 dark:border-gray-700 dark:bg-gray-800/60 ${wide ? 'sm:col-span-2' : ''}`}
         >
             <h3 className="text-sm font-semibold uppercase tracking-wide text-gray-700 dark:text-gray-300">{title}</h3>
-            <p className="text-xl font-semibold text-gray-900 dark:text-gray-100">{headline}</p>
+            <div>
+                <p className="text-xl font-semibold text-gray-900 dark:text-gray-100">{headline}</p>
+                {subhead && <p className="text-lg font-medium text-blue-800 dark:text-blue-300">{subhead}</p>}
+            </div>
             <div aria-hidden="true">{visual}</div>
             <p className="text-sm text-gray-700 dark:text-gray-300">{detail}</p>
         </div>
@@ -32,47 +37,18 @@ function Bar({ fraction, className }: { fraction: number; className: string }) {
 }
 
 /**
- * The rate from noon to noon, stepping up for Peak (2 to 8 PM), with the cheapest start window
- * (11 PM to 3 AM) under the low overnight price. Noon to noon keeps that window in one piece.
+ * The car's charge as the app's Smart Shift screen shows it: the battery now, and a tick at the
+ * target. Charging 45% to 80% of a 75 kWh pack at Off-Peak ($0.106) instead of Peak ($0.31) saves
+ * about $5.36.
  */
-function ShiftChart() {
-    // x is hours after noon (0 to 24); y runs 0 (top) to 10 (bottom).
-    const at = (hoursAfterNoon: number) => `${(hoursAfterNoon / 24) * 100}%`;
+function ChargeBar() {
     return (
-        <div className="space-y-1">
-            <div className="relative h-4">
-                <span
-                    className="absolute -translate-x-1/2 text-xs font-medium text-amber-800 dark:text-amber-300"
-                    style={{ left: at(5) }}
-                >
-                    Peak
-                </span>
-                <span
-                    className="absolute -translate-x-1/2 text-xs font-medium text-emerald-800 dark:text-emerald-300"
-                    style={{ left: at(13) }}
-                >
-                    Charging
-                </span>
+        <div className="space-y-1.5">
+            <div className="relative h-2.5 w-full rounded-full bg-gray-200 dark:bg-gray-700">
+                <div className="h-full w-[45%] rounded-full bg-emerald-500 dark:bg-emerald-400" />
+                <div className="absolute -inset-y-1 left-[80%] w-0.5 rounded-full bg-gray-600 dark:bg-gray-300" />
             </div>
-            <svg viewBox="0 0 24 10" preserveAspectRatio="none" className="block h-10 w-full">
-                <path d="M0 10 V7 H2 V1 H8 V7 H24 V10 Z" className="fill-gray-200 dark:fill-gray-700" />
-                <path d="M2 1 H8 V10 H2 Z" className="fill-amber-300 dark:fill-amber-700" />
-                <path d="M11 7 H15 V10 H11 Z" className="fill-emerald-500 dark:fill-emerald-400" />
-                <path
-                    d="M0 7 H2 V1 H8 V7 H24"
-                    fill="none"
-                    vectorEffect="non-scaling-stroke"
-                    strokeWidth="2"
-                    className="stroke-gray-500 dark:stroke-gray-400"
-                />
-            </svg>
-            <div className="flex justify-between text-xs text-gray-700 dark:text-gray-300">
-                <span>12 PM</span>
-                <span>6 PM</span>
-                <span>12 AM</span>
-                <span>6 AM</span>
-                <span>12 PM</span>
-            </div>
+            <p className="text-sm text-gray-700 dark:text-gray-300">Battery 45% · Charges to 80%</p>
         </div>
     );
 }
@@ -121,7 +97,8 @@ export function FeatureGrid({ bill }: { bill: BillOutlookViewModel }) {
             <FeatureCard
                 title="Smart Shift"
                 headline="Plug in at 11:00 PM"
-                visual={<ShiftChart />}
+                subhead="Save about $5.36"
+                visual={<ChargeBar />}
                 detail="Finds the cheapest time to start a job, like charging the car or running the dishwasher, and shows about how much you save. It can plan car charging around your calendar."
             />
             <FeatureCard
