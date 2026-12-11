@@ -233,7 +233,7 @@ enum EvCalendarDateFormatting {
         return style.format(date)
     }
 
-    private static func parseISO(_ iso: String) -> Date? {
+    static func parseISO(_ iso: String) -> Date? {
         let withFrac = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
         let plain = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
         return (try? withFrac.parse(iso)) ?? (try? plain.parse(iso))

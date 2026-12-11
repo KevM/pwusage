@@ -133,7 +133,12 @@ struct LoadTimingView: View {
         .sheet(isPresented: $isTripsSheetPresented) { tripsMapSheet }
         .sheet(item: $editingCarDraft) { draft in carProfileEditorSheet(draft) }
         .sheet(item: $detailsSnapshot) { snapshot in
-            SmartShiftDetailsView(snapshot: snapshot, solarForecast: { await coordinator.solarForecastDiagnostics() })
+            SmartShiftDetailsView(
+                snapshot: snapshot, solarForecast: { await coordinator.solarForecastDiagnostics() },
+                onOpenSolarSettings: {
+                    detailsSnapshot = nil
+                    isSolarForecastSheetPresented = true
+                })
         }
         .task { await coordinator.loadTimingDetailAppeared() }
         .task(id: isSelected) {
