@@ -2014,4 +2014,47 @@ describe('planVehicleCharges — urgent charge split sizing', () => {
             + (plan2.charge2?.exportCushionKwh ?? 0);
         expect(totalCushion).toBeLessThanOrEqual(40.1);
     });
+
+    it('resizes Charge 2 for intervening driving when its cheapest window lands after additional trips', () => {
+        // Fri 2026-12-11 17:00 PST (On-Peak $0.45 until 21:00; Sunday Dec 13 is Super Off-Peak $0.08).
+        const now = new Date('2026-12-12T01:00:00Z');
+        const soc: VehicleCurrentSoc = {
+            socPct: 38,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const car = makeCar({
+            capacityKwh: 77,
+            initialStateOfCharge: 38,
+            targetStateOfCharge: 80,
+            comfortFloorPct: 30,
+            chargingLevel: 'level2',
+            chargingEfficiency: 0.9,
+        });
+        const trips = [
+            makeTrip(1, '2026-12-11', 20, 11), // Fri 20:00 PST -> D1 during On-Peak
+            makeTrip(2, '2026-12-12', 12, 4),  // Sat 12:00 PST -> covered by Charge 1's 5% margin
+            makeTrip(3, '2026-12-14', 12, 30), // Mon 12:00 PST -> D2
+        ];
+        const plan = planVehicleCharges({
+            car,
+            estimatedSoc: soc,
+            trips,
+            timing: makeTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 15 * 86_400,
+            timeZone: TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.mode).toBe('two_charges');
+        expect(plan.charge1).not.toBeNull();
+        expect(plan.charge2).not.toBeNull();
+        expect(plan.charge2!.periodName).toBe('Super Off-Peak');
+        // Charge 2 runs Sunday after Saturday's 4 wall-kWh trip and must resize to still reach 80%.
+        expect(plan.charge2!.toSocPct).toBe(80);
+    });
 });

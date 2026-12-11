@@ -1177,7 +1177,7 @@ export function planVehicleCharges(params: {
             }
         }
 
-        const small2Window = findBestWindow({
+        let small2Window = findBestWindow({
             earliestStartSec: small2EarliestSec,
             deadlineSec: small2DeadlineSec,
             wallKwh: small2WallKwh,
@@ -1189,6 +1189,45 @@ export function planVehicleCharges(params: {
             awayIntervals,
         });
         if (!small2Window) continue;
+
+        // Account for driving that completes after `coverIndex` but before Charge 2 starts so
+        // Charge 2 still reaches the target when its cheapest window is later (e.g. Sunday).
+        const batteryAtSmall2Start = batteryAtTime(
+            demands,
+            currentBatteryKwh + small1BatteryKwh,
+            small2Window.best.startSec,
+        );
+        if (batteryAtSmall2Start < batteryAfterCover - 0.1) {
+            const desiredSmall2AtStart = Math.min(
+                settings.capacityKwh - batteryAtSmall2Start,
+                Math.max(minNeededForD2Small, targetKwh - batteryAtSmall2Start),
+            );
+            const desiredSmall2WallAtStart = desiredSmall2AtStart / driving.chargingEfficiency;
+            if (desiredSmall2WallAtStart > small2WallKwh + 0.1) {
+                const maxFeasibleAtStart = maxWallForHomeDuration(
+                    maxContiguousHomeDurationSec(small2Window.best.startSec, small2DeadlineSec, awayIntervals),
+                );
+                const resizedWall = Math.min(desiredSmall2WallAtStart, maxFeasibleAtStart);
+                if (resizedWall > small2WallKwh + 0.1) {
+                    const resizedWindow = findBestWindow({
+                        earliestStartSec: small2Window.best.startSec,
+                        deadlineSec: small2DeadlineSec,
+                        wallKwh: resizedWall,
+                        powerKw,
+                        timeline,
+                        initialBanks: small1Window.best.remainingBanks,
+                        ratesByKey,
+                        billingCycleEndSec: params.billingCycleEndSec,
+                        awayIntervals,
+                    });
+                    if (resizedWindow) {
+                        small2Window = resizedWindow;
+                        small2WallKwh = resizedWall;
+                        small2BatteryKwh = resizedWall * driving.chargingEfficiency;
+                    }
+                }
+            }
+        }
 
         // Compare for the same total energy (`bigWallKwh`): the marginal cost of putting
         // `deltaWallKwh` into Charge 1 before D1 vs deferring that same energy into Charge 2.
