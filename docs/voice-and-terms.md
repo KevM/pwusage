@@ -38,7 +38,7 @@ and simplify the sentence.
 | Use | Don't use | Meaning |
 |---|---|---|
 | Smart Shift | Load Timing, load timing | The feature that finds the cheapest time to run heavy energy use |
-| Battery Saver | Battery Hold, hold, battery hold | Raises the Powerwall backup reserve so the battery is saved for when rates spike, then restores it |
+| Battery Saver | Battery Hold, hold, battery hold | Keeps a big job, like charging the car, from running down the Powerwall, to spare the battery the wear: it raises the backup reserve while the job runs so solar and the grid cover it, then restores the reserve. It is not about saving charge for when rates spike |
 | job | load, load profile, run (as a noun), appliance | Something heavy you run: EV charging, dishwasher, laundry, or a custom job. Also the heavy use Battery Saver detects and waits on ("Waiting for a job to finish") |
 | Home, home use | load, home load, load power | The house's power draw (the "Home" tile, "Home use (kW)" chart series) |
 | rate plan | tariff, tariff data, active tariff | The utility pricing plan for a site, with its seasons and rate periods |
@@ -65,8 +65,9 @@ and simplify the sentence.
 - **"Job" covers both the saved job and one use of it.** Use "Job details", not
   "Job run details".
 - **Battery Saver is about the Powerwall, not the phone.** The first mention on
-  any surface makes that clear ("Saves your Powerwall charge for when rates
-  spike"), because "Battery Saver" also names phone power-saving modes.
+  any surface makes that clear ("Keeps a big job, like charging the car, from
+  running down your Powerwall"), because "Battery Saver" also names phone
+  power-saving modes.
 - **Capitalization:** title case for navigation titles, tab labels and buttons
   ("Smart Shift", "Start Job", "Turn Off Battery Saver"); sentence case for
   body text, captions and VoiceOver hints.

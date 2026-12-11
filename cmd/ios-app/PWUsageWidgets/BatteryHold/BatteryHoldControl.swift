@@ -30,8 +30,8 @@ struct BatteryHoldControl: ControlWidget {
         }
         .displayName("pwusage Battery Saver")
         .description("""
-        Saves your Powerwall charge for when rates spike. Opens pwusage to turn Battery Saver on or off. \
-        Sign in to the app first to choose a site.
+        Keeps a big job, like charging the car, from running down your Powerwall. \
+        Opens pwusage to turn Battery Saver on or off. Sign in to the app first to choose a site.
         """)
         .promptsForUserConfiguration()
     }

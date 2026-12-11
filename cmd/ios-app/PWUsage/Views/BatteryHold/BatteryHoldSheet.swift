@@ -14,7 +14,7 @@ struct BatteryHoldSheet: View {
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 Form {
                     Section {
-                        Text("Saves your \(site.name) Powerwall charge for when rates spike.")
+                        Text("Keeps a big job, like charging the car, from running down your \(site.name) Powerwall.")
                     }
                     if let response = coordinator.batteryHold.response {
                         if let notice = response.notice {

@@ -23,7 +23,7 @@ export function BatterySaverQuickLink({ siteId }: { siteId: string }) {
             <CardHeader>
                 <CardTitle>Battery Saver Quick Link (QR)</CardTitle>
                 <CardDescription>
-                    Saves your Powerwall charge for when rates spike. Scan this QR code with your phone to open the Live view and turn on Battery Saver.
+                    Keeps a big job, like charging the car, from running down your Powerwall. Scan this QR code with your phone to open the Live view and turn on Battery Saver.
                 </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col items-center">
