@@ -1146,7 +1146,7 @@ describe('planVehicleCharges', () => {
                 endAt: '2026-12-07T09:00:00Z',
             },
             {
-                ...makeTrip(52, '2026-12-08', 8, 5),
+                ...makeTrip(52, '2026-12-08', 8, 2),
                 startAt: '2026-12-08T08:00:00Z',
                 endAt: '2026-12-08T09:00:00Z',
             },
@@ -1184,10 +1184,11 @@ describe('planVehicleCharges', () => {
         expect(plan.mode).toBe('two_charges');
         expect(plan.charge2).not.toBeNull();
         expect(Date.parse(plan.charge2!.startAt)).toBe(Date.parse('2026-12-07T09:00:00Z'));
-        // At Dec 7 09:00, Dec 8's 5 wall-kWh (4.5 battery-kWh = 7.5%) trip has not happened yet,
-        // so SoC is 27.5% -> 42.5% (rounded to 28% -> 43%), not 20% -> 35%.
-        expect(plan.charge2!.fromSocPct).toBe(28);
-        expect(plan.charge2!.toSocPct).toBe(43);
+        // Charge 1 adds min + 5% margin (7.5 battery-kWh -> 62.5%); after Dec 7's 22.5 battery-kWh trip,
+        // SoC at Dec 7 09:00 is 25% (Dec 8's 2 wall-kWh = 3% trip has not happened yet, so not 22%),
+        // and Charge 2 tops up to the 80% target in Off-Peak.
+        expect(plan.charge2!.fromSocPct).toBe(25);
+        expect(plan.charge2!.toSocPct).toBe(80);
     });
 
     it('keeps a future end-of-day deadline for remaining baseline-only driving after 08:00', () => {
@@ -1464,5 +1465,553 @@ describe('planVehicleCharges', () => {
         // Charge 1 should wait until closer to Dec 11 (not tonight Dec 7) and add a full ~50% charge.
         expect(Date.parse(plan.charge1!.startAt)).toBeGreaterThan(Date.parse('2026-12-09T00:00:00Z'));
         expect(plan.charge1!.toSocPct - plan.charge1!.fromSocPct).toBeGreaterThanOrEqual(40);
+    });
+});
+
+describe('planVehicleCharges — urgent charge split sizing', () => {
+    const CHICAGO_TZ = 'America/Chicago';
+
+    /**
+     * Builds the real-world America/Chicago weekday 8 AM–8 PM On-Peak ($0.30335 buy / $0.03863 sell)
+     * vs Off-Peak ($0.10279 buy / $0.03289 sell) tariff timeline.
+     */
+    function makeChicagoTouTiming(
+        startIso: string,
+        days = 12,
+        onPeakBankKwh = 0,
+        offPeakBankKwh = 0,
+    ): SmartShiftLoadTimingDTO {
+        const startZdt = Temporal.Instant.from(startIso)
+            .toZonedDateTimeISO(CHICAGO_TZ)
+            .toPlainDate()
+            .toZonedDateTime({ timeZone: CHICAGO_TZ });
+        const segments: SmartShiftTariffSegmentDTO[] = [];
+
+        for (let d = 0; d < days; d += 1) {
+            const day = startZdt.add({ days: d });
+            const isWeekday = day.dayOfWeek >= 1 && day.dayOfWeek <= 5;
+            const dayStart = Math.floor(day.epochMilliseconds / 1000);
+            const dayEnd = Math.floor(day.add({ days: 1 }).epochMilliseconds / 1000);
+
+            if (isWeekday) {
+                const peakStart = Math.floor(day.add({ hours: 8 }).epochMilliseconds / 1000);
+                const peakEnd = Math.floor(day.add({ hours: 20 }).epochMilliseconds / 1000);
+                segments.push(
+                    {
+                        start: dayStart,
+                        end: peakStart,
+                        periodKey: 'OFF_PEAK',
+                        tariffName: 'Chicago TOU',
+                        name: 'Off-Peak',
+                        buyRate: 0.10279,
+                        sellRate: 0.03289,
+                    },
+                    {
+                        start: peakStart,
+                        end: peakEnd,
+                        periodKey: 'ON_PEAK',
+                        tariffName: 'Chicago TOU',
+                        name: 'On-Peak',
+                        buyRate: 0.30335,
+                        sellRate: 0.03863,
+                    },
+                    {
+                        start: peakEnd,
+                        end: dayEnd,
+                        periodKey: 'OFF_PEAK',
+                        tariffName: 'Chicago TOU',
+                        name: 'Off-Peak',
+                        buyRate: 0.10279,
+                        sellRate: 0.03289,
+                    },
+                );
+            } else {
+                segments.push({
+                    start: dayStart,
+                    end: dayEnd,
+                    periodKey: 'OFF_PEAK',
+                    tariffName: 'Chicago TOU',
+                    name: 'Off-Peak',
+                    buyRate: 0.10279,
+                    sellRate: 0.03289,
+                });
+            }
+        }
+
+        const periods = [
+            {
+                name: 'ON_PEAK',
+                basis: onPeakBankKwh > 0 ? ('sell' as const) : ('buy' as const),
+                cycleNetExportKwh: onPeakBankKwh,
+                isActive: true,
+                buyRate: 0.30335,
+                sellRate: 0.03863,
+            },
+            {
+                name: 'OFF_PEAK',
+                basis: offPeakBankKwh > 0 ? ('sell' as const) : ('buy' as const),
+                cycleNetExportKwh: offPeakBankKwh,
+                isActive: false,
+                buyRate: 0.10279,
+                sellRate: 0.03289,
+            },
+        ];
+
+        return {
+            hasTariff: true,
+            hasCycleData: true,
+            activeIsCheapest: false,
+            periods,
+            pricingPeriods: periods,
+            tariffTimeline: segments,
+            nextCheaper: null,
+            nextCheaperPhrase: null,
+            nextStartPhraseByKey: {},
+        };
+    }
+
+    function makeChicagoTrip(
+        id: number,
+        date: string,
+        hour: number,
+        minute: number,
+        wallKwh: number,
+        durationMinutes = 60,
+        vehicleJobId = 'ioniq5',
+    ): TripForecast {
+        const start = Temporal.PlainDate.from(date).toZonedDateTime({
+            timeZone: CHICAGO_TZ,
+            plainTime: Temporal.PlainTime.from({ hour, minute }),
+        });
+        return {
+            id,
+            subscriptionId: 'sub-1',
+            vehicleJobId,
+            eventUidHash: `chi-ev-${id}`,
+            date,
+            startAt: start.toInstant().toString(),
+            endAt: start.add({ minutes: durationMinutes }).toInstant().toString(),
+            displayTitle: `Trip ${id}`,
+            distanceMiles: wallKwh * 3.15,
+            estimatedWallKwh: wallKwh,
+            chainedFromPrevious: false,
+            excluded: false,
+            skipReason: null,
+        };
+    }
+
+    it('splits an urgent On-Peak charge to cover only today’s trip and finishes to target at 8 PM Off-Peak (real case)', () => {
+        // Fri 2026-12-11 09:20 AM America/Chicago (UTC-6 -> 15:20Z).
+        const now = new Date('2026-12-11T15:20:00Z');
+        const departureMs = Date.parse('2026-12-11T22:30:00Z'); // 4:30 PM CST
+        const offPeakStartMs = Date.parse('2026-12-12T02:00:00Z'); // 8:00 PM CST
+        const soc: VehicleCurrentSoc = {
+            socPct: 38, // 29.26 kWh on 77 kWh battery; 30% reserve = 23.1 kWh; 11 wall kWh = 9.9 battery kWh -> 19.36 < 23.1
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const car = makeCar({
+            capacityKwh: 77,
+            initialStateOfCharge: 38,
+            targetStateOfCharge: 80,
+            comfortFloorPct: 30,
+            chargingLevel: 'level2',
+            chargingEfficiency: 0.9,
+        });
+        const plan = planVehicleCharges({
+            car,
+            estimatedSoc: soc,
+            trips: [makeChicagoTrip(1, '2026-12-11', 16, 30, 11)],
+            timing: makeChicagoTouTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 30 * 86_400,
+            timeZone: CHICAGO_TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.mode).toBe('two_charges');
+        expect(plan.charge1).not.toBeNull();
+        expect(plan.charge2).not.toBeNull();
+
+        // Charge 1 is small (~8.4 wall kWh) and finishes before the 4:30 PM departure.
+        expect(plan.charge1!.wallKwh).toBeLessThan(12);
+        expect(Date.parse(plan.charge1!.endAt)).toBeLessThanOrEqual(departureMs);
+        expect(plan.charge1!.toSocPct).toBeLessThan(60);
+
+        // Charge 2 starts at or after 8:00 PM Off-Peak and reaches the 80% target.
+        expect(Date.parse(plan.charge2!.startAt)).toBeGreaterThanOrEqual(offPeakStartMs);
+        expect(plan.charge2!.periodName).toBe('Off-Peak');
+        expect(plan.charge2!.toSocPct).toBe(80);
+
+        // Total cost of the split (even while topping back up to 80% after the trip) is cheaper than
+        // a single full charge at On-Peak (35.93 kWh * $0.30335 = $10.90).
+        const singleFullCost = ((77 * (0.8 - 0.38)) / 0.9) * 0.30335;
+        expect(plan.charge1!.estimatedCost + plan.charge2!.estimatedCost).toBeLessThan(singleFullCost);
+    });
+
+    it('still splits an urgent On-Peak charge when heavy trips next week trigger d2BigIndex', () => {
+        const now = new Date('2026-12-11T15:20:00Z'); // Fri 9:20 AM CST
+        const departureMs = Date.parse('2026-12-11T22:30:00Z'); // Fri 4:30 PM CST
+        const offPeakStartMs = Date.parse('2026-12-12T02:00:00Z'); // Fri 8:00 PM CST
+        const soc: VehicleCurrentSoc = {
+            socPct: 38,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const car = makeCar({
+            capacityKwh: 77,
+            initialStateOfCharge: 38,
+            targetStateOfCharge: 80,
+            comfortFloorPct: 30,
+            chargingLevel: 'level2',
+            chargingEfficiency: 0.9,
+        });
+        const trips = [
+            makeChicagoTrip(1, '2026-12-11', 16, 30, 11), // Fri 4:30 PM -> D1
+            makeChicagoTrip(2, '2026-12-14', 9, 0, 35),   // Mon -> heavy week so even 80% needs D2
+            makeChicagoTrip(3, '2026-12-16', 9, 0, 35),   // Wed -> triggers d2BigIndex
+        ];
+        const plan = planVehicleCharges({
+            car,
+            estimatedSoc: soc,
+            trips,
+            timing: makeChicagoTouTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 30 * 86_400,
+            timeZone: CHICAGO_TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.mode).toBe('two_charges');
+        expect(plan.charge1).not.toBeNull();
+        expect(plan.charge2).not.toBeNull();
+        expect(plan.charge1!.wallKwh).toBeLessThan(12);
+        expect(Date.parse(plan.charge1!.endAt)).toBeLessThanOrEqual(departureMs);
+        expect(Date.parse(plan.charge2!.startAt)).toBeGreaterThanOrEqual(offPeakStartMs);
+        expect(plan.charge2!.periodName).toBe('Off-Peak');
+        expect(plan.charge2!.toSocPct).toBe(80);
+    });
+
+    it('keeps a single full daytime charge when banked On-Peak export makes daytime charging cheaper', () => {
+        const now = new Date('2026-12-11T15:20:00Z'); // Fri 9:20 AM CST
+        const soc: VehicleCurrentSoc = {
+            socPct: 38,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const car = makeCar({
+            capacityKwh: 77,
+            initialStateOfCharge: 38,
+            targetStateOfCharge: 80,
+            comfortFloorPct: 30,
+            chargingLevel: 'level2',
+            chargingEfficiency: 0.9,
+        });
+        // 50 kWh banked On-Peak export cushion -> On-Peak charging costs $0.03863/kWh (< $0.10279 Off-Peak).
+        const plan = planVehicleCharges({
+            car,
+            estimatedSoc: soc,
+            trips: [makeChicagoTrip(1, '2026-12-11', 16, 30, 11)],
+            timing: makeChicagoTouTiming(now.toISOString(), 12, 50),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 30 * 86_400,
+            timeZone: CHICAGO_TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.mode).toBe('single_big_charge');
+        expect(plan.charge1).not.toBeNull();
+        expect(plan.charge2).toBeNull();
+        expect(plan.charge1!.toSocPct).toBe(80);
+        expect(plan.charge1!.usesExportCushion).toBe(true);
+    });
+
+    it('keeps a single full charge when a cheap window already exists before departure', () => {
+        // Fri 2026-12-11 02:00 AM CST (08:00Z): 6 hours of Off-Peak exist before 8 AM On-Peak and 4:30 PM trip.
+        const now = new Date('2026-12-11T08:00:00Z');
+        const soc: VehicleCurrentSoc = {
+            socPct: 38,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const car = makeCar({
+            capacityKwh: 77,
+            initialStateOfCharge: 38,
+            targetStateOfCharge: 80,
+            comfortFloorPct: 30,
+            chargingLevel: 'level2',
+            chargingEfficiency: 0.9,
+        });
+        const plan = planVehicleCharges({
+            car,
+            estimatedSoc: soc,
+            trips: [makeChicagoTrip(1, '2026-12-11', 16, 30, 11)],
+            timing: makeChicagoTouTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 30 * 86_400,
+            timeZone: CHICAGO_TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.mode).toBe('single_big_charge');
+        expect(plan.charge1).not.toBeNull();
+        expect(plan.charge2).toBeNull();
+        expect(plan.charge1!.periodName).toBe('Off-Peak');
+        expect(plan.charge1!.toSocPct).toBe(80);
+    });
+
+    it('does not split under flat rates', () => {
+        const now = new Date('2026-12-11T15:20:00Z');
+        const nowSec = Math.floor(now.getTime() / 1000);
+        const flatTiming: SmartShiftLoadTimingDTO = {
+            hasTariff: true,
+            hasCycleData: true,
+            activeIsCheapest: true,
+            periods: [],
+            pricingPeriods: [],
+            tariffTimeline: [
+                {
+                    start: nowSec - 3600,
+                    end: nowSec + 12 * 86_400,
+                    periodKey: 'FLAT',
+                    tariffName: 'Flat',
+                    name: 'Flat',
+                    buyRate: 0.20,
+                    sellRate: 0.04,
+                },
+            ],
+            nextCheaper: null,
+            nextCheaperPhrase: null,
+            nextStartPhraseByKey: {},
+        };
+        const soc: VehicleCurrentSoc = {
+            socPct: 38,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const car = makeCar({
+            capacityKwh: 77,
+            initialStateOfCharge: 38,
+            targetStateOfCharge: 80,
+            comfortFloorPct: 30,
+            chargingLevel: 'level2',
+            chargingEfficiency: 0.9,
+        });
+        const plan = planVehicleCharges({
+            car,
+            estimatedSoc: soc,
+            trips: [makeChicagoTrip(1, '2026-12-11', 16, 30, 11)],
+            timing: flatTiming,
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: nowSec + 30 * 86_400,
+            timeZone: CHICAGO_TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.mode).toBe('single_big_charge');
+        expect(plan.charge1).not.toBeNull();
+        expect(plan.charge2).toBeNull();
+        expect(plan.charge1!.toSocPct).toBe(80);
+    });
+
+    it('handles already being below reserve with a trip today by covering reserve plus the trip before Off-Peak', () => {
+        const now = new Date('2026-12-11T15:20:00Z'); // Fri 9:20 AM CST
+        const departureMs = Date.parse('2026-12-11T22:30:00Z'); // Fri 4:30 PM CST
+        const offPeakStartMs = Date.parse('2026-12-12T02:00:00Z'); // Fri 8:00 PM CST
+        const soc: VehicleCurrentSoc = {
+            socPct: 22, // Below 30% reserve (16.94 kWh < 23.1 kWh); needs 6.16 kWh to reach reserve + 9.9 kWh for trip = 16.06 battery kWh
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const car = makeCar({
+            capacityKwh: 77,
+            initialStateOfCharge: 22,
+            targetStateOfCharge: 80,
+            comfortFloorPct: 30,
+            chargingLevel: 'level2',
+            chargingEfficiency: 0.9,
+        });
+        const plan = planVehicleCharges({
+            car,
+            estimatedSoc: soc,
+            trips: [makeChicagoTrip(1, '2026-12-11', 16, 30, 11)],
+            timing: makeChicagoTouTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 30 * 86_400,
+            timeZone: CHICAGO_TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.mode).toBe('two_charges');
+        expect(plan.charge1).not.toBeNull();
+        expect(plan.charge2).not.toBeNull();
+        // Charge 1 must cover getting back to reserve + the 11 kWh trip (~17.8 wall kWh minimum, ~22.1 with 5% margin),
+        // well below the full 49.6 wall kWh charge to 80%.
+        expect(plan.charge1!.wallKwh).toBeGreaterThanOrEqual(17.8);
+        expect(plan.charge1!.wallKwh).toBeLessThan(26);
+        expect(Date.parse(plan.charge1!.endAt)).toBeLessThanOrEqual(departureMs);
+        expect(Date.parse(plan.charge2!.startAt)).toBeGreaterThanOrEqual(offPeakStartMs);
+        expect(plan.charge2!.toSocPct).toBe(80);
+    });
+
+    it('handles already being below reserve without a trip today by waiting for Off-Peak tonight', () => {
+        const now = new Date('2026-12-11T15:20:00Z'); // Fri 9:20 AM CST
+        const offPeakStartMs = Date.parse('2026-12-12T02:00:00Z'); // Fri 8:00 PM CST
+        const soc: VehicleCurrentSoc = {
+            socPct: 22, // Below 30% reserve, no trips today, next trip tomorrow morning
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const car = makeCar({
+            capacityKwh: 77,
+            initialStateOfCharge: 22,
+            targetStateOfCharge: 80,
+            comfortFloorPct: 30,
+            chargingLevel: 'level2',
+            chargingEfficiency: 0.9,
+        });
+        const plan = planVehicleCharges({
+            car,
+            estimatedSoc: soc,
+            trips: [makeChicagoTrip(1, '2026-12-12', 10, 0, 15)],
+            timing: makeChicagoTouTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 30 * 86_400,
+            timeZone: CHICAGO_TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.mode).toBe('single_big_charge');
+        expect(plan.charge1).not.toBeNull();
+        expect(plan.charge2).toBeNull();
+        expect(Date.parse(plan.charge1!.startAt)).toBeGreaterThanOrEqual(offPeakStartMs);
+        expect(plan.charge1!.periodName).toBe('Off-Peak');
+        expect(plan.charge1!.toSocPct).toBe(80);
+    });
+
+    it('caps Charge 2 to fit when a second trip leaves soon after the first', () => {
+        const now = new Date('2026-12-11T15:20:00Z'); // Fri 9:20 AM CST
+        const trip1EndMs = Date.parse('2026-12-11T23:30:00Z'); // Fri 5:30 PM CST
+        const trip2StartMs = Date.parse('2026-12-12T04:00:00Z'); // Fri 10:00 PM CST (2 hours into Off-Peak)
+        const offPeakStartMs = Date.parse('2026-12-12T02:00:00Z'); // Fri 8:00 PM CST
+        const soc: VehicleCurrentSoc = {
+            socPct: 38,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const car = makeCar({
+            capacityKwh: 77,
+            initialStateOfCharge: 38,
+            targetStateOfCharge: 80,
+            comfortFloorPct: 30,
+            chargingLevel: 'level2', // 9 kW -> max 18 kWh in 8–10 PM Off-Peak, max 40.5 kWh in 5:30–10 PM
+            chargingEfficiency: 0.9,
+        });
+        const trips = [
+            makeChicagoTrip(1, '2026-12-11', 16, 30, 11, 60), // Fri 4:30–5:30 PM
+            makeChicagoTrip(2, '2026-12-11', 22, 0, 18, 60),  // Fri 10:00–11:00 PM (16.2 battery kWh -> triggers D2)
+        ];
+        const plan = planVehicleCharges({
+            car,
+            estimatedSoc: soc,
+            trips,
+            timing: makeChicagoTouTiming(now.toISOString()),
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 30 * 86_400,
+            timeZone: CHICAGO_TZ,
+        });
+
+        expect(plan.status).toBe('planned');
+        expect(plan.mode).toBe('two_charges');
+        expect(plan.charge1).not.toBeNull();
+        expect(plan.charge2).not.toBeNull();
+        expect(plan.charge1!.wallKwh).toBeLessThan(12);
+        expect(Date.parse(plan.charge2!.startAt)).toBeGreaterThanOrEqual(trip1EndMs);
+        expect(Date.parse(plan.charge2!.endAt)).toBeLessThanOrEqual(trip2StartMs);
+        // At least part of Charge 2 lands in Off-Peak after 8 PM.
+        expect(Date.parse(plan.charge2!.endAt)).toBeGreaterThan(offPeakStartMs);
+    });
+
+    it('shares export cushions across two cars without double-spending when one or both split', () => {
+        const now = new Date('2026-12-11T15:20:00Z'); // Fri 9:20 AM CST
+        const soc: VehicleCurrentSoc = {
+            socPct: 38,
+            source: 'manual',
+            confidence: 'anchored',
+            recordedAt: now.toISOString(),
+        };
+        const car1 = makeCar({
+            capacityKwh: 77,
+            initialStateOfCharge: 38,
+            targetStateOfCharge: 80,
+            comfortFloorPct: 30,
+            chargingLevel: 'level2',
+            chargingEfficiency: 0.9,
+        });
+        const car2: SiteLoadProfile = {
+            ...car1,
+            id: 'car2',
+            name: 'Model Y',
+        };
+        // 40 kWh On-Peak cushion: enough for Car 1's full charge (~35.9 kWh), leaving only ~4.1 kWh for Car 2.
+        const timing = makeChicagoTouTiming(now.toISOString(), 12, 40, 0);
+        const sharedBanksRef: { current: Map<string, number> | null } = { current: null };
+
+        const plan1 = planVehicleCharges({
+            car: car1,
+            estimatedSoc: soc,
+            trips: [makeChicagoTrip(1, '2026-12-11', 16, 30, 11, 60, 'ioniq5')],
+            timing,
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 30 * 86_400,
+            timeZone: CHICAGO_TZ,
+            sharedBanksRef,
+        });
+        const plan2 = planVehicleCharges({
+            car: car2,
+            estimatedSoc: soc,
+            trips: [makeChicagoTrip(2, '2026-12-11', 16, 30, 11, 60, 'car2')],
+            timing,
+            context: null,
+            intervals: null,
+            now,
+            billingCycleEndSec: Math.floor(now.getTime() / 1000) + 30 * 86_400,
+            timeZone: CHICAGO_TZ,
+            sharedBanksRef,
+        });
+
+        expect(plan1.mode).toBe('single_big_charge');
+        expect(plan2.mode).toBe('two_charges');
+        const totalCushion = (plan1.charge1?.exportCushionKwh ?? 0)
+            + (plan1.charge2?.exportCushionKwh ?? 0)
+            + (plan2.charge1?.exportCushionKwh ?? 0)
+            + (plan2.charge2?.exportCushionKwh ?? 0);
+        expect(totalCushion).toBeLessThanOrEqual(40.1);
     });
 });
