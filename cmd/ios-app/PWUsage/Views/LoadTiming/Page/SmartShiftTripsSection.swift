@@ -1,0 +1,94 @@
+import PWUsageCore
+import SwiftUI
+
+/// The words on the trips rows, kept apart from the views so they can be tested.
+enum SmartShiftTripsCopy {
+    static func seeAll(plannedCount: Int) -> String {
+        switch plannedCount {
+        case 0: "See all trips"
+        case 1: "See all 1 trip"
+        default: "See all \(plannedCount) trips"
+        }
+    }
+
+    /// One quiet line for trips the server skipped because it couldn't place them; nil when there are none.
+    static func unlocated(count: Int) -> String? {
+        switch count {
+        case ..<1: nil
+        case 1: "1 trip has no location we could find"
+        default: "\(count) trips have no location we could find"
+        }
+    }
+}
+
+/// A car's next three trips, "See all", and a line about trips with no location. The list only: a map can
+/// sit behind this card later without changing it. Excluded and skipped trips are not in the three or the count.
+struct SmartShiftTripsSection: View {
+    let summary: EvTripSummary
+    let timeZoneID: String
+    var locale: Locale = .current
+    /// The trip highlighted on the map, once there is one.
+    var selectedKey: String?
+    /// When set, rows are buttons that report the trip. Without it they are plain rows.
+    var onSelect: ((EvSavedTrip) -> Void)?
+    let onSeeAll: () -> Void
+
+    var body: some View {
+        LoadTimingCard {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(summary.next) { trip in
+                    row(trip)
+                    Divider()
+                }
+                if let line = SmartShiftTripsCopy.unlocated(count: summary.unlocatedCount) {
+                    link(line, systemImage: "mappin.slash", action: onSeeAll)
+                        .foregroundStyle(.secondary)
+                    Divider()
+                }
+                link(SmartShiftTripsCopy.seeAll(plannedCount: summary.plannedCount), action: onSeeAll)
+                    .foregroundStyle(Color.emphasis)
+            }
+        }
+    }
+
+    @ViewBuilder private func row(_ trip: EvSavedTrip) -> some View {
+        let isSelected = trip.stableKey == selectedKey
+        if let onSelect {
+            Button { onSelect(trip) } label: { rowContent(trip, isSelected: isSelected) }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityHint("Shows this trip on the map")
+        } else {
+            rowContent(trip, isSelected: isSelected)
+                .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func rowContent(_ trip: EvSavedTrip, isSelected: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(trip.title).font(.subheadline).lineLimit(2)
+            Spacer(minLength: 8)
+            Text(EvCalendarDateFormatting.shortSessionTime(trip.startAt, timeZoneID: timeZoneID, locale: locale))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .fontWeight(isSelected ? .bold : .regular)
+        .foregroundStyle(isSelected ? Color.emphasis : .primary)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private func link(_ title: String, systemImage: String? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if let systemImage { Image(systemName: systemImage) }
+                Text(title).font(.subheadline)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}

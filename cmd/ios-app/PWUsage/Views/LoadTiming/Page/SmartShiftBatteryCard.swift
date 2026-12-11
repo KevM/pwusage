@@ -1,0 +1,68 @@
+import PWUsageCore
+import SwiftUI
+
+/// How full the car is and where it's charging to. The server's estimate when there is one, otherwise the
+/// level the owner saved. The predicted level at plug-in belongs in the details sheet, not here.
+struct SmartShiftBatteryLevel: Equatable {
+    let percent: Double
+    /// False when the owner entered the level and no estimate has replaced it, so "about" is dropped.
+    let isEstimate: Bool
+    let target: Double
+
+    init?(profile: LoadProfile, plan: EvVehicleChargePlan?) {
+        guard let settings = profile.carSettings else { return nil }
+        if let plan {
+            percent = Self.clamped(plan.estimatedSoc.socPct)
+            isEstimate = plan.estimatedSoc.source != "manual"
+            target = Self.clamped(plan.targetStateOfCharge)
+        } else {
+            percent = Self.clamped(settings.initialStateOfCharge)
+            isEstimate = false
+            target = Self.clamped(settings.targetStateOfCharge)
+        }
+    }
+
+    var title: String { "Battery now: \(isEstimate ? "about " : "")\(Int(percent.rounded()))%" }
+    var targetLine: String { "Charging to \(Int(target.rounded()))%" }
+
+    private static func clamped(_ value: Double) -> Double { min(max(value, 0), 100) }
+}
+
+struct SmartShiftBatteryCard: View {
+    let level: SmartShiftBatteryLevel
+    let onEdit: () -> Void
+
+    var body: some View {
+        LoadTimingCard {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(level.title).font(.headline)
+                    Spacer(minLength: 8)
+                    Button("Edit", action: onEdit)
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .accessibilityLabel("Edit battery level")
+                }
+                bar
+                Text(level.targetLine).font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// Battery is green. The target is a notch, so the bar reads without a legend.
+    private var bar: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.secondary.opacity(0.2))
+                Capsule().fill(Color.green).frame(width: proxy.size.width * level.percent / 100)
+                Capsule().fill(.primary.opacity(0.55))
+                    .frame(width: 2, height: 14)
+                    .offset(x: max(0, proxy.size.width * level.target / 100 - 1))
+            }
+            .frame(height: 8)
+            .frame(maxHeight: .infinity)
+        }
+        .frame(height: 14)
+        .accessibilityHidden(true)
+    }
+}

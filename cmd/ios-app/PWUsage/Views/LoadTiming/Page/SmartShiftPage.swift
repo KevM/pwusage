@@ -1,0 +1,108 @@
+import SwiftUI
+
+/// When the page splits in two. Width only: no size class, idiom or orientation, because most iPhones in
+/// landscape still report a compact width and a Mac window or an unfolded phone changes width live.
+enum SmartShiftPageLayout {
+    /// The content width, inside safe areas and any sidebar, at which the page becomes two columns.
+    static let twoColumnMinimumWidth: Double = 640
+
+    static func usesTwoColumns(width: Double, isAccessibilitySize: Bool) -> Bool {
+        !isAccessibilitySize && width >= twoColumnMinimumWidth
+    }
+}
+
+/// Order and width split only; the owner supplies the pieces. `primary` is the answer, battery and details;
+/// `supporting` is the trips or the start times.
+///
+/// One column scrolls everything, primary first. Two columns scroll `primary` on its own on the left and
+/// keep `supporting` still on the right, so a map there can be dragged and zoomed. `primary` and its scroll
+/// position survive a change of layout. `supporting` is rebuilt, so what the owner needs kept (the picked
+/// trip, the map's camera) belongs in the owner, not inside it.
+struct SmartShiftPage<Primary: View, Supporting: View>: View {
+    @ViewBuilder let primary: Primary
+    @ViewBuilder let supporting: Supporting
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private static var spacing: CGFloat { 14 }
+    private static var inset: CGFloat { 20 }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let isWide = SmartShiftPageLayout.usesTwoColumns(
+                width: proxy.size.width, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
+            layout(isWide: isWide)
+                .frame(maxWidth: isWide ? .infinity : SectionTheme.maxContentWidth)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func layout(isWide: Bool) -> some View {
+        let arrangement = isWide
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: Self.spacing))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+        return arrangement {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Self.spacing) {
+                    primary
+                    if !isWide { supporting }
+                }
+                .padding(EdgeInsets(top: Self.inset, leading: Self.inset, bottom: Self.inset,
+                                    trailing: isWide ? Self.inset / 2 : Self.inset))
+            }
+            if isWide {
+                supporting
+                    .padding(.vertical, Self.inset)
+                    .padding(.trailing, Self.inset)
+                    .padding(.leading, Self.inset / 2)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+        }
+    }
+}
+
+/// The row that opens the details sheet. Everything the page leaves out lives behind it.
+struct SmartShiftDetailsRow: View {
+    static let title = "How this is worked out"
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                Text(Self.title).font(.subheadline.weight(.medium))
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .frame(minHeight: 44)
+            .padding(.horizontal, 17)
+            .background(SectionTheme.secondaryGroupedBackground, in: RoundedRectangle(cornerRadius: 20))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.emphasis)
+    }
+}
+
+/// The page before its answer is known: the same shape, gray where words go, so nothing jumps when the
+/// answer lands. The owner keeps the title and menu.
+struct SmartShiftPageLoading: View {
+    var showsBattery = true
+
+    var body: some View {
+        SmartShiftPage {
+            block(height: 96)
+            if showsBattery { block(height: 96) }
+            block(height: 44)
+        } supporting: {
+            block(height: 190)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading Smart Shift")
+    }
+
+    private func block(height: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: 20)
+            .fill(Color.secondary.opacity(0.14))
+            .frame(height: height)
+    }
+}
