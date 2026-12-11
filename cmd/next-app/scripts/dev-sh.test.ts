@@ -58,6 +58,11 @@ esac
 echo "xcodebuild $*" >> "$LOG"
 [ ! -f "$HOME/build-broken" ] || { echo "Model.swift:3: error: no such thing"; exit 65; }
 `, true);
+        await put(path.join(root, 'bin/osascript'), `#!/bin/sh
+echo "osascript $*" >> "$LOG"
+cat > /dev/null
+[ ! -f "$HOME/xcode-refuses" ]
+`, true);
         await devices(['Test Phone', 'iPhone'], ['Test Pad', 'iPad'], ['Sim Phone', 'iPhone', 'simulated']);
         await put(path.join(root, 'bin/docker'), `#!/bin/sh
 echo "docker $*" >> "$LOG"
@@ -99,18 +104,55 @@ echo '    PWUSAGE_DEBUG_API_ORIGIN = "https://pwusagebeta.fm.rodeo";' > "$(dirna
         expect(await read(path.join(root, 'log'))).toContain('tailscale serve --bg --yes 5173');
     });
 
-    it('opens an Xcode project that signs in to the sandbox', async () => {
+    const project = () => read(path.join(repo, 'cmd/ios-app/PWUsage.xcodeproj/project.pbxproj'));
+    const POINTED_AT_THE_MAC = 'PWUSAGE_DEBUG_API_ORIGIN = "https://mac.example.ts.net";';
+    const OPENED_XCODE = /^open .*PWUsage\.xcodeproj$/m;
+
+    it('serves only the web app unless asked for the iOS one', async () => {
         await sandbox();
 
-        expect(await read(path.join(repo, 'cmd/ios-app/PWUsage.xcodeproj/project.pbxproj')))
-            .toContain('PWUSAGE_DEBUG_API_ORIGIN = "https://mac.example.ts.net";');
-        expect(await read(path.join(root, 'log'))).toContain('open ');
+        expect(await read(path.join(root, 'log'))).not.toMatch(/xcrun|xcodebuild|osascript|^open /m);
+        expect(await project()).toBe('');
     });
 
-    it('leaves the phone alone unless asked', async () => {
-        await sandbox();
+    it('opens an Xcode project that signs in to the sandbox when asked', async () => {
+        await sandbox(repo, '--xcode');
 
-        expect(await read(path.join(root, 'log'))).not.toMatch(/xcrun|xcodebuild/);
+        expect(await project()).toContain(POINTED_AT_THE_MAC);
+        expect(await read(path.join(root, 'log'))).toMatch(OPENED_XCODE);
+        expect(await read(path.join(root, 'log'))).not.toContain('xcodebuild');
+    });
+
+    const chosenInXcode = async () =>
+        (await read(path.join(root, 'log'))).match(/^osascript - \S+\/repo\/cmd\/ios-app\/PWUsage\.xcodeproj (\S+)$/m)?.[1];
+
+    it('selects your iPhone as Xcode’s run destination', async () => {
+        await sandbox(repo, '--xcode');
+
+        expect(await chosenInXcode()).toBe('Test-Phone');
+    });
+
+    it('selects the phone named in the settings when there are several', async () => {
+        await devices(['Test Phone', 'iPhone'], ['Other Phone', 'iPhone']);
+        await put(path.join(home, 'env'), `${SETTINGS}SANDBOX_DEVICE=Other Phone\n`);
+
+        await sandbox(repo, '--xcode');
+
+        expect(await chosenInXcode()).toBe('Other-Phone');
+    });
+
+    it('leaves Xcode’s choice alone, quietly, when it cannot tell which phone', async () => {
+        await devices(['Test Phone', 'iPhone'], ['Other Phone', 'iPhone']);
+
+        await expect(sandbox(repo, '--xcode')).resolves.toMatchObject({ stderr: expect.not.stringMatching(/phone|devices/i) });
+        expect(await read(path.join(root, 'log'))).not.toContain('osascript');
+    });
+
+    it('says how to allow it when Xcode will not take the choice', async () => {
+        await put(path.join(root, 'xcode-refuses'), '');
+
+        await expect(sandbox(repo, '--xcode')).resolves.toMatchObject({ stderr: expect.stringContaining('Automation') });
+        expect(await read(path.join(home, 'server'))).not.toBe('');
     });
 
     it('builds, installs and opens the app on the one real iPhone', async () => {
@@ -120,6 +162,9 @@ echo '    PWUSAGE_DEBUG_API_ORIGIN = "https://pwusagebeta.fm.rodeo";' > "$(dirna
         expect(log).toMatch(/xcodebuild .*-configuration Debug -destination id=Test-Phone /);
         expect(log).toMatch(/devicectl device install app --device Test-Phone .*\/Debug-iphoneos\/PWUsage\.app/);
         expect(log).toContain('devicectl device process launch --device Test-Phone --terminate-existing fm.rodeo.pwusage');
+        expect(await project()).toContain(POINTED_AT_THE_MAC);
+        expect(log).not.toMatch(OPENED_XCODE);
+        expect(log).not.toContain('osascript');
     });
 
     // The phone is an extra: whatever goes wrong with it, the web app is still served.

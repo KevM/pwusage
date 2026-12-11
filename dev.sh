@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Serve a PR (or folder) from the local sandbox and open its iOS app in Xcode.
+# Serve a PR (or folder) from the local sandbox to your devices.
 #
-#   ./dev.sh 574             # the folder that has PR #574's branch, uncommitted work included
+#   ./dev.sh 574             # the web app, from the folder that has PR #574's branch
 #   ./dev.sh                 # this checkout
-#   ./dev.sh 574 --install   # also build the app, install it on your iPhone and open it
+#   ./dev.sh 574 --install   # also build the iOS app, install it on your iPhone and open it
+#   ./dev.sh 574 --xcode     # also open it in Xcode, set to run on your iPhone (for logs)
 #   ./dev.sh 574 --restore   # first go back to before a migration that has since been edited
 #
 # Setup and settings: cmd/next-app/README.md, "Testing on a device".
@@ -16,6 +17,7 @@ repo="$(cd "$(dirname "$0")" && pwd)"
 target=""
 restore=""
 install=""
+xcode=""
 port=5173
 
 die() { echo "dev.sh: $*" >&2; exit 1; }
@@ -25,6 +27,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --restore) restore=yes ;;
         --install) install=yes ;;
+        --xcode) xcode=yes ;;
         --repo) repo="$2"; shift ;;
         -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
         -*) die "unknown option: $1" ;;
@@ -76,24 +79,32 @@ if listener="$(lsof -nP -tiTCP:$port -sTCP:LISTEN)"; then
 fi
 
 # The phone is an extra: whatever goes wrong with it, the web app is still served.
-device=""
 phone_problem=""
-no_phone() { phone_problem="$*"; device=""; }
-if [ -n "$install" ]; then
+no_phone() { phone_problem="$*"; install=""; }
+# SANDBOX_DEVICE (a name or UDID), or else the only iPhone. Worth a word only if it was wanted.
+device=""
+if [ -n "$install$xcode" ]; then
+    quiet=""
+    [ -n "$install${SANDBOX_DEVICE:-}" ] || quiet=yes
     list="$(mktemp)"
-    xcrun devicectl list devices -q --json-output "$list" >/dev/null || true
+    xcrun devicectl list devices -q --json-output "$list" >/dev/null 2>&1 || true
     device="$(node -e '
-        const [file, wanted] = process.argv.slice(1);
-        const real = JSON.parse(require("fs").readFileSync(file, "utf8")).result.devices
-            .filter((d) => d.hardwareProperties.reality === "physical");
+        const [file, wanted, quiet] = process.argv.slice(1);
+        let real = [];
+        try {
+            real = JSON.parse(require("fs").readFileSync(file, "utf8")).result.devices
+                .filter((d) => d.hardwareProperties.reality === "physical");
+        } catch {}
         const found = real.filter((d) => wanted
             ? [d.deviceProperties.name, d.hardwareProperties.udid].includes(wanted)
             : d.hardwareProperties.deviceType === "iPhone");
         if (found.length === 1) process.stdout.write(found[0].hardwareProperties.udid);
-        else console.error(`devices: ${real.map((d) => d.deviceProperties.name).join(", ") || "none"}`);
-    ' "$list" "${SANDBOX_DEVICE:-}")" || device=""
+        else if (!quiet) console.error(`devices: ${real.map((d) => d.deviceProperties.name).join(", ") || "none"}`);
+    ' "$list" "${SANDBOX_DEVICE:-}" "$quiet")" || device=""
     rm -f "$list"
-    [ -n "$device" ] || no_phone "cannot tell which phone to install on. Set SANDBOX_DEVICE in $settings to its name."
+    if [ -n "$install" ] && [ -z "$device" ]; then
+        no_phone "cannot tell which phone to install on. Set SANDBOX_DEVICE in $settings to its name."
+    fi
 fi
 
 # --- Database --------------------------------------------------------------------
@@ -192,17 +203,59 @@ tailscale_cli="$(command -v tailscale || echo /Applications/Tailscale.app/Conten
 "$tailscale_cli" serve --bg --yes $port >/dev/null
 
 # --- iOS -------------------------------------------------------------------------
-say "Opening Xcode, signing in to $origin"
-"$ios/generate.sh" >/dev/null
-# The generated project is ignored by git, so this leaves the branch untouched.
-project="$ios/PWUsage.xcodeproj/project.pbxproj"
-sed -i.bak -E "s#(PWUSAGE_DEBUG_API_ORIGIN = )\"[^\"]*\";#\\1\"$origin\";#" "$project"
-rm "$project.bak"
-grep -qF "$origin" "$project" || die "could not point the Xcode project at $origin."
-open "$ios/PWUsage.xcodeproj"
+if [ -n "$install$xcode" ]; then
+    say "Preparing the iOS app, signing in to $origin"
+    "$ios/generate.sh" >/dev/null
+    # The generated project is ignored by git, so this leaves the branch untouched.
+    project="$ios/PWUsage.xcodeproj/project.pbxproj"
+    sed -i.bak -E "s#(PWUSAGE_DEBUG_API_ORIGIN = )\"[^\"]*\";#\\1\"$origin\";#" "$project"
+    rm "$project.bak"
+    grep -qF "$origin" "$project" || die "could not point the Xcode project at $origin."
+fi
+
+# Xcode starts a new checkout on a simulator. Every checkout's window has the same name, so
+# this finds ours by path and addresses it by position.
+choose_in_xcode() {
+    osascript - "$1" "$2" <<'APPLESCRIPT'
+on run argv
+    set {projectPath, wantedId} to {item 1 of argv, item 2 of argv}
+    tell application "Xcode"
+        repeat 90 times
+            repeat with i from 1 to (count of workspace documents)
+                set chosen to missing value
+                try
+                    if path of workspace document i is projectPath and loaded of workspace document i then
+                        repeat with candidate in (get run destinations of workspace document i)
+                            try
+                                if device identifier of device of candidate is wantedId then set chosen to contents of candidate
+                            end try
+                        end repeat
+                    end if
+                end try
+                if chosen is not missing value then
+                    set active run destination of workspace document i to chosen
+                    return
+                end if
+            end repeat
+            delay 1
+        end repeat
+    end tell
+    error "Xcode did not offer the phone"
+end run
+APPLESCRIPT
+}
+if [ -n "$xcode" ]; then
+    say "Opening Xcode"
+    open "$ios/PWUsage.xcodeproj"
+    # In the background: Xcode takes a while to load, and the server need not wait for it.
+    if [ -n "$device" ]; then
+        (choose_in_xcode "$ios/PWUsage.xcodeproj" "$device" >/dev/null 2>&1 ||
+            echo "dev.sh: could not select your phone in Xcode. Is your terminal allowed to control it? (System Settings, Privacy & Security, Automation)" >&2) &
+    fi
+fi
 
 # Debug only: a Release build talks to production.
-if [ -n "$device" ]; then
+if [ -n "$install" ]; then
     say "Building for your iPhone (a few minutes the first time)"
     derived="$ios/build/dev-sh"
     mkdir -p "$derived"
@@ -224,7 +277,7 @@ say "Serving $origin (Ctrl-C to stop)"
 cd "$next"
 rm -rf "$staged"
 # Opened once the server is listening, so the app's first requests find it.
-if [ -n "$device" ]; then
+if [ -n "$install" ]; then
     (
         for _ in $(seq 1 60); do
             if lsof -nP -tiTCP:$port -sTCP:LISTEN >/dev/null; then
