@@ -11,7 +11,7 @@ export function MobileAppCallout() {
             aria-label="iPhone and iPad app"
             className="flex flex-col items-center gap-6 overflow-hidden rounded-xl border border-blue-200 bg-blue-50 px-6 pt-6 text-center sm:flex-row sm:items-stretch sm:text-left dark:border-blue-900/60 dark:bg-blue-950/40"
         >
-            <div className="flex flex-1 flex-col items-center gap-4 sm:items-start sm:pb-6">
+            <div className="flex flex-1 flex-col items-center gap-4 sm:items-start sm:self-center sm:pb-6">
                 <div className="flex items-center gap-3">
                     <Image
                         src="/apple-icon.png"
@@ -34,13 +34,13 @@ export function MobileAppCallout() {
                     </Button>
                 </Link>
             </div>
-            {/* The phone rises from the bottom edge, clipped to the height of the text beside it. */}
-            <div className="relative h-60 w-48 shrink-0 self-center overflow-hidden sm:mt-2 sm:h-auto sm:min-h-56 sm:self-stretch">
+            {/* The phone rises from the bottom edge, cut just below the Live power card so no text is clipped. */}
+            <div className="relative h-[19.25rem] w-56 shrink-0 self-center overflow-hidden sm:self-end">
                 <PhoneFrame
                     src="/ios/home.png"
                     alt="The Powerwall Usage Home screen showing live solar, Home, grid and Powerwall power"
-                    sizes="12rem"
-                    className="absolute inset-x-0 top-0 w-48"
+                    sizes="14rem"
+                    className="absolute inset-x-0 top-0 w-56"
                 />
             </div>
         </aside>
