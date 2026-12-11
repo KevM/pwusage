@@ -33,7 +33,12 @@ import { SolarOnboardingBanner } from '@/components/site/SolarOnboardingBanner';
 import { EstimatedBillView } from '@/components/site/EstimatedBillView';
 import { LazyHistoryTab, LazySettingsView, LazySmartShiftView } from '@/components/site/SiteTabPanels';
 import { parseSiteSettingsSection } from '@/lib/site-settings';
-import { getEvCalendarForecastForSite, type EvCalendarForecastDTO } from '@/lib/ev-calendar/ev-calendar-forecast-service';
+import { readCurrentBilling } from '@/lib/current-billing-service';
+import {
+    EV_FORECAST_BILLING_OPTIONS,
+    getEvCalendarForecastForSite,
+    type EvCalendarForecastDTO,
+} from '@/lib/ev-calendar/ev-calendar-forecast-service';
 import { buildSmartShiftPresentation } from '@/lib/smart-shift-presentation';
 import { parseSmartShiftJobPick, smartShiftJobCookieName } from '@/lib/smart-shift-job-pick';
 import { evaluateSmartShiftForSite } from '@/lib/smart-shift-service';
@@ -220,13 +225,17 @@ export default observePage('/site/[id]', async function SitePage({ params, searc
                 // Outside Next.js request lifecycle (e.g. unit tests).
             }
         };
+        // One bill read serves both: the EV forecast's 11-day timeline covers Smart Shift's needs.
+        const billing = readCurrentBilling(id, EV_FORECAST_BILLING_OPTIONS);
         const [smartShiftModel, evForecast] = await Promise.all([
             evaluateSmartShiftForSite(id, {
                 site,
+                billing,
                 scheduleBackground: bgSchedule,
                 jobPick: parseSmartShiftJobPick(cookieStore.get(smartShiftJobCookieName(id))?.value),
             }),
-            getEvCalendarForecastForSite(id, { syncIfStale: true, scheduleBackground: bgSchedule }).catch(() => null),
+            getEvCalendarForecastForSite(id, { syncIfStale: true, billing, scheduleBackground: bgSchedule })
+                .catch(() => null),
         ]);
         const smartShiftPresentation = smartShiftModel ? buildSmartShiftPresentation(smartShiftModel) : null;
         tabContent = (

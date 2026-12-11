@@ -137,6 +137,44 @@ describe('smart-shift-service Wasm integration', () => {
         expect(evalSpy).not.toHaveBeenCalled();
     });
 
+    it('uses a billing read the caller already started instead of reading the bill again', async () => {
+        const readBilling = vi.fn();
+        const billing = Promise.resolve({
+            status: 'current' as const,
+            energyDataThrough: baseNow,
+            summary: {
+                version: MOBILE_DASHBOARD_CONTRACT_VERSION,
+                site: { id: 's1', name: 'Home', timezone: 'America/Chicago' },
+                currentBill: {
+                    status: 'complete' as const,
+                    estimatedCost: 10,
+                    currency: 'EUR',
+                    cycleStart: '2026-11-01T06:00:00Z',
+                    cycleEnd: '2026-12-01T06:00:00Z',
+                    periods: [],
+                },
+                loadTiming: makeTiming() as never,
+                sources: { calculatedAt: baseNow.toISOString(), energyDataThrough: baseNow.toISOString() },
+            },
+        });
+        const res = await evaluateSmartShiftForSite('s1', {
+            now: baseNow,
+            site: { id: 's1', name: 'Home', timezone: 'America/Chicago', tariffs: [{ id: 1 } as never] },
+            billing,
+            deps: {
+                jobsRepo: { listOrSeed: async () => [] },
+                readBilling,
+                loadPattern: async () => ({
+                    computedAt: baseNow.toISOString(),
+                    pattern: { availability: 'insufficient-history', slots: [], gridHistory: { completeDays: 0, slotCount: 0 } } as never,
+                }),
+                getForecast: async () => ({ status: 'none' }),
+            },
+        });
+        expect(readBilling).not.toHaveBeenCalled();
+        expect(res?.currencyCode).toBe('EUR');
+    });
+
     it('distinguishes missingTariff vs incompleteBalance when loadTiming is null', async () => {
         const baseDeps = {
             jobsRepo: { listOrSeed: async () => makeJobs() },

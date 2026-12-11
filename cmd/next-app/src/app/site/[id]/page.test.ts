@@ -12,6 +12,8 @@ const {
     getSolarForecastMock,
     evaluateSmartShiftMock,
     reauthMock,
+    readCurrentBillingMock,
+    getEvForecastMock,
     jobCookies,
 } = vi.hoisted(() => ({
     loadMock: vi.fn(),
@@ -24,6 +26,8 @@ const {
     getSolarForecastMock: vi.fn(),
     evaluateSmartShiftMock: vi.fn(),
     reauthMock: vi.fn(),
+    readCurrentBillingMock: vi.fn(),
+    getEvForecastMock: vi.fn(),
     // Smart Shift pick cookies by name; every other cookie reads as a session token.
     jobCookies: {} as Record<string, string>,
 }));
@@ -49,7 +53,11 @@ vi.mock('@/lib/pwusage-core-wasm', () => ({ warmPWUsageCoreWasm: warmWasmMock })
 vi.mock('@/lib/bill-outlook-service', () => ({ loadBillOutlookViewModel: loadBillOutlookMock }));
 vi.mock('@/lib/solar-forecast-service', () => ({ getSolarForecastForSite: getSolarForecastMock }));
 vi.mock('@/lib/smart-shift-service', () => ({ evaluateSmartShiftForSite: evaluateSmartShiftMock }));
-vi.mock('@/lib/ev-calendar/ev-calendar-forecast-service', () => ({ getEvCalendarForecastForSite: vi.fn().mockResolvedValue(null) }));
+vi.mock('@/lib/current-billing-service', () => ({ readCurrentBilling: readCurrentBillingMock }));
+vi.mock('@/lib/ev-calendar/ev-calendar-forecast-service', () => ({
+    getEvCalendarForecastForSite: getEvForecastMock,
+    EV_FORECAST_BILLING_OPTIONS: { includeOutlook: false, includeLoadTimingTimeline: true, loadTimingHorizonDays: 11, refreshStale: false },
+}));
 // Client components are opaque here: the test inspects which one the page chose.
 vi.mock('@/components/site/SiteTabPanels', () => ({
     LazyHistoryTab: function LazyHistoryTab() { return null; },
@@ -145,6 +153,8 @@ describe('site page tabs', () => {
         timelineMock.mockResolvedValue(null);
         loadBillOutlookMock.mockResolvedValue({ siteId: 's1' });
         getSolarForecastMock.mockResolvedValue({ status: 'none' });
+        readCurrentBillingMock.mockResolvedValue({ status: 'not-found' });
+        getEvForecastMock.mockResolvedValue(null);
         evaluateSmartShiftMock.mockResolvedValue({
             state: 'no-jobs',
             site: { id: 's1', name: 'Home', timezone: 'UTC' },
@@ -298,6 +308,15 @@ describe('site page tabs', () => {
         expect(loadBillOutlookMock).not.toHaveBeenCalled();
         expect(memberEmailsMock).not.toHaveBeenCalled();
         expect(timelineMock).not.toHaveBeenCalled();
+    });
+
+    it('smart-shift reads the bill once and shares it with the Smart Shift and EV forecast reads', async () => {
+        await render('smart-shift');
+        expect(readCurrentBillingMock).toHaveBeenCalledTimes(1);
+        expect(readCurrentBillingMock).toHaveBeenCalledWith('s1', expect.objectContaining({ loadTimingHorizonDays: 11 }));
+        const smartShiftBilling = evaluateSmartShiftMock.mock.calls[0][1].billing;
+        expect(smartShiftBilling).toBeInstanceOf(Promise);
+        expect(getEvForecastMock.mock.calls[0][1].billing).toBe(smartShiftBilling);
     });
 
     it("smart-shift passes this browser's job pick cookie to the evaluation", async () => {

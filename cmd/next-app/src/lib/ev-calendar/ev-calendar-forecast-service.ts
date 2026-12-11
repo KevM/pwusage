@@ -39,11 +39,25 @@ export interface EvCalendarForecastDTO {
     generatedAt: string;
 }
 
+/**
+ * The bill read the forecast needs. Its load-timing timeline runs 11 days ahead so charges can be
+ * planned past the 7-day default. A caller that also renders Smart Shift can start this read once
+ * and pass it to both (`billing` here and in `evaluateSmartShiftForSite`).
+ */
+export const EV_FORECAST_BILLING_OPTIONS = {
+    includeOutlook: false,
+    includeLoadTimingTimeline: true,
+    loadTimingHorizonDays: 11,
+    refreshStale: false,
+} as const;
+
 export interface EvCalendarForecastOptions {
     now?: Date;
     syncIfStale?: boolean;
     forceSync?: boolean;
     scheduleBackground?: (fn: () => Promise<void>) => void;
+    /** A read the caller already started with `EV_FORECAST_BILLING_OPTIONS`; skips this function's own read. */
+    billing?: ReturnType<typeof readCurrentBilling>;
     deps?: {
         siteRepo?: Pick<SiteRepo, 'getSite'>;
         jobsRepo?: Pick<SmartShiftJobsRepo, 'listOrSeed'>;
@@ -168,12 +182,7 @@ export async function getEvCalendarForecastForSite(
                 : Promise.resolve(new Map()),
             subscriptions.length > 0 ? calendarRepo.listTripForecasts(siteId) : Promise.resolve<TripForecast[]>([]),
             socRepo.getDismissedChargeEndedAt(siteId),
-            readBilling(siteId, {
-                includeOutlook: false,
-                includeLoadTimingTimeline: true,
-                loadTimingHorizonDays: 11,
-                refreshStale: false,
-            }),
+            options.billing ?? readBilling(siteId, EV_FORECAST_BILLING_OPTIONS),
             loadPattern({ id: site.id, timezone: site.timezone }, now),
             getForecast(
                 { id: site.id, timezone: site.timezone },
