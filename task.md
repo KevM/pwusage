@@ -66,19 +66,19 @@ The shared billing and forecast reactor already provides a JSON bridge pattern. 
 ## Server and parity work
 
 - [ ] Establish fixtures consumed by both native Swift and the production Wasm ABI. Cover manual expansion, detected geometry, missing snow/weather data, short solar history, effective-rate changes, flow gaps, pending repricing, and measured versus default Payback assumptions.
-- [ ] Compare the iOS and server input manifests before comparing result values. Use a frozen computation instant and site-local windows. For Harrison, record coverage boundaries, history and weather request counts, layout/install revisions, tariff revisions, repricing state and costs availability.
+- [ ] Compare the iOS and server input manifests before comparing result values. Use a frozen computation instant and site-local windows. For Oakridge, record coverage boundaries, history and weather request counts, layout/install revisions, tariff revisions, repricing state and costs availability.
 - [ ] Reuse the shared solar setup, archived day reads and tariff timeline repository. Keep the signed-in site membership check on snapshot reads. Refresh in background and publish compact result envelopes with input revision, computation time, and coverage or missing prerequisites.
 - [ ] Track input revisions for history writes/backfill, repricing, layout and location, component install dates and costs, provider history, and model version. Verify that a refresh started before a newer input revision cannot overwrite the newer snapshot. Measure cold computation, warm reads, response and database bytes, weather archive requests, and forecast request counts.
 
 ## Delivery gates
 
-- [ ] Verify Harrison calculation parity on marked Dev. The worktree's `cmd/next-app/.env.dev` passed the Dev marker check on 2026-11-29. A read-only archive query found 675 complete day records from 2025-01-23 through 2026-11-28 and one open record for 2026-11-29. Archive status establishes the available date range. Verify tariff, weather, and component-install coverage before interpreting yearly or lifetime results.
+- [ ] Verify Oakridge calculation parity on marked Dev. The worktree's `cmd/next-app/.env.dev` passed the Dev marker check on 2026-11-29. A read-only archive query found 675 complete day records from 2025-01-23 through 2026-11-28 and one open record for 2026-11-29. Archive status establishes the available date range. Verify tariff, weather, and component-install coverage before interpreting yearly or lifetime results.
 - [ ] Add the Solar Health panel to Solar System and scenario/Payback results to Bill and Solar System. Reuse the System Costs route where cost editing is needed.
 - [ ] Once parity is established, use authenticated snapshots in iOS, retaining the last usable account/site result and its original timestamp across offline launch. Keep demo fixture-only. Trace the remaining history callers before deleting Savings or Health fetches. Keep automatic solar forecast on device.
 - [ ] Verify web lint, typecheck, tests and build. Verify iOS lint, core and app tests, and Periphery. Update the feature READMEs and TODO.md as implementation lands.
 
 
-## Harrison matched-input replay
+## Oakridge matched-input replay
 
 Both runtimes received the same archive-derived JSON, frozen at
 2026-11-29 22:10:14 UTC. The Dev marker passed. The site uses America/Chicago
@@ -130,9 +130,9 @@ layouts, and accumulated weather cache can differ. Verify production input
 assembly and pending repricing behavior before the iOS cutover.
 
 
-## Harrison snapshot probe
+## Oakridge snapshot probe
 
-The worktree ran the snapshot worker on verified Harrison Dev in a rolled-back
+The worktree ran the snapshot worker on verified Oakridge Dev in a rolled-back
 transaction using a temporary snapshot table. The 676 archived days produced
 a 7,502-byte snapshot. Cold refresh took 9.99 seconds and the warm repository
 read plus demand check took 116 ms. The warm path transferred the compact
@@ -145,4 +145,4 @@ computation timestamp, and the stale lease could not write.
 A disposable Postgres migration check verified RLS and service-role grants.
 The hosted cron is verified in Prod (see `TODO.md`, Server Solar Health, 2026-12-04).
 Vercel warm route timing and scheduling lag under concurrent site demand still need
-verification; Harrison is the only site with a snapshot so far.
+verification; Oakridge is the only site with a snapshot so far.

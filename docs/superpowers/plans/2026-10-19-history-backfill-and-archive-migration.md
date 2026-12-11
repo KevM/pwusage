@@ -161,8 +161,8 @@ git commit -m "feat(history): backfill-to-install loop and site migration orches
 Run: `cd cmd/next-app && npm run lint && npm run build && npm test -- --run`
 Expected: all pass.
 
-- [ ] **Step 5: Dev DB rehearsal (Harrison site; `.env` points at the Dev DB, per the worktree memory).**
-  - Preview: `npx tsx scripts/migrate-site-history.ts --site-id <harrison>`. Expect `mode:'preview'`, a non-empty `missingDays` or `stopped:'complete'`, and archive `remaining` dates.
+- [ ] **Step 5: Dev DB rehearsal (Oakridge site; `.env` points at the Dev DB, per the worktree memory).**
+  - Preview: `npx tsx scripts/migrate-site-history.ts --site-id <oakridge>`. Expect `mode:'preview'`, a non-empty `missingDays` or `stopped:'complete'`, and archive `remaining` dates.
   - Apply: same command with `--apply`. Expect `backfill.stopped` to be `complete` or `no-progress` (inspect `missingDays`), and `archive.stopped:'caught-up'`.
   - Re-run `--apply`. Expect `windowsImported:0` and `archived:[]` (idempotent).
   - Spot-check a few archived days with `npx tsx scripts/validate-compact-history-archive.ts` (read its usage first) and confirm compact reads match raw.

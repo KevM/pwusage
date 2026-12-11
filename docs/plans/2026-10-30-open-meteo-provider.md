@@ -11,7 +11,7 @@ Architecture: Reuse SolarForecastProviding, SolarForecastService, automatic cach
 5. Register short BGAppRefreshTask handling with the SwiftUI scene and schedule at background transitions, with a headless refresh path for the signed-in authorized site, no location requests, no Tesla live calls, and no unrelated dashboard loading. Revalidate auth/layout; respect Low Data Mode and Low Power Mode. Reschedule each execution; cancel on expiration; complete once. Persist only required forecast state using protection compatible with execution after first unlock; never weaken credential storage. Preserve account/site fences.
 6. Run focused tests then full run-tests.sh, SwiftLint, and required web checks. Inspect failures and artifacts before retrying. Update task.md and PR description around final behavior, commit only task changes, and push to PR #258 after checking its head for concurrent updates.
 
-Evidence limits: Harrison backtest establishes skill over history for fixed ~24h leads, not matched previous-evening issuance or superiority over Forecast.Solar across sites. Synthetic numerical fixtures are committed; household captures remain excluded. Prospective evaluation is still required before widening release.
+Evidence limits: Oakridge backtest establishes skill over history for fixed ~24h leads, not matched previous-evening issuance or superiority over Forecast.Solar across sites. Synthetic numerical fixtures are committed; household captures remain excluded. Prospective evaluation is still required before widening release.
 
 
 ## Implemented behavior and validation

@@ -69,7 +69,7 @@ private struct BatteryHoldActivityContent: View {
 
 private enum BatteryHoldActivityPreviews {
     static let attributes = BatteryHoldActivityAttributes(
-        siteID: "site-1", siteName: "Harrison", holdID: 7, registrationID: UUID(),
+        siteID: "site-1", siteName: "Oakridge", holdID: 7, registrationID: UUID(),
         timeZoneIdentifier: TimeZone.current.identifier, activityStartedAt: .now)
 
     static func active(mode: BatteryHoldMode = .auto,

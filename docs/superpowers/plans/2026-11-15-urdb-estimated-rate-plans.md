@@ -64,7 +64,7 @@ Quota: ~60 bytes per provenance row, one estimated `Tariff` graph (~1–3 KB) pe
 - Append-only `Tariff` (`DesignDecisions.md`): new estimated content is a new row; rows are never updated except `is_current` and the new nullable `plan_name`/`plan_code` fill.
 - Copy (`docs/voice-and-terms.md`): "rate plan", never "tariff"; estimates say "about"; Title Case buttons, sentence case body; curly `’`. Fixed strings: `Estimated from public utility rates. Add your rate plan for a better figure.`; `From public utility rates`; `First seen in Tesla`; `Assumed January 1`; `About 40% of these days use estimated rates` (percentage varies). New strings proposed in Task 10 need the owner's approval.
 - Server: Vercel Hobby 60 s per function (`maxDuration = 60`, 40 s work budget); crons via Supabase pg_cron, never `vercel.json`; minimise Supabase egress (the cron SQL checks for due rows before calling).
-- Tests never call URDB: recorded fixtures only. Dev DB scripts never touch Tesla here, but live checks use the Harrison site only.
+- Tests never call URDB: recorded fixtures only. Dev DB scripts never touch Tesla here, but live checks use the Oakridge site only.
 - Web CI: `npm run lint`, `npm run typecheck`, `npx vitest run`. iOS CI: `./lint.sh` (swiftformat `--lint`, swiftlint `--strict`, zero warnings) and `./run-tests.sh`; Swift Testing; run `./generate.sh` after adding files. TDD: failing test first.
 - iOS is beta: no compatibility shims for old builds.
 
@@ -268,7 +268,7 @@ Quota: ~60 bytes per provenance row, one estimated `Tariff` graph (~1–3 KB) pe
 - [ ] **Step 2: Run** `./run-tests.sh --quick MobileTariffsDecodingTests` — FAIL.
 - [ ] **Step 3: Implement**; `./generate.sh` if files were added.
 - [ ] **Step 4: Run** `./lint.sh` and `./run-tests.sh` (full) — PASS, zero warnings; web lint, typecheck, vitest.
-- [ ] **Step 5: Live check on Dev (Harrison only):** with `OPENEI_API_KEY` set in the worktree `.env` (Dev DB), run `runUrdbEstimatesForSite` for the Harrison site through a small script (`npx tsx scripts/run-urdb-estimates.ts --site <harrison id> --dry-run`, then without `--dry-run`); record in the PR body: matched revision or not, anchor and source, estimated spans per timeline, re-attribution range. No Tesla calls are made.
+- [ ] **Step 5: Live check on Dev (Oakridge only):** with `OPENEI_API_KEY` set in the worktree `.env` (Dev DB), run `runUrdbEstimatesForSite` for the Oakridge site through a small script (`npx tsx scripts/run-urdb-estimates.ts --site <oakridge id> --dry-run`, then without `--dry-run`); record in the PR body: matched revision or not, anchor and source, estimated spans per timeline, re-attribution range. No Tesla calls are made.
 - [ ] **Step 6: Commit** `feat(ios): decode estimated rate plans and their start-date sources`, push, open a **draft** PR, bind it, add the `OPENEI_API_KEY` Vercel env var step to the PR's checklist for the owner.
 
 ---
@@ -309,7 +309,7 @@ URDB lags tariff changes (We Energies Rg 2 changed on 2026-01-01; URDB's newest 
 - `estimates.newestRevisionStart: string | null`: the URDB start date of the newest revision behind an estimate that covers today (actual, else reference).
 - `estimates.mayBeOutdated: boolean`: true when today is more than `min(15 months, 1.5 × the median gap between that plan's URDB revisions)` after `newestRevisionStart`. 15 months means the newest revision has missed a January, when most changes take effect. The median comes from the walked `supersedes` chain (reference: the default chain); with fewer than 3 revisions use 15 months.
 
-- [x] **Step 1: Write failing tests:** `mayBeOutdatedAfterFifteenMonths`, `mayBeOutdatedSoonerForFrequentChangers`, `notOutdatedWithoutEstimateToday`, `fewRevisionsUseFifteenMonths`; Harrison-like fixture (newest 2025-06-01, today 2026-11-16) → `true`.
+- [x] **Step 1: Write failing tests:** `mayBeOutdatedAfterFifteenMonths`, `mayBeOutdatedSoonerForFrequentChangers`, `notOutdatedWithoutEstimateToday`, `fewRevisionsUseFifteenMonths`; Oakridge-like fixture (newest 2025-06-01, today 2026-11-16) → `true`.
 - [x] **Step 2: Run** — FAIL. **Step 3: Implement.** **Step 4: Run** — PASS; web lint/typecheck; iOS `./lint.sh`.
 - [x] **Step 5: Commit** `feat: flag estimated rates that may be out of date`.
 

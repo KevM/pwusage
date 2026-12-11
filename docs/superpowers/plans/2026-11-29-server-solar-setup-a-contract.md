@@ -221,7 +221,7 @@ used by `docs/dev-database-copy.md` passes.
   a real year.
 
 - [ ] **Step 1: Write the script.**
-- [ ] **Step 2: Run** with `EGRESS_SITE_ID=2252268092126997 npx tsx scripts/measure-solar-system-egress.ts --site 2252268092126997` (Harrison). Expected: it prints the median bytes per request, the monthly MB, the detection milliseconds and the day count.
+- [ ] **Step 2: Run** with `EGRESS_SITE_ID=1000000000000001 npx tsx scripts/measure-solar-system-egress.ts --site 1000000000000001` (Oakridge). Expected: it prints the median bytes per request, the monthly MB, the detection milliseconds and the day count.
 - [ ] **Step 3: Record the numbers in the spec.** If the detection time scaled to a year is over 30 s, add a line confirming upload-not-redetect. If the monthly egress is over 50 MB, lower the foreground cadence in spec section 6.
 - [ ] **Step 4: Commit** with `chore(web): measure solar system read egress and detection time`.
 

@@ -18,7 +18,7 @@
 - Demo mode makes **no network calls** (PWUsage server, Tesla, APNs, CloudKit) and writes nothing outside its own `UserDefaults` suite `pwusage.demo` and a temp folder.
 - Never write to `BatteryHoldControlSiteStore`, `.standard` defaults, the persistent `DashboardCache`, or CloudKit from demo.
 - Demo is never persisted: relaunch always lands on sign-in.
-- No Harrison identifiers in shipped code: not the name "Harrison", not site ID `2252268092126997`, no coordinates, no utility "We Energies".
+- No Oakridge identifiers in shipped code: not the name "Oakridge", not site ID `1000000000000001`, no coordinates, no utility "We Energies".
 - Copy (exact): sign-in button **"Try the demo"**; bar **"In Demo Mode"**; sheet body **"You're looking at a sample home, not your own."**; sheet buttons **"Sign in with Tesla"** / **"Keep exploring"**; Settings row **"Exit Demo"**.
 - Demo rates (exact): On-peak buy **0.31**, sell **0.04**; Off-peak buy **0.10**, sell **0.03**. Site **"Cedar House"**, utility **"Hill Country Electric"**, timezone **America/Chicago**.
 - iOS CI: `swiftformat --lint` and `swiftlint --strict` clean, **zero compiler warnings**. Tests via `cd cmd/ios-app && PWUSAGE_TEST_TIMEOUT_SECONDS=240 ./run-tests.sh --quick [-only-testing:PWUsageTests/<Suite>]`.
@@ -51,7 +51,7 @@
 
 Build JSON the way `DashboardPreviewAPI` does (`PWUsage/Views/Home/dashboard-previews.swift:33-118`) and decode with `MobileContractDecoder.make()`; keep its two load-bearing rules: floor `asOf` to whole seconds, and start `tariffTimeline` exactly at the balance source instant with fractional-second ISO timestamps.
 
-Scenario values (Harrison-shaped):
+Scenario values (Oakridge-shaped):
 - `cycleEnd` = start of the local day (Chicago) of `asOf` + 10 days; `cycleStart` = `cycleEnd` − 1 month.
 - `tariffTimeline`: On-peak (0.31/0.04) from source instant to `asOf + 3h`, then alternating Off-peak (0.10/0.03) 12h / On-peak 12h for 7 days. Active period On-peak; `nextCheaper` Off-peak at 0.10, phrase `"in 3 hours"`.
 - On-peak cycle balance negative (net buyer → marginal cost 0.31, basis `buy`); Off-peak balance positive (marginal 0.10 or sell-based 0.03 — either keeps waiting cheaper).
@@ -65,7 +65,7 @@ Scenario values (Harrison-shaped):
   - `peakIsActiveAtAnyHour`: for `asOf` = 2026-11-01 23:30 America/Chicago (a Sunday) and 2026-11-03 14:00, the timeline segment containing `asOf` has `name == "On-peak"`, `buyRate == 0.31`, and `loadTiming.nextCheaper?.marginalCost == 0.10`.
   - `waitingIsCheaper`: active period marginal cost (0.31) > `nextCheaper` marginal cost.
   - `outlookForecastsToCycleEnd`: `bill.outlook != nil`, `observedThrough <= asOf`, `complete == false`.
-  - `isAnonymized`: encode all four responses to JSON; the text contains none of `"Harrison"`, `"2252268092126997"`, `"We energies"` (case-insensitive), `"latitude"`, `"longitude"`.
+  - `isAnonymized`: encode all four responses to JSON; the text contains none of `"Oakridge"`, `"1000000000000001"`, `"We energies"` (case-insensitive), `"latitude"`, `"longitude"`.
 - [ ] **Step 2: Run** `./run-tests.sh --quick -only-testing:PWUsageTests/DemoFixturesTests` — expect compile failure (`DemoFixtures` undefined).
 - [ ] **Step 3: Implement** `DemoFixtures` and `DemoForecastStore` per the values above (`./generate.sh` first so XcodeGen adds the folder).
 - [ ] **Step 4: Run** the same command — expect PASS.

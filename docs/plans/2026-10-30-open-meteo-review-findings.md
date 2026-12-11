@@ -1,6 +1,6 @@
 # Open-Meteo review assessment
 
-The external review identifies runtime issues and also proposes changes to the tested forecasting model. Those require different validation. Preserve the beta's prospective release gate; a retrospective Harrison backtest does not establish performance across households or forecast issue times.
+The external review identifies runtime issues and also proposes changes to the tested forecasting model. Those require different validation. Preserve the beta's prospective release gate; a retrospective Oakridge backtest does not establish performance across households or forecast issue times.
 
 ## Modeling and calibration
 

@@ -44,10 +44,10 @@
 - [ ] **Step 1: Branch off up-to-date main**
 
 ```bash
-git -C /Users/kevm/github/pwusage checkout main
-git -C /Users/kevm/github/pwusage pull
-git -C /Users/kevm/github/pwusage checkout -b fix/importer-partial-complete
-cd /Users/kevm/github/pwusage/cmd/next-app && npm install
+git -C <repo> checkout main
+git -C <repo> pull
+git -C <repo> checkout -b fix/importer-partial-complete
+cd <repo>/cmd/next-app && npm install
 ```
 
 Note: `git status` will show pre-existing uncommitted changes (`TODO.md`, possibly `.claude/` files and untracked plan docs). That is expected; only stage the files this plan names.
@@ -83,7 +83,7 @@ In the "Useful References" section, delete this line:
 `Track.md` at the repo root is a leftover per-run agent execution log for the tailwind-styleguide track. Its own header says root `Track.md` should not exist ("Do not create or use repository-root Track.md"); the canonical track file it points to (`cmd/next-app/tracks/tailwind-styleguide/Track.md`) stays.
 
 ```bash
-git -C /Users/kevm/github/pwusage rm Track.md
+git -C <repo> rm Track.md
 ```
 
 - [ ] **Step 4: TODO.md — remove the superseded JWKS item**
@@ -107,8 +107,8 @@ Insert immediately after the `# Architectural Review: Technical Debt & Anti-Patt
 - [ ] **Step 6: Commit**
 
 ```bash
-git -C /Users/kevm/github/pwusage add CLAUDE.md TODO.md cmd/next-app/docs/plans/2026-05-21-architectural-review.md
-git -C /Users/kevm/github/pwusage commit -m "docs: remove dropped EnergyUsage table, stale Track.md, superseded JWKS TODO"
+git -C <repo> add CLAUDE.md TODO.md cmd/next-app/docs/plans/2026-05-21-architectural-review.md
+git -C <repo> commit -m "docs: remove dropped EnergyUsage table, stale Track.md, superseded JWKS TODO"
 ```
 
 (`git rm Track.md` already staged the deletion.)
@@ -151,7 +151,7 @@ git -C /Users/kevm/github/pwusage commit -m "docs: remove dropped EnergyUsage ta
 
 - [ ] **Step 2: Run the test to verify it fails**
 
-Run: `cd /Users/kevm/github/pwusage/cmd/next-app && npx vitest run src/lib/importer.test.ts`
+Run: `cd <repo>/cmd/next-app && npx vitest run src/lib/importer.test.ts`
 Expected: the new test FAILS on `expect(result.complete).toBe(false)` (currently `true`, because any success counts as complete). All pre-existing tests pass.
 
 - [ ] **Step 3: Implement** — in `cmd/next-app/src/lib/importer/index.ts`, replace:
@@ -181,8 +181,8 @@ Expected: PASS — the new test and all pre-existing ones (the lock-busy and tim
 - [ ] **Step 5: Commit**
 
 ```bash
-git -C /Users/kevm/github/pwusage add cmd/next-app/src/lib/importer/index.ts cmd/next-app/src/lib/importer.test.ts
-git -C /Users/kevm/github/pwusage commit -m "fix(importer): report complete only when every planned window imports"
+git -C <repo> add cmd/next-app/src/lib/importer/index.ts cmd/next-app/src/lib/importer.test.ts
+git -C <repo> commit -m "fix(importer): report complete only when every planned window imports"
 ```
 
 ---

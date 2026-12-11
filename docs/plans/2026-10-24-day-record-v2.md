@@ -63,7 +63,7 @@ minus the two tariff columns. The site-day grid is 5 minutes.
   afterwards, the timeline revision, so stale days are a query.
 - **Sample labels follow Tesla's own bucketing: a label is its interval's
   start** (verified 2026-10-24 with `scripts/probe-tesla-day-boundary.ts`:
-  Tesla's 30-minute buckets for Harrison equal the sum of the 5-minute samples
+  Tesla's 30-minute buckets for Oakridge equal the sum of the 5-minute samples
   labeled `h … h+25` exactly, for grid import and home usage on every bucket
   checked; summing `h+5 … h+30` is off by 8–22 Wh). A day is the samples
   labeled `00:00 … 23:55`, which is what the importer stores today. Samples do
@@ -150,7 +150,7 @@ fetching each once. It writes `complete` or `gapped` records as Tesla returns
 them; a `gapped` day never stops the walk (`gapped` only means "don't retry
 this day automatically"). Days that come back empty get an `empty` record (see
 below); the empty stretch right after install (hardware install → utility approval, e.g.
-Harrison 11-14 → 11-28) is recorded once in `Site.history_backfill_from` so
+Oakridge 11-14 → 11-28) is recorded once in `Site.history_backfill_from` so
 later runs start there. The 14-day gap-heal window governs automatic retries
 only, never how far back a backfill goes.
 

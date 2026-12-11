@@ -76,10 +76,10 @@ Decides whether the correction is switched on for Solcast at launch.
 
 **Interfaces:** Produces the evidence and Boolean decision for `SolarForecastCorrection.appliesToSolcast` in Task 5; does not change the Forecast.Solar ship rule.
 
-**Files (outside the repo, never committed):** `/Users/kevm/github/pwusage/.forecast-compare/score.py`
+**Files (outside the repo, never committed):** `<repo>/.forecast-compare/score.py`
 
 - [x] **Step 1:** Add sources `solcast_corrected` and `fs_fitted_flat_corrected` to `score.py`: for each scored day, compute the Global Constraints correction using only actuals known before that capture (no target-day leakage), from the previous 14 days of that source's own captures (separate same-day and preceding-local-day captures, matching the runtime cohort rules and configuration identity) and the actuals already loaded, apply it to that day's forecast, and score it like the others.
-- [x] **Step 2:** Run `/Users/kevm/github/pwusage/.forecast-compare/venv/bin/python /Users/kevm/github/pwusage/.forecast-compare/score.py` and record the day-ahead summary rows for `solcast`, `solcast_corrected`, `fs_fitted_flat`, `fs_fitted_flat_corrected`, `history_14d_median` in the PR description, with the number of scored days and qualifying training samples per cohort/site. Also score the former mixed-lead-time correction as a comparison, never as a substitute for day-ahead evidence. Sparse cohorts use identity under the same runtime rules.
+- [x] **Step 2:** Run `<repo>/.forecast-compare/venv/bin/python <repo>/.forecast-compare/score.py` and record the day-ahead summary rows for `solcast`, `solcast_corrected`, `fs_fitted_flat`, `fs_fitted_flat_corrected`, `history_14d_median` in the PR description, with the number of scored days and qualifying training samples per cohort/site. Also score the former mixed-lead-time correction as a comparison, never as a substitute for day-ahead evidence. Sparse cohorts use identity under the same runtime rules.
 - [x] **Step 3:** Set `SolarForecastCorrection.appliesToSolcast` (Task 5) to `true` only if `solcast_corrected` beats `solcast` on both daily and hourly error; otherwise `false` and say so in the PR. Fewer than 10 scored days → `false` with a TODO.md note to revisit.
 
 ---

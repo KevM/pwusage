@@ -350,9 +350,9 @@ All paths below are relative to `cmd/next-app/` unless they start with `docs/` o
 
 Tracked in `TODO.md` by Task 13:
 
-1. Create buckets and tokens in Cloudflare (prod RW, dev RW, prod read-only for CI); set Vercel env (Prod: R2 vars, `HISTORY_ARCHIVE_SITE_IDS=2252268092126997`; Dev/beta: dev-bucket R2 vars, `HISTORY_ARCHIVE_KEY_PREFIX=dev/`) and CI secrets.
-2. Dev: load three complete Harrison months with `export-dev-site-months.sql`, run `scripts/archive-history.ts --site 2252268092126997`, run `measure-archive-latency.ts`, and time `/api/mobile/solar-history` and the analysis route cold/warm. Bar: warm unchanged; cold year ≤ ~300 ms slower.
-3. Prod: set `HISTORY_ARCHIVE_ENABLED=true` (Harrison only), measure again, then `VACUUM FULL "EnergyDayArchive"` by hand.
+1. Create buckets and tokens in Cloudflare (prod RW, dev RW, prod read-only for CI); set Vercel env (Prod: R2 vars, `HISTORY_ARCHIVE_SITE_IDS=1000000000000001`; Dev/beta: dev-bucket R2 vars, `HISTORY_ARCHIVE_KEY_PREFIX=dev/`) and CI secrets.
+2. Dev: load three complete Oakridge months with `export-dev-site-months.sql`, run `scripts/archive-history.ts --site 1000000000000001`, run `measure-archive-latency.ts`, and time `/api/mobile/solar-history` and the analysis route cold/warm. Bar: warm unchanged; cold year ≤ ~300 ms slower.
+3. Prod: set `HISTORY_ARCHIVE_ENABLED=true` (Oakridge only), measure again, then `VACUUM FULL "EnergyDayArchive"` by hand.
 4. Prod: `HISTORY_ARCHIVE_YEAR_ROLLUP=true`.
 5. Prod: clear `HISTORY_ARCHIVE_SITE_IDS` (all sites), then `VACUUM FULL` again.
 6. Follow-up: revisit the Dev copy's 45-day slice from measured dump sizes.

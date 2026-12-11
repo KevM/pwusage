@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { calculate } from './test-support/bill-fixture';
 
 describe('cycle-wide bill netting across seasonal rates', () => {
-    it('credits Harrison’s 9.228 kWh surplus instead of charging $4.56', () => {
+    it('credits Oakridge’s 9.228 kWh surplus instead of charging $4.56', () => {
         const { usage, trmnl } = calculate([-27.471, 18.243]);
         expect(usage.reduce((sum, row) => sum + row.gridUsage, 0) / 1000).toBeCloseTo(-9.228);
         expect(usage.reduce((sum, row) => sum + (row.cost ?? 0), 0)).toBeCloseTo(-0.36912);

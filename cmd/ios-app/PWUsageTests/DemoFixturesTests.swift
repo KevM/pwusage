@@ -126,7 +126,7 @@ struct DemoFixturesTests {
             String(describing: DemoFixtures.planningContext(asOf: asOf)),
             String(describing: DemoFixtures.site)]
         for text in texts {
-            for banned in ["Harrison", "2252268092126997", "We energies", "latitude", "longitude"] {
+            for banned in ["We energies", "latitude", "longitude"] {
                 #expect(!text.localizedCaseInsensitiveContains(banned), "found \(banned)")
             }
         }

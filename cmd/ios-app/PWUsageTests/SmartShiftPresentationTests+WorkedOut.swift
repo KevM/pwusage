@@ -50,12 +50,12 @@ extension SmartShiftPresentationTests {
         #expect(verdict.why.hasPrefix("Starting now runs during On-Peak,"))
     }
 
-    static func harrisonSunday() -> HarrisonSunday { SmartShiftFixtures.harrisonSunday() }
+    static func oakridgeSunday() -> OakridgeSunday { SmartShiftFixtures.oakridgeSunday() }
 
     @Test func costBreakdownShowsTheArithmeticForBothStarts() throws {
-        let harrison = Self.harrisonSunday()
+        let oakridge = Self.oakridgeSunday()
         let breakdowns = SmartShiftPresentation.costBreakdowns(.init(
-            comparison: harrison.comparison, profile: harrison.car, timing: harrison.timing, now: harrison.now,
+            comparison: oakridge.comparison, profile: oakridge.car, timing: oakridge.timing, now: oakridge.now,
             billingCycleEnd: Self.at(480), currencyCode: "USD", timeZone: "UTC"))
         #expect(breakdowns.count == 2)
         let later = try #require(breakdowns.first)

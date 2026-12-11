@@ -46,7 +46,7 @@
 - Server: Vercel Hobby 60 s; no cron; new table enables RLS, revokes `PUBLIC, anon, authenticated`, grants `service_role` (copy the header of `20261114123925_tariff_reference_periods.sql`). Storage: two rows per site, under 200 bytes each.
 - iOS: beta, no compatibility shims; Swift Testing; TDD; `./generate.sh` after adding files; `./lint.sh` (swiftformat `--lint`, swiftlint `--strict`) and `./run-tests.sh` with zero warnings. The three-year benchmark (`Three synthetic years compute under 5 seconds`) must still pass with rate growth included.
 - Pure logic in `SavingsCalculator`, `RateGrowth`, `PaybackCalculator`, `PaybackPresentation`; views render and route only.
-- Live checks: Harrison site only.
+- Live checks: Oakridge site only.
 
 ## Review Focus
 
@@ -246,5 +246,5 @@
 - [ ] **Step 1: Write failing tests:** `draftPrefillsSiteInstallAndBatteryStart`, `draftPrefillsCreditFromInstallYear`, `editedCreditSurvivesDateChange`, `draftRejectsIncentivesAbovePrice`, `formOmitsPowerwallWithoutBattery`, `draftBuildsRequestWithNullForRemovedComponent`.
 - [ ] **Step 2: Run** `./run-tests.sh --quick SystemCostsDraftTests` — FAIL.
 - [ ] **Step 3: Implement** the sheet and section per the approved mockups (currency fields with the locale's formatter, `DatePicker` with `in: ...today`, the footer copy).
-- [ ] **Step 4: Run** `./run-tests.sh` (full) and `./lint.sh` — PASS, zero warnings. Check light/dark and Dynamic Type in the simulator; with the Harrison site on beta, save costs, kill and relaunch, and confirm they persist and a second account on the site sees them.
+- [ ] **Step 4: Run** `./run-tests.sh` (full) and `./lint.sh` — PASS, zero warnings. Check light/dark and Dynamic Type in the simulator; with the Oakridge site on beta, save costs, kill and relaunch, and confirm they persist and a second account on the site sees them.
 - [ ] **Step 5: Commit** `feat(ios): system costs and payback on Solar System`. **Tasks 3–8 ship as PR 2.**

@@ -1,7 +1,7 @@
 # Design: iOS CI Test Run Gating and Build Optimizations
 
 **Date**: 2026-11-04  
-**Author**: Kevin Miller & Antigravity  
+**Author**: KevM & Antigravity  
 **Status**: Implemented  
 
 ## Problem Statement

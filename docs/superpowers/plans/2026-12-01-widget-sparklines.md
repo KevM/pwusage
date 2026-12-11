@@ -191,4 +191,4 @@ refresh tops the day up from the existing `/api/site/:id/days` endpoint when `/l
 - [ ] `./cmd/ios-app/run-tests.sh` (default Debug, all suites) → PASS, zero warnings.
 - [ ] `./cmd/ios-app/lint.sh` → 0 violations.
 - [ ] Hand off for on-device check with the worktree path and
-  `open /Users/kevm/.t3/worktrees/pwusage/feat-ios-widget-sparklines/cmd/ios-app/PWUsage.xcodeproj`.
+  `open ~/.t3/worktrees/pwusage/feat-ios-widget-sparklines/cmd/ios-app/PWUsage.xcodeproj`.

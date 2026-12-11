@@ -19,7 +19,7 @@
 - **The data-repair problem:** 5-minute rows persist `tariff_schedule_id` at import time. Rows imported during the misclassified window (2026-07-03 before the fix deploys) carry On-Peak schedule ids. For *today* the UI stays correct because today's rows are re-resolved at read time (energy-repo pass 2), but once the day rolls over, aggregation uses the stored ids (pass 1) — so the stored ids must be repaired. Within the 365-day retention window, 2026-07-03 is the only Saturday/Friday-observed holiday, so the repair is a single day. `scripts/backfill-tariff-schedule.ts` shows the recompute pattern; we add a *range-scoped* variant because recomputing all history with current-version tariffs would mis-assign rows that belong to older tariff versions (append-only tariff versioning, PR #63).
 - **Known limitation to preserve, not fix:** the app applies US holidays to every site, including any future non-US ones (the app already handles GBP/EUR currencies). That is pre-existing behavior. The module's rule-set parameter is the seam where per-utility calendars plug in later — do not build that now (YAGNI).
 - **Weekday math note:** the calendar weekday of a *calendar date* is timezone-independent, so `new Date(Date.UTC(y, m-1, d)).getUTCDay()` is correct and server-timezone-proof. `Schedule` already converts wall-clock timestamps to site-local Y/M/D via `Intl.DateTimeFormat` before any holiday check.
-- **Test conventions:** co-located Vitest files; `schedule.test.ts` builds a realistic "Harrison" We Energies tariff via `makeHarrisonTariff()` (Tesla day-of-week encoding 0=Mon…6=Sun; weekend all-day Off-Peak schedule has `from_day_of_week: 5, to_day_of_week: 6, from_hour: null`).
+- **Test conventions:** co-located Vitest files; `schedule.test.ts` builds a realistic "Oakridge" We Energies tariff via `makeOakridgeTariff()` (Tesla day-of-week encoding 0=Mon…6=Sun; weekend all-day Off-Peak schedule has `from_day_of_week: 5, to_day_of_week: 6, from_hour: null`).
 - **Ground rules:** do not `git push` — the user pushes. Git commands without a leading `cd`. Never run scripts with DML against the `.env` `DATABASE_URL` (live-ish dev DB) unless a task explicitly says how. `npm run lint`, `npm run build`, `npm test` must pass.
 
 ## File Structure
@@ -37,10 +37,10 @@
 - [ ] **Step 1: Branch off up-to-date main**
 
 ```bash
-git -C /Users/kevm/github/pwusage checkout main
-git -C /Users/kevm/github/pwusage pull
-git -C /Users/kevm/github/pwusage checkout -b fix/observed-holidays
-cd /Users/kevm/github/pwusage/cmd/next-app && npm install
+git -C <repo> checkout main
+git -C <repo> pull
+git -C <repo> checkout -b fix/observed-holidays
+cd <repo>/cmd/next-app && npm install
 ```
 
 ---
@@ -110,7 +110,7 @@ describe('isObservedHoliday', () => {
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd /Users/kevm/github/pwusage/cmd/next-app && npx vitest run src/lib/holidays.test.ts`
+Run: `cd <repo>/cmd/next-app && npx vitest run src/lib/holidays.test.ts`
 Expected: FAIL — module `./holidays` does not exist.
 
 - [ ] **Step 3: Implement** — create `cmd/next-app/src/lib/holidays.ts`:
@@ -212,8 +212,8 @@ Expected: PASS — all cases including 2026-07-03 and the 2027→2028 cross-year
 - [ ] **Step 5: Commit**
 
 ```bash
-git -C /Users/kevm/github/pwusage add cmd/next-app/src/lib/holidays.ts cmd/next-app/src/lib/holidays.test.ts
-git -C /Users/kevm/github/pwusage commit -m "feat(holidays): data-driven holiday rules with weekend observance shifts"
+git -C <repo> add cmd/next-app/src/lib/holidays.ts cmd/next-app/src/lib/holidays.test.ts
+git -C <repo> commit -m "feat(holidays): data-driven holiday rules with weekend observance shifts"
 ```
 
 ---
@@ -224,12 +224,12 @@ git -C /Users/kevm/github/pwusage commit -m "feat(holidays): data-driven holiday
 - Modify: `cmd/next-app/src/lib/schedule.ts`
 - Test: `cmd/next-app/src/lib/schedule.test.ts`
 
-- [ ] **Step 1: Write the failing integration tests** — append to `cmd/next-app/src/lib/schedule.test.ts`, reusing the file's existing `makeHarrisonTariff()` helper and `HARRISON_TIMEZONE` constant:
+- [ ] **Step 1: Write the failing integration tests** — append to `cmd/next-app/src/lib/schedule.test.ts`, reusing the file's existing `makeOakridgeTariff()` helper and `OAKRIDGE_TIMEZONE` constant:
 
 ```ts
 describe('Schedule observed holidays', () => {
     it('bills observed Independence Day (Fri 2026-07-03, Jul 4 is a Saturday) as weekend Off-Peak', () => {
-        const schedule = new Schedule(makeHarrisonTariff(), HARRISON_TIMEZONE);
+        const schedule = new Schedule(makeOakridgeTariff(), OAKRIDGE_TIMEZONE);
         // 14:00 Central on Friday Jul 3 2026 — normally On-Peak (08:00-20:00 weekday).
         const period = schedule.getTariffPeriod(new Date('2026-07-03T19:00:00Z'));
 
@@ -240,7 +240,7 @@ describe('Schedule observed holidays', () => {
     });
 
     it('bills an ordinary summer Friday afternoon as On-Peak', () => {
-        const schedule = new Schedule(makeHarrisonTariff(), HARRISON_TIMEZONE);
+        const schedule = new Schedule(makeOakridgeTariff(), OAKRIDGE_TIMEZONE);
         // 14:00 Central on Friday Jul 10 2026.
         const period = schedule.getTariffPeriod(new Date('2026-07-10T19:00:00Z'));
 
@@ -249,7 +249,7 @@ describe('Schedule observed holidays', () => {
     });
 
     it('bills a Monday observing a Sunday holiday as weekend Off-Peak (Jul 5 2027)', () => {
-        const schedule = new Schedule(makeHarrisonTariff(), HARRISON_TIMEZONE);
+        const schedule = new Schedule(makeOakridgeTariff(), OAKRIDGE_TIMEZONE);
         const period = schedule.getTariffPeriod(new Date('2027-07-05T19:00:00Z'));
 
         expect(period).not.toBeNull();
@@ -258,7 +258,7 @@ describe('Schedule observed holidays', () => {
 });
 ```
 
-Note: if `makeHarrisonTariff` / `HARRISON_TIMEZONE` are declared below the existing describes, that's fine — hoisting is irrelevant since they're function/const declarations at module scope; just place the new describe at the end of the file.
+Note: if `makeOakridgeTariff` / `OAKRIDGE_TIMEZONE` are declared below the existing describes, that's fine — hoisting is irrelevant since they're function/const declarations at module scope; just place the new describe at the end of the file.
 
 - [ ] **Step 2: Run tests to verify the new ones fail**
 
@@ -318,8 +318,8 @@ Expected: PASS. If any pre-existing test used a date that is now correctly class
 - [ ] **Step 5: Commit**
 
 ```bash
-git -C /Users/kevm/github/pwusage add cmd/next-app/src/lib/schedule.ts cmd/next-app/src/lib/schedule.test.ts
-git -C /Users/kevm/github/pwusage commit -m "fix(schedule): observe Saturday holidays on Friday via holiday-rules module"
+git -C <repo> add cmd/next-app/src/lib/schedule.ts cmd/next-app/src/lib/schedule.test.ts
+git -C <repo> commit -m "fix(schedule): observe Saturday holidays on Friday via holiday-rules module"
 ```
 
 ---
@@ -420,7 +420,7 @@ Expected: no errors.
 The dev DB is a copy of prod, so this previews exactly what the prod repair will do:
 
 ```bash
-cd /Users/kevm/github/pwusage/cmd/next-app && npx tsx scripts/fix-tariff-schedule-range.ts --start 2026-07-03 --end 2026-07-04 --dry-run
+cd <repo>/cmd/next-app && npx tsx scripts/fix-tariff-schedule-range.ts --start 2026-07-03 --end 2026-07-04 --dry-run
 ```
 
 Expected: per-site row counts, with `wouldChange > 0` on sites whose tariffs have weekend/holiday Off-Peak schedules (the misclassified On-Peak morning rows), listing `oldId -> newId` transitions. **Do not run without `--dry-run` against the dev DB** — include the dry-run output in your final report instead. The user runs the real repair against prod after the fix deploys (data keeps accruing until then, so it must be re-run post-deploy anyway).
@@ -428,15 +428,15 @@ Expected: per-site row counts, with `wouldChange > 0` on sites whose tariffs hav
 - [ ] **Step 4: Commit**
 
 ```bash
-git -C /Users/kevm/github/pwusage add cmd/next-app/scripts/fix-tariff-schedule-range.ts
-git -C /Users/kevm/github/pwusage commit -m "feat(scripts): scoped tariff_schedule_id repair for misclassified holiday rows"
+git -C <repo> add cmd/next-app/scripts/fix-tariff-schedule-range.ts
+git -C <repo> commit -m "feat(scripts): scoped tariff_schedule_id repair for misclassified holiday rows"
 ```
 
 ---
 
 ### Task 5: Full verification
 
-- [ ] **Step 1: Full test suite** — Run: `cd /Users/kevm/github/pwusage/cmd/next-app && npm test -- --run` — Expected: all pass.
+- [ ] **Step 1: Full test suite** — Run: `cd <repo>/cmd/next-app && npm test -- --run` — Expected: all pass.
 - [ ] **Step 2: Lint** — Run: `npm run lint` — Expected: exit 0.
 - [ ] **Step 3: Build** — Run: `npm run build` — Expected: completes without errors.
 - [ ] **Step 4: Report — do NOT push.** Include: the dry-run output from Task 4, and the post-deploy instruction for the user — after this lands on main, run against prod:

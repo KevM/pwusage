@@ -1,7 +1,7 @@
 # Design: Extract Pure-Logic iOS Core into a macOS-Testable Swift Package (`PWUsageCore`)
 
 **Date**: 2026-11-22
-**Author**: Kevin Miller & Antigravity
+**Author**: KevM & Antigravity
 **Status**: Proposed
 
 ## Problem Statement

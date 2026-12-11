@@ -2,7 +2,7 @@
 
 **Date:** 2026-06-08
 **Status:** Approved (pending spec review)
-**Author:** Kevin Miller (with Claude)
+**Author:** KevM (with Claude)
 
 ## Overview
 

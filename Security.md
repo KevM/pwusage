@@ -56,7 +56,7 @@ Both objects are serialized into the RSC payload. `SettingsView` only consumes `
 - **Category:** missing_auth / data_destruction
 - **Confidence:** 10
 
-Two POST handlers run anonymous, irreversible `DELETE FROM "EnergyData"` statements against a hardcoded production site_id (`2252268092126997`). No `NODE_ENV` guard, no admin check, no `CRON_SECRET`. `cmd/next-app/src/proxy.ts` does not gate these paths. The three GET handlers leak the same site's energy data unauthenticated.
+Two POST handlers run anonymous, irreversible `DELETE FROM "EnergyData"` statements against a hardcoded production site_id (`1000000000000001`). No `NODE_ENV` guard, no admin check, no `CRON_SECRET`. `cmd/next-app/src/proxy.ts` does not gate these paths. The three GET handlers leak the same site's energy data unauthenticated.
 
 **Impact:** `curl -X POST https://pwusage.fm.rodeo/api/debug/delete-today` permanently deletes a slice of real EnergyData. Anyone on the internet can run it.
 

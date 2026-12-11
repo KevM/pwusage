@@ -2,7 +2,7 @@
 
 **Date:** 2026-08-24
 **Status:** Draft (pending spec review)
-**Author:** Kevin Miller (with Claude)
+**Author:** KevM (with Claude)
 
 ## Overview
 

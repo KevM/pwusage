@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js/TypeScript/Vitest, PostgreSQL aggregate repository, SwiftUI/Swift Testing, XcodeGen.
 
-**Workspace:** `/Users/kevm/.codex/worktrees/ios-load-timing/pwusage` on `codex/ios-load-timing`. The user's separate `ios-fixes` checkout has an uncommitted dashboard tile reorder; leave it untouched. The implementation starts from `ios-fixes` HEAD, which contains post-PR #110 pull-to-refresh and Mac UI work.
+**Workspace:** `~/.codex/worktrees/ios-load-timing/pwusage` on `codex/ios-load-timing`. The user's separate `ios-fixes` checkout has an uncommitted dashboard tile reorder; leave it untouched. The implementation starts from `ios-fixes` HEAD, which contains post-PR #110 pull-to-refresh and Mac UI work.
 
 **Design:** `docs/plans/2026-09-24-ios-load-timing-design.md`.
 

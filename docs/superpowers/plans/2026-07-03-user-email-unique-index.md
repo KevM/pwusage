@@ -40,10 +40,10 @@
 - [ ] **Step 1: Branch off up-to-date main**
 
 ```bash
-git -C /Users/kevm/github/pwusage checkout main
-git -C /Users/kevm/github/pwusage pull
-git -C /Users/kevm/github/pwusage checkout -b fix/user-email-unique
-cd /Users/kevm/github/pwusage/cmd/next-app && npm install
+git -C <repo> checkout main
+git -C <repo> pull
+git -C <repo> checkout -b fix/user-email-unique
+cd <repo>/cmd/next-app && npm install
 ```
 
 - [ ] **Step 2: Audit real duplicate scale (READ-ONLY — no DML against this database)**
@@ -51,7 +51,7 @@ cd /Users/kevm/github/pwusage/cmd/next-app && npm install
 `cmd/next-app/.env` contains `DATABASE_URL` for the dev database (a copy of prod). Run only this SELECT:
 
 ```bash
-cd /Users/kevm/github/pwusage/cmd/next-app && set -a && source .env && set +a && psql "$DATABASE_URL" -c '
+cd <repo>/cmd/next-app && set -a && source .env && set +a && psql "$DATABASE_URL" -c '
 SELECT LOWER(email) AS email_key, COUNT(*) AS n, array_agg(id ORDER BY id) AS ids,
        array_agg(token_expires_at ORDER BY id) AS token_expiries
 FROM "User"
@@ -72,7 +72,7 @@ Expected: zero to a handful of rows. Record the output in your final report — 
 - [ ] **Step 1: Create the migration file**
 
 ```bash
-cd /Users/kevm/github/pwusage/cmd/next-app && touch "db-migrations/$(date +%Y%m%d_%H%M%S)_dedupe_user_email_add_unique_index.sql"
+cd <repo>/cmd/next-app && touch "db-migrations/$(date +%Y%m%d_%H%M%S)_dedupe_user_email_add_unique_index.sql"
 ```
 
 - [ ] **Step 2: Write the migration**
@@ -153,7 +153,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_user_email_lower
 
 - [ ] **Step 3: Build a local verification harness (scratchpad, not the repo)**
 
-Create `/private/tmp/claude-501/-Users-kevm-github-pwusage/*/scratchpad/seed.sql` (use your session's scratchpad dir) with a minimal schema plus fixtures that cover every merge behavior:
+Create `<scratchpad>/*/scratchpad/seed.sql` (use your session's scratchpad dir) with a minimal schema plus fixtures that cover every merge behavior:
 
 ```sql
 CREATE TABLE "User" (
@@ -179,10 +179,10 @@ CREATE TABLE "SystemAnnouncement" (
 -- Group 1: case-differing dupes. 'sub-abc' has fresher token -> canonical.
 -- Old email-keyed row owns the site, the admin role, and an announcement.
 INSERT INTO "User" (id, email, token_expires_at, roles) VALUES
-    ('kevin@example.com', 'Kevin@Example.com', 1000, ARRAY['admin']),
-    ('sub-abc',           'kevin@example.com', 2000, NULL);
-INSERT INTO "Site" (id, user_id) VALUES ('site-1', 'kevin@example.com');
-INSERT INTO "SystemAnnouncement" (author_id) VALUES ('kevin@example.com');
+    ('owner@example.com', 'Owner@Example.com', 1000, ARRAY['admin']),
+    ('sub-abc',           'owner@example.com', 2000, NULL);
+INSERT INTO "Site" (id, user_id) VALUES ('site-1', 'owner@example.com');
+INSERT INTO "SystemAnnouncement" (author_id) VALUES ('owner@example.com');
 
 -- Group 2: three-way dupe, canonical decided by last_checked_at tie-break.
 INSERT INTO "User" (id, email, token_expires_at, last_checked_at) VALUES
@@ -205,9 +205,9 @@ docker run --rm -d --name pg-email-mig -e POSTGRES_PASSWORD=test -p 55432:5432 p
 sleep 5
 export PGURL=postgresql://postgres:test@localhost:55432/postgres
 psql "$PGURL" -v ON_ERROR_STOP=1 -f <scratchpad>/seed.sql
-psql "$PGURL" -v ON_ERROR_STOP=1 -f /Users/kevm/github/pwusage/cmd/next-app/db-migrations/<timestamp>_dedupe_user_email_add_unique_index.sql
+psql "$PGURL" -v ON_ERROR_STOP=1 -f <repo>/cmd/next-app/db-migrations/<timestamp>_dedupe_user_email_add_unique_index.sql
 # Idempotency: second run must succeed with zero effect
-psql "$PGURL" -v ON_ERROR_STOP=1 -f /Users/kevm/github/pwusage/cmd/next-app/db-migrations/<timestamp>_dedupe_user_email_add_unique_index.sql
+psql "$PGURL" -v ON_ERROR_STOP=1 -f <repo>/cmd/next-app/db-migrations/<timestamp>_dedupe_user_email_add_unique_index.sql
 psql "$PGURL" -v ON_ERROR_STOP=1 <<'EOF'
 -- Exactly one row per non-null email; both NULL rows survive; solo untouched
 SELECT CASE WHEN COUNT(*) = 5 THEN 'PASS' ELSE 'FAIL rowcount' END FROM "User";
@@ -227,7 +227,7 @@ SELECT CASE WHEN (SELECT roles FROM "User" WHERE id = 'sub-abc') @> ARRAY['admin
 -- Index enforces uniqueness case-insensitively
 DO $$
 BEGIN
-    INSERT INTO "User" (id, email) VALUES ('intruder', 'KEVIN@example.com');
+    INSERT INTO "User" (id, email) VALUES ('intruder', 'OWNER@example.com');
     RAISE EXCEPTION 'FAIL index-not-enforcing';
 EXCEPTION WHEN unique_violation THEN
     RAISE NOTICE 'PASS unique enforced';
@@ -246,8 +246,8 @@ If any check fails, fix the migration SQL and rerun from the seed (recreate the 
 - [ ] **Step 5: Commit**
 
 ```bash
-git -C /Users/kevm/github/pwusage add cmd/next-app/db-migrations/
-git -C /Users/kevm/github/pwusage commit -m "fix(db): dedupe User.email rows and add case-insensitive unique index"
+git -C <repo> add cmd/next-app/db-migrations/
+git -C <repo> commit -m "fix(db): dedupe User.email rows and add case-insensitive unique index"
 ```
 
 ---
@@ -280,7 +280,7 @@ Add `isUniqueViolation` to the existing import from `./db` at the top of the tes
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd /Users/kevm/github/pwusage/cmd/next-app && npx vitest run src/lib/db.test.ts`
+Run: `cd <repo>/cmd/next-app && npx vitest run src/lib/db.test.ts`
 Expected: FAIL — `isUniqueViolation` is not exported.
 
 - [ ] **Step 3: Implement** — add to `cmd/next-app/src/lib/db.ts` just above the `export * from './db-types';` line:
@@ -304,8 +304,8 @@ Expected: PASS (all tests in the file, new and pre-existing).
 - [ ] **Step 5: Commit**
 
 ```bash
-git -C /Users/kevm/github/pwusage add cmd/next-app/src/lib/db.ts cmd/next-app/src/lib/db.test.ts
-git -C /Users/kevm/github/pwusage commit -m "feat(db): add isUniqueViolation helper for pg 23505 errors"
+git -C <repo> add cmd/next-app/src/lib/db.ts cmd/next-app/src/lib/db.test.ts
+git -C <repo> commit -m "feat(db): add isUniqueViolation helper for pg 23505 errors"
 ```
 
 ---
@@ -416,8 +416,8 @@ Expected: PASS — new test and all pre-existing tests. Note: pre-existing verif
 - [ ] **Step 5: Commit**
 
 ```bash
-git -C /Users/kevm/github/pwusage add cmd/next-app/src/lib/tesla-auth-service.ts cmd/next-app/src/lib/tesla-auth-service.test.ts
-git -C /Users/kevm/github/pwusage commit -m "fix(auth): reconcile verified-path logins to existing account by email"
+git -C <repo> add cmd/next-app/src/lib/tesla-auth-service.ts cmd/next-app/src/lib/tesla-auth-service.test.ts
+git -C <repo> commit -m "fix(auth): reconcile verified-path logins to existing account by email"
 ```
 
 ---
@@ -554,8 +554,8 @@ Expected: PASS, including both new tests from Tasks 4 and 5.
 - [ ] **Step 5: Commit**
 
 ```bash
-git -C /Users/kevm/github/pwusage add cmd/next-app/src/lib/tesla-auth-service.ts cmd/next-app/src/lib/tesla-auth-service.test.ts
-git -C /Users/kevm/github/pwusage commit -m "fix(auth): retry user upsert with reconciled id on email unique violation"
+git -C <repo> add cmd/next-app/src/lib/tesla-auth-service.ts cmd/next-app/src/lib/tesla-auth-service.test.ts
+git -C <repo> commit -m "fix(auth): retry user upsert with reconciled id on email unique violation"
 ```
 
 ---
@@ -602,8 +602,8 @@ Expected: PASS (comment-only code change).
 - [ ] **Step 4: Commit**
 
 ```bash
-git -C /Users/kevm/github/pwusage add cmd/next-app/src/lib/user-repo.ts Authentication.md
-git -C /Users/kevm/github/pwusage commit -m "docs(auth): document User.email uniqueness and demote getByEmail band-aid"
+git -C <repo> add cmd/next-app/src/lib/user-repo.ts Authentication.md
+git -C <repo> commit -m "docs(auth): document User.email uniqueness and demote getByEmail band-aid"
 ```
 
 ---
@@ -612,7 +612,7 @@ git -C /Users/kevm/github/pwusage commit -m "docs(auth): document User.email uni
 
 - [ ] **Step 1: Full test suite**
 
-Run: `cd /Users/kevm/github/pwusage/cmd/next-app && npm test -- --run`
+Run: `cd <repo>/cmd/next-app && npm test -- --run`
 Expected: all files pass (baseline before this work: 64 files / 502 tests; expect a few more now).
 
 - [ ] **Step 2: Lint**

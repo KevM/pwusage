@@ -27,8 +27,8 @@ struct LiveScoreboardTests {
         #expect(board.solar.value == "4.0 kW")
         #expect(board.grid?.value == "2.0 kW")
         #expect(board.grid?.symbol == "arrow.up.to.line")
-        #expect(board.accessibilityLabel(siteName: "Harrison")
-            == "Harrison. Battery 82%, charging 1.1 kW, Home 900 W, Solar 4.0 kW, Exporting 2.0 kW")
+        #expect(board.accessibilityLabel(siteName: "Oakridge")
+            == "Oakridge. Battery 82%, charging 1.1 kW, Home 900 W, Solar 4.0 kW, Exporting 2.0 kW")
     }
 
     @Test("Night at full battery keeps zero solar and drops idle extras")

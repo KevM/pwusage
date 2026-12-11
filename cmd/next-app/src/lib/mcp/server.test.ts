@@ -32,7 +32,7 @@ const ctx: OAuthAccessContext = {
 };
 
 const site = {
-    id: 'site-1', name: 'Harrison', utility: 'We energies ', timezone: 'America/Chicago',
+    id: 'site-1', name: 'Oakridge', utility: 'We energies ', timezone: 'America/Chicago',
     billing_start_day: 11, billing_start_day_confirmed_at: '2026-01-01T00:00:00Z', tariffs: [{ id: 1 }],
 };
 
@@ -81,7 +81,7 @@ describe('MCP output contract', () => {
             status: 'current',
             summary: {
                 version: 1,
-                site: { id: 'site-1', name: 'Harrison', timezone: 'America/Chicago' },
+                site: { id: 'site-1', name: 'Oakridge', timezone: 'America/Chicago' },
                 currentBill,
                 loadTiming: options.includeLoadTimingTimeline === false ? loadTiming : { ...loadTiming, tariffTimeline: [segment] },
                 ...(options.includeOutlook ? { outlook: { tariffTimeline: [{ ...segment, tariffName: 'Residential TOU', periodName: 'ON_PEAK' }] } } : {}),
@@ -160,7 +160,7 @@ describe('MCP output contract', () => {
         mockReadCurrentBilling.mockImplementationOnce(() => ({
             status: 'current',
             summary: {
-                site: { id: 'site-1', name: 'Harrison', timezone: 'America/Chicago' },
+                site: { id: 'site-1', name: 'Oakridge', timezone: 'America/Chicago' },
                 currentBill,
                 loadTiming: { ...loadTiming, tariffTimeline: [segment] },
                 sources: { energyDataThrough: null },

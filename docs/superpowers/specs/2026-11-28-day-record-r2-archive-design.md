@@ -19,7 +19,7 @@ and the ~32 retained backups in Vercel Blob both drop by most of that.
 
 Measured in Prod on 2026-11-28: the database is 97 MB, and `EnergyDayArchive` is 29 MB of it
 (14 MB of compressed day data, about 2.1 KB per site-day across 7,365 days and 53 sites).
-`EnergyDaySummary` is 6 MB. Harrison (2252268092126997) has 1,098 days and is the test site.
+`EnergyDaySummary` is 6 MB. Oakridge (1000000000000001) has 1,098 days and is the test site.
 At today's site count, growth is about 45–60 MB a year before onboarding back to install.
 
 Most of the other 68 MB isn't history. It's `cron.job_run_details` (31 MB, 7.7 MB live) and
@@ -35,7 +35,7 @@ main win is egress, which grows with every history-heavy read.
 - Routes that read archived data stay fast enough for their screens, with the existing settled
   month cache absorbing repeat reads. *(Superseded 2026-11-30: the month cache was removed and reads go
   straight to R2; see `DesignDecisions.md`, "Day-record archive in R2".)*
-- Harrison is the first site archived, end to end, before any other site.
+- Oakridge is the first site archived, end to end, before any other site.
 
 ## Non-goals
 
@@ -66,7 +66,7 @@ main win is egress, which grows with every history-heavy read.
 - Cron egress budget: per-site crons must use a bulk pre-check and skip idle sites (see memory
   note on cron egress).
 - The Dev database is a copy of Prod. The data dump slices `EnergyDayArchive`/`EnergyDaySummary` to
-  the last 45 days for every site, Harrison included (`docs/dev-database-copy.md`, since
+  the last 45 days for every site, Oakridge included (`docs/dev-database-copy.md`, since
   `cb0f3436`). The oldest 2–4 weeks of that slice fall in a month Prod may already have archived.
 - `DesignDecisions.md` (relative-flow provenance, append-only tariff versioning) still applies: the
   archive stores the same records, not new derived data.
@@ -143,7 +143,7 @@ can't jump into the middle of a compressed stream, and it would mean per-day che
 match the stored bytes. Objects are stored as `application/octet-stream` with no
 `Content-Encoding`, so nothing between R2 and the reader decompresses or re-encodes them.
 
-Harrison's sizes for reference: about 65 KB for a month and 780 KB for a year.
+Oakridge's sizes for reference: about 65 KB for a month and 780 KB for a year.
 
 ### New columns on `EnergyDayArchive`
 
@@ -204,7 +204,7 @@ selects the pointer columns. A new resolver then fills in missing payloads:
 - The existing settled-month `unstable_cache` stays in front of `readSolarDays`. It doesn't cover
   `readEnergyDays` (used by `/api/mobile/solar-history`, the detector's year read) or the analysis
   route. This project adds the same per-settled-month cache to `readEnergyDays` before any site
-  other than Harrison is archived. Measure the analysis route and decide whether it needs one too.
+  other than Oakridge is archived. Measure the analysis route and decide whether it needs one too.
   *(Builder-check call.)* *(Superseded 2026-11-30: both caches were removed; reads go straight to R2.)*
 - An R2 failure fails the read loudly (as a Postgres failure would), never as an empty day.
 
@@ -293,8 +293,8 @@ Postgres day-data queries today average 10–17 ms of execution (`pg_stat_statem
 pooler round trip. An uncached R2 GET from a Vercel function is expected to take 30–150 ms before
 the first byte. Before rollout the builder measures, from the production Vercel region:
 
-- a single-day ranged GET, a one-month range from a year object, and a full Harrison year;
-- `/api/mobile/solar-history` and the analysis route for Harrison, cold and warm cache, before and
+- a single-day ranged GET, a one-month range from a year object, and a full Oakridge year;
+- `/api/mobile/solar-history` and the analysis route for Oakridge, cold and warm cache, before and
   after archiving.
 
 The bar: warm-cache reads unchanged, and cold reads of a year no more than about 300 ms slower
@@ -304,12 +304,12 @@ archiving more sites.
 ### Rollout
 
 1. Schema, resolver, fake store and tests. Everything is behind a flag, and nothing is archived.
-2. Archive Harrison's months in Dev, then measure. The Dev copy holds only 45 days, which is not
-   one complete month. So first a hand-run script copies about three complete months of Harrison's
+2. Archive Oakridge's months in Dev, then measure. The Dev copy holds only 45 days, which is not
+   one complete month. So first a hand-run script copies about three complete months of Oakridge's
    rows from Prod into Dev (roughly 200 KB of egress). In Dev the archive job runs only when started
    by hand, never on a schedule (see Environments).
-3. Archive Harrison in Prod, then measure. Run `VACUUM FULL` by hand.
-4. Turn on the year roll-up for Harrison.
+3. Archive Oakridge in Prod, then measure. Run `VACUUM FULL` by hand.
+4. Turn on the year roll-up for Oakridge.
 5. Enable for all sites, then run `VACUUM FULL` again.
 6. Update `README.md` files, `docs/dev-database-copy.md`, `DesignDecisions.md` (why: the archive
    pointer model and deferred deletion) and `TODO.md`.

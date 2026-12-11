@@ -42,7 +42,7 @@ CREATE TABLE public."EnergyDaySummary" (
 INSERT INTO public."Tariff" VALUES (1), (2);
 INSERT INTO public."TariffSchedule" VALUES (1);
 INSERT INTO public."Site" (id, name, history_backfill_from) VALUES
-    ('s1', 'Harrison', '2023-11-28T06:00:00Z'), ('s2', 'Elsewhere', NULL);
+    ('s1', 'Oakridge', '2023-11-28T06:00:00Z'), ('s2', 'Elsewhere', NULL);
 INSERT INTO public."EnergyDayArchive"
 SELECT site, timestamptz '2026-10-01T05:00:00Z' + day * interval '1 day', gen_random_uuid(),
        decode(md5(site || day), 'hex'), jsonb_build_object('segments', jsonb_build_array(day), 'note', 'a "quoted", line\\n'),
@@ -105,7 +105,7 @@ describe.skipIf(!safeSocket)('dev history reset and restore against isolated Pos
             child.on('close', (code) => done({ code: code ?? 1, out }));
         });
     }
-    const reset = (site = 's1', name = 'Harrison', dir = snapshotDir()) =>
+    const reset = (site = 's1', name = 'Oakridge', dir = snapshotDir()) =>
         sh('dev-history-reset.sh', '--database-url', url(), '--site', site, '--expect-name', name, '--snapshot', dir);
     const restore = (...extra: string[]) =>
         sh('dev-history-restore.sh', '--database-url', url(), '--site', 's1', '--snapshot', snapshotDir(), ...extra);
@@ -121,8 +121,8 @@ describe.skipIf(!safeSocket)('dev history reset and restore against isolated Pos
         });
 
         it.each([
-            ['an unknown site', 'nope', 'Harrison', 'there is no site nope'],
-            ['a site whose name does not match', 's1', 'Cedar House', 'is named "Harrison", not "Cedar House"'],
+            ['an unknown site', 'nope', 'Oakridge', 'there is no site nope'],
+            ['a site whose name does not match', 's1', 'Cedar House', 'is named "Oakridge", not "Cedar House"'],
         ])('refuses %s', async (_label, site, name, message) => {
             await target!.query(MARK_DEV);
             const before = await state();
@@ -144,7 +144,7 @@ describe.skipIf(!safeSocket)('dev history reset and restore against isolated Pos
         it('never overwrites an existing snapshot', async () => {
             await target!.query(MARK_DEV);
             await writeFile(join(work, 'taken'), 'x');
-            const result = await reset('s1', 'Harrison', join(work, 'taken'));
+            const result = await reset('s1', 'Oakridge', join(work, 'taken'));
             expect(result.code).not.toBe(0);
             expect(result.out).toContain('already exists');
             expect(await siteRows('s1')).toBe(5);
@@ -158,11 +158,11 @@ describe.skipIf(!safeSocket)('dev history reset and restore against isolated Pos
             expect(await siteRows('s1')).toBe(0);
             expect((await rows(`SELECT count(*)::int AS n FROM public."EnergyDaySummary" WHERE site_id = 's1'`))[0].n).toBe(0);
             expect(await rows(`SELECT a::text FROM public."EnergyDayArchive" a WHERE site_id = 's2' ORDER BY 1`)).toEqual(others);
-            expect((await rows(`SELECT name, history_backfill_from FROM public."Site" WHERE id = 's1'`))[0].name).toBe('Harrison');
+            expect((await rows(`SELECT name, history_backfill_from FROM public."Site" WHERE id = 's1'`))[0].name).toBe('Oakridge');
 
             const manifest = JSON.parse(await readFile(join(snapshotDir(), 'manifest.json'), 'utf8'));
             expect(manifest.kind).toBe('pwusage-dev-history-snapshot');
-            expect(manifest.site).toMatchObject({ id: 's1', name: 'Harrison' });
+            expect(manifest.site).toMatchObject({ id: 's1', name: 'Oakridge' });
             expect(manifest.archive.rows).toBe(5);
             expect(manifest.summary.rows).toBe(10);
             expect(manifest.archive.digest).toMatch(/^[0-9a-f]{32}$/);

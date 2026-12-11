@@ -83,7 +83,7 @@ describe('/api/trmnl/markup', () => {
         mocks.verifySiteAccess.mockResolvedValue(true);
         mocks.getSite.mockResolvedValue({
             id: 'site-1',
-            name: 'Harrison',
+            name: 'Oakridge',
             timezone: 'America/Chicago',
             tariffs: [],
             billing_start_day: 1
@@ -239,7 +239,7 @@ describe('/api/trmnl/markup', () => {
         const response = await GET(new Request('http://localhost/api/trmnl/markup?site_id=site-1'));
         const body = await response.json();
 
-        expect(body.markup).toContain('Harrison @ 7:30am');
+        expect(body.markup).toContain('Oakridge @ 7:30am');
 
         vi.useRealTimers();
     });
@@ -259,7 +259,7 @@ describe('/api/trmnl/markup', () => {
             },
             site: {
                 id: 'site-1',
-                name: 'Harrison',
+                name: 'Oakridge',
                 timezone: 'America/Chicago',
                 tariffs: [],
                 billing_start_day: 1,
@@ -272,7 +272,7 @@ describe('/api/trmnl/markup', () => {
 
         expect(response.status).toBe(200);
         const body = await response.json();
-        expect(body.markup).toContain('Harrison');
+        expect(body.markup).toContain('Oakridge');
         expect(body).not.toHaveProperty('document');
         // Human session authz must not be consulted on the device path.
         expect(mocks.verifySiteAccess).not.toHaveBeenCalled();
@@ -289,7 +289,7 @@ describe('/api/trmnl/markup', () => {
             },
             site: {
                 id: 'site-1',
-                name: 'Harrison',
+                name: 'Oakridge',
                 timezone: 'America/Chicago',
                 tariffs: [],
                 billing_start_day: 1,

@@ -4,7 +4,7 @@ import { TrmnlRenderer, RenderContext } from './trmnl-renderer';
 describe('TrmnlRenderer bill formatting', () => {
     it('renders negative period costs as credits in the bill table', () => {
         const ctx: RenderContext = {
-            siteName: 'Harrison',
+            siteName: 'Oakridge',
             dateRange: '2/11 - 3/11',
             tariffGroups: [
                 {
@@ -57,7 +57,7 @@ describe('TrmnlRenderer bill formatting', () => {
 
     it('renders half-horizontal home, solar, and grid stats from daily totals when provided', () => {
         const ctx: RenderContext = {
-            siteName: 'Harrison',
+            siteName: 'Oakridge',
             dateRange: '4/1 - 5/1',
             tariffGroups: [
                 {

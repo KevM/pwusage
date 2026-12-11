@@ -24,7 +24,7 @@ Baseline on `main` at `6c309eb6`: `./run-tests.sh` passes 667 tests in 47 suites
 
 ## Execution rules
 
-- Work in `/Users/kevm/github/pwusage/.worktrees/ios-code-quality` on
+- Work in `<repo>/.worktrees/ios-code-quality` on
   `refactor/ios-code-quality`. Do not touch the main checkout's unrelated changes.
 - One task is one verified commit. Mechanical formatting never shares a commit with a structural
   edit.

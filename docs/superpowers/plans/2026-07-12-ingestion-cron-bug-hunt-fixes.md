@@ -6,7 +6,7 @@
 
 **Architecture:** All fixes are surgical. One new shared helper `getNextCycleStart` in `billing-cycle.ts` replaces three ad-hoc cycle-end derivations; `verifyUserStatus` is rewritten to route through the existing `createTeslaClientForSite` factory (fresh tokens + cross-instance locked refresh) with transient-vs-terminal error semantics; everything else is a small guarded change with a co-located Vitest test.
 
-**Tech Stack:** Next.js app in `cmd/next-app`, Vitest, TypeScript, Temporal polyfill. All npm commands run from `cmd/next-app/`; git commands run from the repo root without a leading `cd` (use `git -C /Users/kevm/github/pwusage` if needed).
+**Tech Stack:** Next.js app in `cmd/next-app`, Vitest, TypeScript, Temporal polyfill. All npm commands run from `cmd/next-app/`; git commands run from the repo root without a leading `cd` (use `git -C <repo>` if needed).
 
 ---
 
@@ -65,8 +65,8 @@ List these in the results doc (Task 8) as confirmed-and-left-alone; do not fix t
 - [ ] **Step 1: Create the working branch from main**
 
 ```bash
-git -C /Users/kevm/github/pwusage checkout main
-git -C /Users/kevm/github/pwusage checkout -b fix/ingestion-cron-bug-hunt
+git -C <repo> checkout main
+git -C <repo> checkout -b fix/ingestion-cron-bug-hunt
 ```
 
 Note: this plan file is untracked and follows the checkout; it gets committed in Task 8. Leave the untracked `2026-07-07-load-timing-bug-hunt-fixes.md` and the deleted `.claude/settings.local.json` working-tree state alone.
@@ -126,8 +126,8 @@ Expected: both pass.
 - [ ] **Step 4: Commit**
 
 ```bash
-git -C /Users/kevm/github/pwusage add "cmd/next-app/src/app/site/[id]/usage/page.tsx"
-git -C /Users/kevm/github/pwusage commit -m "fix(sec): require site authorization on the usage page"
+git -C <repo> add "cmd/next-app/src/app/site/[id]/usage/page.tsx"
+git -C <repo> commit -m "fix(sec): require site authorization on the usage page"
 ```
 
 ---
@@ -319,8 +319,8 @@ Expected: PASS, including the pre-existing `getAllUsers` ordering test (it calls
 - [ ] **Step 6: Commit**
 
 ```bash
-git -C /Users/kevm/github/pwusage add cmd/next-app/src/lib/user-repo.ts cmd/next-app/src/lib/user-repo.test.ts
-git -C /Users/kevm/github/pwusage commit -m "fix(cron): keep users active on transient Tesla errors and verify with fresh locked tokens"
+git -C <repo> add cmd/next-app/src/lib/user-repo.ts cmd/next-app/src/lib/user-repo.test.ts
+git -C <repo> commit -m "fix(cron): keep users active on transient Tesla errors and verify with fresh locked tokens"
 ```
 
 ---
@@ -424,8 +424,8 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git -C /Users/kevm/github/pwusage add cmd/next-app/src/lib/billing-cycle.ts cmd/next-app/src/lib/billing-cycle.test.ts
-git -C /Users/kevm/github/pwusage commit -m "feat(billing): add getNextCycleStart anchored to the billing day"
+git -C <repo> add cmd/next-app/src/lib/billing-cycle.ts cmd/next-app/src/lib/billing-cycle.test.ts
+git -C <repo> commit -m "feat(billing): add getNextCycleStart anchored to the billing day"
 ```
 
 ---
@@ -515,8 +515,8 @@ Run: `npm run lint` then `npm run build` — expected clean (the page and route 
 - [ ] **Step 5: Commit**
 
 ```bash
-git -C /Users/kevm/github/pwusage add cmd/next-app/src/lib/site-service.ts cmd/next-app/src/app/api/trmnl/markup/route.ts "cmd/next-app/src/app/site/[id]/usage/page.tsx"
-git -C /Users/kevm/github/pwusage commit -m "fix(billing): derive cycle ends from the billing-day anchor, not start+1mo"
+git -C <repo> add cmd/next-app/src/lib/site-service.ts cmd/next-app/src/app/api/trmnl/markup/route.ts "cmd/next-app/src/app/site/[id]/usage/page.tsx"
+git -C <repo> commit -m "fix(billing): derive cycle ends from the billing-day anchor, not start+1mo"
 ```
 
 ---
@@ -699,8 +699,8 @@ Do NOT run this against the `.env` `DATABASE_URL`; CI tests migrations against a
 - [ ] **Step 9: Commit**
 
 ```bash
-git -C /Users/kevm/github/pwusage add cmd/next-app/src/lib/importer/energy-transformer.ts cmd/next-app/src/lib/importer/energy-transformer.test.ts cmd/next-app/src/lib/importer/index.ts cmd/next-app/src/lib/importer.test.ts cmd/next-app/db-migrations/
-git -C /Users/kevm/github/pwusage commit -m "fix(importer): remove x1000 day-aggregate scaling and repair poisoned rows"
+git -C <repo> add cmd/next-app/src/lib/importer/energy-transformer.ts cmd/next-app/src/lib/importer/energy-transformer.test.ts cmd/next-app/src/lib/importer/index.ts cmd/next-app/src/lib/importer.test.ts cmd/next-app/db-migrations/
+git -C <repo> commit -m "fix(importer): remove x1000 day-aggregate scaling and repair poisoned rows"
 ```
 
 ---
@@ -785,8 +785,8 @@ Expected: PASS, including the pre-existing historical-name-resolution tests (the
 - [ ] **Step 5: Commit**
 
 ```bash
-git -C /Users/kevm/github/pwusage add cmd/next-app/src/lib/energy-repo.ts cmd/next-app/src/lib/energy-repo.test.ts
-git -C /Users/kevm/github/pwusage commit -m "fix(energy): clamp getUsageByTOU split point to the requested range"
+git -C <repo> add cmd/next-app/src/lib/energy-repo.ts cmd/next-app/src/lib/energy-repo.test.ts
+git -C <repo> commit -m "fix(energy): clamp getUsageByTOU split point to the requested range"
 ```
 
 ---
@@ -839,8 +839,8 @@ Expected: both pass.
 - [ ] **Step 3: Commit**
 
 ```bash
-git -C /Users/kevm/github/pwusage add "cmd/next-app/src/app/api/site/[id]/analysis/route.ts"
-git -C /Users/kevm/github/pwusage commit -m "fix(sec): check analysis-route authorization before site existence"
+git -C <repo> add "cmd/next-app/src/app/api/site/[id]/analysis/route.ts"
+git -C <repo> commit -m "fix(sec): check analysis-route authorization before site existence"
 ```
 
 ---
@@ -912,8 +912,8 @@ Fill in the actual outcomes.
 - [ ] **Step 3: Commit (plan + results)**
 
 ```bash
-git -C /Users/kevm/github/pwusage add docs/superpowers/plans/2026-07-12-ingestion-cron-bug-hunt-fixes.md docs/superpowers/plans/2026-07-12-ingestion-cron-bug-hunt-RESULTS.md
-git -C /Users/kevm/github/pwusage commit -m "docs: record ingestion/cron bug-hunt plan and results"
+git -C <repo> add docs/superpowers/plans/2026-07-12-ingestion-cron-bug-hunt-fixes.md docs/superpowers/plans/2026-07-12-ingestion-cron-bug-hunt-RESULTS.md
+git -C <repo> commit -m "docs: record ingestion/cron bug-hunt plan and results"
 ```
 
 - [ ] **Step 4: Stop — do not push**

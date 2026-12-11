@@ -182,7 +182,7 @@ Follow `docs/voice-and-terms.md`. The button label is **Sync to Tesla**.
 - Commit: fingerprint conflict, duplicate press, scope/permission rejection, Tesla error,
   read-back timeout → `unconfirmed`, later import settles it.
 - Import of our upload does not replace the saved Tesla original.
-- Live check on one Dev-linked site (Harrison), then restore, as the probe did.
+- Live check on one Dev-linked site (Oakridge), then restore, as the probe did.
 
 ## Left to the builder
 

@@ -6,7 +6,7 @@ Status: built (2026-12-01) · branch `perf/solar-analysis-years`
 
 The solar-analysis cron (`solar-analysis-service.ts`, 45 s I/O deadline, Vercel Hobby 60 s cap) reads
 every stored day and runs Savings over all of them in one `savings_evaluate` call whenever the
-snapshot revision changes. Axiom, last 7 days, Harrison (1,101 days): `durationMs` ≈ 36.7 s, of which
+snapshot revision changes. Axiom, last 7 days, Oakridge (1,101 days): `durationMs` ≈ 36.7 s, of which
 `healthMs` ≈ 20.7 s (one recomputed year; settled years are already cached in `health_years`),
 `savingsMs` ≈ 10.4 s (≈ 3.5 s a year) and `daysReadMs` ≈ 2.9 s. History-to-install (#516) brings sites
 with up to 8 years, which would put Savings near 28 s and the read near 8 s, over the cap.
@@ -121,7 +121,7 @@ Every published Savings equals the old path exactly. With a 1 ms budget the 8.7-
 in 9 invocations (at most 12 cycles each) with the same result. The cycle cache is ≈ 570 B a cycle
 (60 KB for 8.7 years), read only when the revision changed. The harness bypasses Solar Health and
 weather. The production duration target remains to be validated after rollout. Vercel ran Savings ≈ 10× slower than this
-machine (Harrison: 10.4 s for 37 cycles), so a cold 8-year Savings (≈ 26 s there) spreads over two
+machine (Oakridge: 10.4 s for 37 cycles), so a cold 8-year Savings (≈ 26 s there) spreads over two
 invocations and a normal day prices one or two cycles (≈ 0.3 s each).
 
 ## Not done

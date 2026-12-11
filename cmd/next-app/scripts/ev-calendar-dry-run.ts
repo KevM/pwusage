@@ -16,7 +16,7 @@ import { parseArgs } from 'node:util';
  *   --env-dir <dir>      where .env / .env.local live (default: this app)
  * Apple Maps: APPLE_MAPS_TEAM_ID, APPLE_MAPS_KEY_ID, APPLE_MAPS_PRIVATE_KEY.
  *
- * Usage: npx tsx scripts/ev-calendar-dry-run.ts --site 2252268092126997
+ * Usage: npx tsx scripts/ev-calendar-dry-run.ts --site <site-id>
  */
 
 const { values } = parseArgs({

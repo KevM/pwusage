@@ -450,7 +450,7 @@ forecast stays visible with its own note; and **the audit's stated `Action` was 
 `Location` line numbers against this tree and note that in the `Confidence` bullet.
 
 ```bash
-cd /Users/kevm/.codex/worktrees/ios-solcast-timing-v2/pwusage
+cd ~/.codex/worktrees/ios-solcast-timing-v2/pwusage
 git add cmd/ios-app/PWUsage cmd/ios-app/PWUsageTests CODE_AUDIT.md
 git commit -F - <<'EOF'
 fix(ios): stop discarding a working Solcast key on a save failure
@@ -1288,7 +1288,7 @@ Expected: only the declaration line, which you then delete.
 
 ```bash
 cd cmd/ios-app && ./run-tests.sh
-cd /Users/kevm/.codex/worktrees/ios-solcast-timing-v2/pwusage
+cd ~/.codex/worktrees/ios-solcast-timing-v2/pwusage
 git add cmd/ios-app CODE_AUDIT.md
 git commit -F - <<'EOF'
 refactor(ios): take the audit's self-contained quick wins
@@ -1396,7 +1396,7 @@ unreviewable.
 ### Step 6: Verify the ledger and commit
 
 ```bash
-cd /Users/kevm/.codex/worktrees/ios-solcast-timing-v2/pwusage
+cd ~/.codex/worktrees/ios-solcast-timing-v2/pwusage
 grep -c "Status:\*\* OPEN" CODE_AUDIT.md
 grep -c "Status:\*\* FIXED" CODE_AUDIT.md
 grep -c "Status:\*\* WON'T FIX" CODE_AUDIT.md

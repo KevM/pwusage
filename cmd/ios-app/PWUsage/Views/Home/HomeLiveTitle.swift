@@ -99,22 +99,22 @@ struct HomeLiveTitle: View {
     }
 
     #Preview("Site name") {
-        HomeLiveTitle(siteName: "Harrison", scoreboard: nil)
+        HomeLiveTitle(siteName: "Oakridge", scoreboard: nil)
     }
 
     #Preview("Every chip") {
-        HomeLiveTitle(siteName: "Harrison",
+        HomeLiveTitle(siteName: "Oakridge",
                       scoreboard: previewScoreboard(solar: 4000, home: 900, grid: -2000, battery: -1100, charge: 82))
     }
 
     #Preview("Narrow · essentials") {
-        HomeLiveTitle(siteName: "Harrison",
+        HomeLiveTitle(siteName: "Oakridge",
                       scoreboard: previewScoreboard(solar: 4000, home: 900, grid: -2000, battery: -1100, charge: 82))
             .frame(width: 200)
     }
 
     #Preview("AX3") {
-        HomeLiveTitle(siteName: "Harrison",
+        HomeLiveTitle(siteName: "Oakridge",
                       scoreboard: previewScoreboard(solar: 4000, home: 900, grid: -2000, battery: -1100, charge: 82))
             .frame(width: 240)
             .dynamicTypeSize(.accessibility3)

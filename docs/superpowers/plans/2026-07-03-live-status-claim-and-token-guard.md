@@ -43,10 +43,10 @@
 - [ ] **Step 1: Branch off up-to-date main**
 
 ```bash
-git -C /Users/kevm/github/pwusage checkout main
-git -C /Users/kevm/github/pwusage pull
-git -C /Users/kevm/github/pwusage checkout -b fix/live-status-claim
-cd /Users/kevm/github/pwusage/cmd/next-app && npm install
+git -C <repo> checkout main
+git -C <repo> pull
+git -C <repo> checkout -b fix/live-status-claim
+cd <repo>/cmd/next-app && npm install
 ```
 
 ---
@@ -111,7 +111,7 @@ describe('SiteRepo live refresh claim', () => {
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `cd /Users/kevm/github/pwusage/cmd/next-app && npx vitest run src/lib/site-repo.test.ts`
+Run: `cd <repo>/cmd/next-app && npx vitest run src/lib/site-repo.test.ts`
 Expected: FAIL — `claimLiveRefresh` is not a function.
 
 - [ ] **Step 3: Implement** — add to `SiteRepo` in `cmd/next-app/src/lib/site-repo.ts`, directly below `releaseImportLock`:
@@ -160,8 +160,8 @@ Expected: PASS (new and pre-existing).
 - [ ] **Step 5: Commit**
 
 ```bash
-git -C /Users/kevm/github/pwusage add cmd/next-app/src/lib/site-repo.ts cmd/next-app/src/lib/site-repo.test.ts
-git -C /Users/kevm/github/pwusage commit -m "feat(site-repo): atomic live-refresh claim primitives"
+git -C <repo> add cmd/next-app/src/lib/site-repo.ts cmd/next-app/src/lib/site-repo.test.ts
+git -C <repo> commit -m "feat(site-repo): atomic live-refresh claim primitives"
 ```
 
 ---
@@ -299,8 +299,8 @@ Expected: PASS — all new tests and all pre-existing ones, including "does not 
 - [ ] **Step 6: Commit**
 
 ```bash
-git -C /Users/kevm/github/pwusage add cmd/next-app/src/lib/today-refresh.ts cmd/next-app/src/lib/today-refresh.test.ts
-git -C /Users/kevm/github/pwusage commit -m "fix(live-status): claim refresh across instances to prevent duplicate Tesla calls"
+git -C <repo> add cmd/next-app/src/lib/today-refresh.ts cmd/next-app/src/lib/today-refresh.test.ts
+git -C <repo> commit -m "fix(live-status): claim refresh across instances to prevent duplicate Tesla calls"
 ```
 
 ---
@@ -380,15 +380,15 @@ Expected: PASS — new test plus all pre-existing (`not-found`, `needs-setup`, `
 - [ ] **Step 5: Commit**
 
 ```bash
-git -C /Users/kevm/github/pwusage add cmd/next-app/src/lib/site-service.ts cmd/next-app/src/lib/site-service.test.ts
-git -C /Users/kevm/github/pwusage commit -m "fix(site-service): replace non-null token assertions with documented explicit fallbacks"
+git -C <repo> add cmd/next-app/src/lib/site-service.ts cmd/next-app/src/lib/site-service.test.ts
+git -C <repo> commit -m "fix(site-service): replace non-null token assertions with documented explicit fallbacks"
 ```
 
 ---
 
 ### Task 5: Full verification
 
-- [ ] **Step 1: Full test suite** — Run: `cd /Users/kevm/github/pwusage/cmd/next-app && npm test -- --run` — Expected: all pass.
+- [ ] **Step 1: Full test suite** — Run: `cd <repo>/cmd/next-app && npm test -- --run` — Expected: all pass.
 - [ ] **Step 2: Lint** — Run: `npm run lint` — Expected: exit 0.
 - [ ] **Step 3: Build** — Run: `npm run build` — Expected: completes without errors.
 - [ ] **Step 4: Report — do NOT push.** Leave the three commits on `fix/live-status-claim`. Note for the reviewer: the claim briefly advances `last_live_refresh_at` before a fetch completes, so other readers may label the previous cache as slightly fresher than it is for a few seconds (or until release on failure) — cosmetic, affects only the `X-SOC-Age-Minutes` debug header and staleness display, and was judged acceptable versus duplicate billable calls.

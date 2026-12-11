@@ -16,7 +16,7 @@ struct RatePlanHistoryFixedComparisonTests {
     /// A time-of-use plan on Option B, 2023-11-14 through 2026-04-27, answered "since the start".
     private static func reviewed(
         references: [TariffPeriodDTO],
-        history: RatePlanHistoryDTO = RatePlanHistoryFlowTests.harrison()
+        history: RatePlanHistoryDTO = RatePlanHistoryFlowTests.oakridge()
     ) -> RatePlanHistoryFlow {
         var flow = RatePlanHistoryFlow(history: history, hasTeslaPlan: true, referencePeriods: references)
         flow.chooseKind(.timeOfUse)
@@ -69,20 +69,20 @@ struct RatePlanHistoryFixedComparisonTests {
             RatePlanHistoryFlowTests.fixed(2023, name: "Second", isDefault: true)
         ]
         let years = [RatePlanHistoryFlowTests.year(2023, plans)]
-        let defaultFlow = Self.reviewed(references: [], history: RatePlanHistoryFlowTests.harrison(years: years))
+        let defaultFlow = Self.reviewed(references: [], history: RatePlanHistoryFlowTests.oakridge(years: years))
         #expect(defaultFlow.stagedFixed(forSpanAt: 0)?.label == "Second 2023")
 
         let noDefault = [
             RatePlanHistoryFlowTests.timeOfUse(2023),
             RatePlanHistoryFlowTests.fixed(2023, name: "First", isDefault: false)
         ]
-        let history = RatePlanHistoryFlowTests.harrison(years: [RatePlanHistoryFlowTests.year(2023, noDefault)])
+        let history = RatePlanHistoryFlowTests.oakridge(years: [RatePlanHistoryFlowTests.year(2023, noDefault)])
         #expect(Self.reviewed(references: [], history: history).stagedFixed(forSpanAt: 0)?.label == "First 2023")
     }
 
     @Test func noFixedPlanForTheYearStagesNothing() {
         let years = [RatePlanHistoryFlowTests.year(2023, [RatePlanHistoryFlowTests.timeOfUse(2023)])]
-        let flow = Self.reviewed(references: [], history: RatePlanHistoryFlowTests.harrison(years: years))
+        let flow = Self.reviewed(references: [], history: RatePlanHistoryFlowTests.oakridge(years: years))
         #expect(flow.stagedFixed(forSpanAt: 0) == nil)
         #expect(flow.periods().map(\.fixed) == [nil])
         #expect(flow.comparisonRows(forSpanAt: 0).map { $0.reference == nil } == [true])
@@ -90,7 +90,7 @@ struct RatePlanHistoryFixedComparisonTests {
 
     @Test func aSpanThatIsAFixedPlanStagesItselfEvenWhenReferencesCoverIt() {
         var flow = RatePlanHistoryFlow(
-            history: RatePlanHistoryFlowTests.harrison(), hasTeslaPlan: true,
+            history: RatePlanHistoryFlowTests.oakridge(), hasTeslaPlan: true,
             referencePeriods: [Self.reference(1, from: "2023-01-01", to: nil)]
         )
         flow.chooseKind(.fixed)
@@ -143,14 +143,14 @@ struct RatePlanHistoryFixedComparisonTests {
 
     @Test func aYearWithNoPlansNeverStagesTodaysFixedPlan() {
         let years = [RatePlanHistoryFlowTests.year(2023, [])]
-        let flow = Self.reviewed(references: [], history: RatePlanHistoryFlowTests.harrison(years: years))
+        let flow = Self.reviewed(references: [], history: RatePlanHistoryFlowTests.oakridge(years: years))
         #expect(flow.stagedFixed(forSpanAt: 0) == nil)
         #expect(flow.periods().map(\.fixed) == [nil])
     }
 
     @Test func aSpanStartingInTheTrustedYearStagesTheCurrentDefaultFixedPlan() throws {
         // The server never lists the current (trusted) year in `years`; its plans are `current`.
-        let base = RatePlanHistoryFlowTests.harrison()
+        let base = RatePlanHistoryFlowTests.oakridge()
         let history = RatePlanHistoryDTO(
             utilityName: base.utilityName, historyStart: "2026-01-05", fillThrough: base.fillThrough,
             teslaShape: base.teslaShape, current: base.current, years: []
@@ -172,7 +172,7 @@ struct RatePlanHistoryFixedComparisonTests {
             RatePlanHistoryFlowTests.year(2023, [timeOfUse, RatePlanHistoryFlowTests.fixed(2023)])
         ]
         var flow = RatePlanHistoryFlow(
-            history: RatePlanHistoryFlowTests.harrison(years: years), hasTeslaPlan: true, referencePeriods: []
+            history: RatePlanHistoryFlowTests.oakridge(years: years), hasTeslaPlan: true, referencePeriods: []
         )
         flow.chooseKind(.timeOfUse)
         flow.choosePeakWindow(RatePlanHistoryFlowTests.optionB(2026))
@@ -203,7 +203,7 @@ struct RatePlanHistoryFixedComparisonTests {
             RatePlanHistoryFlowTests.year(2023, [timeOfUse, RatePlanHistoryFlowTests.fixed(2023)])
         ]
         var flow = RatePlanHistoryFlow(
-            history: RatePlanHistoryFlowTests.harrison(years: years), hasTeslaPlan: true, referencePeriods: []
+            history: RatePlanHistoryFlowTests.oakridge(years: years), hasTeslaPlan: true, referencePeriods: []
         )
         flow.chooseKind(.timeOfUse)
         flow.choosePeakWindow(RatePlanHistoryFlowTests.optionB(2026))

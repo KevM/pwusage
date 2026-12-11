@@ -441,7 +441,7 @@ for the entire requested billing window. Seasonal boundaries and append-only
 versions with the same tariff name do not settle that energy bucket. Different
 TOU periods and different tariff names remain separate.
 
-**Why it exists:** Harrison's September–October cycle had 27.471 kWh of summer
+**Why it exists:** Oakridge's September–October cycle had 27.471 kWh of summer
 On-Peak surplus and 18.243 kWh of winter On-Peak deficit. Pricing those seasonal
 balances independently produced $4.55649 owed despite a 9.228 kWh surplus. The
 same 4¢ sell rate in both seasons makes the cycle credit $0.36912.
@@ -580,7 +580,7 @@ full day history (about 16 MB of rows and summaries), not a 45-day slice.
 Why history reads go straight to R2, with no data cache in front: settled months used to be cached
 per site-month in the Next data cache (`unstable_cache`, decoded JSON, 30 days) to save Supabase egress.
 Once payloads moved to R2 that reason went away, and the cache cost more than it saved. A whole-history
-read (about 1,100 days for Harrison) was about 37 cache lookups of roughly 85 ms each, each returning
+read (about 1,100 days for Oakridge) was about 37 cache lookups of roughly 85 ms each, each returning
 about 0.5 MB of JSON (around 10× the brotli bytes), plus about 120 ms of `JSON.parse`. The direct read is
 one Postgres query for rows and pointers, then one ranged GET per archive object (a year roll-up is one
 GET for a whole year, about 0.6 MB), then decode at about 0.13 ms a day. There is also nothing to

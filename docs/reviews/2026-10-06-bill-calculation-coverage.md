@@ -12,7 +12,7 @@
 
 ## Coverage added
 
-- Calculation-level seasonal split with surplus before the boundary and deficit after it, using Harrison's exact values.
+- Calculation-level seasonal split with surplus before the boundary and deficit after it, using Oakridge's exact values.
 - Explicit expected boundary settlement policy, including zero combined energy with different seasonal rates.
 - Surplus/deficit in both directions, all-import/all-export, zero rates, and exact cancellation within one pricing bucket.
 - Same TOU name across tariff versions versus genuinely different tariff names, and isolation between TOU periods.
@@ -43,7 +43,7 @@ the existing Unknown/$0 behavior; that behavior is documented by existing tests
 rather than treated as a valid provider bill.
 
 
-## Verification against stored Harrison data
+## Verification against stored Oakridge data
 
 A read-only run of the corrected repository against the September 11–October 11
 cycle returned On-Peak net grid energy **-9.228 kWh**, On-Peak cost **-$0.36912**,

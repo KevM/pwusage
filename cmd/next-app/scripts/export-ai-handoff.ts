@@ -15,11 +15,14 @@ function argValue(args: string[], flag: string): string | undefined {
 
 async function main() {
   const args = process.argv.slice(2);
-  const siteName = argValue(args, '--site-name') ?? 'Harrison';
+  const siteName = argValue(args, '--site-name');
   const baseUrl = argValue(args, '--url');
   const cookie = argValue(args, '--cookie') ?? process.env.SITE_AUTH;
   const outPath = argValue(args, '--out');
 
+  if (!siteName) {
+    throw new Error('Refusing: --site-name is required');
+  }
   if (!process.env.DATABASE_URL?.trim()) {
     throw new Error('Refusing: DATABASE_URL is required');
   }

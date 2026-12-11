@@ -40,7 +40,7 @@
 Commits the Python reference (code only), adds the table and its repository.
 
 **Files:**
-- Create: `scripts/solar-layout-reference/detector.py` (copy of `/Users/kevm/github/pwusage/.forecast-compare/detector/detector.py`, code only, no data or results)
+- Create: `scripts/solar-layout-reference/detector.py` (copy of `<repo>/.forecast-compare/detector/detector.py`, code only, no data or results)
 - Create: `scripts/solar-layout-reference/README.md` (what it is, that it is the parity reference, how to run it locally with a Python 3.12 venv + pvlib; that research data is not in the repo)
 - Create: `db-migrations/<timestamp>_site_solar_layout.sql` (use `npx tsx scripts/create-migration.ts site_solar_layout` or the timestamp convention)
 - Create: `src/lib/solar-layout-repo.ts`
@@ -237,7 +237,7 @@ Commits the Python reference (code only), adds the table and its repository.
 - Consumes: `SolarLayoutRepo` (Task 1), `detectSolarLayout` (Task 7), `createEnergyRepo(timezone).getRawEnergyData(siteId, start, end)` (existing; rows have `timestamp` and `solar_power` in Wh per 5 min).
 - Produces: `runDueDetections(opts: { now: Date; budgetMs: number; repo: SolarLayoutRepo; loadSamples: (siteId: string, timeZone: string, start: Date, end: Date) => Promise<{ timestamp: Date; solarWh: number }[]> }): Promise<{ sites: { siteId: string; status: string; ms: number }[]; stopped: boolean }>` — takes up to 5 due sites, loads the last 365 days, runs detection with a deadline, saves results; on throw calls `recordFailure` and continues; stops starting new sites after `budgetMs`.
 
-- [ ] **Step 1: Parity (local, before any cron work).** Run the reference on the five research sites, export each site's samples to CSV, run `npx tsx scripts/solar-layout-parity.ts`, and compare against the parity bar in Global Constraints using `.forecast-compare/backtest.py`. Record per-site numbers and the max per-site runtime in the PR description. If Harrison's full year exceeds 40 s, reduce work (fewer refinement starts, coarser grid then refine, `bootstrapRounds` 10) until it fits, and re-check parity. Do not commit any research data or results.
+- [ ] **Step 1: Parity (local, before any cron work).** Run the reference on the five research sites, export each site's samples to CSV, run `npx tsx scripts/solar-layout-parity.ts`, and compare against the parity bar in Global Constraints using `.forecast-compare/backtest.py`. Record per-site numbers and the max per-site runtime in the PR description. If Oakridge's full year exceeds 40 s, reduce work (fewer refinement starts, coarser grid then refine, `bootstrapRounds` 10) until it fits, and re-check parity. Do not commit any research data or results.
 - [ ] **Step 2: Failing tests** for `runDueDetections` with a fake repo and loader:
   - Saves a result for each due site.
   - A loader that throws for site 1 → `recordFailure('s1')`, site 2 still processed.
@@ -245,7 +245,7 @@ Commits the Python reference (code only), adds the table and its repository.
 - [ ] **Step 3:** Run → FAIL.
 - [ ] **Step 4:** Implement `runDueDetections` and the route (pattern of `src/app/api/cron/heal-gaps/route.ts`, event names `cron.detect-solar-layouts.*`, budget 35 s, deadline 50 s).
 - [ ] **Step 5:** Migration: `cron.schedule('detect-solar-layouts-trigger', '23 */3 * * *', …)` with the URL derived from the `battery_restore_cron_target_url` Vault secret exactly as `20261017203000_heal_gaps_cron.sql` does, path `/api/cron/detect-solar-layouts`. Header comment states the measured egress per site (Step 6).
-- [ ] **Step 6:** Measure Supabase egress for one Harrison run on the Dev DB (socket byte count, as earlier cron PRs did) and put the number in the migration comment.
+- [ ] **Step 6:** Measure Supabase egress for one Oakridge run on the Dev DB (socket byte count, as earlier cron PRs did) and put the number in the migration comment.
 - [ ] **Step 7:** Run tests → PASS. **Commit** — `feat(solar): scheduled solar layout detection`
 
 ---
@@ -315,4 +315,4 @@ Commits the Python reference (code only), adds the table and its repository.
 
 ### Review follow-up: parity status
 
-Parity is **partially met**, not accepted as passing. [PR #244](https://github.com/KevM/pwusage/pull/244) reports Rancho Palos Verdes as medium confidence with one Python plane and two TypeScript planes, versus the unchanged equal-plane-count gate above. Its reported calibrated hourly error is 16.0% Python and 15.3% TypeScript; Python confidence was calculated with the TypeScript rule. Owner acceptance of an exception remains pending. Private research inputs and an independent rerun are pending; reported figures are not new validation. PR #244 also discloses the 3° edge-midpoint location check and fitting-rule deviations. These choices are not retuned here. The independent day-ahead provider evaluation in the design remains a separate rollout gate.
+Parity is **partially met**, not accepted as passing. [PR #244](https://github.com/KevM/pwusage/pull/244) reports Site D as medium confidence with one Python plane and two TypeScript planes, versus the unchanged equal-plane-count gate above. Its reported calibrated hourly error is 16.0% Python and 15.3% TypeScript; Python confidence was calculated with the TypeScript rule. Owner acceptance of an exception remains pending. Private research inputs and an independent rerun are pending; reported figures are not new validation. PR #244 also discloses the 3° edge-midpoint location check and fitting-rule deviations. These choices are not retuned here. The independent day-ahead provider evaluation in the design remains a separate rollout gate.

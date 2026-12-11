@@ -5,7 +5,7 @@ const today = '2026-11-16';
 const base: HistoryWindowInput = { today, historyStart: '2023-11-14', earliestTesla: null, manualSpans: [], ownerPickedPlan: false };
 
 describe('historyWindow', () => {
-  it('harrisonWindowEndsBeforeFirstSeen', () => {
+  it('oakridgeWindowEndsBeforeFirstSeen', () => {
     const window = historyWindow({ ...base, earliestTesla: { firstSeen: '2026-04-28', anchorStart: '2023-11-14', anchorSource: 'history_start' } });
     expect(window).toMatchObject({ historyStart: '2023-11-14', fillThrough: '2026-04-27', askYears: [2025, 2024, 2023] });
     expect(window?.unconfirmedDays).toBe(896);

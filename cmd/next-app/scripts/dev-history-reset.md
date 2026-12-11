@@ -14,8 +14,8 @@ The `Site` row, the owner's credentials, rate plans and every other site stay. S
 
 ```bash
 scripts/dev-history-reset.sh --database-url "$DEV_DATABASE_URL" \
-  --site 2252268092126997 --expect-name "Harrison" \
-  --snapshot ~/pwusage-snapshots/harrison-$(date +%Y%m%d-%H%M%S)
+  --site <site-id> --expect-name "<site-name>" \
+  --snapshot ~/pwusage-snapshots/site-$(date +%Y%m%d-%H%M%S)
 ```
 
 The reset refuses when:
@@ -37,7 +37,7 @@ The directory is `700` and the files `600`.
 
 ```bash
 scripts/dev-history-restore.sh --database-url "$DEV_DATABASE_URL" \
-  --site 2252268092126997 --snapshot ~/pwusage-snapshots/harrison-…
+  --site <site-id> --snapshot ~/pwusage-snapshots/site-…
 ```
 
 The restore refuses a snapshot for another site, project or database, or one taken when the day tables had different columns (so a snapshot taken before the `*_checksum_bin` twins, or before the contract migration that drops the hex checksums, has to be taken again on that database; the twins themselves round-trip through the CSV as `\x…` hex). It also refuses any file that is missing or no longer matches the manifest's counts and digests. It then compares the site's current records with the snapshot by day.

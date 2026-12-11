@@ -542,12 +542,12 @@ describe('TeslaAuthService', () => {
 
         it('logs the database constraint when a site cannot be linked', async () => {
             const { result, logged } = await signIn({
-                products: [{ energy_site_id: 2534048291823253, resource_type: 'battery' }],
+                products: [{ energy_site_id: 1000000000000004, resource_type: 'battery' }],
                 assignError: Object.assign(new Error('duplicate key'), { code: '23505', constraint: 'SiteMember_tesla_energy_site_id_key' }),
             });
             expect(result).toEqual({ status: 'fleet-api-failed', reason: 'sites' });
             expect(logged('warn', 'tesla.sign-in.site-assign-failed')).toMatchObject({
-                siteId: '2534048291823253', errorCode: '23505', constraint: 'SiteMember_tesla_energy_site_id_key',
+                siteId: '1000000000000004', errorCode: '23505', constraint: 'SiteMember_tesla_energy_site_id_key',
             });
             expect(logged('warn', 'tesla.sign-in.no-sites')).toMatchObject({
                 productCount: 1, importableCount: 1, membershipEnabled: false,

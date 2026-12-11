@@ -228,7 +228,7 @@ Solar Health and Savings replay tests use the same JSON fixtures as the native
 PWUsageCore tests. The Savings bridge uses the mobile history route's five-minute
 slot rounding and the effective-dated tariff timeline. The Solar Health bridge
 accepts the shared layout, history samples and historical precipitation flags.
-See [Harrison parity evidence](../../task.md#harrison-matched-input-replay) for
+See [Oakridge parity evidence](../../task.md#oakridge-matched-input-replay) for
 the initial Dev comparison.
 
 

@@ -106,7 +106,7 @@ reuse it.
 
 ## Rollout
 
-1. Dev DB rehearsal with the Harrison site: preview, apply, re-run (expect no
+1. Dev DB rehearsal with the Oakridge site: preview, apply, re-run (expect no
    work), and spot-check that compact reads match raw reads for a few archived
    days (`validate-compact-history-archive.ts`).
 2. Production, one explicit site ID per run, oldest-installed first.

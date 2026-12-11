@@ -10,7 +10,7 @@
 
 ## Global Constraints
 
-- **Worktree & Branch:** `/Users/kevm/github/pwusage/.worktrees/ios-core-load-timing` on branch `feat/ios-core-load-timing` (branched off `origin/main` at `fb6dba65`).
+- **Worktree & Branch:** `<repo>/.worktrees/ios-core-load-timing` on branch `feat/ios-core-load-timing` (branched off `origin/main` at `fb6dba65`).
 - **Orthogonality (strict):** Do **not** touch `Models/Bill/`, `State/Bill/`, `Models/Savings/`, `State/Savings/`, `Views/Bill/`, `Views/Savings/`, `Package.swift`, `project.yml`, or `.github/workflows/ios.yml` unless a single `import PWUsageCore` line is required by a caller of a moved `LoadTiming` type.
 - **Zero lint violations:** `./cmd/ios-app/lint.sh` must exit 0 after every task. Never add `swiftlint:disable` comments.
 - **SwiftLint rules to watch when adding `public`:**

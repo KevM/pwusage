@@ -1,6 +1,6 @@
 # Design Document: Historic Effective-Dated Rate Plans, Re-attribution Engine & Native Editor
 
-- **Author:** Antigravity / Kevin
+- **Author:** Antigravity / KevM
 - **Date:** 2026-11-11
 - **Status:** Draft (Pending User Review)
 - **Target Area:** Postgres Schema, Compact History Re-attribution (`cmd/next-app`), Rate Plan APIs, iOS Rate Plan Editor (`cmd/ios-app`), Web Timeline (`cmd/next-app`)
@@ -507,7 +507,7 @@ All tariff mutation, sync, and re-attribution code follows [`observability.ts`](
    - Validation tests: 12-month coverage (including wraparound `Oct -> May`), 48-slot 24h coverage, 5-decimal rounding bounds, rejection of gaps/overlaps/invalid rates.
    - `TariffRepo.addTariffVersion`: verifies `'tesla'` changes do not overwrite `'manual'` spans covering today and deduplicate against the last `'tesla'` version rather than manual `is_current`.
    - Re-attribution engine: verifies metadata-only phase skips rows already matching `timelineRevision` + `segments`, updates rows whose `tariff_id` or `segments` changed while preserving telemetry samples, stops cleanly when the mocked wall-clock time budget is reached while preserving `cursor_day_start`, drains across multiple ticks, coalesces overlapping concurrent edits, transitions `pending -> running -> idle` / `failed`, and emits expected sanitized `logEvent` lifecycle entries (`tariff.reattribution.*`, `cron.reattribute-tariffs.*`, `accountFingerprint` / `errorFields`).
-   - Regression test using Harrison's real 2025 and 2026 We Energies rates (`0.27006`/`0.30084` + riders, `0.04906`/`0.03290`, etc.) to confirm exact 5-decimal storage and bill totals without floating-point/cent rounding loss.
+   - Regression test using Oakridge's real 2025 and 2026 We Energies rates (`0.27006`/`0.30084` + riders, `0.04906`/`0.03290`, etc.) to confirm exact 5-decimal storage and bill totals without floating-point/cent rounding loss.
 3. **iOS unit tests (`swift test` / Xcode `PWUsageTests`, Swift Testing `import Testing`):**
    - Pure tests for `RatePlanDraft` validation (12-month coverage, 24h wraparound periods, 30-min snapping constraints), 5-decimal `RateFormatting` & input parser, DTO round-trip encoding/decoding, and editor actions (`addSeason`, `removeSeason`, `addTimePeriod`, boundary drags).
 4. **Linting & builds:**

@@ -8,7 +8,7 @@ import {
 } from './trmnl-component-config';
 
 describe('TRMNL component config defaults', () => {
-    it('defaults to match Harrison site Screen 1 configuration', () => {
+    it('defaults to match Oakridge site Screen 1 configuration', () => {
         expect(DEFAULT_TRMNL_COMPONENT_CONFIG.showBatterySoc).toBe(true);
         expect(DEFAULT_TRMNL_COMPONENT_CONFIG.showEstimatedBill).toBe(false);
         expect(DEFAULT_TRMNL_COMPONENT_CONFIG.showLoadTiming).toBe(false);
@@ -19,7 +19,7 @@ describe('TRMNL component config defaults', () => {
         expect(DEFAULT_TRMNL_COMPONENT_CONFIG.batterySocMode).toBe('chart');
     });
 
-    it('builds two default screens matching Harrison site configurations', () => {
+    it('builds two default screens matching Oakridge site configurations', () => {
         const defaultScreens = buildDefaultTrmnlComponentScreens();
         expect(defaultScreens).toHaveLength(2);
 

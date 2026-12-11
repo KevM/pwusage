@@ -1209,7 +1209,7 @@ Confirm in the browser at `/site/<id>/live`:
 - Hovering a ribbon shows the `<title>` tooltip (e.g. "Solar → Home · … saved").
 - The Settings tab shows the "Energy Flow Diagram Style" control.
 
-> ⚠️ Per project memory, the configured `DATABASE_URL` may be PROD with live Tesla data — prefer the Harrison test site for any live checks.
+> ⚠️ Per project memory, the configured `DATABASE_URL` may be PROD with live Tesla data — prefer the Oakridge test site for any live checks.
 
 - [ ] **Step 4: Final commit (if any verification fixups were needed)**
 
