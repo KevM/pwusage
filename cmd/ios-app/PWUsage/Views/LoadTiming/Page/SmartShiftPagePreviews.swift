@@ -67,7 +67,7 @@
         var body: some View {
             SmartShiftPage(supportingScrolls: !withMap) {
                 if let notice { SmartShiftNoticeView(notice: notice) }
-                SmartShiftAnswerCard(answer: SamplePage.carAnswer, onRemind: {})
+                SmartShiftAnswerCard(answer: SamplePage.carAnswer)
                 if let level = SamplePage.level { SmartShiftBatteryCard(level: level, onEdit: {}) }
             } wideLeading: {
                 if withMap {

@@ -83,6 +83,7 @@ extension PWUsageAppModel {
         resolveBatteryHoldNavigation()
         resolveSmartShiftNavigation()
         updateSiteHistory()
+        warmSmartShift(siteID: chosen.id)
     }
 
     /// From the banner; `focusingLocation` opens straight into the home location step.

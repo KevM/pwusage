@@ -177,17 +177,14 @@ public enum EvChargeNotificationPlanner {
     }
 
     private static func makeBody(
-        vehicle: EvVehicleChargePlan,
+        vehicle _: EvVehicleChargePlan,
         charge: EvPlannedChargeSession,
         startAt: Date,
         fireDate: Date,
         context: PlanningContext
     ) -> String {
-        let drivingKwh = max(charge.wallKwh, vehicle.total10DayWallKwh)
-        let roundedKwh = Int(drivingKwh.rounded())
-        let timeStr = formatClock(startAt, timeZone: context.timeZone, locale: context.locale)
-        let sameDay = context.calendar.isDate(startAt, inSameDayAs: context.now)
-        let whenPhrase = fireDate >= startAt ? "now" : (sameDay ? "at \(timeStr) tonight" : "at \(timeStr)")
+        let targetPct = Int(charge.toSocPct.rounded())
+        let whenPhrase = formatStartPhrase(startAt: startAt, fireDate: fireDate, context: context)
 
         if charge.estimatedSavings >= 0.25 {
             let savingsText = formatMoney(
@@ -195,11 +192,26 @@ public enum EvChargeNotificationPlanner {
                 currencyCode: context.forecast.currencyCode,
                 locale: context.locale
             )
-            return "About \(roundedKwh) kWh of planned driving ahead. "
-                + "Start charging \(whenPhrase) to save about \(savingsText)."
+            return "Plug in \(whenPhrase) to charge to \(targetPct)% and save about \(savingsText)."
         }
-        return "About \(roundedKwh) kWh of planned driving ahead. "
-            + "Start charging \(whenPhrase) (\(charge.periodName))."
+        return "Plug in \(whenPhrase) to charge to \(targetPct)% (\(charge.periodName))."
+    }
+
+    private static func formatStartPhrase(
+        startAt: Date,
+        fireDate: Date,
+        context: PlanningContext
+    ) -> String {
+        guard fireDate < startAt else { return "now" }
+        let timeStr = formatClock(startAt, timeZone: context.timeZone, locale: context.locale)
+        if context.calendar.isDate(startAt, inSameDayAs: fireDate) {
+            return "at \(timeStr)"
+        }
+        if let tomorrow = context.calendar.date(byAdding: .day, value: 1, to: fireDate),
+           context.calendar.isDate(startAt, inSameDayAs: tomorrow) {
+            return "tomorrow at \(timeStr)"
+        }
+        return "at \(timeStr)"
     }
 
     private static func cycleDeadlineKey(_ date: Date, calendar: Calendar) -> String {

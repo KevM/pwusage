@@ -202,33 +202,57 @@ extension DashboardCoordinator {
     @discardableResult
     func refreshEvCalendarForecast(forceSync: Bool = false, bypassCooldown: Bool = false) async -> Bool {
         guard canRequestAccountData, let evCalendarAPI, !Task.isCancelled else { return false }
-        if !forceSync,
-           !bypassCooldown,
-           let lastLoaded = evCalendarLastLoadedAt,
-           now().timeIntervalSince(lastLoaded) < 20 {
-            await syncEvNotificationsIfNeeded()
-            return false
+        if !forceSync, !bypassCooldown {
+            if let lastLoaded = evCalendarLastLoadedAt, now().timeIntervalSince(lastLoaded) < 20 {
+                await syncEvNotificationsIfNeeded()
+                return false
+            }
+            if let inFlight = evCalendarTask {
+                let answered = await inFlight.value
+                return !Task.isCancelled && answered
+            }
         }
 
         let siteID = selectedSiteID
         let generation = siteGeneration
         evCalendarTask?.cancel()
-        let task = Task<EvCalendarForecast?, Error> {
-            if forceSync {
-                return try await evCalendarAPI.syncEvCalendar(siteID: siteID, force: true)
-            }
-            return try await evCalendarAPI.fetchEvCalendarForecast(siteID: siteID, syncIfStale: true)
+        evCalendarRequestToken += 1
+        let token = evCalendarRequestToken
+        let task = Task<Bool, Never> {
+            await performEvCalendarForecast(
+                api: evCalendarAPI, siteID: siteID, generation: generation, token: token, forceSync: forceSync)
         }
         evCalendarTask = task
+        let answered = await task.value
+        return !Task.isCancelled && answered
+    }
+
+    /// Runs the EV forecast fetch and publishes its result inside the coordinator-owned task so a
+    /// cancelled caller (for example a rebuilt view) never drops a response another caller joined.
+    private func performEvCalendarForecast(
+        api: any EvCalendarAPI,
+        siteID: String,
+        generation: Int,
+        token: Int,
+        forceSync: Bool
+    ) async -> Bool {
+        defer {
+            if evCalendarRequestToken == token { evCalendarTask = nil }
+        }
         do {
-            guard let forecast = try await task.value else { return false }
-            guard canApplyEvAnswer(siteID: siteID, generation: generation) else { return false }
+            let forecast = forceSync
+                ? try await api.syncEvCalendar(siteID: siteID, force: true)
+                : try await api.fetchEvCalendarForecast(siteID: siteID, syncIfStale: true)
+            guard canApplyEvAnswer(siteID: siteID, generation: generation), token == evCalendarRequestToken else {
+                return false
+            }
             await applyEvCalendarForecast(forecast, generation: generation)
             return true
         } catch is CancellationError {
             return false
         } catch {
-            guard generation == siteGeneration, siteID == selectedSiteID, canRequestAccountData else { return false }
+            guard generation == siteGeneration, siteID == selectedSiteID, canRequestAccountData,
+                  token == evCalendarRequestToken else { return false }
             if loadedEvForecast == nil { evForecastState = .failed(saved: evSavedPlan) }
             evForecastRefreshFailed = true
             evCalendarError = (error as? PWUsageAPIError)?.errorDescription ?? "Could not load EV charging forecast."
