@@ -6,6 +6,18 @@ Cross-session work that didn't fit the current focus. Pull from this list when p
 
 When starting fresh work in this repo, check this file. If a session begins something here, leave a short note (date + branch/PR) under the item so the next session knows it's in flight. Once landed, delete the item.
 
+## Site images refresh (2026-12-11, branch `about-page-refresh`)
+
+Spec: [docs/superpowers/specs/2026-12-11-about-page-refresh-design.md](docs/superpowers/specs/2026-12-11-about-page-refresh-design.md);
+plan Task 4 covers the login hero.
+
+- [ ] **Login hero, day and evening:** replace `login-summary-v2.png` / `login-summary-dark-v2.png` on `/` with a
+  wide midday scene (light mode) and a matching evening scene (dark mode), in the About page frames' style, with the
+  product sentence in HTML. `hero-midday.png` exists in the image scratch; the evening one waits on Nano Banana quota
+  (exact prompt and crop recorded with it).
+- [ ] **Product tour page:** a separate page that walks through the app. `src/app/about/sample-bill-model.ts` (real-shaped
+  sample bill) is ready to drive `BillEstimateHeaderCard` + `BillOutlookLanesCard` there.
+
 ## Calendar EV charging forecast (2026-12-07, PR #571 + Phase 2–4 follow-ups)
 
 Spec: [docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md](docs/superpowers/specs/2026-12-07-calendar-ev-charging-forecast-design.md).
