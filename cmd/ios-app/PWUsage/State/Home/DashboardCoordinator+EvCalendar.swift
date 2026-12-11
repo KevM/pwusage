@@ -58,6 +58,12 @@ extension DashboardCoordinator {
         generation == siteGeneration && siteID == selectedSiteID && canRequestAccountData && !Task.isCancelled
     }
 
+    /// Whether a screen opened for `siteID` under `generation` may still show or report an answer: false after
+    /// sign-out, a home switch, or a sign-out and sign-in again.
+    func isCurrentEvSession(siteID: String, generation: Int) -> Bool {
+        generation == siteGeneration && siteID == selectedSiteID && canRequestAccountData
+    }
+
     private func saveEvPlan(forecast: EvCalendarForecast) {
         guard let scope = solarScope, forecast.siteId == selectedSiteID else { return }
         let snapshot = EvPlanSnapshot(forecast: forecast, trips: evTrips, savedAt: now())

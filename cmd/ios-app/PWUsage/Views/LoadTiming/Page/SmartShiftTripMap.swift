@@ -115,42 +115,13 @@ struct SmartShiftTripMap: View {
             .accessibilityHint("See all trips opens the full map")
     }
 
-    /// Home and the stops. MapKit draws its own pins above custom annotations, so a pin at the picked trip's
-    /// place (another trip, or home) is left out and the picked trip is drawn there as an annotation, which
-    /// MapKit doesn't thin out where pins collide. The picked trip is therefore always visible and on top.
-    @MapContentBuilder private var mapContent: some MapContent {
-        let pick = state.selection.tripKey
-        let picked = shownStops.first { $0.id == pick }
-        let pickedPlace = picked.map { EvLatLng(latitude: $0.latitude, longitude: $0.longitude) }
-        if let home = mapStops?.home, !(pickedPlace.map { SmartShiftTripFraming.sharePlace($0, home) } ?? false) {
-            Marker("Home", systemImage: "house.fill", coordinate: Self.coordinate(home.latitude, home.longitude))
-                .tint(.gray)
-        }
-        ForEach(shownStops.filter { stop in
-            stop.id != pick && !(pickedPlace.map {
-                SmartShiftTripFraming.sharePlace($0, EvLatLng(latitude: stop.latitude, longitude: stop.longitude))
-            } ?? false)
-        }) { stop in
-            Marker(stop.title, systemImage: "car.fill", coordinate: Self.coordinate(stop.latitude, stop.longitude))
-                .tint(pick == nil ? Color.emphasis : .gray)
-        }
-        if let stop = picked {
-            Annotation(
-                stop.title, coordinate: Self.coordinate(stop.latitude, stop.longitude), anchor: .bottom
-            ) {
-                PickedPin()
-            }
-            .annotationTitles(.visible)
-        }
+    private var mapContent: some MapContent {
+        SmartShiftTripPins.content(stops: shownStops, home: mapStops?.home, pick: state.selection.tripKey)
     }
 
     private var mapLabel: String {
         let count = shownStops.count
         return count == 1 ? "Map of home and 1 upcoming trip" : "Map of home and \(count) upcoming trips"
-    }
-
-    private static func coordinate(_ latitude: Double, _ longitude: Double) -> CLLocationCoordinate2D {
-        CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
     }
 
     private struct FitTrigger: Equatable {
@@ -165,7 +136,7 @@ struct SmartShiftTripMap: View {
         guard let step = state.nextFit(
             region: region, layout: layout, cameraMovedByUser: state.camera.positionedByUser) else { return }
         let target = MapCameraPosition.region(MKCoordinateRegion(
-            center: Self.coordinate(step.region.center.latitude, step.region.center.longitude),
+            center: SmartShiftTripPins.coordinate(step.region.center.latitude, step.region.center.longitude),
             span: MKCoordinateSpan(
                 latitudeDelta: step.region.latitudeDelta, longitudeDelta: step.region.longitudeDelta)))
         if step.animated, !reduceMotion {
@@ -173,19 +144,5 @@ struct SmartShiftTripMap: View {
         } else {
             state.camera = target
         }
-    }
-}
-
-/// The picked trip's pin: the emphasis color with a white ring, a little larger than the others.
-private struct PickedPin: View {
-    var body: some View {
-        Image(systemName: "car.fill")
-            // A fixed size: the circle doesn't grow with text, so the glyph mustn't either.
-            .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(Color.onEmphasis)
-            .frame(width: 36, height: 36)
-            .background(Color.emphasis, in: Circle())
-            .overlay(Circle().stroke(.white, lineWidth: 2))
-            .shadow(radius: 2)
     }
 }

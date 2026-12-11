@@ -24,7 +24,8 @@ struct LoadTimingView: View {
     @State var carSheet: SmartShiftCarSheetTarget?
     @State var isSolarForecastSheetPresented = false
     @State var isCalendarSettingsPresented = false
-    @State var isTripsSheetPresented = false
+    /// The full-screen trips map, opened by "See all trips" or a tap on the page's map.
+    @State var isAllTripsPresented = false
     @State var editingJobDraft: ProfileDraft?
     @State var jobEditorError: String?
     /// True while Retry's fetch runs, so the button can't start a second one.
@@ -239,7 +240,7 @@ struct LoadTimingView: View {
     /// waits (the store keeps its message) and appears when the last sheet closes.
     var isPresentingSheet: Bool {
         isProfileSheetPresented || carSheet != nil || isSolarForecastSheetPresented
-            || isCalendarSettingsPresented || isTripsSheetPresented || editingJobDraft != nil
+            || isCalendarSettingsPresented || isAllTripsPresented || editingJobDraft != nil
             || detailsSnapshot != nil
     }
 

@@ -15,7 +15,10 @@ extension LoadTimingView {
                 SolarForecastSettingsSheet(coordinator: coordinator, site: site)
             }
             .sheet(isPresented: $isCalendarSettingsPresented) { calendarSettingsSheet }
-            .sheet(isPresented: $isTripsSheetPresented) { tripsMapSheet }
+            .fullScreenCover(isPresented: $isAllTripsPresented) { allTripsScreen }
+            // The full-screen trips go with the sign-in or home they opened for.
+            .onChange(of: coordinator.selectedSiteID) { isAllTripsPresented = false }
+            .onChange(of: coordinator.requiresSignIn) { _, signedOut in if signedOut { isAllTripsPresented = false } }
             .sheet(item: $editingJobDraft) { draft in jobEditorSheet(draft) }
             // One sheet can't close and open another in a single step, so the details sheet only asks, and
             // the solar settings open once it has gone.
@@ -52,27 +55,28 @@ extension LoadTimingView {
         }
     }
 
-    private var tripsMapSheet: some View {
-        NavigationStack {
-            EvTripsMapSection(
-                api: coordinator.evCalendarAPI,
-                siteID: site.id,
-                focusedVehicleJobID: selectedProfile?.kind == .car ? selectedProfile?.id : nil
-            ) { updated in
-                // A change made in the list reaches the page's trips too, so they must be fetched again.
+    /// Every trip of the page's car on a full-screen map. A change made there reaches the page behind it: the
+    /// forecast, the trips and, through the usual gate, the stops. An answer that lands after sign-out or a home
+    /// switch is dropped by the model.
+    private var allTripsScreen: some View {
+        let siteID = site.id
+        let generation = coordinator.siteGeneration
+        let model = EvTripsModel(
+            api: coordinator.evCalendarAPI, siteID: siteID,
+            jobID: selectedProfile?.kind == .car ? selectedProfile?.id : nil,
+            isCurrent: { [coordinator] in
+                coordinator.isCurrentEvSession(siteID: siteID, generation: generation)
+            },
+            onChanged: { [coordinator] forecast in
                 Task {
-                    await coordinator.applyEvCalendarForecast(updated)
+                    if let forecast { await coordinator.applyEvCalendarForecast(forecast, generation: generation) }
                     await coordinator.refreshEvTripsIfNeeded(force: true)
+                    await coordinator.refreshEvMapStopsIfNeeded(force: false)
                 }
-            }
-            .navigationTitle("Upcoming Trips")
-            .inlineNavigationTitle()
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { isTripsSheetPresented = false }
-                }
-            }
-        }
+            })
+        return EvTripsScreen(
+            model: model, mapStops: coordinator.evMapStops, timeZoneID: tripsTimeZone,
+            onClose: { isAllTripsPresented = false })
     }
 
     // MARK: - Edit a job

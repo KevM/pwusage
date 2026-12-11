@@ -1,0 +1,183 @@
+import MapKit
+import PWUsageCore
+import SwiftUI
+
+/// Every trip of a car on a full-screen map.
+///
+/// - One column: the map fills the screen and the list is a sheet over it that drags between small, medium and
+///   large. The sheet can't be swiped away, and it goes with the screen. The map is fitted to the part the sheet
+///   leaves free, and Apple's logo and legal link stay above its smallest height.
+/// - Two columns (640 pt of width, never at accessibility text sizes): the list is a panel on the left.
+/// - No stop for any trip: the list alone.
+///
+/// The stops are the page's, in memory (`EvMapStops`); the trips are this screen's own, because it changes them.
+struct EvTripsScreen: View {
+    let mapStops: EvMapStops?
+    let timeZoneID: String
+    let onClose: () -> Void
+    @State private var model: EvTripsModel
+
+    @State private var mapState = SmartShiftTripMapState()
+    @State private var detent: PresentationDetent = .medium
+    /// Bumped by Show All, so a map the person has moved goes back even when the focus was already all.
+    @State private var showAllCount = 0
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .body) private var smallDetentHeight: CGFloat = 150
+
+    private static let panelWidth: CGFloat = 380
+    private static let pinHeadroom: CGFloat = 36
+    /// Room kept between the sheet's top edge and the map's bottom, so Apple's logo and legal link stay clear of it.
+    private static let legalLinkClearance: CGFloat = 24
+
+    init(
+        model: EvTripsModel, mapStops: EvMapStops?, timeZoneID: String, onClose: @escaping () -> Void
+    ) {
+        _model = State(initialValue: model)
+        self.mapStops = mapStops
+        self.timeZoneID = timeZoneID
+        self.onClose = onClose
+    }
+
+    private var stops: [EvTransientMapStop] { mapStops?.stops ?? [] }
+    private var home: EvLatLng? { mapStops?.home ?? model.home }
+    private var pinned: [EvTransientMapStop] { model.pinnedStops(in: stops) }
+    private var hasMap: Bool { !pinned.isEmpty }
+    private var pick: String? {
+        if case .trip(let key) = model.focus { key } else { nil }
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let isWide = SmartShiftPageLayout.usesTwoColumns(
+                width: proxy.size.width, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
+            let fullHeight = proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
+            Group {
+                if !hasMap {
+                    listAlone
+                } else if isWide {
+                    HStack(spacing: 0) {
+                        panel.frame(width: min(Self.panelWidth, proxy.size.width * 0.45))
+                        map(layout: .wide, inset: 0)
+                    }
+                } else {
+                    let inset = sheetInset(fullHeight: fullHeight)
+                    map(layout: .overlaid(inset: Int(inset.rounded())), inset: inset)
+                        .sheet(isPresented: .constant(true)) { sheetList }
+                }
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+        .background(Color(.systemGroupedBackground).ignoresSafeArea())
+        .task { await model.reload() }
+    }
+
+    // MARK: - Lists
+
+    private var listAlone: some View {
+        NavigationStack {
+            EvTripsList(
+                model: model, timeZoneID: timeZoneID,
+                noMapNote: model.plannedCount > 0 && model.phase == .ready ? "No trip locations to show on a map" : nil)
+                .navigationTitle("Upcoming trips")
+                .inlineNavigationTitle()
+                .toolbar { toolbar }
+        }
+    }
+
+    private var panel: some View {
+        NavigationStack {
+            EvTripsList(model: model, timeZoneID: timeZoneID)
+                .navigationTitle("Upcoming trips")
+                .inlineNavigationTitle()
+                .toolbar { toolbar }
+        }
+    }
+
+    private var sheetList: some View {
+        NavigationStack {
+            EvTripsList(model: model, timeZoneID: timeZoneID)
+                .navigationTitle("Upcoming trips")
+                .inlineNavigationTitle()
+                .toolbar { toolbar }
+        }
+        .presentationDetents([.height(smallDetentHeight), .medium, .large], selection: $detent)
+        .presentationBackgroundInteraction(.enabled)
+        .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled()
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .confirmationAction) {
+            Button("Done", action: onClose).frame(minWidth: 44, minHeight: 44)
+        }
+        ToolbarItem(placement: .cancellationAction) {
+            if model.focus != .all {
+                Button("Show All") {
+                    model.showAll()
+                    showAllCount += 1
+                }
+                .frame(minHeight: 44)
+            }
+        }
+    }
+
+    // MARK: - Map
+
+    /// How much of the map's bottom the sheet covers: its small height, half the screen at medium, and at large
+    /// the same as medium, since nothing could be fitted above a full sheet. Plus room for the logo.
+    private func sheetInset(fullHeight: CGFloat) -> CGFloat {
+        (detent == .height(smallDetentHeight) ? smallDetentHeight : fullHeight / 2) + Self.legalLinkClearance
+    }
+
+    private func map(layout: SmartShiftTripMapLayout, inset: CGFloat) -> some View {
+        Map(position: $mapState.camera) {
+            SmartShiftTripPins.content(stops: pinned, home: home, pick: pick)
+        }
+        .mapStyle(.standard)
+        .safeAreaPadding(.top, Self.pinHeadroom)
+        .safeAreaPadding(.bottom, inset)
+        .opacity(mapState.hasFit ? 1 : 0)
+        .onChange(of: FitTrigger(region: region, layout: layout, key: fitKey), initial: true) { fit(layout) }
+        .accessibilityLabel(mapLabel)
+        .ignoresSafeArea(edges: layout == .wide ? [] : .all)
+    }
+
+    private var region: EvMapRegion? { model.region(stops: stops, home: home) }
+
+    private var fitKey: String {
+        switch model.focus {
+        case .all: "all:\(showAllCount)"
+        case .day(let date): "day:\(date)"
+        case .trip(let key): "trip:\(key)"
+        }
+    }
+
+    private var mapLabel: String {
+        let count = pinned.count
+        return count == 1 ? "Map of home and 1 upcoming trip" : "Map of home and \(count) upcoming trips"
+    }
+
+    private struct FitTrigger: Equatable {
+        let region: EvMapRegion?
+        let layout: SmartShiftTripMapLayout
+        let key: String
+    }
+
+    private func fit(_ layout: SmartShiftTripMapLayout) {
+        if case .overlaid(let inset) = layout, inset == 0 { return }
+        mapState.selection.tripKey = fitKey
+        guard let step = mapState.nextFit(
+            region: region, layout: layout, cameraMovedByUser: mapState.camera.positionedByUser) else { return }
+        let target = MapCameraPosition.region(MKCoordinateRegion(
+            center: SmartShiftTripPins.coordinate(step.region.center.latitude, step.region.center.longitude),
+            span: MKCoordinateSpan(
+                latitudeDelta: step.region.latitudeDelta, longitudeDelta: step.region.longitudeDelta)))
+        if step.animated, !reduceMotion {
+            withAnimation(.easeInOut(duration: 0.5)) { mapState.camera = target }
+        } else {
+            mapState.camera = target
+        }
+    }
+}
