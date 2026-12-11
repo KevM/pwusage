@@ -50,6 +50,8 @@ vi.mock('@/lib/auth-jwt', async importOriginal => ({
     verifySiteToken: () => h.token,
 }));
 
+import { renderToStaticMarkup } from 'react-dom/server';
+
 import { SignInRequired } from '@/components/auth/SignInRequired';
 import Home, { metadata } from './page';
 
@@ -111,7 +113,16 @@ describe('Home', () => {
         expect(h.redirect).not.toHaveBeenCalled();
     });
 
-    it('unfurls as a large card with the dashboard summary', () => {
+    it('shows the midday hero in light mode and the evening hero in dark mode', async () => {
+        h.cookie = undefined;
+        const html = renderToStaticMarkup(await Home());
+        expect(html).toMatch(/<source media="\(prefers-color-scheme: dark\)" srcSet="[^"]*hero-evening[^"]*"/);
+        expect(html).toMatch(/<img[^>]*hero-midday/);
+        expect(html).toContain('Time your heavy energy use for when grid power is cheapest');
+        expect(html).not.toContain('login-summary');
+    });
+
+    it('unfurls as a large card with the hero', () => {
         expect(metadata.twitter).toMatchObject({ card: 'summary_large_image' });
         expect(metadata.openGraph).toMatchObject({ images: [{ url: '/og/home', width: 1200, height: 630 }] });
     });

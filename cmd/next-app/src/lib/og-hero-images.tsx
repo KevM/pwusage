@@ -12,23 +12,18 @@ import { HERO_IMAGE_SIZE } from './social-metadata';
 
 function publicPng(path: string): string {
     const data = readFileSync(join(process.cwd(), 'public', path));
-    return `data:image/png;base64,${data.toString('base64')}`;
+    const type = path.endsWith('.jpg') ? 'jpeg' : 'png';
+    return `data:image/${type};base64,${data.toString('base64')}`;
 }
 
-/** The sign-in page's dashboard summary (930×375), on the light page background. */
+/** The sign-in page's midday hero (2100×900), filling the card's height and cropped at the sides. */
 export function homeHeroImage(): ImageResponse {
-    const width = 1100;
-    const height = Math.round((width * 375) / 930);
+    const height = HERO_IMAGE_SIZE.height;
+    const width = Math.round((height * 2100) / 900);
     return new ImageResponse(
         (
-            <div style={{ display: 'flex', width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center', background: '#f3f4f6' }}>
-                <img
-                    src={publicPng('login-summary-v2.png')}
-                    width={width}
-                    height={height}
-                    alt=""
-                    style={{ borderRadius: 16, border: '1px solid #d1d5db', boxShadow: '0 12px 32px rgba(17, 24, 39, 0.12)' }}
-                />
+            <div style={{ display: 'flex', width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+                <img src={publicPng('home/hero-midday.jpg')} width={width} height={height} alt="" />
             </div>
         ),
         HERO_IMAGE_SIZE
