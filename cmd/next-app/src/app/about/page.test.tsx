@@ -45,10 +45,18 @@ describe('About page', () => {
         expect(html).toMatch(/calendar/i);
     });
 
-    it('links the apps that use your data', () => {
-        for (const href of ['/ios', '/trmnl', '/mcp']) {
-            expect(html).toContain(`href="${href}"`);
-        }
+    it('calls out the iPhone and iPad app in its own box', () => {
+        const callout = html.match(/<aside aria-label="iPhone and iPad app"[\s\S]*?<\/aside>/)?.[0] ?? '';
+        expect(callout).toContain('href="/ios"');
+        expect(callout).toContain('TestFlight');
+        expect(callout).not.toContain('/trmnl');
+    });
+
+    it('lists TRMNL and AI apps as integrations', () => {
+        const integrations = html.match(/<section aria-label="Integrations"[\s\S]*?<\/section>/)?.[0] ?? '';
+        expect(integrations).toContain('href="/trmnl"');
+        expect(integrations).toContain('href="/mcp"');
+        expect(integrations).not.toContain('href="/ios"');
     });
 
     it('introduces terms in the prose instead of a glossary', () => {

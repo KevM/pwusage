@@ -7,6 +7,7 @@ import { PageShell } from '@/components/ui/PageShell';
 import { SectionCard } from '@/components/ui/SectionCard';
 
 import { ArbitrageScenarios } from './arbitrage-scenarios';
+import { MobileAppCallout } from './mobile-app-callout';
 import { buildSampleBillModel } from './sample-bill-model';
 
 /** Rebuild hourly so the sample bill's cycle and days left follow the calendar. */
@@ -73,22 +74,29 @@ export default function AboutPage() {
                             make, and forecast your solar for the days ahead.
                         </li>
                     </ul>
-                    <p className="mt-4 text-gray-700 dark:text-gray-300">
-                        Take it with you in the{' '}
-                        <Link tabIndex={0} href="/ios" className="text-primary underline">
-                            iPhone and iPad app
-                        </Link>{' '}
-                        with widgets and Live Activities, on a{' '}
-                        <Link tabIndex={0} href="/trmnl" className="text-primary underline">
-                            TRMNL display
-                        </Link>
-                        , or ask about your home in{' '}
-                        <Link tabIndex={0} href="/mcp" className="text-primary underline">
-                            AI apps
-                        </Link>
-                        .
-                    </p>
                 </SectionCard>
+
+                <MobileAppCallout />
+
+                <section aria-label="Integrations">
+                    <SectionCard title="Works with">
+                        <ul className="space-y-3 text-gray-700 dark:text-gray-300">
+                            <li>
+                                <Link tabIndex={0} href="/trmnl" className="font-semibold text-primary underline">
+                                    TRMNL
+                                </Link>{' '}
+                                shows today&apos;s energy and your rate periods on an e-ink display at home.
+                            </li>
+                            <li>
+                                <Link tabIndex={0} href="/mcp" className="font-semibold text-primary underline">
+                                    AI apps
+                                </Link>{' '}
+                                like Claude and ChatGPT can answer questions about your home&apos;s energy use once you
+                                connect them.
+                            </li>
+                        </ul>
+                    </SectionCard>
+                </section>
 
                 <SectionCard title="Following your bill">
                     <div className="space-y-4 text-gray-700 dark:text-gray-300">
