@@ -3,6 +3,7 @@ import { readCurrentBilling } from './current-billing-service';
 import { loadHouseholdPatternForSite, toPlanningContextDTO } from './household-pattern-service';
 import { SiteRepo } from './site-repo';
 import { SmartShiftJobsRepo } from './smart-shift-jobs-repo';
+import { pickSmartShiftJob } from './smart-shift-job-pick';
 import type { SiteLoadProfile } from './smart-shift-jobs';
 import {
     evaluateSmartShiftWasm,
@@ -41,6 +42,8 @@ export interface EvaluateSmartShiftOptions {
     now?: Date;
     refreshStale?: boolean;
     scheduleBackground?: (fn: () => Promise<void>) => void;
+    /** This browser's remembered job (from its cookie); the shared isSelected column is not consulted. */
+    jobPick?: string | null;
     site?: Pick<SiteWithTariffs, 'id' | 'name' | 'timezone' | 'tariffs'>;
     deps?: {
         siteRepo?: Pick<SiteRepo, 'getSite'>;
@@ -101,7 +104,7 @@ export async function evaluateSmartShiftForSite(
             ? Math.max(rawNowSec, balanceSourceTimeSec)
             : rawNowSec;
 
-    const selectedJobId = jobs.find(j => j.isSelected)?.id ?? jobs[0]?.id ?? null;
+    const selectedJobId = pickSmartShiftJob(jobs, options.jobPick);
 
     if (jobs.length === 0) {
         return {

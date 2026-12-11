@@ -71,6 +71,7 @@ export function PATCH(req: NextRequest, context: { params: Promise<{ id: string;
             const jobs = await repo.listOrSeed(siteId);
             if (req.nextUrl.searchParams.get('includeSmartShift') === '1') {
                 const model = await evaluateSmartShiftForSite(siteId, {
+                    jobPick: jobId,
                     scheduleBackground: fn => after(fn),
                 });
                 const presentation = model ? buildSmartShiftPresentation(model, { jobId }) : null;

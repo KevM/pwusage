@@ -61,7 +61,10 @@ export function detectCompletedEvCharge(params: {
     dismissedEndedAt: Date | null;
     now: Date;
 }): DetectedEvChargePrompt | null {
-    const carJobs = params.cars.filter(c => c.kind === 'car' && c.carSettings);
+    // The home's job order decides the primary car and the candidate order.
+    const carJobs = params.cars
+        .filter(c => c.kind === 'car' && c.carSettings)
+        .sort((a, b) => a.sortOrder - b.sortOrder);
     if (carJobs.length === 0) return null;
 
     const slots: PowerSlot[] = [];
@@ -211,10 +214,7 @@ export function detectCompletedEvCharge(params: {
     });
     if (promptCars.length === 0) return null;
 
-    const primaryCar =
-        promptCars.find(c => c.isSelected)
-        ?? promptCars.find(c => c.isLastEv)
-        ?? promptCars[0];
+    const primaryCar = promptCars[0];
 
     const candidates: DetectedEvChargeCandidate[] = promptCars.map(car => {
         const settings = car.carSettings!;
