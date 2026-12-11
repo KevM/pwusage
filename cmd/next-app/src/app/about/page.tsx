@@ -50,9 +50,6 @@ export default function AboutPage() {
 
                 <SectionCard title="How Powerwall Usage helps">
                     <FeatureGrid bill={sampleBill} />
-                    <p className="mt-3 text-center text-sm text-gray-600 dark:text-gray-400">
-                        Sample numbers. Your pages show your own.
-                    </p>
                 </SectionCard>
 
                 <MobileAppCallout />
