@@ -86,17 +86,17 @@ export function resolveServerUpdate(
     currentSelectedJobId: string | null,
 ): { selectedJobId: string | null; presentation: SmartShiftScreenPresentation } {
     const exists = (jobId: string | null) => Boolean(jobId && nextModel.jobs.some(j => j.id === jobId));
+    if (requestedJobId && currentSelectedJobId && currentSelectedJobId !== requestedJobId && exists(currentSelectedJobId)) {
+        return {
+            selectedJobId: currentSelectedJobId,
+            presentation: buildSmartShiftPresentation(nextModel, { jobId: currentSelectedJobId }),
+        };
+    }
     // No request, or the requested job is gone (deleted): follow the server's own pick.
     if (!requestedJobId || !exists(requestedJobId)) {
         return {
             selectedJobId: nextModel.selectedJobId ?? nextModel.jobs[0]?.id ?? null,
             presentation: nextPresentation,
-        };
-    }
-    if (currentSelectedJobId && currentSelectedJobId !== requestedJobId && exists(currentSelectedJobId)) {
-        return {
-            selectedJobId: currentSelectedJobId,
-            presentation: buildSmartShiftPresentation(nextModel, { jobId: currentSelectedJobId }),
         };
     }
     return { selectedJobId: requestedJobId, presentation: nextPresentation };

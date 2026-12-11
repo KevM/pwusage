@@ -270,6 +270,11 @@ describe('resolveServerUpdate', () => {
     expect(update.presentation).toBe(carPresentation);
   });
 
+  it('keeps a job picked while the requested job was being deleted', () => {
+    const other = model.jobs.find(job => job.id !== 'car')!.id;
+    expect(resolveServerUpdate(model, carPresentation, 'deleted', other).selectedJobId).toBe(other);
+  });
+
   it("follows the server's selection when no job was requested", () => {
     expect(resolveServerUpdate(model, carPresentation, null, 'j2').selectedJobId).toBe('car');
   });
