@@ -15,10 +15,10 @@ extension LoadTimingView {
                 SolarForecastSettingsSheet(coordinator: coordinator, site: site)
             }
             .sheet(isPresented: $isCalendarSettingsPresented) { calendarSettingsSheet }
-            .fullScreenCover(isPresented: $isAllTripsPresented) { allTripsScreen }
+            .fullScreenCover(item: $allTrips) { allTripsScreen($0) }
             // The full-screen trips go with the sign-in or home they opened for.
-            .onChange(of: coordinator.selectedSiteID) { isAllTripsPresented = false }
-            .onChange(of: coordinator.requiresSignIn) { _, signedOut in if signedOut { isAllTripsPresented = false } }
+            .onChange(of: coordinator.selectedSiteID) { allTrips = nil }
+            .onChange(of: coordinator.requiresSignIn) { _, signedOut in if signedOut { allTrips = nil } }
             .sheet(item: $editingJobDraft) { draft in jobEditorSheet(draft) }
             // One sheet can't close and open another in a single step, so the details sheet only asks, and
             // the solar settings open once it has gone.
@@ -55,13 +55,13 @@ extension LoadTimingView {
         }
     }
 
-    /// Every trip of the page's car on a full-screen map. A change made there reaches the page behind it: the
-    /// forecast, the trips and, through the usual gate, the stops. An answer that lands after sign-out or a home
-    /// switch is dropped by the model.
-    private var allTripsScreen: some View {
+    /// Opens every trip of the page's car on a full-screen map. A change made there reaches the page behind it:
+    /// the forecast, the trips and, through the usual gate, the stops. An answer that lands after sign-out or a
+    /// home switch is dropped by the model.
+    func openAllTrips() {
         let siteID = site.id
         let generation = coordinator.siteGeneration
-        let model = EvTripsModel(
+        allTrips = EvTripsModel(
             api: coordinator.evCalendarAPI, siteID: siteID,
             jobID: selectedProfile?.kind == .car ? selectedProfile?.id : nil,
             isCurrent: { [coordinator] in
@@ -74,9 +74,13 @@ extension LoadTimingView {
                     await coordinator.refreshEvMapStopsIfNeeded(force: false)
                 }
             })
-        return EvTripsScreen(
+    }
+
+    private func allTripsScreen(_ model: EvTripsModel) -> some View {
+        EvTripsScreen(
             model: model, mapStops: coordinator.evMapStops, timeZoneID: tripsTimeZone,
-            onClose: { isAllTripsPresented = false })
+            requestStops: { await coordinator.refreshEvMapStopsIfNeeded(force: false) },
+            onClose: { allTrips = nil })
     }
 
     // MARK: - Edit a job

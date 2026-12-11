@@ -3,98 +3,6 @@ import Foundation
 import PWUsageCore
 import Testing
 
-/// Records what the trips screen asks of the API, and holds the answers when told to.
-@MainActor
-private final class TripsAPIStub: EvCalendarAPI {
-    enum Call: Equatable {
-        case excluded(tripID: Int, Bool)
-        case chained(tripID: Int, Bool)
-        case ignored(tripID: Int)
-    }
-
-    var trips: [EvTripForecast] = []
-    var home: EvLatLng?
-    var fetchFailure: (any Error)?
-    var mutationFailure: (any Error)?
-    var holdMutations = false
-    private(set) var calls: [Call] = []
-    private(set) var fetchCount = 0
-    private var held: [CheckedContinuation<Void, Never>] = []
-    var heldCount: Int { held.count }
-
-    func releaseMutations() {
-        let all = held
-        held = []
-        all.forEach { $0.resume() }
-    }
-
-    func fetchEvCalendarTrips(siteID _: String) async throws -> EvCalendarTripsResponse {
-        fetchCount += 1
-        if let fetchFailure { throw fetchFailure }
-        return EvCalendarTripsResponse(trips: trips, ignoredLocations: [], home: home)
-    }
-
-    private func answer(_ call: Call) async throws -> EvTripMutationResponse {
-        calls.append(call)
-        if holdMutations { await withCheckedContinuation { held.append($0) } }
-        if let mutationFailure { throw mutationFailure }
-        return EvTripMutationResponse(trips: trips, forecast: EvPlanFixtures.forecast())
-    }
-
-    func setEvTripExcluded(siteID _: String, tripID: Int, excluded: Bool) async throws -> EvTripMutationResponse {
-        try await answer(.excluded(tripID: tripID, excluded))
-    }
-
-    func setEvTripChained(siteID _: String, tripID: Int, chained: Bool) async throws -> EvTripMutationResponse {
-        try await answer(.chained(tripID: tripID, chained))
-    }
-
-    func ignoreEvTripLocation(siteID _: String, tripID: Int, label _: String?) async throws -> EvTripMutationResponse {
-        try await answer(.ignored(tripID: tripID))
-    }
-
-    func fetchEvCalendarForecast(siteID _: String, syncIfStale _: Bool) async throws -> EvCalendarForecast {
-        fatalError("unused")
-    }
-
-    func syncEvCalendar(siteID _: String, force _: Bool) async throws -> EvCalendarForecast { fatalError("unused") }
-    func fetchEvTransientMapStops(siteID _: String, date _: String?) async throws -> EvTransientMapStopsResponse {
-        fatalError("unused")
-    }
-
-    func addEvIgnoredLocation(siteID _: String, location _: String, label _: String?) async throws
-        -> EvTripMutationResponse { fatalError("unused") }
-    func removeEvIgnoredLocation(siteID _: String, ignoredID _: Int) async throws -> EvTripMutationResponse {
-        fatalError("unused")
-    }
-
-    func fetchEvCalendarSubscriptions(siteID _: String) async throws -> EvCalendarSubscriptionsResponse {
-        fatalError("unused")
-    }
-
-    func createEvCalendarSubscription(
-        siteID _: String, url _: String, label _: String, taggedOnly _: Bool, maxRoundTripMiles _: Double
-    ) async throws -> EvSubscriptionMutationResponse { fatalError("unused") }
-    func updateEvCalendarSubscription(
-        siteID _: String, subscriptionID _: String, label _: String, taggedOnly _: Bool, maxRoundTripMiles _: Double
-    ) async throws -> EvSubscriptionMutationResponse { fatalError("unused") }
-    func deleteEvCalendarSubscription(siteID _: String, subscriptionID _: String) async throws
-        -> [EvCalendarSubscription] { fatalError("unused") }
-    func confirmDetectedEvCharge(
-        siteID _: String, vehicleJobID _: String, socPct _: Double, chargeEndedAt _: String
-    ) async throws -> EvCalendarForecast { fatalError("unused") }
-    func dismissDetectedEvCharge(siteID _: String, chargeEndedAt _: String) async throws -> EvCalendarForecast {
-        fatalError("unused")
-    }
-}
-
-@MainActor
-private final class Session {
-    var isCurrent = true
-    private(set) var changes: [EvCalendarForecast?] = []
-    func record(_ forecast: EvCalendarForecast?) { changes.append(forecast) }
-}
-
 @MainActor
 @Suite("EvTripsModel")
 struct EvTripsModelTests {
@@ -123,7 +31,7 @@ struct EvTripsModelTests {
     private static let home = EvLatLng(latitude: 37.0, longitude: -122.0)
 
     private let api = TripsAPIStub()
-    private let session = Session()
+    private let session = TripsSession()
 
     private func make(_ trips: [EvTripForecast], jobID: String? = "car-1") async -> EvTripsModel {
         api.trips = trips
@@ -234,12 +142,13 @@ struct EvTripsModelTests {
     func phases() async {
         let model = EvTripsModel(api: api, siteID: "s", jobID: "car-1", isCurrent: { true }, onChanged: { _ in })
         #expect(model.phase == .loading)
-        await model.reload()
-        #expect(model.phase == .ready)
-        #expect(model.days.isEmpty)
         api.fetchFailure = PWUsageAPIError.invalidResponse
         await model.reload()
         guard case .failed = model.phase else { Issue.record("expected failed"); return }
+        api.fetchFailure = nil
+        await model.reload()
+        #expect(model.phase == .ready)
+        #expect(model.days.isEmpty)
     }
 
     @Test("A load that finishes after sign-out or a home switch changes nothing")
@@ -303,6 +212,45 @@ struct EvTripsModelTests {
         #expect(session.changes.isEmpty)
     }
 
+    @Test("A change made while the failure reload is awaited is sent, and stays shown")
+    func changeDuringFailureReload() async throws {
+        let model = await make([Self.trip("a", id: 1), Self.trip("b", id: 2, hour: 17)])
+        api.mutationFailure = PWUsageAPIError.invalidResponse
+        model.toggleExcluded(model.trips[0])
+        api.holdFetch = true
+        try await eventually { api.heldFetchCount == 1 }
+        api.mutationFailure = nil
+        model.toggleExcluded(model.trips[1])
+        api.releaseFetches()
+        await model.waitUntilIdle()
+        #expect(api.calls == [.excluded(tripID: 1, true), .excluded(tripID: 2, true)])
+        #expect(model.trips[1].excluded)
+        #expect(!model.trips[0].excluded)
+        #expect(session.changes.count == 1)
+    }
+
+    @Test("A reload that fails after a failed change keeps the list, with the message")
+    func reloadFailsToo() async {
+        let model = await make([Self.trip("a", id: 1)])
+        api.mutationFailure = PWUsageAPIError.invalidResponse
+        api.fetchFailure = PWUsageAPIError.invalidResponse
+        model.toggleExcluded(model.trips[0])
+        await model.waitUntilIdle()
+        #expect(model.trips.count == 1)
+        #expect(model.phase == .ready)
+        #expect(model.mutationError != nil)
+    }
+
+    @Test("Nothing is sent once the sign-in or home has changed, even before the first request")
+    func noSendWhenStale() async {
+        let model = await make([Self.trip("a", id: 1)])
+        model.toggleExcluded(model.trips[0])
+        session.isCurrent = false
+        await model.waitUntilIdle()
+        #expect(api.calls.isEmpty)
+        #expect(session.changes.isEmpty)
+    }
+
     @Test("Combine and ignore send their own requests")
     func combineAndIgnore() async {
         let model = await make([Self.trip("a", id: 1), Self.trip("b", id: 2, hour: 17)])
@@ -326,53 +274,5 @@ struct EvTripsModelTests {
         #expect(session.changes.isEmpty)
         #expect(model.trips.count == 1)
         #expect(api.fetchCount == 1)
-    }
-}
-
-@Suite("A trip's detail line")
-struct EvTripDetailTests {
-    private func trip(
-        excluded: Bool = false, skip: String? = nil, miles: Double? = 8.2, kwh: Double? = 2
-    ) -> EvTripForecast {
-        EvTripForecast(
-            id: 1, subscriptionId: "s", vehicleJobId: "car-1", eventUidHash: "a", date: "2026-12-11",
-            startAt: "2026-12-11T15:00:00Z", endAt: "2026-12-11T16:00:00Z", displayTitle: "Gym",
-            distanceMiles: miles, estimatedWallKwh: kwh, chainedFromPrevious: false, excluded: excluded,
-            skipReason: skip)
-    }
-
-    private let english = Locale(identifier: "en_US")
-
-    @Test("A planned trip shows its start in the home's zone, miles and kWh")
-    func planned() {
-        #expect(trip().detail(timeZoneID: "America/Los_Angeles", locale: english) == "7:00\u{202F}AM · 8.2 mi · 2 kWh")
-    }
-
-    @Test("An excluded trip says so, and a skipped one gives its reason")
-    func dimmed() {
-        #expect(trip(excluded: true).detail(timeZoneID: "UTC", locale: english) == "3:00\u{202F}PM · Excluded")
-        let located = trip(skip: "location_not_found").detail(timeZoneID: "UTC", locale: english)
-        #expect(located == "3:00\u{202F}PM · Location not found")
-    }
-
-    @Test("A trip with no distance or energy shows just its start")
-    func bare() {
-        #expect(trip(miles: nil, kwh: nil).detail(timeZoneID: "UTC", locale: english) == "3:00\u{202F}PM")
-    }
-}
-
-@MainActor
-@Suite("The session a trips screen opened under")
-struct EvTripsSessionTests {
-    @Test("Current until sign-out, a home switch or a new sign-in")
-    func current() {
-        let coordinator = DashboardCoordinator(
-            siteID: "site-1", api: DemoAPI(), accountScopeID: "account", now: { Date() }, timerInterval: nil)
-        let generation = coordinator.siteGeneration
-        #expect(coordinator.isCurrentEvSession(siteID: "site-1", generation: generation))
-        #expect(!coordinator.isCurrentEvSession(siteID: "site-2", generation: generation))
-        #expect(!coordinator.isCurrentEvSession(siteID: "site-1", generation: generation + 1))
-        coordinator.requiresSignIn = true
-        #expect(!coordinator.isCurrentEvSession(siteID: "site-1", generation: generation))
     }
 }

@@ -5,7 +5,8 @@ import SwiftUI
 /// Every trip of a car on a full-screen map.
 ///
 /// - One column: the map fills the screen and the list is a sheet over it that drags between small, medium and
-///   large. The sheet can't be swiped away, and it goes with the screen. The map is fitted to the part the sheet
+///   large. The sheet can't be swiped away, and it goes with the screen. Done is on the map, and in the sheet
+///   at large, where the sheet covers the map. The map is fitted to the part the sheet
 ///   leaves free, and Apple's logo and legal link stay above its smallest height.
 /// - Two columns (640 pt of width, never at accessibility text sizes): the list is a panel on the left.
 /// - No stop for any trip: the list alone.
@@ -14,8 +15,12 @@ import SwiftUI
 struct EvTripsScreen: View {
     let mapStops: EvMapStops?
     let timeZoneID: String
+    /// Asks the page's gate for stops, which fetches only when it must.
+    let requestStops: () async -> Void
     let onClose: () -> Void
-    @State private var model: EvTripsModel
+    let model: EvTripsModel
+    /// False until the request for stops has answered, so "no locations" isn't said while they are on the way.
+    @State private var stopsSettled = false
 
     @State private var mapState = SmartShiftTripMapState()
     @State private var detent: PresentationDetent = .medium
@@ -32,11 +37,13 @@ struct EvTripsScreen: View {
     private static let legalLinkClearance: CGFloat = 24
 
     init(
-        model: EvTripsModel, mapStops: EvMapStops?, timeZoneID: String, onClose: @escaping () -> Void
+        model: EvTripsModel, mapStops: EvMapStops?, timeZoneID: String,
+        requestStops: @escaping () async -> Void, onClose: @escaping () -> Void
     ) {
-        _model = State(initialValue: model)
+        self.model = model
         self.mapStops = mapStops
         self.timeZoneID = timeZoneID
+        self.requestStops = requestStops
         self.onClose = onClose
     }
 
@@ -64,6 +71,7 @@ struct EvTripsScreen: View {
                 } else {
                     let inset = sheetInset(fullHeight: fullHeight)
                     map(layout: .overlaid(inset: Int(inset.rounded())), inset: inset)
+                        .overlay(alignment: .topTrailing) { closeButton }
                         .sheet(isPresented: .constant(true)) { sheetList }
                 }
             }
@@ -71,6 +79,12 @@ struct EvTripsScreen: View {
         }
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
         .task { await model.reload() }
+        .task {
+            await requestStops()
+            stopsSettled = true
+        }
+        // The stored small height is for the old text size.
+        .onChange(of: dynamicTypeSize) { detent = .medium }
     }
 
     // MARK: - Lists
@@ -79,10 +93,11 @@ struct EvTripsScreen: View {
         NavigationStack {
             EvTripsList(
                 model: model, timeZoneID: timeZoneID,
-                noMapNote: model.plannedCount > 0 && model.phase == .ready ? "No trip locations to show on a map" : nil)
+                noMapNote: stopsSettled && model.plannedCount > 0 && model.phase == .ready
+                    ? "No trip locations to show on a map" : nil)
                 .navigationTitle("Upcoming trips")
                 .inlineNavigationTitle()
-                .toolbar { toolbar }
+                .toolbar { toolbar(showsDone: true) }
         }
     }
 
@@ -91,7 +106,7 @@ struct EvTripsScreen: View {
             EvTripsList(model: model, timeZoneID: timeZoneID)
                 .navigationTitle("Upcoming trips")
                 .inlineNavigationTitle()
-                .toolbar { toolbar }
+                .toolbar { toolbar(showsDone: true) }
         }
     }
 
@@ -100,7 +115,7 @@ struct EvTripsScreen: View {
             EvTripsList(model: model, timeZoneID: timeZoneID)
                 .navigationTitle("Upcoming trips")
                 .inlineNavigationTitle()
-                .toolbar { toolbar }
+                .toolbar { toolbar(showsDone: detent == .large) }
         }
         .presentationDetents([.height(smallDetentHeight), .medium, .large], selection: $detent)
         .presentationBackgroundInteraction(.enabled)
@@ -108,9 +123,23 @@ struct EvTripsScreen: View {
         .interactiveDismissDisabled()
     }
 
-    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+    /// A way out that doesn't depend on the sheet: on the map itself. At the large detent the sheet covers it, and
+    /// the sheet's own Done takes over, so there is one close button at a time.
+    @ViewBuilder private var closeButton: some View {
+        if detent != .large {
+            Button("Done", action: onClose)
+                .font(.body.weight(.semibold))
+                .padding(.horizontal, 16)
+                .frame(minWidth: 44, minHeight: 44)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+        }
+    }
+
+    @ToolbarContentBuilder private func toolbar(showsDone: Bool) -> some ToolbarContent {
         ToolbarItem(placement: .confirmationAction) {
-            Button("Done", action: onClose).frame(minWidth: 44, minHeight: 44)
+            if showsDone { Button("Done", action: onClose).frame(minWidth: 44, minHeight: 44) }
         }
         ToolbarItem(placement: .cancellationAction) {
             if model.focus != .all {

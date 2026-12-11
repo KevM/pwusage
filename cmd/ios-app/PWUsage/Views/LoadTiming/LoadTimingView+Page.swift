@@ -132,7 +132,7 @@ extension LoadTimingView {
         if let summary {
             SmartShiftTripMap(
                 summary: summary, timeZoneID: tripsTimeZone, mapStops: coordinator.evMapStops, state: $tripMap,
-                onSeeAll: { isAllTripsPresented = true })
+                onSeeAll: { openAllTrips() })
         } else if let verdict = pass.verdict {
             SmartShiftStartTimesSection(choices: verdict.choices, suggested: verdict.choices.first?.id ?? .recommended)
         }
@@ -144,7 +144,7 @@ extension LoadTimingView {
     private func supportingCards(_ pass: SmartShiftPass) -> some View {
         // A car with a calendar but an on-device answer still reaches its trips.
         if pass.job.kind == .car, pass.priced.plan == nil, coordinator.evCalendarForecast?.hasCalendars == true {
-            SmartShiftSeeAllTripsCard { isAllTripsPresented = true }
+            SmartShiftSeeAllTripsCard { openAllTrips() }
         }
         carPrompt(pass)
         SolarLocationInvitationCard(coordinator: coordinator)
@@ -166,7 +166,7 @@ extension LoadTimingView {
     private func tripsList(_ summary: EvTripSummary, job: LoadProfile) -> some View {
         SmartShiftTripsSection(
             summary: summary, timeZoneID: tripsTimeZone, selectedKey: tripMap.selection.tripKey,
-            onSelect: { tripMap.selection.tap($0.stableKey) }, onSeeAll: { isAllTripsPresented = true })
+            onSelect: { tripMap.selection.tap($0.stableKey) }, onSeeAll: { openAllTrips() })
     }
 
     /// An estimate for a car says why it isn't the plan: no efficiency set, or no calendar linked yet.

@@ -28,7 +28,7 @@ private enum PendingTripMutation {
 /// sends the person's changes. Stops are not held here: the map reads the page's in-memory stops
 /// (`EvMapStops`), so there is one way to fetch them.
 @MainActor @Observable
-final class EvTripsModel {
+final class EvTripsModel: Identifiable {
     enum Phase: Equatable {
         case loading
         case ready
@@ -142,6 +142,8 @@ final class EvTripsModel {
 
     // MARK: - Loading
 
+    /// Loads the trips. A failure replaces a list not yet loaded with the failure, but leaves a list on screen
+    /// alone and only says why. Changes still waiting stay applied over what the server answers.
     func reload() async {
         guard let api else {
             phase = .ready
@@ -150,12 +152,17 @@ final class EvTripsModel {
         do {
             let response = try await api.fetchEvCalendarTrips(siteID: siteID)
             guard isCurrent() else { return }
-            setTrips(response.trips)
+            setTripsKeepingPending(response.trips)
             home = response.home
             phase = .ready
         } catch {
             guard isCurrent() else { return }
-            phase = .failed((error as? PWUsageAPIError)?.errorDescription ?? "Could not load upcoming trips.")
+            let message = (error as? PWUsageAPIError)?.errorDescription ?? "Could not load upcoming trips."
+            if phase == .ready {
+                mutationError = message
+            } else {
+                phase = .failed(message)
+            }
         }
     }
 
@@ -192,6 +199,7 @@ final class EvTripsModel {
         var latestForecast: EvCalendarForecast?
         var sentAny = false
         while !mutationQueueOrder.isEmpty {
+            guard isCurrent() else { return dropQueue() }
             let key = mutationQueueOrder.removeFirst()
             guard let mutation = pendingMutations.removeValue(forKey: key),
                   let current = trips.first(where: { $0.stableKey == key }) else { continue }
@@ -204,11 +212,10 @@ final class EvTripsModel {
             } catch {
                 guard isCurrent() else { return dropQueue() }
                 mutationError = (error as? PWUsageAPIError)?.errorDescription ?? "Could not update trip."
-                // What is on the screen is no longer what the server holds, and so are the changes still waiting.
+                // What is on screen is no longer what the server holds, and neither are the changes that were
+                // waiting. A change made while the reload runs is kept, sent next, and shown over its answer.
                 dropQueue()
                 await reload()
-                if sentAny, isCurrent() { onChanged(latestForecast) }
-                return
             }
         }
         if sentAny, isCurrent() { onChanged(latestForecast) }
