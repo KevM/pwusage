@@ -67,7 +67,7 @@ vi.mock('@/components/SiteSetup', () => ({ SiteSetup: () => null }));
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SignInRequired } from '@/components/auth/SignInRequired';
 import { smartShiftJobCookieName } from '@/lib/smart-shift-job-pick';
-import SitePage from './page';
+import SitePage, { maxDuration } from './page';
 
 function readyResult(view: string) {
     return {
@@ -127,6 +127,12 @@ async function render(view?: string, section?: string, date?: string) {
     const panel = tabs?.props.children as ReactElement | undefined;
     return { tabs, dataSyncer, panel, panelProps: panel?.props, panelName: (panel?.type as { name?: string } | undefined)?.name };
 }
+
+describe('site page route config', () => {
+    it('allows the Hobby maximum so cold Smart Shift renders outlive the 10 s project default', () => {
+        expect(maxDuration).toBe(60);
+    });
+});
 
 describe('site page tabs', () => {
     beforeEach(() => {

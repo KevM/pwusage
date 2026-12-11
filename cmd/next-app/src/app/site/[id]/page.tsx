@@ -48,6 +48,10 @@ import { SectionCard } from '@/components/ui/SectionCard';
 export const metadata: Metadata = { title: 'Site Overview | Powerwall Usage' };
 
 export const dynamic = 'force-dynamic';
+// The project default is 10 s (fluid compute off). A cold Smart Shift render (Wasm fetch,
+// calendar sync, two bill reads) plus its after() work runs past that, and each timeout kills
+// the instance so the next request is cold again. 60 s is the Hobby cap.
+export const maxDuration = 60;
 
 async function loadSettingsTariffTimeline(siteId: string) {
     const currentUser = await getCurrentUser();
