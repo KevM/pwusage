@@ -21,7 +21,8 @@ plan Task 4 covers the login hero.
   re-run whenever the screen changes. The `/trmnl` page itself already renders live.
 - [ ] **Unused iPad screenshot:** `public/ios/ipad-home.png` (Nov 7, old wording) is referenced nowhere; delete it.
 - [ ] **Product tour page:** a separate page that walks through the app. `src/app/about/sample-bill-model.ts` (real-shaped
-  sample bill) is ready to drive `BillEstimateHeaderCard` + `BillOutlookLanesCard` there.
+  sample bill) can drive `BillEstimateHeaderCard` + `BillOutlookLanesCard` there; first step its points by local
+  calendar day (it steps fixed 24 h, so daylight-saving months shift dates by an hour and repeat the last point).
 
 ## Calendar EV charging forecast (2026-12-07, PR #571 + Phase 2–4 follow-ups)
 
