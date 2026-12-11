@@ -12,6 +12,7 @@ const {
     getSolarForecastMock,
     evaluateSmartShiftMock,
     reauthMock,
+    jobCookies,
 } = vi.hoisted(() => ({
     loadMock: vi.fn(),
     memberEmailsMock: vi.fn(),
@@ -23,9 +24,18 @@ const {
     getSolarForecastMock: vi.fn(),
     evaluateSmartShiftMock: vi.fn(),
     reauthMock: vi.fn(),
+    // Smart Shift pick cookies by name; every other cookie reads as a session token.
+    jobCookies: {} as Record<string, string>,
 }));
 
-vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => ({ value: 'token' }) }) }));
+vi.mock('next/headers', () => ({
+    cookies: async () => ({
+        get: (name: string) => {
+            if (name.startsWith('smart_shift_job_')) return name in jobCookies ? { value: jobCookies[name] } : undefined;
+            return { value: 'token' };
+        },
+    }),
+}));
 vi.mock('next/server', () => ({ after: vi.fn() }));
 vi.mock('@/lib/site-repo', () => ({ SiteRepo: class {} }));
 vi.mock('@/lib/site-service', () => ({ SiteService: class { loadSitePageData = loadMock; } }));
@@ -56,6 +66,7 @@ vi.mock('@/components/SiteSetup', () => ({ SiteSetup: () => null }));
 
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SignInRequired } from '@/components/auth/SignInRequired';
+import { smartShiftJobCookieName } from '@/lib/smart-shift-job-pick';
 import SitePage from './page';
 
 function readyResult(view: string) {
@@ -120,6 +131,7 @@ async function render(view?: string, section?: string, date?: string) {
 describe('site page tabs', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        for (const name of Object.keys(jobCookies)) delete jobCookies[name];
         reauthMock.mockResolvedValue(null);
         connectionMock.mockResolvedValue({ refresh_token: 'r' });
         memberEmailsMock.mockResolvedValue(['a@example.com']);
@@ -280,6 +292,17 @@ describe('site page tabs', () => {
         expect(loadBillOutlookMock).not.toHaveBeenCalled();
         expect(memberEmailsMock).not.toHaveBeenCalled();
         expect(timelineMock).not.toHaveBeenCalled();
+    });
+
+    it("smart-shift passes this browser's job pick cookie to the evaluation", async () => {
+        jobCookies[smartShiftJobCookieName('s1')] = 'job b';
+        await render('smart-shift');
+        expect(evaluateSmartShiftMock).toHaveBeenCalledWith('s1', expect.objectContaining({ jobPick: 'job b' }));
+    });
+
+    it('smart-shift passes no pick when the browser has no cookie', async () => {
+        await render('smart-shift');
+        expect(evaluateSmartShiftMock).toHaveBeenCalledWith('s1', expect.objectContaining({ jobPick: null }));
     });
 });
 

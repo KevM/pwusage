@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HISTORY_CHANGED_EVENT, type HistoryChangedDetail } from '@/lib/data-sync-client';
 import type { DayRecordJson } from '@/lib/day-records';
 import type { SiteLoadProfile } from '@/lib/smart-shift-jobs';
+import { smartShiftJobCookieName } from '@/lib/smart-shift-job-pick';
 import { buildSmartShiftPresentation } from '@/lib/smart-shift-presentation';
 import type { SmartShiftViewModel } from '@/lib/smart-shift-service';
 import {
@@ -263,8 +264,194 @@ describe('resolveServerUpdate', () => {
     expect(resolveServerUpdate(model, carPresentation, 'car', 'deleted').selectedJobId).toBe('car');
   });
 
+  it("follows the server's selection when the requested job is gone", () => {
+    const update = resolveServerUpdate(model, carPresentation, 'deleted', 'deleted');
+    expect(update.selectedJobId).toBe('car');
+    expect(update.presentation).toBe(carPresentation);
+  });
+
+  it('keeps a job picked while the requested job was being deleted', () => {
+    const other = model.jobs.find(job => job.id !== 'car')!.id;
+    expect(resolveServerUpdate(model, carPresentation, 'deleted', other).selectedJobId).toBe(other);
+  });
+
   it("follows the server's selection when no job was requested", () => {
     expect(resolveServerUpdate(model, carPresentation, null, 'j2').selectedJobId).toBe('car');
+  });
+});
+
+describe('SmartShiftView job pick', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetSiteStoresForTests();
+    setVisibilityState('visible');
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    resetSiteStoresForTests();
+  });
+
+  it('switching jobs sets the cookie and makes no request', async () => {
+    const jobs = [makeJob('j1', 'Dishwasher', true, 0), makeJob('j2', 'Dryer', false, 1)];
+    const initialModel = makeReadyModel(jobs, 'j1');
+    const fetchMock = vi.fn(async () => Response.json({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    getSiteStore('s1').hydrate(storeInitial());
+
+    render(
+      <SmartShiftView
+        siteId="s1"
+        initialModel={initialModel}
+        initialPresentation={buildSmartShiftPresentation(initialModel, { jobId: 'j1' })}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Dryer/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Dryer/i }).getAttribute('aria-pressed')).toBe('true');
+    });
+    expect(document.cookie).toContain(`${smartShiftJobCookieName('s1')}=j2`);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('still fetches the new job when it has no cached evaluation', async () => {
+    const jobs = [makeJob('j1', 'Dishwasher', true, 0), makeJob('j2', 'Dryer', false, 1)];
+    const initialModel = makeReadyModel(jobs, 'j1', {
+      evaluations: makeReadyModel(jobs, 'j1').evaluations.filter(e => e.profileId === 'j1'),
+    });
+    const refreshedModel = makeReadyModel(jobs, 'j2');
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        model: refreshedModel,
+        presentation: buildSmartShiftPresentation(refreshedModel, { jobId: 'j2' }),
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    getSiteStore('s1').hydrate(storeInitial());
+
+    render(
+      <SmartShiftView
+        siteId="s1"
+        initialModel={initialModel}
+        initialPresentation={buildSmartShiftPresentation(initialModel, { jobId: 'j1' })}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Dryer/i }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/site/s1/smart-shift?jobId=j2',
+        expect.objectContaining({ cache: 'no-store' }),
+      );
+    });
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      expect.stringContaining('/jobs'),
+      expect.anything(),
+    );
+  });
+});
+
+describe('SmartShiftView job edits keep the job on screen', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetSiteStoresForTests();
+    setVisibilityState('visible');
+    document.cookie = `${smartShiftJobCookieName('s1')}=; Max-Age=0; Path=/`;
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    resetSiteStoresForTests();
+  });
+
+  /** A server with no cookie: answers the requested job when it exists, else the first job. */
+  function stubServer(jobsAfterEdit: SiteLoadProfile[]) {
+    const fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/smart-shift')) {
+        const requested = new URL(url, 'http://localhost').searchParams.get('jobId');
+        const selected = jobsAfterEdit.find(j => j.id === requested)?.id ?? jobsAfterEdit[0].id;
+        const model = makeReadyModel(jobsAfterEdit, selected);
+        return Response.json({ model, presentation: buildSmartShiftPresentation(model, { jobId: selected }) });
+      }
+      void init;
+      return Response.json({ ok: true });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  function renderOn(jobs: SiteLoadProfile[], selectedId: string) {
+    const initialModel = makeReadyModel(jobs, selectedId);
+    getSiteStore('s1').hydrate(storeInitial());
+    render(
+      <SmartShiftView
+        siteId="s1"
+        initialModel={initialModel}
+        initialPresentation={buildSmartShiftPresentation(initialModel, { jobId: selectedId })}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Manage Jobs' }));
+  }
+
+  function pressedText(): string {
+    return Array.from(document.querySelectorAll('[aria-pressed="true"]'))
+      .map(el => el.textContent ?? '')
+      .join('|');
+  }
+
+  it('keeps the job on screen when reordering with no cookie', async () => {
+    const j1 = makeJob('j1', 'Dishwasher', true, 0);
+    const j2 = makeJob('j2', 'Dryer', false, 1);
+    const fetchMock = stubServer([{ ...j2, sortOrder: 0 }, { ...j1, sortOrder: 1 }]);
+    renderOn([j1, j2], 'j1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Move Dishwasher down' }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/site/s1/smart-shift?jobId=j1',
+        expect.objectContaining({ cache: 'no-store' }),
+      );
+    });
+    await waitFor(() => expect(pressedText()).toContain('Dishwasher'));
+    expect(pressedText()).not.toContain('Dryer');
+  });
+
+  it('keeps the job on screen when renaming with no cookie', async () => {
+    const j1 = makeJob('j1', 'Dishwasher', true, 0);
+    const j2 = makeJob('j2', 'Dryer', false, 1);
+    const fetchMock = stubServer([j1, { ...j2, name: 'Tumble dryer' }]);
+    renderOn([j1, j2], 'j2');
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[1]);
+    fireEvent.change(screen.getByLabelText(/name/i), { target: { value: 'Tumble dryer' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Job' }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/site/s1/smart-shift?jobId=j2',
+        expect.objectContaining({ cache: 'no-store' }),
+      );
+    });
+    await waitFor(() => expect(pressedText()).toContain('Tumble dryer'));
+    expect(pressedText()).not.toContain('Dishwasher');
+  });
+
+  it('moves to the first job when the job on screen is deleted', async () => {
+    const j1 = makeJob('j1', 'Dishwasher', true, 0);
+    const j2 = makeJob('j2', 'Dryer', false, 1);
+    stubServer([j2]);
+    renderOn([j1, j2], 'j1');
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Delete' }));
+
+    await waitFor(() => expect(pressedText()).toContain('Dryer'));
+    expect(pressedText()).not.toContain('Dishwasher');
   });
 });
 
@@ -322,11 +509,9 @@ describe('SmartShiftView revalidation via SiteStore', () => {
     // User switches to Dryer locally.
     fireEvent.click(screen.getByRole('button', { name: /Dryer/i }));
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/api/site/s1/jobs',
-        expect.objectContaining({ method: 'PATCH' }),
-      );
+      expect(screen.getByRole('button', { name: /Dryer/i }).getAttribute('aria-pressed')).toBe('true');
     });
+    expect(fetchMock).not.toHaveBeenCalled();
     fetchMock.mockClear();
 
     // SiteStore receives a newer todayEtag / fetchedAt.
