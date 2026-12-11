@@ -178,6 +178,7 @@ final class DashboardCoordinator: ObservableObject {
     var planningContextCache: [String: PlanningContextCacheEntry] = [:]
     var planningContextTasks: [String: PlanningContextTask] = [:]
     var evCalendarTask: Task<EvCalendarForecast?, Error>?
+    var evCalendarRequestToken = 0
     var evCalendarLastLoadedAt: Date?
     var evPlanStore = EvPlanStore.shared
     var evTripsRequest = EvTripsRequest()

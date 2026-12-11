@@ -160,14 +160,17 @@ struct SmartShiftDetailsRow: View {
     }
 }
 
-/// The page before its answer is known: the same shape, gray where words go, so nothing jumps when the
-/// answer lands. The owner keeps the title and menu.
+/// The page before its answer is known: a clear loading cue in the answer card's spot, and pulsing
+/// placeholders in the page's shape below it so nothing jumps when the answer lands. The owner keeps
+/// the title and menu.
 struct SmartShiftPageLoading: View {
     var showsBattery = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isPulsing = false
 
     var body: some View {
         SmartShiftPage {
-            block(height: 96)
+            statusCard
             if showsBattery { block(height: 96) }
         } supporting: {
             block(height: 190)
@@ -176,11 +179,28 @@ struct SmartShiftPageLoading: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading Smart Shift")
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) {
+                isPulsing = true
+            }
+        }
+    }
+
+    private var statusCard: some View {
+        HStack(spacing: 12) {
+            ProgressView()
+            Text("Loading Smart Shift")
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, minHeight: 96, alignment: .leading)
+        .padding(.horizontal, 22)
+        .background(SectionTheme.secondaryGroupedBackground, in: RoundedRectangle(cornerRadius: 20))
     }
 
     private func block(height: CGFloat) -> some View {
         RoundedRectangle(cornerRadius: 20)
-            .fill(Color.secondary.opacity(0.14))
+            .fill(Color.secondary.opacity(isPulsing ? 0.22 : 0.12))
             .frame(height: height)
     }
 }

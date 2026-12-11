@@ -17,6 +17,22 @@ extension PWUsageAppModel {
         userDefaults.set(site.id, forKey: Self.selectedSiteDefaultsKey)
         coordinator?.selectSite(site.id)
         updateSiteHistory()
+        warmSmartShift(siteID: site.id, includeCoordinator: false)
+    }
+
+    /// Prefetches Smart Shift jobs and planning data after sign-in or a site switch, so opening the
+    /// Smart Shift tab doesn't start from scratch.
+    func warmSmartShift(siteID: String, includeCoordinator: Bool = true) {
+        guard sessionVerified else { return }
+        let store = loadProfileStore(siteID: siteID)
+        let targetCoordinator = includeCoordinator && selectedTab != .smartShift ? coordinator : nil
+        Task {
+            async let jobs: Void = store.refreshIfStale()
+            if let targetCoordinator, targetCoordinator.selectedSiteID == siteID {
+                await targetCoordinator.loadTimingDetailAppeared(surface: nil)
+            }
+            await jobs
+        }
     }
 
     /// A site's Jobs come from the server through the model's API. Their saved copy lives beside the

@@ -202,17 +202,15 @@ extension DashboardCoordinator {
     @discardableResult
     func refreshEvCalendarForecast(forceSync: Bool = false, bypassCooldown: Bool = false) async -> Bool {
         guard canRequestAccountData, let evCalendarAPI, !Task.isCancelled else { return false }
-        if !forceSync,
-           !bypassCooldown,
-           let lastLoaded = evCalendarLastLoadedAt,
-           now().timeIntervalSince(lastLoaded) < 20 {
-            await syncEvNotificationsIfNeeded()
+        if await shouldReuseRecentOrInFlightEvForecast(forceSync: forceSync, bypassCooldown: bypassCooldown) {
             return false
         }
 
         let siteID = selectedSiteID
         let generation = siteGeneration
         evCalendarTask?.cancel()
+        evCalendarRequestToken += 1
+        let token = evCalendarRequestToken
         let task = Task<EvCalendarForecast?, Error> {
             if forceSync {
                 return try await evCalendarAPI.syncEvCalendar(siteID: siteID, force: true)
@@ -220,6 +218,9 @@ extension DashboardCoordinator {
             return try await evCalendarAPI.fetchEvCalendarForecast(siteID: siteID, syncIfStale: true)
         }
         evCalendarTask = task
+        defer {
+            if evCalendarRequestToken == token { evCalendarTask = nil }
+        }
         do {
             guard let forecast = try await task.value else { return false }
             guard canApplyEvAnswer(siteID: siteID, generation: generation) else { return false }
@@ -234,6 +235,21 @@ extension DashboardCoordinator {
             evCalendarError = (error as? PWUsageAPIError)?.errorDescription ?? "Could not load EV charging forecast."
             return true
         }
+    }
+
+    /// Skips a non-forced refresh when a recent answer is already on screen or an equivalent request is
+    /// already in flight (joining it rather than cancelling and restarting it).
+    private func shouldReuseRecentOrInFlightEvForecast(forceSync: Bool, bypassCooldown: Bool) async -> Bool {
+        guard !forceSync, !bypassCooldown else { return false }
+        if let lastLoaded = evCalendarLastLoadedAt, now().timeIntervalSince(lastLoaded) < 20 {
+            await syncEvNotificationsIfNeeded()
+            return true
+        }
+        if let inFlight = evCalendarTask {
+            _ = try? await inFlight.value
+            return true
+        }
+        return false
     }
 
     /// `generation` is the `siteGeneration` the caller's request began under, when it knows it. Without it the
