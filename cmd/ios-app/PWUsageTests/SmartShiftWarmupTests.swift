@@ -30,7 +30,36 @@ struct SmartShiftWarmupTests {
         let secondAnswered = await second.value
 
         #expect(firstAnswered)
-        #expect(!secondAnswered)
+        #expect(secondAnswered)
+        #expect(api.fetchCount == 1)
+        #expect(coordinator.evForecastState == .loaded(api.forecast))
+    }
+
+    @Test("Cancelling the first caller still publishes the EV forecast for a joining caller")
+    func cancelledFirstCallerStillPublishesForJoiningCaller() async throws {
+        let api = EvCalendarCoordinatorAPIStub(forecast: EvPlanFixtures.forecast())
+        api.holdForecast = true
+        let coordinator = DashboardCoordinator(
+            siteID: "site-1", api: api, accountScopeID: "account",
+            now: { EvPlanFixtures.date("2026-12-10T02:00:00Z") }, timerInterval: nil
+        )
+        coordinator.evChargeNotificationScheduler = nil
+        coordinator.evPlanStore = EvPlanFixtures.makeStore()
+        coordinator.restoreEvPlan()
+
+        let first = Task { await coordinator.refreshEvCalendarForecast() }
+        try await eventually { api.forecastIsPending }
+
+        first.cancel()
+        let second = Task { await coordinator.refreshEvCalendarForecast() }
+        try await staysTrue(for: .milliseconds(60)) { api.fetchCount == 1 }
+
+        api.releaseForecast()
+        let firstAnswered = await first.value
+        let secondAnswered = await second.value
+
+        #expect(!firstAnswered)
+        #expect(secondAnswered)
         #expect(api.fetchCount == 1)
         #expect(coordinator.evForecastState == .loaded(api.forecast))
     }
