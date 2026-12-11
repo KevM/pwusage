@@ -97,7 +97,11 @@ struct SmartShiftTripMap: View {
                     .frame(height: max(0, uncoveredHeight - Self.legalLinkClearance))
                     .contentShape(Rectangle())
                     .onTapGesture(perform: onSeeAll)
-                    .accessibilityHidden(true)
+                    // The element that takes the tap is the one VoiceOver offers, beside the map's own pins.
+                    .accessibilityElement()
+                    .accessibilityLabel("See all trips")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction(named: "See all trips", onSeeAll)
             }
     }
 
@@ -112,8 +116,6 @@ struct SmartShiftTripMap: View {
             // Contain, so the label names the map and its pins stay reachable one by one.
             .accessibilityElement(children: .contain)
             .accessibilityLabel(mapLabel)
-            // Only where a tap on the map opens something; the draggable map opens nothing.
-            .accessibilityHint(isInteractive ? "" : "See all trips opens the full map")
     }
 
     private var mapContent: some MapContent {
