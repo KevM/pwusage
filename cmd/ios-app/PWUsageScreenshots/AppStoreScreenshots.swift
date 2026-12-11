@@ -28,6 +28,16 @@ final class AppStoreScreenshots: XCTestCase {
         waitFor(label("Battery charge 64 percent"))
         // Today's demo totals follow the clock, so wait for its chart rather than a fixed figure.
         waitFor(element("home.today.chart"))
+        dismissHomeOffer()
+    }
+
+    /// The tab bar's rate plan offer covers Home's cards. It arrives after
+    /// Home has loaded, and only where the system has a tab bar accessory.
+    private func dismissHomeOffer() {
+        let dismiss = app.buttons["Not now"].firstMatch
+        guard dismiss.waitForExistence(timeout: timeout) else { return }
+        dismiss.tap()
+        XCTAssertTrue(dismiss.waitForNonExistence(timeout: timeout), "The Home offer never left")
     }
 
     func testIPhoneShots() throws {
