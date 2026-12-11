@@ -32,17 +32,17 @@ export default observePage('/', async function Home() {
     // Only the login screen shows the announcement.
     const latestAnnouncement = await new AnnouncementRepo().getLatest();
     const heroCommon = {
-      alt: 'Monitor Usage, Track Costs, Maximize Savings',
-      width: 930,
-      height: 375,
+      alt: 'A home with rooftop solar and a Powerwall',
+      width: 2100,
+      height: 900,
       sizes: '(max-width: 896px) 100vw, 896px',
     };
     const {
       props: { srcSet: darkHeroSrcSet },
-    } = getImageProps({ ...heroCommon, src: '/login-summary-dark-v2.png' });
+    } = getImageProps({ ...heroCommon, src: '/home/hero-evening.jpg' });
     const {
       props: { srcSet: lightHeroSrcSet, alt: heroAlt, ...lightHeroRest },
-    } = getImageProps({ ...heroCommon, src: '/login-summary-v2.png' });
+    } = getImageProps({ ...heroCommon, src: '/home/hero-midday.jpg' });
     return (
       <div className="bg-bg-muted/30">
         <PageShell
@@ -63,9 +63,12 @@ export default observePage('/', async function Home() {
                   alt={heroAlt}
                   loading="eager"
                   fetchPriority="high"
-                  className="block w-full h-auto rounded-md border"
+                  className="block w-full h-auto rounded-md"
                 />
               </picture>
+              <p className="max-w-xl text-lg text-gray-700 dark:text-gray-300">
+                Time your heavy energy use for when grid power is cheapest, and save your battery for when rates spike.
+              </p>
               <div className="flex flex-col items-center gap-3 sm:flex-row">
                 <a tabIndex={0} href="/login">
                   <Button renderAs="span" size="lg">
