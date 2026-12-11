@@ -3,6 +3,7 @@
  * so the preview always matches what the plugin draws today. Only the clock time, active period
  * and billing-cycle dates follow `now`; the numbers are fixed sample values.
  */
+import { buildTrmnlPreviewDocument } from '../trmnl-preview-document';
 import { TrmnlRenderer } from '../trmnl-renderer';
 import type { LoadTimingPeriod, LoadTimingView } from '../load-timing';
 import type { RenderContext } from './types';
@@ -94,4 +95,9 @@ export function buildTrmnlDemoContext(now: Date): RenderContext {
 
 export function renderTrmnlDemoMarkup(now: Date): string {
     return TrmnlRenderer.renderFull(buildTrmnlDemoContext(now));
+}
+
+/** The demo screen as a standalone 800×480 page, for screenshots (see scripts/render-trmnl-demo-png.ts). */
+export function renderTrmnlDemoDocument(now: Date): string {
+    return buildTrmnlPreviewDocument(renderTrmnlDemoMarkup(now));
 }
