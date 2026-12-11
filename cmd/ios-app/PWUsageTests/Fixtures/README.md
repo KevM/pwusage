@@ -5,6 +5,11 @@
 `TestLayoutRecords` seeds the server-shaped solar setup cache for dashboard, forecast and Solar
 Health tests. It can also supply in-memory records to tests that only need a layout reader.
 
+## Trips API stub
+
+`TripsAPIStub` stands in for the trips and trip-change requests in `EvTripsModel` tests. It applies each
+change to its own trips, so a reload after a change answers consistently.
+
 ## Smart Shift generated tests
 
 `SmartShiftPropertyTests` runs in the normal suite (about 2.5 seconds) and checks 500 stable seeds plus explicit
