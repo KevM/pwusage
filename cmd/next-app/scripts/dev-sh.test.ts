@@ -58,6 +58,11 @@ esac
 echo "xcodebuild $*" >> "$LOG"
 [ ! -f "$HOME/build-broken" ] || { echo "Model.swift:3: error: no such thing"; exit 65; }
 `, true);
+        await put(path.join(root, 'bin/osascript'), `#!/bin/sh
+echo "osascript $*" >> "$LOG"
+cat > /dev/null
+[ ! -f "$HOME/xcode-refuses" ]
+`, true);
         await devices(['Test Phone', 'iPhone'], ['Test Pad', 'iPad'], ['Sim Phone', 'iPhone', 'simulated']);
         await put(path.join(root, 'bin/docker'), `#!/bin/sh
 echo "docker $*" >> "$LOG"
@@ -110,7 +115,39 @@ echo '    PWUSAGE_DEBUG_API_ORIGIN = "https://pwusagebeta.fm.rodeo";' > "$(dirna
     it('leaves the phone alone unless asked', async () => {
         await sandbox();
 
-        expect(await read(path.join(root, 'log'))).not.toMatch(/xcrun|xcodebuild/);
+        expect(await read(path.join(root, 'log'))).not.toMatch(/xcodebuild|install app|process launch/);
+    });
+
+    const chosenInXcode = async () =>
+        (await read(path.join(root, 'log'))).match(/^osascript - \S+\/repo\/cmd\/ios-app\/PWUsage\.xcodeproj (\S+)$/m)?.[1];
+
+    it('selects your iPhone as Xcode’s run destination', async () => {
+        await sandbox();
+
+        expect(await chosenInXcode()).toBe('Test-Phone');
+    });
+
+    it('selects the phone named in the settings when there are several', async () => {
+        await devices(['Test Phone', 'iPhone'], ['Other Phone', 'iPhone']);
+        await put(path.join(home, 'env'), `${SETTINGS}SANDBOX_DEVICE=Other Phone\n`);
+
+        await sandbox();
+
+        expect(await chosenInXcode()).toBe('Other-Phone');
+    });
+
+    it('leaves Xcode’s choice alone, quietly, when it cannot tell which phone', async () => {
+        await devices(['Test Phone', 'iPhone'], ['Other Phone', 'iPhone']);
+
+        await expect(sandbox()).resolves.toMatchObject({ stderr: expect.not.stringMatching(/phone|devices/i) });
+        expect(await read(path.join(root, 'log'))).not.toContain('osascript');
+    });
+
+    it('says how to allow it when Xcode will not take the choice', async () => {
+        await put(path.join(root, 'xcode-refuses'), '');
+
+        await expect(sandbox()).resolves.toMatchObject({ stderr: expect.stringContaining('Automation') });
+        expect(await read(path.join(home, 'server'))).not.toBe('');
     });
 
     it('builds, installs and opens the app on the one real iPhone', async () => {

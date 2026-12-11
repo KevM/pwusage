@@ -172,9 +172,12 @@ It starts Docker and the database, applies the folder's new migrations (after a 
 installs dependencies and builds the shared core when needed, opens the iOS project in Xcode
 pointed at your Mac (press Run), and serves the web app. Branches need this support merged in.
 
+Xcode is set to run on your iPhone: the one paired with your Mac, or, if there are several, the
+one named by `SANDBOX_DEVICE` (name or UDID) in the settings file. The first time, macOS asks
+whether your terminal may control Xcode; allow it.
+
 `--install` saves pressing Run. It makes a Debug build, never Release (which talks to
-production), and replaces the PWUsage already on the phone. It picks the one iPhone paired
-with your Mac; if there are several, name yours with `SANDBOX_DEVICE` in the settings file.
+production), and replaces the PWUsage already on the phone, using the same one as Xcode.
 If the phone cannot be found, built for or installed on, the web app is still served and the
 reason is printed.
 
