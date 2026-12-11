@@ -75,11 +75,13 @@ if listener="$(lsof -nP -tiTCP:$port -sTCP:LISTEN)"; then
     die "port $port is in use by process $listener. Stop that server first."
 fi
 
-# Chosen now, so that a missing phone is not found out after a long wait.
+# The phone is an extra: whatever goes wrong with it, the web app is still served.
 device=""
+phone_problem=""
+no_phone() { phone_problem="$*"; device=""; }
 if [ -n "$install" ]; then
     list="$(mktemp)"
-    xcrun devicectl list devices -q --json-output "$list" >/dev/null || die "cannot list devices."
+    xcrun devicectl list devices -q --json-output "$list" >/dev/null || true
     device="$(node -e '
         const [file, wanted] = process.argv.slice(1);
         const real = JSON.parse(require("fs").readFileSync(file, "utf8")).result.devices
@@ -89,9 +91,9 @@ if [ -n "$install" ]; then
             : d.hardwareProperties.deviceType === "iPhone");
         if (found.length === 1) process.stdout.write(found[0].hardwareProperties.udid);
         else console.error(`devices: ${real.map((d) => d.deviceProperties.name).join(", ") || "none"}`);
-    ' "$list" "${SANDBOX_DEVICE:-}")"
-    rm "$list"
-    [ -n "$device" ] || die "cannot tell which phone to install on. Set SANDBOX_DEVICE in $settings to its name."
+    ' "$list" "${SANDBOX_DEVICE:-}")" || device=""
+    rm -f "$list"
+    [ -n "$device" ] || no_phone "cannot tell which phone to install on. Set SANDBOX_DEVICE in $settings to its name."
 fi
 
 # --- Database --------------------------------------------------------------------
@@ -204,18 +206,21 @@ if [ -n "$device" ]; then
     say "Building for your iPhone (a few minutes the first time)"
     derived="$ios/build/dev-sh"
     mkdir -p "$derived"
-    xcodebuild -project "$ios/PWUsage.xcodeproj" -scheme PWUsage -configuration Debug -destination "id=$device" \
-        -derivedDataPath "$derived" -allowProvisioningUpdates build >"$derived/build.log" 2>&1 || {
+    if ! xcodebuild -project "$ios/PWUsage.xcodeproj" -scheme PWUsage -configuration Debug -destination "id=$device" \
+        -derivedDataPath "$derived" -allowProvisioningUpdates build >"$derived/build.log" 2>&1; then
         grep 'error:' "$derived/build.log" | head -20 >&2 || true
-        die "the iOS build failed. Full log: $derived/build.log"
-    }
-    say "Installing"
-    xcrun devicectl device install app --device "$device" "$derived/Build/Products/Debug-iphoneos/PWUsage.app" >/dev/null ||
-        die "could not install. Is the phone nearby and unlocked?"
+        no_phone "the iOS build failed. Full log: $derived/build.log"
+    else
+        say "Installing"
+        xcrun devicectl device install app --device "$device" "$derived/Build/Products/Debug-iphoneos/PWUsage.app" >/dev/null ||
+            no_phone "could not install. Is the phone nearby and unlocked?"
+    fi
 fi
 
 # --- Serve -----------------------------------------------------------------------
 say "Serving $origin (Ctrl-C to stop)"
+# Said last, so that it is still on screen under the server's output.
+[ -z "$phone_problem" ] || echo "dev.sh: not installed on your iPhone: $phone_problem" >&2
 cd "$next"
 rm -rf "$staged"
 # Opened once the server is listening, so the app's first requests find it.
