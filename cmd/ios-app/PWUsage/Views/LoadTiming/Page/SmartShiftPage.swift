@@ -27,6 +27,17 @@ extension EnvironmentValues {
     }
 }
 
+/// Draws its content except in two columns while `isHidden`, for a block that moves to the left column there.
+struct SmartShiftHiddenInTwoColumns<Content: View>: View {
+    let isHidden: Bool
+    @ViewBuilder let content: Content
+    @Environment(\.smartShiftTwoColumns) private var isWide
+
+    var body: some View {
+        if !(isHidden && isWide) { content }
+    }
+}
+
 /// Order and width split only; the owner supplies the pieces. `primary` is the answer and battery;
 /// `supporting` is the trips or the start times; `footer` is the details row.
 ///

@@ -13,10 +13,13 @@ extension LoadTimingView {
         return SmartShiftPage(supportingScrolls: !hasMap, onScrollOffsetChange: scrollOffsetChanged) {
             primary(pass, answer: answer)
         } wideLeading: {
-            // In two columns the list sits on the left and the map alone fills the right.
-            if let summary, hasMap { tripsList(summary, job: pass.job) }
+            // In two columns the list and the other cards sit on the left and the map alone fills the right.
+            if let summary, hasMap {
+                tripsList(summary, job: pass.job)
+                supportingCards(pass)
+            }
         } supporting: {
-            supporting(pass, summary: summary)
+            supporting(pass, summary: summary, hasMap: hasMap)
         } footer: {
             let snapshot = detailsSnapshotBuilder(pass)
             SmartShiftDetailsRow { detailsSnapshot = snapshot() }
@@ -125,7 +128,7 @@ extension LoadTimingView {
 
     /// A car's trips when its server plan answers; otherwise the start times, then the one prompt that fits.
     @ViewBuilder
-    private func supporting(_ pass: SmartShiftPass, summary: EvTripSummary?) -> some View {
+    private func supporting(_ pass: SmartShiftPass, summary: EvTripSummary?, hasMap: Bool) -> some View {
         if let summary {
             SmartShiftTripMap(
                 summary: summary, timeZoneID: tripsTimeZone, mapStops: coordinator.evMapStops, state: $tripMap,
@@ -133,6 +136,12 @@ extension LoadTimingView {
         } else if let verdict = pass.verdict {
             SmartShiftStartTimesSection(choices: verdict.choices, suggested: verdict.choices.first?.id ?? .recommended)
         }
+        // With a map, two columns give the right side to it alone and these cards move to the left.
+        SmartShiftHiddenInTwoColumns(isHidden: hasMap) { supportingCards(pass) }
+    }
+
+    @ViewBuilder
+    private func supportingCards(_ pass: SmartShiftPass) -> some View {
         // A car with a calendar but an on-device answer still reaches its trips.
         if pass.job.kind == .car, pass.priced.plan == nil, coordinator.evCalendarForecast?.hasCalendars == true {
             SmartShiftSeeAllTripsCard { isTripsSheetPresented = true }

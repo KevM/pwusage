@@ -32,6 +32,8 @@ struct SmartShiftTripsSection: View {
     let onSeeAll: () -> Void
     var style: Style = .card
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
         switch style {
         case .card:
@@ -40,7 +42,7 @@ struct SmartShiftTripsSection: View {
             rows
                 .padding(.horizontal, 16)
                 .padding(.vertical, 4)
-                .background(.regularMaterial)
+                .background(.thickMaterial)
         }
     }
 
@@ -74,12 +76,17 @@ struct SmartShiftTripsSection: View {
     }
 
     private func rowContent(_ trip: EvSavedTrip, isSelected: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        // At accessibility sizes the time goes under the title; side by side the title would be a few letters wide.
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        let arrangement = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        return arrangement {
             Text(trip.title).font(.subheadline).lineLimit(2)
-            Spacer(minLength: 8)
+            if !stacked { Spacer(minLength: 8) }
             Text(EvCalendarDateFormatting.shortSessionTime(trip.startAt, timeZoneID: timeZoneID, locale: locale))
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondary)
         }
         .fontWeight(isSelected ? .bold : .regular)
         .foregroundStyle(isSelected ? Color.emphasis : .primary)

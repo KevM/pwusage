@@ -31,6 +31,12 @@ enum SmartShiftTripFraming {
         return stops.filter { keys.contains($0.id) }
     }
 
+    /// Whether two points are the same place for a map pin: about 50 m apart or less, where pins would cover
+    /// each other.
+    static func sharePlace(_ first: EvLatLng, _ second: EvLatLng) -> Bool {
+        abs(first.latitude - second.latitude) < 0.0005 && abs(first.longitude - second.longitude) < 0.0005
+    }
+
     /// Home and the framed trips' stops, or nil to leave the map alone: no trip has a stop, or the picked trip
     /// has none (the row still highlights, but the map must not move somewhere that isn't its place).
     static func region(

@@ -106,4 +106,12 @@ struct SmartShiftTripFramingTests {
         #expect(SmartShiftTripFraming.region(
             selection: SmartShiftTripSelection(), shown: shown, stops: [], home: nil) == nil)
     }
+
+    @Test("Pins about 50 m apart or less share a place, farther ones don't")
+    func sharedPlace() {
+        let place = EvLatLng(latitude: 37.39, longitude: -122.08)
+        #expect(SmartShiftTripFraming.sharePlace(place, place))
+        #expect(SmartShiftTripFraming.sharePlace(place, EvLatLng(latitude: 37.3902, longitude: -122.0803)))
+        #expect(!SmartShiftTripFraming.sharePlace(place, EvLatLng(latitude: 37.40, longitude: -122.08)))
+    }
 }

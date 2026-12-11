@@ -121,6 +121,12 @@ struct LoadTimingView: View {
             // The stops wait for the trips: they are fetched for the planned ones.
             await coordinator.refreshEvMapStopsIfNeeded(force: false)
         }
+        // Stops follow the planned trips while the page is open (a trip excluded in the sheet, say), through the
+        // same gate as everywhere else rather than a forced fetch.
+        .task(id: EvMapStops.plannedKeys(of: coordinator.evTrips)) {
+            guard tripsLoadKey != nil else { return }
+            await coordinator.refreshEvMapStopsIfNeeded(force: false)
+        }
         .task(id: ReminderLinkKey(
             jobID: coordinator.focusedEvVehicleJobID, loadState: profileStore.loadState,
             jobIDs: profileStore.profiles.map(\.id))) {

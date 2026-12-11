@@ -17,8 +17,9 @@ public enum EvMapFit {
     /// The smallest span shown, in degrees, so a lone point or a few close ones aren't zoomed to street level.
     static let minimumSpan = 0.02
 
-    /// nil with no points. Adds 35% around the points and never spans less than 0.02 degrees. Longitude takes
-    /// the shorter way round the globe, so points on both sides of the 180 degree meridian give a small span.
+    /// nil with no points. Adds 35% around the points and never spans less than 0.02 degrees. Latitude stays
+    /// within the poles. Longitude takes the shorter way round the globe, so points on both sides of the 180
+    /// degree meridian give a small span.
     public static func region(home: EvLatLng?, stops: [EvLatLng]) -> EvMapRegion? {
         let points = (home.map { [$0] } ?? []) + stops
         guard !points.isEmpty else { return nil }
@@ -26,9 +27,12 @@ public enum EvMapFit {
         let minLat = latitudes.min() ?? 0
         let maxLat = latitudes.max() ?? 0
         let (centerLon, lonSpan) = longitudeArc(points.map(\.longitude))
+        let latitudeDelta = min(180, max(minimumSpan, (maxLat - minLat) * padding))
+        // Padding near a pole must not take the region past it.
+        let reach = 90 - latitudeDelta / 2
         return EvMapRegion(
-            center: EvLatLng(latitude: (minLat + maxLat) / 2, longitude: centerLon),
-            latitudeDelta: min(180, max(minimumSpan, (maxLat - minLat) * padding)),
+            center: EvLatLng(latitude: min(reach, max(-reach, (minLat + maxLat) / 2)), longitude: centerLon),
+            latitudeDelta: latitudeDelta,
             longitudeDelta: min(360, max(minimumSpan, lonSpan * padding))
         )
     }

@@ -52,4 +52,13 @@ struct EvMapFitTests {
         let region = try #require(EvMapFit.region(home: nil, stops: stops))
         #expect(abs(region.longitudeDelta - 20 * 1.35) < 1e-9)
     }
+
+    @Test("padding near a pole never takes the region past 90 degrees of latitude")
+    func keepsLatitudeWithinThePoles() throws {
+        for stops in [[point(89.9, 10), point(89.0, 12)], [point(-89.9, 10), point(-89.0, 12)], [point(90, 0)]] {
+            let region = try #require(EvMapFit.region(home: nil, stops: stops))
+            #expect(region.center.latitude + region.latitudeDelta / 2 <= 90 + 1e-9)
+            #expect(region.center.latitude - region.latitudeDelta / 2 >= -90 - 1e-9)
+        }
+    }
 }

@@ -2,18 +2,6 @@ import MapKit
 import PWUsageCore
 import SwiftUI
 
-/// What the owner of the page keeps for the trips and their map. The page rebuilds its trips when the width
-/// crosses the two-column line, so the pick and the camera can't live inside them.
-struct SmartShiftTripMapState {
-    var selection = SmartShiftTripSelection()
-    var camera: MapCameraPosition = .automatic
-    /// The region the camera was last sent to, so a redraw doesn't undo a drag.
-    var framed: EvMapRegion?
-
-    /// A different job has its own trips.
-    mutating func reset() { self = Self() }
-}
-
 /// A car's trips with the map behind them.
 ///
 /// - One column: a card of fixed height with the list over the lower part of the map. The map's content is
@@ -55,24 +43,30 @@ struct SmartShiftTripMap: View {
             selection: state.selection, shown: shownKeys, stops: mapStops?.stops ?? [], home: mapStops?.home)
     }
 
-    private var isOverlaid: Bool { !isWide && !dynamicTypeSize.isAccessibilitySize }
+    private var layout: SmartShiftTripMapLayout {
+        if isWide { return .wide }
+        return dynamicTypeSize.isAccessibilitySize ? .stacked : .overlaid(inset: Int(listHeight.rounded()))
+    }
 
     var body: some View {
         if shownStops.isEmpty {
             list(.card)
-        } else if isWide {
-            map(isInteractive: true)
-                .frame(minHeight: 320, maxHeight: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: Self.corner))
-        } else if dynamicTypeSize.isAccessibilitySize {
-            VStack(spacing: 14) {
-                tappableMap(uncoveredHeight: Self.stackedMapHeight)
-                    .frame(height: Self.stackedMapHeight)
-                    .clipShape(RoundedRectangle(cornerRadius: Self.corner))
-                list(.card)
-            }
         } else {
-            overlaid
+            switch layout {
+            case .wide:
+                map(isInteractive: true)
+                    .frame(minHeight: 320, maxHeight: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: Self.corner))
+            case .stacked:
+                VStack(spacing: 14) {
+                    tappableMap(uncoveredHeight: Self.stackedMapHeight)
+                        .frame(height: Self.stackedMapHeight)
+                        .clipShape(RoundedRectangle(cornerRadius: Self.corner))
+                    list(.card)
+                }
+            case .overlaid:
+                overlaid
+            }
         }
     }
 
@@ -86,11 +80,6 @@ struct SmartShiftTripMap: View {
         }
         .frame(height: height)
         .clipShape(RoundedRectangle(cornerRadius: Self.corner))
-        .onChange(of: listHeight) {
-            // The uncovered part changed (first measurement, or text size), so fit again inside it.
-            state.framed = nil
-            fit(region, animated: false)
-        }
     }
 
     private func list(_ style: SmartShiftTripsSection.Style) -> some View {
@@ -113,26 +102,46 @@ struct SmartShiftTripMap: View {
     }
 
     private func map(isInteractive: Bool) -> some View {
-        let selected = state.selection.tripKey
-        return Map(position: $state.camera, interactionModes: isInteractive ? .all : []) {
-            if let home = mapStops?.home {
-                Marker("Home", systemImage: "house.fill", coordinate: Self.coordinate(home.latitude, home.longitude))
-                    .tint(.gray)
+        Map(position: $state.camera, interactionModes: isInteractive ? .all : []) { mapContent }
+            .mapStyle(.standard)
+            // A pin stands above its point, so the top needs room that the bottom, with its labels, doesn't.
+            .safeAreaPadding(.top, Self.pinHeadroom)
+            // Out of sight until the first fit, so it never shows its automatic camera and then jumps.
+            .opacity(state.hasFit ? 1 : 0)
+            .onChange(of: FitTrigger(region: region, layout: layout, pick: state.selection.tripKey), initial: true) {
+                fit()
             }
-            ForEach(shownStops) { stop in
-                Marker(
-                    stop.title, systemImage: "car.fill", coordinate: Self.coordinate(stop.latitude, stop.longitude)
-                )
-                .tint(selected == nil || selected == stop.id ? Color.emphasis : .gray)
+            .accessibilityLabel(mapLabel)
+            .accessibilityHint("See all trips opens the full map")
+    }
+
+    /// Home and the stops. MapKit draws its own pins above custom annotations, so a pin at the picked trip's
+    /// place (another trip, or home) is left out and the picked trip is drawn there as an annotation, which
+    /// MapKit doesn't thin out where pins collide. The picked trip is therefore always visible and on top.
+    @MapContentBuilder private var mapContent: some MapContent {
+        let pick = state.selection.tripKey
+        let picked = shownStops.first { $0.id == pick }
+        let pickedPlace = picked.map { EvLatLng(latitude: $0.latitude, longitude: $0.longitude) }
+        if let home = mapStops?.home, !(pickedPlace.map { SmartShiftTripFraming.sharePlace($0, home) } ?? false) {
+            Marker("Home", systemImage: "house.fill", coordinate: Self.coordinate(home.latitude, home.longitude))
+                .tint(.gray)
+        }
+        ForEach(shownStops.filter { stop in
+            stop.id != pick && !(pickedPlace.map {
+                SmartShiftTripFraming.sharePlace($0, EvLatLng(latitude: stop.latitude, longitude: stop.longitude))
+            } ?? false)
+        }) { stop in
+            Marker(stop.title, systemImage: "car.fill", coordinate: Self.coordinate(stop.latitude, stop.longitude))
+                .tint(pick == nil ? Color.emphasis : .gray)
+        }
+        if let stop = picked {
+            Annotation(
+                stop.title, coordinate: Self.coordinate(stop.latitude, stop.longitude), anchor: .bottom
+            ) {
+                PickedPin()
             }
+            .annotationTitles(.visible)
         }
-        .mapStyle(.standard)
-        // A pin stands above its point, so the top needs room that the bottom, with its labels, doesn't.
-        .safeAreaPadding(.top, Self.pinHeadroom)
-        .onChange(of: region, initial: true) { _, new in
-            if !isOverlaid || listHeight > 0 { fit(new, animated: true) }
-        }
-        .accessibilityLabel(mapLabel)
     }
 
     private var mapLabel: String {
@@ -144,18 +153,39 @@ struct SmartShiftTripMap: View {
         CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
     }
 
-    /// Moves the camera to `region` unless it is already there. Nothing to fit leaves the map alone.
-    private func fit(_ region: EvMapRegion?, animated: Bool) {
-        guard let region, region != state.framed else { return }
-        let isFirst = state.framed == nil
-        state.framed = region
+    private struct FitTrigger: Equatable {
+        let region: EvMapRegion?
+        let layout: SmartShiftTripMapLayout
+        let pick: String?
+    }
+
+    /// Sends the camera where the state says, once the list has been measured.
+    private func fit() {
+        if case .overlaid(let inset) = layout, inset == 0 { return }
+        guard let step = state.nextFit(
+            region: region, layout: layout, cameraMovedByUser: state.camera.positionedByUser) else { return }
         let target = MapCameraPosition.region(MKCoordinateRegion(
-            center: Self.coordinate(region.center.latitude, region.center.longitude),
-            span: MKCoordinateSpan(latitudeDelta: region.latitudeDelta, longitudeDelta: region.longitudeDelta)))
-        if animated, !isFirst, !reduceMotion {
+            center: Self.coordinate(step.region.center.latitude, step.region.center.longitude),
+            span: MKCoordinateSpan(
+                latitudeDelta: step.region.latitudeDelta, longitudeDelta: step.region.longitudeDelta)))
+        if step.animated, !reduceMotion {
             withAnimation(.easeInOut(duration: 0.5)) { state.camera = target }
         } else {
             state.camera = target
         }
+    }
+}
+
+/// The picked trip's pin: the emphasis color with a white ring, a little larger than the others.
+private struct PickedPin: View {
+    var body: some View {
+        Image(systemName: "car.fill")
+            // A fixed size: the circle doesn't grow with text, so the glyph mustn't either.
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(Color.onEmphasis)
+            .frame(width: 36, height: 36)
+            .background(Color.emphasis, in: Circle())
+            .overlay(Circle().stroke(.white, lineWidth: 2))
+            .shadow(radius: 2)
     }
 }
