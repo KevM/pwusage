@@ -44,6 +44,12 @@ export interface EvaluateSmartShiftOptions {
     scheduleBackground?: (fn: () => Promise<void>) => void;
     /** This browser's remembered job (from its cookie); the shared isSelected column is not consulted. */
     jobPick?: string | null;
+    /**
+     * A bill read the caller already started (any load-timing horizon of at least the 7-day
+     * default). Smart Shift only searches to midnight tomorrow and projects to the cycle end, so a
+     * longer horizon does not change its result. `refreshStale` is ignored when this is given.
+     */
+    billing?: ReturnType<typeof readCurrentBilling>;
     site?: Pick<SiteWithTariffs, 'id' | 'name' | 'timezone' | 'tariffs'>;
     deps?: {
         siteRepo?: Pick<SiteRepo, 'getSite'>;
@@ -71,7 +77,7 @@ export async function evaluateSmartShiftForSite(
     if (!site) return null;
 
     const [billingResult, patternEntry, forecastResult, jobs] = await Promise.all([
-        readBilling(siteId, {
+        options.billing ?? readBilling(siteId, {
             includeOutlook: false,
             includeLoadTimingTimeline: true,
             refreshStale: options.refreshStale,
