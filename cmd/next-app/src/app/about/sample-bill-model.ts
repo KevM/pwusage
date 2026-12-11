@@ -88,8 +88,12 @@ export function buildSampleBillModel(now: Date): BillOutlookViewModel {
     const current = pointAt(now, totals);
     recordedPoints.push(current);
 
-    // Project the rest of the cycle from the average day so far, as an estimate would.
-    const perDay = totals.map((total) => total / Math.max(elapsedDays, 1));
+    // Project the rest of the cycle from the average day so far, as an estimate would. Before a
+    // full day has passed there is no "so far" yet, so use the average real day instead.
+    const perDay =
+        elapsedDays >= 1
+            ? totals.map((total) => total / elapsedDays)
+            : PERIODS.map((_, p) => REAL_DAYS.reduce((sum, day) => sum + day[p], 0) / REAL_DAYS.length);
     const projectedPoints: BillOutlookPoint[] = [current];
     for (let t = start.getTime() + (fullDays + 1) * DAY_MS; t <= end.getTime(); t += DAY_MS) {
         const days = (t - now.getTime()) / DAY_MS;

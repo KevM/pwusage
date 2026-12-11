@@ -47,6 +47,15 @@ describe('buildSampleBillModel', () => {
         }
     });
 
+    it('estimates a sensible cycle total on the first day of the cycle', () => {
+        const midMonth = buildSampleBillModel(new Date('2026-12-18T18:00:00Z')).projectedPoints.at(-1)?.estimatedCost ?? 0;
+        for (const iso of ['2026-12-01T06:00:00Z', '2026-12-01T07:00:00Z', '2026-12-01T18:00:00Z']) {
+            const firstDay = buildSampleBillModel(new Date(iso)).projectedPoints.at(-1)?.estimatedCost ?? 0;
+            expect(firstDay).toBeGreaterThan(midMonth * 0.5);
+            expect(firstDay).toBeLessThan(midMonth * 2);
+        }
+    });
+
     it('follows the month of now near a month boundary', () => {
         const early = buildSampleBillModel(new Date('2027-03-01T12:00:00Z'));
         expect(Date.parse(early.cycleStart)).toBeLessThan(Date.parse(early.now));
