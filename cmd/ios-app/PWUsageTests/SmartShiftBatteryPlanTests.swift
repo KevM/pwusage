@@ -37,6 +37,14 @@ struct SmartShiftBatteryPlanTests {
             in: forecast([plan(source: "manual")]), jobID: "car-1", now: after) == nil)
     }
 
+    @Test func anEstimateOlderThanTheOwnersEditIsDropped() {
+        let made = forecast([plan(source: "estimate")])
+        #expect(SmartShiftBatteryLevel.serverPlan(
+            in: made, jobID: "car-1", now: after, predatingEdit: Self.madeAt) == nil)
+        #expect(SmartShiftBatteryLevel.serverPlan(
+            in: made, jobID: "car-1", now: after, predatingEdit: "2026-12-09T00:00:00Z")?.vehicleJobId == "car-1")
+    }
+
     @Test func neverAnotherCarsPlanOrNoForecast() {
         let other = forecast([plan(jobID: "car-2", source: "estimate")])
         #expect(SmartShiftBatteryLevel.serverPlan(in: other, jobID: "car-1", now: before) == nil)
@@ -68,5 +76,26 @@ struct SmartShiftExpiryWatchTests {
     @Test func aPageOutOfViewWatchesNothingUntilItIsSelected() {
         let hidden = watch(selected: false, at: "2026-12-10T11:00:00Z")
         #expect(hidden.expired == nil && hidden.next == nil)
+    }
+}
+
+struct SmartShiftScreenRouteTests {
+    @Test func theLoadingPageIsOnlyForWhatIsStillComing() {
+        func route(bill: Bool, unavailable: Bool) -> SmartShiftScreenRoute {
+            SmartShiftScreenRoute.resolve(
+                jobsUnavailable: false, jobsLoading: false, hasJob: true, hasPass: bill, billUnavailable: unavailable)
+        }
+        #expect(route(bill: false, unavailable: false) == .loading)
+        #expect(route(bill: false, unavailable: true) == .noResponse)
+        #expect(route(bill: true, unavailable: true) == .page)
+        #expect(SmartShiftScreenRoute.resolve(
+            jobsUnavailable: true, jobsLoading: true, hasJob: false, hasPass: false, billUnavailable: true)
+            == .jobsUnavailable)
+        #expect(SmartShiftScreenRoute.resolve(
+            jobsUnavailable: false, jobsLoading: true, hasJob: false, hasPass: false, billUnavailable: true)
+            == .loading)
+        #expect(SmartShiftScreenRoute.resolve(
+            jobsUnavailable: false, jobsLoading: false, hasJob: false, hasPass: false, billUnavailable: true)
+            == .noJobs)
     }
 }

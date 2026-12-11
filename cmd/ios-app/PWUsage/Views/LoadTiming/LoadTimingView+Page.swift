@@ -75,7 +75,8 @@ extension LoadTimingView {
     /// Never another car's.
     private func batteryPlan(for pass: SmartShiftPass) -> EvVehicleChargePlan? {
         if let plan = pass.priced.plan { return plan }
-        return SmartShiftBatteryLevel.serverPlan(in: coordinator.loadedEvForecast, jobID: pass.job.id, now: pass.now)
+        return SmartShiftBatteryLevel.serverPlan(
+            in: coordinator.loadedEvForecast, jobID: pass.job.id, now: pass.now, predatingEdit: forecastBeforeEdit)
     }
 
     private func remindAction(for job: LoadProfile) -> (() -> Void)? {

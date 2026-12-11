@@ -5,6 +5,8 @@ struct LoadTimingView: View {
     @ObservedObject var coordinator: DashboardCoordinator
     let site: MobileSite
     let isSelected: Bool
+    /// Runs the launch site check again when it failed, so a pull can bring the page back.
+    var retrySiteCheck: (() async -> Void)?
 
     /// On iOS 26.1 and later the tab bar's accessory carries a running session, so the toolbar button
     /// steps aside. It stays to start one, and everywhere the accessory is unavailable.
@@ -33,6 +35,8 @@ struct LoadTimingView: View {
     @State var pickedChoice: PickedChoice?
     /// Bumped when the answer goes stale on its own (see `SmartShiftRefreshTimes`), to run a body pass.
     @State var staleRefreshes = 0
+    /// The `generatedAt` of the forecast on screen when the owner last edited a job: it predates the edit.
+    @State var forecastBeforeEdit: String?
     /// False once the answer headline scrolls away, which moves it into the bar under the title.
     @State var heroIsVisible = true
     @State var heroTracking = ScrollHero.Tracking()
@@ -65,11 +69,13 @@ struct LoadTimingView: View {
     /// body pass only has it built once, like the `StateObject` it feeds.
     init(
         coordinator: DashboardCoordinator, site: MobileSite, isSelected: Bool = true,
-        profileStore: @autoclosure @escaping () -> LoadProfileStore
+        profileStore: @autoclosure @escaping () -> LoadProfileStore,
+        retrySiteCheck: (() async -> Void)? = nil
     ) {
         self.coordinator = coordinator
         self.site = site
         self.isSelected = isSelected
+        self.retrySiteCheck = retrySiteCheck
         _profileStore = StateObject(wrappedValue: profileStore())
     }
 
@@ -178,6 +184,7 @@ struct LoadTimingView: View {
 
     /// Pull to refresh asks for a new forecast and calendar sync, and forces the trips a car's page shows.
     func refreshAll() async {
+        await retrySiteCheck?()
         await coordinator.loadTimingDetailRefreshed()
         if tripsLoadKey != nil { await coordinator.refreshEvTripsIfNeeded(force: true) }
         await coordinator.refreshBatteryHold()
@@ -262,6 +269,7 @@ struct LoadTimingView: View {
 
     /// Fetches the plan again once the jobs store has sent the person's edits, so it answers from them.
     func refreshCalendarForecast() {
+        forecastBeforeEdit = coordinator.evForecastState.forecast?.generatedAt
         let siteID = site.id
         Task { await coordinator.refreshEvCalendarForecast(afterJobEditsIn: profileStore, siteID: siteID) }
     }

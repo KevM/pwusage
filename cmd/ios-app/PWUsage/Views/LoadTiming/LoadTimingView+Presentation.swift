@@ -33,18 +33,16 @@ extension LoadTimingView {
     /// estimate that is then swapped for a plan. Jobs that haven't loaded skip the evaluation.
     @ViewBuilder
     var screenContent: some View {
-        if SmartShiftJobsNotice.from(profileStore.loadState) == .unavailable {
-            scrolling { jobsUnavailableView }
-        } else if profileStore.loadState == .loading {
-            loadingPage
-        } else if selectedProfile == nil {
-            scrolling { noJobsCard }
-        } else if let response, let pass = smartShiftPass(now: Date(), response: response) {
-            passContent(pass)
-        } else if coordinator.bill.isUnavailable {
-            noResponsePage
-        } else {
-            loadingPage
+        let pass = response.flatMap { smartShiftPass(now: Date(), response: $0) }
+        switch SmartShiftScreenRoute.resolve(
+            jobsUnavailable: SmartShiftJobsNotice.from(profileStore.loadState) == .unavailable,
+            jobsLoading: profileStore.loadState == .loading, hasJob: selectedProfile != nil,
+            hasPass: pass != nil, billUnavailable: coordinator.bill.isUnavailable) {
+        case .jobsUnavailable: scrolling { jobsUnavailableView }
+        case .loading: loadingPage
+        case .noJobs: scrolling { noJobsCard }
+        case .page: pass.map { passContent($0) }
+        case .noResponse: noResponsePage
         }
     }
 

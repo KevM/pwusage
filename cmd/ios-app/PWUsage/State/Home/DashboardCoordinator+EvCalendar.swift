@@ -138,6 +138,8 @@ extension DashboardCoordinator {
         guard !requiresSignIn, !sessionVerified else { return }
         launchSiteCheckHasFailed = true
         refreshSettled = true
+        // No bill and none coming: the screen says so rather than staying gray.
+        if bill.response == nil { bill.isUnavailable = true }
         if solarForecastConnection == .checking { solarForecastConnection = .notConnected }
         guard evCalendarAPI != nil, case let .waiting(saved) = evForecastState else { return }
         evForecastState = .failed(saved: saved)
@@ -155,6 +157,7 @@ extension DashboardCoordinator {
         guard launchSiteCheckHasFailed else { return fetchEvForecastHeldBackBySession() }
         launchSiteCheckHasFailed = false
         evForecastAwaitsSession = false
+        if bill.response == nil { bill.isUnavailable = false }
         if solarForecastConnection == .notConnected { solarForecastConnection = .checking }
         Task { await loadTimingDetailAppeared(surface: nil) }
     }
@@ -222,6 +225,9 @@ extension DashboardCoordinator {
         evCalendarLastLoadedAt = now()
         evCalendarError = nil
         evForecastRefreshFailed = false
+        // Already asked once for this expiry: an answer that has also run out is a failure, not more waiting.
+        if let expired = evForecastState.latestExpiredPlan(now: now()), let handled = evHandledExpiry,
+           expired <= handled { evForecastRefreshFailed = true }
         await syncEvNotificationsIfNeeded()
     }
 

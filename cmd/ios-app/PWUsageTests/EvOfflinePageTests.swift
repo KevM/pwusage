@@ -122,4 +122,63 @@ extension EvForecastExpiryTests {
         await coordinator.refreshEvTripsIfNeeded(force: false)
         #expect(!coordinator.evTripsAreKnown)
     }
+
+    // MARK: - Offline with no saved bill
+
+    func route(_ coordinator: DashboardCoordinator) -> SmartShiftScreenRoute {
+        SmartShiftScreenRoute.resolve(
+            jobsUnavailable: false, jobsLoading: false, hasJob: true,
+            hasPass: coordinator.bill.response != nil, billUnavailable: coordinator.bill.isUnavailable)
+    }
+
+    @Test("Offline with no saved bill, the screen shows the no-response page, not gray blocks")
+    func offlineWithoutABillShowsTheNoResponsePage() {
+        let clock = TestClock("2026-12-10T02:00:00Z")
+        let coordinator = makeCoordinator(EvCalendarCoordinatorAPIStub(forecast: made(nil)), clock: clock)
+        coordinator.sessionVerified = false
+        #expect(route(coordinator) == .loading)
+        coordinator.launchSiteCheckFailed()
+        #expect(route(coordinator) == .noResponse)
+        coordinator.authenticationRestored()
+        #expect(!coordinator.bill.isUnavailable, "recovery clears it, so the page loads again")
+        #expect(route(coordinator) == .loading)
+    }
+
+    @Test("A home switched to while offline has no bill either, and shows the no-response page")
+    func switchedHomeOfflineShowsTheNoResponsePage() async throws {
+        let clock = TestClock("2026-12-10T02:00:00Z")
+        let coordinator = makeCoordinator(EvCalendarCoordinatorAPIStub(forecast: made(nil)), clock: clock)
+        coordinator.bill.response = try await DemoAPI().fetchBill(siteID: "site-1")
+        coordinator.sessionVerified = false
+        coordinator.launchSiteCheckFailed()
+        #expect(!coordinator.bill.isUnavailable, "a saved bill is still shown")
+        coordinator.selectSite("site-2")
+        #expect(coordinator.bill.response == nil)
+        #expect(route(coordinator) == .noResponse)
+    }
+
+    // MARK: - Still expired and already asked
+
+    @Test("A later refresh that is also expired counts as failed, so the car shows the estimate")
+    func laterExpiredRefreshIsFailed() async throws {
+        let clock = TestClock("2026-12-10T02:00:00Z")
+        let api = EvCalendarCoordinatorAPIStub(forecast: made(ended))
+        let coordinator = makeCoordinator(api, clock: clock)
+        await coordinator.refreshEvCalendarForecast()
+        clock.date = EvPlanFixtures.date("2026-12-10T11:00:00Z")
+        await coordinator.refetchExpiredEvForecast()
+        #expect(source(coordinator, clock) == .estimate)
+        await coordinator.refreshEvCalendarForecast(bypassCooldown: true)
+        #expect(coordinator.evForecastRefreshFailed)
+        #expect(source(coordinator, clock) == .estimate, "not waiting with nothing in flight")
+    }
+
+    @Test("A first expired answer is not failed yet: the one refetch is still to come")
+    func firstExpiredAnswerWaitsForItsRefetch() async throws {
+        let clock = TestClock("2026-12-10T11:00:00Z")
+        let api = EvCalendarCoordinatorAPIStub(forecast: made(ended))
+        let coordinator = makeCoordinator(api, clock: clock)
+        await coordinator.refreshEvCalendarForecast()
+        #expect(!coordinator.evForecastRefreshFailed)
+    }
 }
