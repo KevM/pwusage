@@ -5,6 +5,8 @@ struct LoadTimingView: View {
     @ObservedObject var coordinator: DashboardCoordinator
     let site: MobileSite
     let isSelected: Bool
+    /// Runs the launch site check again when it failed, so a pull can bring the page back.
+    var retrySiteCheck: (() async -> Void)?
 
     /// On iOS 26.1 and later the tab bar's accessory carries a running session, so the toolbar button
     /// steps aside. It stays to start one, and everywhere the accessory is unavailable.
@@ -18,34 +20,63 @@ struct LoadTimingView: View {
 
     @StateObject var profileStore: LoadProfileStore
     @State var isProfileSheetPresented = false
-    @State var isCarSheetPresented = false
-    @State var isJobPickerPresented = false
+    /// The car whose charge sheet is open, fixed when it opened so a switch of job can't change it.
+    @State var carSheet: SmartShiftCarSheetTarget?
     @State var isSolarForecastSheetPresented = false
     @State var isCalendarSettingsPresented = false
     @State var isTripsSheetPresented = false
-    @State var editingCarDraft: ProfileDraft?
-    @State var carEditorError: String?
+    @State var editingJobDraft: ProfileDraft?
+    @State var jobEditorError: String?
     /// True while Retry's fetch runs, so the button can't start a second one.
     @State var isRetrying = false
     @State var detailsSnapshot: SmartShiftDetailsSnapshot?
-    /// Bumped when the comparison goes stale on its own (see `nextRefresh`), to run a body pass.
+    /// Set when the details sheet asks for the solar settings; the second sheet opens once the first is gone.
+    @State var solarHandoff = SmartShiftSheetHandoff()
+    @State var pickedChoice: PickedChoice?
+    /// Bumped when the answer goes stale on its own (see `SmartShiftRefreshTimes`), to run a body pass.
     @State var staleRefreshes = 0
-    /// False once the verdict headline scrolls away, which moves it into the bar under the title.
+    /// By job, the `generatedAt` of the forecast on screen when the owner last set that car's level: it
+    /// predates the edit.
+    @State var forecastsBeforeEdit: [String: String] = [:]
+    /// False once the answer headline scrolls away, which moves it into the bar under the title.
     @State var heroIsVisible = true
     @State var heroTracking = ScrollHero.Tracking()
-    /// The verdict headline on screen, kept for the bar, which sits outside the once-per-pass evaluation.
-    @State var barRecommendation: String?
-    nonisolated static let scrollContentSpace = "smartShiftScrollContent"
+    /// The answer on screen and the job it belongs to, kept for the bar, which sits outside the
+    /// once-per-pass evaluation.
+    @State var barAnswer = SmartShiftBarAnswer()
+    /// Every job's short answer, kept for the title menu for the same reason.
+    @State var menuAnswers: [String: SmartShiftAnswer] = [:]
+
+    /// What re-arms the page's refresh task: the next time one is due, and how many have fired.
+    struct RefreshKey: Equatable {
+        let dueAt: Date?
+        let count: Int
+    }
+
+    /// What re-runs the reminder link: the link itself, and the jobs it may be waiting for.
+    struct ReminderLinkKey: Equatable {
+        let jobID: String?
+        let loadState: JobsLoadState
+        let jobIDs: [String]
+    }
+
+    /// The start time chosen in the details sheet for one job, so reopening the sheet lands on it.
+    struct PickedChoice: Equatable {
+        let jobID: String
+        let choice: SmartShiftChoiceID
+    }
 
     /// `profileStore` is an autoclosure so a caller that builds one on every
     /// body pass only has it built once, like the `StateObject` it feeds.
     init(
         coordinator: DashboardCoordinator, site: MobileSite, isSelected: Bool = true,
-        profileStore: @autoclosure @escaping () -> LoadProfileStore
+        profileStore: @autoclosure @escaping () -> LoadProfileStore,
+        retrySiteCheck: (() async -> Void)? = nil
     ) {
         self.coordinator = coordinator
         self.site = site
         self.isSelected = isSelected
+        self.retrySiteCheck = retrySiteCheck
         _profileStore = StateObject(wrappedValue: profileStore())
     }
 
@@ -54,8 +85,8 @@ struct LoadTimingView: View {
     var currencyCode: String { response?.currentBill.currency ?? "USD" }
     var timeZone: String { response?.site.timezone ?? "UTC" }
 
-    /// The Job on screen: the home's selected Job, else the first. It reads the store alone, so a pick
-    /// that rolls back, or one made by someone else on the home, reaches the card.
+    /// The Job on screen: this phone's pick, else the first. It reads the store alone, so a pick whose
+    /// Job someone else deleted falls back to the first Job.
     static func shownJobID(store: LoadProfileStore) -> String? {
         store.selectedProfileID.flatMap { store.profile(id: $0) }?.id ?? store.profiles.first?.id
     }
@@ -64,93 +95,41 @@ struct LoadTimingView: View {
         Self.shownJobID(store: profileStore).flatMap { profileStore.profile(id: $0) }
     }
 
-    /// The comparison is a multi-candidate search over the horizon, so it is
-    /// resolved once per body pass, outside any timeline: only the freshness
-    /// label moves with the minute tick. The scroll view and its refresh control
-    /// sit outside a timeline too, so neither the estimator nor a pull-to-refresh
-    /// is at the mercy of the tick.
+    /// The answer is resolved once per body pass, outside any timeline, and the scroll views and their
+    /// refresh control sit outside one too, so neither the estimator nor a pull-to-refresh is at the mercy
+    /// of a tick.
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                screenContent
-            }
-            .padding(20)
-            .coordinateSpace(name: Self.scrollContentSpace)
-            .frame(maxWidth: SectionTheme.maxContentWidth)
-            .frame(maxWidth: .infinity)
-        }
-        // Measured against the edge below the bar: visibility APIs count content
-        // under the translucent bar as on screen, so the hero would seem visible too long.
-        .onScrollGeometryChange(for: Double.self) { geometry in
-            geometry.contentOffset.y + geometry.contentInsets.top
-        } action: { _, visibleTop in
-            heroTracking.visibleTop = visibleTop
-            updateHeroVisibility()
-        }
-        .refreshable {
-            await coordinator.loadTimingDetailRefreshed()
-            await coordinator.refreshBatteryHold()
-            await profileStore.refresh()
-        }
-        .background { SectionTheme.loadTiming.screenBackground }
-        .navigationTitle("Smart Shift")
-        .inlineNavigationTitle()
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                SmartShiftBarTitle(recommendation: heroIsVisible ? nil : barRecommendation)
-            }
-            ToolbarItemGroup(placement: .primaryAction) {
-                if !showsHoldAccessory {
-                    Button {
-                        coordinator.isBatteryHoldSheetPresented = true
-                    } label: {
-                        BatteryHoldToolbarLabel(state: coordinator.batteryHold, now: .now)
-                    }
-                    .accessibilityLabel(
-                        BatteryHoldPresentation.toolbarAccessibilityLabel(state: coordinator.batteryHold, at: .now)
-                    )
-                    .accessibilityIdentifier("battery-hold-toolbar")
-                }
-                Button("Manage Jobs", systemImage: "gearshape") { isProfileSheetPresented = true }
-                    .accessibilityLabel("Manage Jobs")
-            }
-        }
-        .sheet(isPresented: $isJobPickerPresented) {
-            jobPicker
-        }
-        .sheet(isPresented: $isProfileSheetPresented) {
-            LoadProfilesSheet(store: profileStore)
-        }
-        .sheet(isPresented: $isCarSheetPresented) {
-            CarQuickEditSheet(store: profileStore, selectedID: selectedProfile?.id, onSelect: selectJob)
-        }
-        .sheet(isPresented: $isSolarForecastSheetPresented) {
-            SolarForecastSettingsSheet(coordinator: coordinator, site: site)
-        }
-        .sheet(isPresented: $isCalendarSettingsPresented) { calendarSettingsSheet }
-        .sheet(isPresented: $isTripsSheetPresented) { tripsMapSheet }
-        .sheet(item: $editingCarDraft) { draft in carProfileEditorSheet(draft) }
-        .sheet(item: $detailsSnapshot) { snapshot in
-            SmartShiftDetailsView(snapshot: snapshot, solarForecast: { await coordinator.solarForecastDiagnostics() })
-        }
+        presentingSheets(
+            screenContent
+                .refreshable { await refreshAll() }
+                .background { SectionTheme.loadTiming.screenBackground.ignoresSafeArea() }
+                .navigationTitle("Smart Shift")
+                .inlineNavigationTitle()
+                .toolbar { toolbarContent }
+        )
         .task { await coordinator.loadTimingDetailAppeared() }
         .task(id: isSelected) {
             if isSelected { await profileStore.refreshIfStale() }
         }
-        .onChange(of: coordinator.focusedEvVehicleJobID, initial: true) { _, jobID in
-            guard let jobID else { return }
-            selectJob(jobID)
-            coordinator.focusedEvVehicleJobID = nil
+        .task(id: expiryWatch) { await watchPlanExpiry() }
+        .task(id: tripsLoadKey) {
+            if tripsLoadKey != nil { await coordinator.refreshEvTripsIfNeeded(force: false) }
         }
-        .onChange(of: isCarSheetPresented) { wasPresented, isNowPresented in
-            if wasPresented && !isNowPresented {
-                Task { await coordinator.refreshEvCalendarForecast(forceSync: false, bypassCooldown: true) }
-            }
+        .task(id: ReminderLinkKey(
+            jobID: coordinator.focusedEvVehicleJobID, loadState: profileStore.loadState,
+            jobIDs: profileStore.profiles.map(\.id))) {
+                await applyReminderLink()
+        }
+        .onChange(of: profileStore.profiles.map(\.id)) { _, ids in
+            // A car deleted elsewhere closes its charge sheet rather than leaving it blank.
+            carSheet = carSheet?.staying(jobIDs: ids)
+        }
+        .onChange(of: profileStore.lastLevelEdit) { _, edit in
+            guard let edit else { return }
+            forecastsBeforeEdit[edit.jobID] = coordinator.evForecastState.forecast?.generatedAt
         }
         .onChange(of: isProfileSheetPresented) { wasPresented, isNowPresented in
-            if wasPresented && !isNowPresented {
-                Task { await coordinator.refreshEvCalendarForecast(forceSync: false, bypassCooldown: true) }
-            }
+            if wasPresented && !isNowPresented { refreshCalendarForecast() }
         }
         .jobsErrorAlert(profileStore, isSuppressed: isPresentingSheet)
         .onDisappear { coordinator.solarSurfaceDisappeared() }
@@ -165,12 +144,92 @@ struct LoadTimingView: View {
         }
     }
 
+    @ToolbarContentBuilder private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            SmartShiftTitleMenu(
+                jobs: SmartShiftTitleMenu.items(jobs: profileStore.profiles, answers: menuAnswers),
+                selectedID: Self.shownJobID(store: profileStore),
+                answerInBar: heroIsVisible ? nil : barAnswer.headline,
+                onSelect: selectJob,
+                onManage: { isProfileSheetPresented = true })
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            if !showsHoldAccessory {
+                Button {
+                    coordinator.isBatteryHoldSheetPresented = true
+                } label: {
+                    BatteryHoldToolbarLabel(state: coordinator.batteryHold, now: .now)
+                }
+                .accessibilityLabel(
+                    BatteryHoldPresentation.toolbarAccessibilityLabel(state: coordinator.batteryHold, at: .now)
+                )
+                .accessibilityIdentifier("battery-hold-toolbar")
+            }
+            jobMenu
+        }
+    }
+
+    /// The ••• menu: this job's settings, the calendars for a car, and the jobs list.
+    private var jobMenu: some View {
+        Menu {
+            if let job = selectedProfile {
+                Button("Edit \(job.name)", systemImage: "pencil") { openJobEditor() }
+            }
+            if selectedProfile?.kind == .car, coordinator.evCalendarAPI != nil {
+                Button("EV Calendars", systemImage: "calendar") { isCalendarSettingsPresented = true }
+            }
+            Button(SmartShiftTitleMenu.manageTitle, systemImage: "gearshape") { isProfileSheetPresented = true }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("More")
+    }
+
+    /// Pull to refresh asks for a new forecast and calendar sync, and forces the trips a car's page shows.
+    func refreshAll() async {
+        await retrySiteCheck?()
+        await coordinator.loadTimingDetailRefreshed()
+        if tripsLoadKey != nil { await coordinator.refreshEvTripsIfNeeded(force: true) }
+        await coordinator.refreshBatteryHold()
+        await profileStore.refresh()
+    }
+
+    /// Asks for a new plan the moment one has run out, whatever the page is showing: the request lives in its own
+    /// task, because the page gives way to the loading page as the plan is judged expired and this one ends
+    /// with the view's redraw. Until then it waits for the end of the soonest plan, and redraws to judge it.
+    private var expiryWatch: SmartShiftExpiryWatch {
+        SmartShiftExpiryWatch(state: coordinator.evForecastState, isSelected: isSelected, now: coordinator.now())
+    }
+
+    private func watchPlanExpiry() async {
+        let watch = expiryWatch
+        if watch.expired != nil {
+            Task { await coordinator.refetchExpiredEvForecast() }
+            return
+        }
+        guard let next = watch.next else { return }
+        let delay = max(0, next.timeIntervalSince(coordinator.now())) + 1
+        do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+        Task { await coordinator.refetchExpiredEvForecast() }
+        staleRefreshes &+= 1
+    }
+
+    /// Set while a car with a calendar is on screen in the selected tab, so trips load only when they are
+    /// shown. It changes with the plan, which fetches them again.
+    var tripsLoadKey: String? {
+        guard isSelected, let job = selectedProfile, job.kind == .car,
+              let forecast = coordinator.loadedEvForecast, forecast.hasCalendars else { return nil }
+        return "\(job.id):\(forecast.generatedAt)"
+    }
+
     /// True while any sheet this screen presents is up. An alert can't show over one, so a failed write
     /// waits (the store keeps its message) and appears when the last sheet closes.
     var isPresentingSheet: Bool {
-        isProfileSheetPresented || isCarSheetPresented || isJobPickerPresented
-            || isSolarForecastSheetPresented || isCalendarSettingsPresented
-            || isTripsSheetPresented || editingCarDraft != nil || detailsSnapshot != nil
+        isProfileSheetPresented || carSheet != nil || isSolarForecastSheetPresented
+            || isCalendarSettingsPresented || isTripsSheetPresented || editingJobDraft != nil
+            || detailsSnapshot != nil
     }
 
     func refreshBatteryHoldWhileVisible() async {
@@ -183,192 +242,39 @@ struct LoadTimingView: View {
         }
     }
 
-    func jobCard(_ state: SmartShiftState) -> some View {
-        LoadTimingCard {
-            switch state.screen.content {
-            case .verdict(let verdict):
-                carSummaryRow
-                SmartShiftVerdictView(
-                    verdict: verdict, isSelected: isSelected,
-                    onOpenDetails: { detailsSnapshot = detailsSnapshot(state, verdict: verdict, selected: $0) },
-                    onOpenSolarSettings: { isSolarForecastSheetPresented = true },
-                    onHeroFrameChange: heroFrameChanged)
-                    .id(state.profile?.id)
-                    .onChange(of: verdict.title, initial: true) { _, title in barRecommendation = title }
-                    .onDisappear { barRecommendation = nil }
-                jobRows(hint: state.hint)
-                SmartShiftJobsOfflineNote(store: profileStore)
-            case .blocked(let message):
-                // A car at its target is "blocked" (nothing to charge); its charge must stay editable.
-                carSummaryRow
-                if let profile = selectedProfile, LoadTimingPresentation.carSummary(profile) == nil {
-                    Text(profile.name)
-                        .font(.title3.weight(.bold))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Label(message, systemImage: "exclamationmark.triangle")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                jobRows(hint: nil)
-                SmartShiftJobsOfflineNote(store: profileStore)
-            case .loading:
-                SmartShiftCheckingSolarRow()
-                    .frame(maxWidth: .infinity, minHeight: 120, alignment: .leading)
-            case .noJobs:
-                Text("Add a Job").font(.headline)
-                Text("Add a job to see when it's cheapest to run.").foregroundStyle(.secondary)
-                Button("Add a Job", systemImage: "plus") { isProfileSheetPresented = true }
-                    .frame(minHeight: 44)
-            }
-        }
-    }
-
-    @ViewBuilder
-    func jobRows(hint: BetterJobHint?) -> some View {
-        if profileStore.profiles.count > 1 {
-            Divider()
-            Button {
-                isJobPickerPresented = true
-            } label: {
-                disclosureRow("Try another job")
-            }
-            .buttonStyle(.plain)
-            if let hint {
-                Button {
-                    selectJob(hint.id)
-                } label: {
-                    Label(hint.text, systemImage: profileStore.profile(id: hint.id)
-                        .map(JobGlyphs.symbol(for:)) ?? "lightbulb")
-                        .font(.subheadline)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.tint)
-                .accessibilityHint("Switches to this job")
-            }
-        }
-    }
-
     func selectJob(_ id: String) {
         try? profileStore.selectProfile(id: id)
     }
 
-    func disclosureRow(_ title: String) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            Image(systemName: "chevron.right")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.tertiary)
+    /// Opens the car a reminder named. A link that arrives before the jobs have loaded waits for them; one
+    /// whose job isn't there once they have is dropped (after one fresh fetch, in case the list is old). A home
+    /// switch or sign-out clears it in the coordinator.
+    func applyReminderLink() async {
+        guard let jobID = coordinator.focusedEvVehicleJobID, site.id == coordinator.selectedSiteID else { return }
+        func action() -> SmartShiftReminderLink.Action {
+            SmartShiftReminderLink.action(
+                jobID: jobID, jobIDs: profileStore.profiles.map(\.id), loadState: profileStore.loadState)
         }
-        .foregroundStyle(.tint)
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-    }
-
-    var noResponseJobCard: some View {
-        let selected = selectedProfile
-        return LoadTimingCard {
-            if let selected {
-                Text(selected.name).font(.title2.bold())
-            }
-            Text(LoadTimingPresentation.noResponseRecommendationMessage.title).font(.headline)
-            Text(LoadTimingPresentation.noResponseRecommendationMessage.detail)
-                .foregroundStyle(.secondary)
-            if profileStore.profiles.count > 1 {
-                Button("Try Another Job", systemImage: "arrow.left.arrow.right") { isJobPickerPresented = true }
-                    .frame(minHeight: 44)
-            } else if selected == nil {
-                Button("Add a Job", systemImage: "plus") { isProfileSheetPresented = true }
-                    .frame(minHeight: 44)
-            }
+        var next = action()
+        if next == .drop {
+            await profileStore.refresh()
+            guard coordinator.focusedEvVehicleJobID == jobID else { return }
+            next = action()
+        }
+        switch next {
+        case .select:
+            selectJob(jobID)
+            coordinator.focusedEvVehicleJobID = nil
+        case .drop:
+            coordinator.focusedEvVehicleJobID = nil
+        case .wait:
+            break
         }
     }
 
-    private var calendarSettingsSheet: some View {
-        NavigationStack {
-            EvCalendarSettingsView(coordinator: coordinator, siteID: site.id)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { isCalendarSettingsPresented = false }
-                    }
-                }
-        }
-    }
-
-    private var tripsMapSheet: some View {
-        NavigationStack {
-            EvTripsMapSection(
-                api: coordinator.evCalendarAPI,
-                siteID: site.id,
-                focusedVehicleJobID: selectedProfile?.kind == .car ? selectedProfile?.id : nil
-            ) { updated in
-                Task { await coordinator.applyEvCalendarForecast(updated) }
-            }
-            .navigationTitle("Upcoming Trips")
-            .inlineNavigationTitle()
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { isTripsSheetPresented = false }
-                }
-            }
-        }
-    }
-
-    var jobPicker: some View {
-        NavigationStack {
-            List {
-                ForEach(profileStore.profiles) { profile in
-                    Button {
-                        selectJob(profile.id)
-                        isJobPickerPresented = false
-                    } label: {
-                        Label(LoadTimingPresentation.profileChipTitle(profile),
-                              systemImage: JobGlyphs.symbol(for: profile))
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    }
-                    .accessibilityLabel(LoadTimingPresentation.profileChipAccessibilityLabel(profile))
-                }
-            }
-            .navigationTitle("Choose a Job")
-            .inlineNavigationTitle()
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { isJobPickerPresented = false }
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-    }
-
-    func metadata(_ response: MobileBillResponse, usesSolar: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            let cycleStart = DashboardPresentation.date(
-                response.currentBill.cycleStart, timeZoneIdentifier: timeZone, dateStyle: .short)
-            let cycleEnd = DashboardPresentation.date(
-                response.currentBill.cycleEnd, timeZoneIdentifier: timeZone, dateStyle: .short)
-            Text("Billing cycle \(cycleStart) – \(cycleEnd)")
-            Text(LoadTimingPresentation.sourceTimeSummary(response.sources.energyDataThrough, timeZone: timeZone))
-            let calculatedAt = DashboardPresentation.date(
-                response.sources.calculatedAt, timeZoneIdentifier: timeZone,
-                dateStyle: .medium, timeStyle: .short)
-            Text("Calculated \(calculatedAt)")
-            LoadTimingFreshnessLabel(
-                isUnavailable: coordinator.bill.isUnavailable,
-                energyDataThrough: response.sources.energyDataThrough,
-                announcesFreshness: false
-            )
-            if let source = coordinator.attributionDescriptor(usesSolar: usesSolar) {
-                SolarForecastAttributionView(descriptor: source)
-            }
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 4)
-        .accessibilityElement(children: .contain)
+    /// Fetches the plan again once the jobs store has sent the person's edits, so it answers from them.
+    func refreshCalendarForecast() {
+        let siteID = site.id
+        Task { await coordinator.refreshEvCalendarForecast(afterJobEditsIn: profileStore, siteID: siteID) }
     }
 }

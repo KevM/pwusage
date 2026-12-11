@@ -168,7 +168,8 @@ struct AppTabView: View {
                      onOpenSmartShift: { model.selectTab(.smartShift) })
         case .smartShift:
             LoadTimingView(coordinator: coordinator, site: site, isSelected: model.selectedTab == .smartShift,
-                           profileStore: model.loadProfileStore(siteID: site.id))
+                           profileStore: model.loadProfileStore(siteID: site.id),
+                           retrySiteCheck: { if !model.sessionVerified { await model.reloadSitesAfterSignIn() } })
                 .id(site.id)
         case .settings:
             SettingsView(site: site, coordinator: coordinator,

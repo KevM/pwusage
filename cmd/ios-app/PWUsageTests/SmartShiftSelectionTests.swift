@@ -28,4 +28,16 @@ struct SmartShiftSelectionTests {
         #expect(selection.marks == .now)
         #expect(!selection.isReturning)
     }
+
+    @Test func opensOnTheChoiceThePersonPicked() {
+        let selection = SmartShiftSelection(choices: choices, initial: .now)
+        #expect(selection.selected == .now)
+        #expect(selection.marks == .now)
+    }
+
+    @Test func anInitialChoiceThatIsntOfferedIsIgnored() {
+        let selection = SmartShiftSelection(choices: [choices[0]], initial: .now)
+        #expect(selection.selected == .recommended)
+        #expect(SmartShiftSelection(choices: choices, initial: nil).selected == .recommended)
+    }
 }

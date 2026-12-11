@@ -17,13 +17,11 @@ public struct SiteJob: Codable, Equatable, Sendable {
     public var actionVerb: String?
     public var symbol: String?
     public var sortOrder: Int
-    public var isSelected: Bool
-    public var isLastEv: Bool
 
     public init(
         id: String, name: String, kind: LoadProfileKind, energyKwh: Double, durationHours: Double,
         carSettings: CarLoadSettings? = nil, size: JobSize? = nil, actionVerb: String? = nil,
-        symbol: String? = nil, sortOrder: Int, isSelected: Bool, isLastEv: Bool
+        symbol: String? = nil, sortOrder: Int
     ) {
         self.id = id
         self.name = name
@@ -35,8 +33,6 @@ public struct SiteJob: Codable, Equatable, Sendable {
         self.actionVerb = actionVerb
         self.symbol = symbol
         self.sortOrder = sortOrder
-        self.isSelected = isSelected
-        self.isLastEv = isLastEv
     }
 
     public var profile: LoadProfile {
@@ -46,17 +42,12 @@ public struct SiteJob: Codable, Equatable, Sendable {
     }
 }
 
-/// Jobs in server order plus the selection derived from the rows.
+/// Jobs in server order. Which one the page shows belongs to this phone (`JobPickStore`), not the server.
 public struct SiteJobsSnapshot: Codable, Equatable, Sendable {
     public var profiles: [LoadProfile]
-    public var selectedProfileID: String?
-    public var lastEVProfileID: String?
 
     public init(jobs: [SiteJob]) {
-        let ordered = jobs.sorted { $0.sortOrder < $1.sortOrder }
-        profiles = ordered.map(\.profile)
-        selectedProfileID = (ordered.first(where: \.isSelected) ?? ordered.first)?.id
-        lastEVProfileID = ordered.first(where: \.isLastEv)?.id
+        profiles = jobs.sorted { $0.sortOrder < $1.sortOrder }.map(\.profile)
     }
 }
 

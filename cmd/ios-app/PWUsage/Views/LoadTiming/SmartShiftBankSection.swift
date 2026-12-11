@@ -1,12 +1,15 @@
 import SwiftUI
 import UIKit
 
-struct SmartShiftVerdictView: View {
+/// The on-device estimate's choice tiles, the "Distance to net zero" chart and the panel that explains a
+/// tapped bar. It owns the tile selection and the chart's tap, return animation, haptics and VoiceOver
+/// announcements.
+struct SmartShiftBankSection: View {
     let verdict: SmartShiftVerdict
-    var isSelected = true
-    var onOpenDetails: (SmartShiftChoiceID) -> Void = { _ in }
-    var onOpenSolarSettings: () -> Void = {}
-    var onHeroFrameChange: (CGRect) -> Void = { _ in }
+    /// The choice to open on, when the person already picked one elsewhere.
+    var initialChoice: SmartShiftChoiceID?
+    /// Told whenever the shown choice changes, so the owner can reopen on it.
+    var onChoiceChange: ((SmartShiftChoiceID) -> Void)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selection: SmartShiftSelection
@@ -14,52 +17,26 @@ struct SmartShiftVerdictView: View {
     @State private var isPopping = false
     @State private var tappedBarKey: String?
 
-    init(verdict: SmartShiftVerdict, isSelected: Bool = true,
-         onOpenDetails: @escaping (SmartShiftChoiceID) -> Void = { _ in },
-         onOpenSolarSettings: @escaping () -> Void = {},
-         onHeroFrameChange: @escaping (CGRect) -> Void = { _ in }) {
-        self.onHeroFrameChange = onHeroFrameChange
+    init(verdict: SmartShiftVerdict, initialChoice: SmartShiftChoiceID? = nil,
+         onChoiceChange: ((SmartShiftChoiceID) -> Void)? = nil) {
         self.verdict = verdict
-        self.isSelected = isSelected
-        self.onOpenDetails = onOpenDetails
-        self.onOpenSolarSettings = onOpenSolarSettings
-        _selection = State(initialValue: SmartShiftSelection(choices: verdict.choices))
+        self.initialChoice = initialChoice
+        self.onChoiceChange = onChoiceChange
+        _selection = State(initialValue: SmartShiftSelection(choices: verdict.choices, initial: initialChoice))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(verdict.title).font(.title3.weight(.bold)).accessibilityAddTraits(.isHeader)
-                Text(verdict.subtitle).font(.subheadline.weight(.semibold)).foregroundStyle(Color.emphasis)
-            }
-            .onGeometryChange(for: CGRect.self) {
-                $0.frame(in: .named(LoadTimingView.scrollContentSpace))
-            } action: {
-                onHeroFrameChange($0)
-            }
             choiceTiles
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(verdict.chartTitle).font(.headline)
-                    Button { onOpenDetails(selection.selected) } label: {
-                        Image(systemName: "info.circle").foregroundStyle(Color.emphasis)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(SmartShiftPresentation.detailsTitle)
-                }
+                Text(verdict.chartTitle).font(.headline)
                 Text(verdict.chartSubtitle).font(.caption).foregroundStyle(.secondary)
             }
             bankChart
             barPanel
-            ForEach(Array(verdict.notes.enumerated()), id: \.offset) { _, note in noteView(note) }
         }
         .onChange(of: verdict) { _, updated in selection.reconcile(with: updated.choices) }
-        .onChange(of: isSelected) { _, active in
-            if active {
-                selection = SmartShiftSelection(choices: verdict.choices)
-                tappedBarKey = nil
-            }
-        }
+        .onChange(of: selection.selected) { _, choice in onChoiceChange?(choice) }
         .sensoryFeedback(.impact(weight: .light), trigger: landingCount)
     }
 
@@ -96,15 +73,6 @@ struct SmartShiftVerdictView: View {
                 .font(.footnote)
                 .foregroundStyle(tapped == nil ? .secondary : .primary)
                 .fixedSize(horizontal: false, vertical: true)
-            Button { onOpenDetails(selection.selected) } label: {
-                HStack(spacing: 4) {
-                    Text(SmartShiftPresentation.detailsTitle)
-                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
-                }
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Color.emphasis)
-            }
-            .buttonStyle(.plain)
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -149,32 +117,5 @@ struct SmartShiftVerdictView: View {
         let totals = verdict.rateBars.map { "\($0.name), \($0.state(for: selection.selected).total)" }
             .joined(separator: ". ")
         UIAccessibility.post(notification: .announcement, argument: "\(choice). \(totals)")
-    }
-
-    @ViewBuilder
-    private func noteView(_ note: SmartShiftVerdict.Note) -> some View {
-        switch note {
-        case .noForecast(let usesHistory):
-            noteText(usesHistory ? SmartShiftPresentation.noForecastHistoryNote : SmartShiftPresentation.noForecastNote)
-        case .automaticForecast(let message):
-            VStack(alignment: .leading, spacing: 6) {
-                noteText(message)
-                Button("Solar Forecast Settings", systemImage: "sun.max", action: onOpenSolarSettings)
-                    .font(.footnote.weight(.semibold))
-                    .buttonStyle(.borderless)
-            }
-        case .forecastState(let message):
-            noteText(message)
-        case .unobservedBalance:
-            noteText(SmartShiftPresentation.unobservedBalanceNote)
-        }
-    }
-
-    private func noteText(_ text: String) -> some View {
-        Text(text)
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: SectionTheme.maxProseWidth, alignment: .leading)
     }
 }

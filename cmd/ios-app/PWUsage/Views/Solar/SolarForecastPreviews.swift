@@ -361,11 +361,11 @@
                 Group {
                     switch fixture.screen.content {
                     case .verdict(let verdict):
-                        SmartShiftVerdictView(verdict: verdict)
+                        SmartShiftBankSection(verdict: verdict)
                     case .blocked(let message):
                         Text(message)
                     case .loading:
-                        SmartShiftCheckingSolarRow()
+                        Text(SmartShiftPresentation.checkingSolarNote)
                     case .noJobs:
                         Text("Add a Job")
                     }

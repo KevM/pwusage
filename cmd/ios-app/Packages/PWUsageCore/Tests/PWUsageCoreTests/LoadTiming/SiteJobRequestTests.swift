@@ -134,14 +134,4 @@ struct SiteJobRequestTests {
         #expect(request.isOptimistic)
         #expect(try object(request)["orderedIds"] as? [String] == ["car", "dishwasher"])
     }
-
-    @Test("Select sends the chosen id")
-    func selectBody() throws {
-        let request = SiteJobRequest.select(id: "car")
-        #expect(request.method == "PATCH")
-        #expect(request.pathSuffix == "jobs")
-        #expect(request.jobID == "car")
-        #expect(request.isOptimistic)
-        #expect(try object(request)["selectedId"] as? String == "car")
-    }
 }

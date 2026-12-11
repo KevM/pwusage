@@ -4,6 +4,8 @@ struct SmartShiftChoiceTiles: View {
     let choices: [SmartShiftChoice]
     let selected: SmartShiftChoiceID
     var isPopping = false
+    /// False shows the tiles as plain, unpressable boxes.
+    var isInteractive = true
     let onSelect: (SmartShiftChoiceID) -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -21,7 +23,7 @@ struct SmartShiftChoiceTiles: View {
 
     @ViewBuilder private var tiles: some View {
         ForEach(choices, id: \.id) { choice in
-            if choices.count == 1 {
+            if choices.count == 1 || !isInteractive {
                 tile(choice)
             } else {
                 Button { onSelect(choice.id) } label: { tile(choice) }

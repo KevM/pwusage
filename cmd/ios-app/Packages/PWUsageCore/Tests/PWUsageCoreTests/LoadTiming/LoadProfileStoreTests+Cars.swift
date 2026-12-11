@@ -98,35 +98,6 @@ extension LoadProfileStoreTests {
         }
     }
 
-    @Test("The last-used EV follows selection of cars only")
-    @MainActor
-    func lastEVFollowsSelectionOfCars() async throws {
-        let store = await JobsStoreFixture().store
-        let leaf = try await store.createCarProfile(
-            name: "Leaf", settings: #require(store.profile(id: "car")?.carSettings))
-        try store.selectProfile(id: leaf.id)
-        #expect(store.lastEVProfileID == leaf.id)
-        try store.selectProfile(id: "dishwasher")
-        #expect(store.lastEVProfileID == leaf.id)
-        #expect(store.carProfiles.map(\.id) == ["car", leaf.id])
-    }
-
-    @Test("Deleting the last-used EV falls back to another car, then to nothing")
-    @MainActor
-    func deletingLastEVFallsBackToAnotherCar() async throws {
-        let store = await JobsStoreFixture().store
-        let leaf = try await store.createCarProfile(
-            name: "Leaf", settings: #require(store.profile(id: "car")?.carSettings))
-        try store.selectProfile(id: leaf.id)
-        try store.deleteProfile(id: leaf.id)
-        #expect(store.lastEVProfileID == "car")
-        try store.deleteProfile(id: "car")
-        #expect(store.lastEVProfileID == nil)
-        #expect(store.carProfiles.isEmpty)
-        await store.waitUntilIdle()
-        #expect(store.lastEVProfileID == nil)
-    }
-
     @Test("A car that is already at its target can still be added")
     @MainActor
     func createsACarAlreadyAtItsTarget() async throws {
@@ -166,5 +137,78 @@ extension LoadProfileStoreTests {
         await fixture.store.waitUntilIdle()
         #expect(publishes == 1)
         subscription.cancel()
+    }
+}
+
+/// The sheet opens on the level the page shows, which can differ from the saved one.
+extension LoadProfileStoreTests {
+    @MainActor
+    private func fixtureWithCar(savedAt level: Double) async throws -> JobsStoreFixture {
+        let fixture = await JobsStoreFixture()
+        try fixture.store.updateCarCharge(id: "car", current: level, target: nil)
+        await fixture.store.waitUntilIdle()
+        return fixture
+    }
+
+    /// What was sent after the setup's own save.
+    private func sentSinceSetup(_ fixture: JobsStoreFixture) async -> [SiteJobRequest] {
+        await Array(fixture.transport.sentRequests.dropFirst())
+    }
+
+    @Test("Setting the saved level while the page shows another still saves it")
+    @MainActor
+    func chargeEqualToSavedButNotToShownIsSent() async throws {
+        let fixture = try await fixtureWithCar(savedAt: 70)
+        try fixture.store.updateCarCharge(id: "car", current: 70, target: nil, shownCurrent: 55)
+        await fixture.store.waitUntilIdle()
+        let sent = await sentSinceSetup(fixture)
+        #expect(sent.count == 1)
+        #expect(sent.first == .quickEditCharge(id: "car", current: 70, target: nil))
+    }
+
+    @Test("Setting the level the page shows sends nothing")
+    @MainActor
+    func chargeEqualToShownSendsNothing() async throws {
+        let fixture = try await fixtureWithCar(savedAt: 70)
+        try fixture.store.updateCarCharge(id: "car", current: 70, target: nil, shownCurrent: 70)
+        try fixture.store.updateCarCharge(id: "car", current: 70, target: nil, shownCurrent: nil)
+        await fixture.store.waitUntilIdle()
+        #expect(await sentSinceSetup(fixture).isEmpty)
+    }
+
+    @Test("A target edit is unchanged by the shown level")
+    @MainActor
+    func targetOnlyEditIgnoresShownLevel() async throws {
+        let fixture = try await fixtureWithCar(savedAt: 70)
+        try fixture.store.updateCarCharge(id: "car", current: nil, target: 90, shownCurrent: 55)
+        await fixture.store.waitUntilIdle()
+        #expect(await sentSinceSetup(fixture) == [.quickEditCharge(id: "car", current: nil, target: 90)])
+    }
+
+    @Test("Only a change of the car's level counts as a level edit, and each one counts again")
+    @MainActor
+    func levelEditsAreNoted() async throws {
+        let fixture = try await fixtureWithCar(savedAt: 70)
+        let store = fixture.store
+        let before = store.lastLevelEdit
+        try store.updateCarCharge(id: "car", current: nil, target: 90)
+        try store.updateCarCharge(id: "car", current: 70, target: nil, shownCurrent: 70)
+        #expect(store.lastLevelEdit == before)
+        try store.updateCarCharge(id: "car", current: 70, target: nil, shownCurrent: 55)
+        let first = try #require(store.lastLevelEdit)
+        #expect(first.jobID == "car")
+        #expect(first != before)
+        try store.updateCarCharge(id: "car", current: 60, target: nil)
+        #expect(store.lastLevelEdit != first)
+    }
+
+    @Test("A pick made after the session ends is not saved")
+    @MainActor
+    func invalidatedStoreDoesNotSavePicks() async throws {
+        let fixture = await JobsStoreFixture()
+        fixture.store.invalidate()
+        try fixture.store.selectProfile(id: "washer")
+        #expect(fixture.picks.pick(siteID: "site-1") == nil)
+        #expect(fixture.store.selectedProfileID == "car")
     }
 }

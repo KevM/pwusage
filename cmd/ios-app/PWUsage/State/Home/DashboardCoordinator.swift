@@ -49,22 +49,19 @@ final class DashboardCoordinator: ObservableObject {
     /// is on screen, so the root view's alert and loading overlay are not left
     /// stranded underneath a sheet that is still up.
     @Published var presentedSheet: DashboardSheet?
-
-    var isBatteryHoldSheetPresented: Bool {
-        get { presentedSheet == .batteryHold }
-        set {
-            if newValue {
-                presentedSheet = .batteryHold
-            } else if presentedSheet == .batteryHold {
-                presentedSheet = nil
-            }
-        }
-    }
     @Published var batteryHold = BatteryHoldState()
     /// Told about confirmed hold state only; it can never change the hold.
     weak var batteryHoldActivityObserver: (any BatteryHoldActivityObserving)?
-    @Published var evCalendarForecast: EvCalendarForecast?
+    @Published var evForecastState: EvForecastState = .unsupported
+    @Published var evTrips: [EvSavedTrip] = []
+    /// The `generatedAt` of the forecast whose trips have landed, so "no trips" is only claimed from real data.
+    var evTripsLoadedFor: String?
     @Published var evCalendarError: String?
+    @Published var evForecastRefreshFailed = false
+    /// The latest plan end already answered with a fresh fetch, so a still-expired answer isn't asked for again.
+    var evHandledExpiry: Date?
+    /// The page asked for the forecast before the launch site check had passed; it is fetched once it does.
+    var evForecastAwaitsSession = false
     @Published var evNotificationStatus: UNAuthorizationStatus = .notDetermined
     @Published var focusedEvVehicleJobID: String?
     @Published var solarForecastState: SolarForecastEnhancementState = .basic
@@ -185,6 +182,13 @@ final class DashboardCoordinator: ObservableObject {
     var planningContextTasks: [String: PlanningContextTask] = [:]
     var evCalendarTask: Task<EvCalendarForecast?, Error>?
     var evCalendarLastLoadedAt: Date?
+    var evPlanStore = EvPlanStore.shared
+    /// The forecast `generatedAt` whose trips were requested, so each forecast fetches its trips once.
+    var evTripsRequestedFor: String?
+    /// The launch site check failed and hasn't passed since, so a home switched to is failed too.
+    var launchSiteCheckHasFailed = false
+    /// Counts trips requests so only the newest one may apply its answer.
+    var evTripsRequestToken = 0
     var evChargeNotificationScheduler: EvChargeNotificationScheduler? = EvChargeNotificationScheduler()
 
     struct PlanningContextCacheEntry {
@@ -290,6 +294,7 @@ final class DashboardCoordinator: ObservableObject {
         sessionVerified = true
         requiresSignIn = false
         siteStore?.selectWidgetSite(selectedSiteID)
+        resumeAfterSiteCheck()
         today.cadence.reset()
         power.cadence.reset()
         bill.cadence.reset()
@@ -316,7 +321,8 @@ final class DashboardCoordinator: ObservableObject {
         cancelInFlightRequests()
         refreshSettled = false
         batteryHold = BatteryHoldState()
-        evCalendarForecast = nil
+        restoreEvPlan(loadSaved: false)
+        launchSiteCheckHasFailed = false
         evCalendarError = nil
         evCalendarLastLoadedAt = nil
         focusedEvVehicleJobID = nil
@@ -355,7 +361,6 @@ final class DashboardCoordinator: ObservableObject {
         historySync?.cancel()
         refreshSettled = false
         batteryHold = BatteryHoldState()
-        evCalendarForecast = nil
         evCalendarError = nil
         evCalendarLastLoadedAt = nil
         focusedEvVehicleJobID = nil
@@ -375,6 +380,7 @@ final class DashboardCoordinator: ObservableObject {
         // until then the card waits rather than showing a forecast-free answer.
         resetForecastEnhancement(state: .basic, connection: .checking)
         clearSolarLayoutState()
+        reapplyLaunchSiteCheckFailure()
         historyEnabled = true
         layoutInvalidated = false
         // The pattern belongs to the old site; connecting or disconnecting
@@ -388,8 +394,7 @@ final class DashboardCoordinator: ObservableObject {
         Task { await refreshTodayFlowDay() }
         guard isForeground, canRequestAccountData else { return }
         Task { await refreshDue() }
-        // The destination view is not re-inserted on a site switch, so re-run the
-        // optional enhancement here or the new site stays on the basic estimate.
+        // The destination view isn't re-inserted on a site switch, so re-run the enhancement or it stays basic.
         Task { await loadTimingDetailAppeared(surface: nil) }
     }
 }

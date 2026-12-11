@@ -5,45 +5,10 @@ import Testing
 struct SiteJobsSnapshotApplyTests {
     private func starters() -> SiteJobsSnapshot { SiteJobsSnapshot(jobs: SiteJob.starters()) }
 
-    @Test("Deleting the selected Job selects the first and clears a last EV with no other car")
-    func deletingSelectedSelectsFirst() {
+    @Test("Deleting a Job removes it and keeps the rest in order")
+    func deletingRemovesTheJob() {
         let result = starters().applying(.delete(id: "car"))
-        #expect(result.selectedProfileID == "dishwasher")
-        #expect(result.lastEVProfileID == nil)
-        #expect(result.profiles.map(\.id).contains("car") == false)
-    }
-
-    @Test("Deleting the last EV picks another car")
-    func deletingLastEVPicksAnotherCar() throws {
-        var jobs = SiteJob.starters()
-        var second = try #require(jobs.first { $0.id == "car" })
-        second.id = "car2"
-        second.sortOrder = jobs.count
-        second.isSelected = false
-        second.isLastEv = false
-        jobs.append(second)
-        jobs = jobs.map { job in
-            var copy = job
-            copy.isSelected = job.id == "dishwasher"
-            return copy
-        }
-        let result = SiteJobsSnapshot(jobs: jobs).applying(.delete(id: "car"))
-        #expect(result.selectedProfileID == "dishwasher")
-        #expect(result.lastEVProfileID == "car2")
-    }
-
-    @Test("Selecting a car sets the last EV")
-    func selectingCarSetsLastEV() {
-        let result = starters().applying(.select(id: "washer")).applying(.select(id: "car"))
-        #expect(result.selectedProfileID == "car")
-        #expect(result.lastEVProfileID == "car")
-    }
-
-    @Test("Selecting an appliance keeps the last EV")
-    func selectingApplianceKeepsLastEV() {
-        let result = starters().applying(.select(id: "washer"))
-        #expect(result.selectedProfileID == "washer")
-        #expect(result.lastEVProfileID == "car")
+        #expect(result.profiles.map(\.id) == ["dishwasher", "washer", "dryer", "washer-dryer-combo", "custom-example"])
     }
 
     @Test("A reorder whose IDs don't match is ignored")
@@ -67,7 +32,6 @@ struct SiteJobsSnapshotApplyTests {
     func unknownJobAndNonOptimisticRequestsAreIgnored() {
         let snapshot = starters()
         #expect(snapshot.applying(.delete(id: "ghost")) == snapshot)
-        #expect(snapshot.applying(.select(id: "ghost")) == snapshot)
         #expect(snapshot.applying(.duplicate(id: "car")) == snapshot)
     }
 

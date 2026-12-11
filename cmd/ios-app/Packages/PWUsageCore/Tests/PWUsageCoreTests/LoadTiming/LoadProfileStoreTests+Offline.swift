@@ -8,7 +8,7 @@ extension LoadProfileStoreTests {
     func unreachableWriteShowsSavedCopy() async throws {
         let fixture = await JobsStoreFixture()
         await fixture.transport.failNextSends(with: URLError(.notConnectedToInternet))
-        try fixture.store.selectProfile(id: "washer")
+        try fixture.store.deleteProfile(id: "washer")
         await fixture.store.waitUntilIdle()
         #expect(fixture.store.loadState == .showingCached)
     }
@@ -29,7 +29,7 @@ extension LoadProfileStoreTests {
     func refusedWriteStaysLoaded() async throws {
         let fixture = await JobsStoreFixture()
         await fixture.transport.failNextSends(with: PWUsageAPIError.requestRejected(statusCode: 400, message: "No"))
-        try fixture.store.selectProfile(id: "washer")
+        try fixture.store.deleteProfile(id: "washer")
         await fixture.store.waitUntilIdle()
         #expect(fixture.store.loadState == .loaded)
     }
@@ -39,9 +39,9 @@ extension LoadProfileStoreTests {
     func landedWriteClearsSavedCopy() async throws {
         let fixture = await JobsStoreFixture()
         await fixture.transport.failNextSends(with: URLError(.notConnectedToInternet))
-        try fixture.store.selectProfile(id: "washer")
+        try fixture.store.deleteProfile(id: "washer")
         await fixture.store.waitUntilIdle()
-        try fixture.store.selectProfile(id: "dryer")
+        try fixture.store.deleteProfile(id: "dryer")
         await fixture.store.waitUntilIdle()
         #expect(fixture.store.loadState == .loaded)
     }

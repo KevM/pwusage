@@ -62,7 +62,7 @@ final class AppStoreScreenshots: XCTestCase {
         waitFor(app.staticTexts["So far"])
         snapshot("03-bill")
         open("Smart Shift")
-        // The bar is there from the first frame; the verdict card's link is not.
+        // The details row sits at the foot of the page, after the answer has loaded.
         waitFor(label("How this is worked out"))
         snapshot("04-smart-shift")
         open("Settings")

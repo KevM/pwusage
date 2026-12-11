@@ -109,9 +109,7 @@ actor FakeJobsTransport: SmartShiftJobsTransport {
             SiteJob(
                 id: profile.id, name: profile.name, kind: profile.kind, energyKwh: profile.energyKwh,
                 durationHours: profile.durationHours, carSettings: profile.carSettings, size: profile.size,
-                actionVerb: profile.actionVerb, symbol: profile.symbol, sortOrder: index,
-                isSelected: profile.id == snapshot.selectedProfileID,
-                isLastEv: profile.id == snapshot.lastEVProfileID)
+                actionVerb: profile.actionVerb, symbol: profile.symbol, sortOrder: index)
         }
         return touched
     }

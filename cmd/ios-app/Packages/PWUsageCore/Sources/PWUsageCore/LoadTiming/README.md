@@ -26,10 +26,24 @@ every store before clearing the cache, so a reply still on its way can't save th
 The app keeps one store per site for the session (`PWUsageAppModel.loadProfileStore(siteID:)`), so
 leaving a home and coming back finds the same queue and any write still in flight.
 
+Which Job the page shows belongs to this phone: `JobPickStore` keeps one pick per site in
+`UserDefaults`, `selectProfile(id:)` saves it and sends nothing, and the server's selected and last-EV
+flags are ignored. `selectedProfileID` is the saved pick while that Job exists, otherwise the first Job
+(the pick stays saved, so it applies again if the Job returns). `JobPickStore.removeAll()` runs beside
+`SiteJobsCache.removeAll()` at sign-out, and a store that was invalidated saves no pick.
+
+The charge sheet opens on the level the page shows (a plan's estimate can differ from the saved one).
+`CarChargeSheetModel` holds that level and the edit rules; `updateCarCharge(shownCurrent:)` sends a pick
+equal to the saved level when the page showed another.
+
 **App side**
 
-- `PWUsage/Views/LoadTiming/`: `SmartShiftPresentation` (card copy and display decisions; its
-  `evaluate` wraps `SmartShiftEvaluator` and supplies the forecast note) and the views.
+- `PWUsage/Views/LoadTiming/`: `LoadTimingView` and its extensions build the one Smart Shift page that
+  every Job uses (`Page/`: `SmartShiftPage` owns the layout and the 640 pt two-column rule, with an
+  answer card, battery card, trips or start-time section, notices and the title menu). `SmartShiftAnswer`
+  picks the server plan or the on-device estimate; `SmartShiftPresentation` holds card copy and display
+  decisions (its `evaluate` wraps `SmartShiftEvaluator` and supplies the forecast note);
+  `SmartShiftDetailsView` is the "How this is worked out" sheet, where the numbers and bank chart live.
 - `PWUsage/State/Home/DashboardCoordinator+LoadTiming.swift`: when a pass runs.
 
 **Tests:** `Tests/PWUsageCoreTests/LoadTiming/`. Shared fixtures: `Support/SmartShiftFixtures.swift`

@@ -17,14 +17,14 @@ extension PWUsageAPITests {
         #expect(recorded?.url?.path == "/api/site/s1/jobs")
     }
 
-    @Test("Selecting a Job patches the jobs route with a JSON body and no Origin header")
-    func sendSelectTransport() async throws {
+    @Test("Reordering Jobs patches the jobs route with a JSON body and no Origin header")
+    func sendReorderTransport() async throws {
         var recorded: URLRequest?
         StubURLProtocol.requestHandler = { request in
             recorded = request
             return (try Self.fillResponse(request, status: 200), Data(#"{"jobs":[]}"#.utf8))
         }
-        let result = try await api.send(.select(id: "car"), siteID: "s1")
+        let result = try await api.send(.reorder(orderedIDs: ["car"]), siteID: "s1")
         #expect(result.jobs.isEmpty)
         #expect(recorded?.httpMethod == "PATCH")
         #expect(recorded?.url?.path == "/api/site/s1/jobs")
@@ -51,7 +51,7 @@ extension PWUsageAPITests {
             (try Self.fillResponse(request, status: 400), Data(#"{"error":"Invalid job kind."}"#.utf8))
         }
         await #expect(throws: PWUsageAPIError.requestRejected(statusCode: 400, message: "Invalid job kind.")) {
-            _ = try await api.send(.select(id: "car"), siteID: "s1")
+            _ = try await api.send(.reorder(orderedIDs: ["car"]), siteID: "s1")
         }
         StubURLProtocol.requestHandler = { request in
             (try Self.fillResponse(request, status: 200), Data(#"{"jobs":"nope"}"#.utf8))

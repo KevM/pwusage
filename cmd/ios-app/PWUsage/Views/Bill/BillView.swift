@@ -152,7 +152,7 @@ struct BillView: View {
                 onAddRatePlan: prompt != .pickPlan ? { sheet = .ratePlans(startsAdding: true, scrollTo: nil) } : nil
             )
         }
-        if let evBill = coordinator.evCalendarForecast?.billSummary, evBill.hasPlannedCharges {
+        if let evBill = coordinator.loadedEvForecast?.billSummary, evBill.hasPlannedCharges {
             BillPlannedEvCard(summary: evBill)
         }
         savingsCard(bill)

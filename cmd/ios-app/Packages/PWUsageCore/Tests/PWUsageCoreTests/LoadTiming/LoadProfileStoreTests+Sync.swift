@@ -10,10 +10,10 @@ extension LoadProfileStoreTests {
         let message = "Job name must be 1 to 120 characters."
         await fixture.transport.failNextSends(
             with: PWUsageAPIError.requestRejected(statusCode: 400, message: message))
-        try fixture.store.selectProfile(id: "washer")
-        #expect(fixture.store.selectedProfileID == "washer")
+        try fixture.store.deleteProfile(id: "washer")
+        #expect(fixture.store.profile(id: "washer") == nil)
         await fixture.store.waitUntilIdle()
-        #expect(fixture.store.selectedProfileID == "car")
+        #expect(fixture.store.profile(id: "washer") != nil)
         #expect(fixture.store.lastError == message)
     }
 
@@ -22,10 +22,10 @@ extension LoadProfileStoreTests {
     func offlineWriteUsesGenericMessage() async throws {
         let fixture = await JobsStoreFixture()
         await fixture.transport.failNextSends(with: URLError(.notConnectedToInternet))
-        try fixture.store.selectProfile(id: "washer")
+        try fixture.store.deleteProfile(id: "washer")
         await fixture.store.waitUntilIdle()
         #expect(fixture.store.lastError == "Couldn't save. Check your connection and try again.")
-        #expect(fixture.store.selectedProfileID == "car")
+        #expect(fixture.store.profile(id: "washer") != nil)
     }
 
     @Test("A rejection with no message gets the generic message")
@@ -33,7 +33,7 @@ extension LoadProfileStoreTests {
     func rejectionWithoutMessageUsesGenericMessage() async throws {
         let fixture = await JobsStoreFixture()
         await fixture.transport.failNextSends(with: PWUsageAPIError.requestRejected(statusCode: 400, message: nil))
-        try fixture.store.selectProfile(id: "washer")
+        try fixture.store.deleteProfile(id: "washer")
         await fixture.store.waitUntilIdle()
         #expect(fixture.store.lastError == LoadProfileStore.saveFailureMessage)
     }
@@ -43,10 +43,10 @@ extension LoadProfileStoreTests {
     func signInRequiredIsReported() async throws {
         let fixture = await JobsStoreFixture()
         await fixture.transport.failNextSends(with: PWUsageAPIError.signInRequired)
-        try fixture.store.selectProfile(id: "washer")
+        try fixture.store.deleteProfile(id: "washer")
         await fixture.store.waitUntilIdle()
         #expect(fixture.store.lastError == PWUsageAPIError.signInRequired.errorDescription)
-        #expect(fixture.store.selectedProfileID == "car")
+        #expect(fixture.store.profile(id: "washer") != nil)
     }
 
     @Test("A cancelled write rolls back without reporting an error")
@@ -54,9 +54,9 @@ extension LoadProfileStoreTests {
     func cancelledWriteRollsBackSilently() async throws {
         let fixture = await JobsStoreFixture()
         await fixture.transport.failNextSends(with: CancellationError())
-        try fixture.store.selectProfile(id: "washer")
+        try fixture.store.deleteProfile(id: "washer")
         await fixture.store.waitUntilIdle()
-        #expect(fixture.store.selectedProfileID == "car")
+        #expect(fixture.store.profile(id: "washer") != nil)
         #expect(fixture.store.lastError == nil)
     }
 
@@ -66,7 +66,7 @@ extension LoadProfileStoreTests {
         let fixture = await JobsStoreFixture()
         #expect(await fixture.transport.fetchCount == 1)
         await fixture.transport.failNextSends(with: PWUsageAPIError.requestRejected(statusCode: 404, message: nil))
-        try fixture.store.selectProfile(id: "washer")
+        try fixture.store.deleteProfile(id: "washer")
         await fixture.store.waitUntilIdle()
         #expect(await fixture.transport.fetchCount == 2)
     }
@@ -140,23 +140,24 @@ extension LoadProfileStoreTests {
     func lateReplyKeepsNewerTap() async throws {
         let fixture = await JobsStoreFixture()
         await fixture.transport.holdNextSend()
-        try fixture.store.selectProfile(id: "washer")
+        try fixture.store.deleteProfile(id: "washer")
         await fixture.transport.waitForSends(1)
-        try fixture.store.selectProfile(id: "dryer")
+        try fixture.store.deleteProfile(id: "dryer")
         await fixture.transport.releaseHeldSend()
         await fixture.store.waitUntilIdle()
-        #expect(fixture.store.selectedProfileID == "dryer")
-        #expect(await fixture.transport.jobs.first(where: \.isSelected)?.id == "dryer")
+        #expect(fixture.store.profile(id: "washer") == nil)
+        #expect(fixture.store.profile(id: "dryer") == nil)
+        #expect(await fixture.transport.jobs.map(\.id) == ["car", "dishwasher", "washer-dryer-combo", "custom-example"])
     }
 
     @Test("A write's answer updates the cache")
     @MainActor
     func writeResponseUpdatesCache() async throws {
         let fixture = await JobsStoreFixture()
-        try fixture.store.selectProfile(id: "washer")
+        try fixture.store.deleteProfile(id: "washer")
         await fixture.store.waitUntilIdle()
         let cached = try #require(fixture.cache.load(siteID: "site-1"))
-        #expect(SiteJobsSnapshot(jobs: cached.jobs).selectedProfileID == "washer")
+        #expect(SiteJobsSnapshot(jobs: cached.jobs).profiles.contains { $0.id == "washer" } == false)
     }
 
     @Test("A fetch is cached too")
@@ -175,9 +176,11 @@ extension LoadProfileStoreTests {
         defaults.removePersistentDomain(forName: suiteName)
         let cache = SiteJobsCache(userDefaults: defaults)
         let storeA = LoadProfileStore(
-            siteID: "a", transport: FakeJobsTransport(jobs: SiteJob.starters()), cache: cache)
+            siteID: "a", transport: FakeJobsTransport(jobs: SiteJob.starters()), cache: cache,
+            picks: JobPickStore(userDefaults: defaults))
         let storeB = LoadProfileStore(
-            siteID: "b", transport: FakeJobsTransport(jobs: SiteJob.starters()), cache: cache)
+            siteID: "b", transport: FakeJobsTransport(jobs: SiteJob.starters()), cache: cache,
+            picks: JobPickStore(userDefaults: defaults))
         await storeB.refresh()
         let before = defaults.data(forKey: SiteJobsCache.key(siteID: "b"))
 
@@ -209,11 +212,11 @@ extension LoadProfileStoreTests {
     @MainActor
     func createStaysOrderedBehindEdits() async throws {
         let fixture = await JobsStoreFixture()
-        try fixture.store.selectProfile(id: "washer")
+        try fixture.store.deleteProfile(id: "washer")
         try await fixture.store.addProfile(NewProfile(name: "Oven", kind: .custom, energyKwh: 3, durationHours: 1))
         let sent = await fixture.transport.sentRequests
         #expect(sent.count == 2)
-        #expect(sent.first == .select(id: "washer"))
+        #expect(sent.first == .delete(id: "washer"))
     }
 
     @Test("A fetch that started before a write does not overwrite it")
@@ -224,11 +227,11 @@ extension LoadProfileStoreTests {
         await fixture.transport.holdNextFetch()
         let fetch = Task { await store.refresh() }
         await fixture.transport.waitForFetches(2)
-        try store.selectProfile(id: "washer")
+        try store.deleteProfile(id: "washer")
         await store.waitUntilIdle()
         await fixture.transport.releaseHeldFetch()
         await fetch.value
-        #expect(store.selectedProfileID == "washer")
-        #expect(SiteJobsSnapshot(jobs: fixture.cache.load(siteID: "site-1")?.jobs ?? []).selectedProfileID == "washer")
+        #expect(store.profile(id: "washer") == nil)
+        #expect(fixture.cache.load(siteID: "site-1")?.jobs.contains { $0.id == "washer" } == false)
     }
 }

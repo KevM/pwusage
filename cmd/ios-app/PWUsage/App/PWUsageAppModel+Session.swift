@@ -110,6 +110,7 @@ extension PWUsageAppModel {
         jobsStores.values.forEach { $0.invalidate() }
         jobsStores.removeAll()
         SiteJobsCache(userDefaults: userDefaults).removeAll()
+        JobPickStore(userDefaults: userDefaults).removeAll()
         coordinatorAuthSubscription = nil
         coordinator?.authenticationInvalidated()
         coordinator?.scenePhaseChanged(isActive: false)

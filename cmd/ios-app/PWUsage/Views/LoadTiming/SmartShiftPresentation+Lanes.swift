@@ -47,25 +47,5 @@ extension SmartShiftPresentation {
         return result
     }
 
-    // MARK: - A better Job
-
-    /// "Wash the dishes: save about $2.10 by waiting", when another Job's saving
-    /// beats the selected one's by more than a minor unit; otherwise `nil`.
-    static func betterJobHint(selectedID: String,
-                              savingsByJob: [(LoadProfile, Double)],
-                              currencyCode: String) -> BetterJobHint? {
-        let selected = savingsByJob.first { $0.0.id == selectedID }?.1 ?? 0
-        let minorUnit = LoadTimingForecastEstimator.currencyMinorUnit(currencyCode)
-        guard let (profile, savings) = savingsByJob
-            .filter({ $0.0.id != selectedID && $0.1.isFinite })
-            .max(by: { $0.1 < $1.1 }),
-            savings > minorUnit, savings - selected > minorUnit else { return nil }
-        return BetterJobHint(
-            id: profile.id,
-            text: "\(profile.name): save about "
-                + "\(DashboardPresentation.currency(savings, code: currencyCode)) by waiting"
-        )
-    }
-
     // MARK: - Blocked states
 }

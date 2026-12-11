@@ -1,43 +1,46 @@
 import PWUsageCore
 import SwiftUI
 
-/// A small sheet for the two things that change at every plug-in: which car it is and how full it is.
-/// Edits write straight to the store, so the answer on the card behind the sheet updates as they move.
+/// A small sheet for how full the car is. It opens on the level the page shows, which can be an estimate
+/// rather than the saved level. Each edit goes to the jobs store at once, which sends it in the background;
+/// the page's plan is fetched again when the sheet closes, after those writes are answered, so the card
+/// behind it changes then. Opening and closing it without touching a slider sends nothing.
 struct CarQuickEditSheet: View {
     @ObservedObject var store: LoadProfileStore
-    let selectedID: String?
-    let onSelect: (String) -> Void
+    let carID: String
+    @State private var model: CarChargeSheetModel
     @Environment(\.dismiss) private var dismiss
 
+    init(store: LoadProfileStore, carID: String, shownCharge: Double?) {
+        self.store = store
+        self.carID = carID
+        _model = State(initialValue: CarChargeSheetModel(shownCharge: shownCharge))
+    }
+
     private var car: LoadProfile? {
-        selectedID.flatMap { id in store.carProfiles.first { $0.id == id } }
-            ?? store.lastEVProfileID.flatMap { store.profile(id: $0) }
-            ?? store.carProfiles.first
+        store.carProfiles.first { $0.id == carID }
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if store.carProfiles.count > 1 {
-                        carChips
-                    }
                     if let car, let settings = car.carSettings {
                         CarChargeRow(
-                            title: "Current charge", value: settings.initialStateOfCharge,
+                            title: "Current charge", value: model.currentLevel(saved: settings),
                             range: 0 ... 100, isEnabled: store.canEditCharge,
-                            onChange: { setCharge(for: car, current: $0, target: nil) })
+                            onChange: { setCurrent($0, for: car) })
                         if !store.canEditCharge {
                             Text("Synced from your car")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
                         CarChargeRow(
-                            // A fixed range keeps this thumb still while the top slider moves; the store
-                            // lifts the target when current passes it.
-                            title: "Target charge", value: settings.targetStateOfCharge,
+                            // A fixed range keeps this thumb still while the top slider moves; the target
+                            // never goes below the level on screen.
+                            title: "Target charge", value: model.targetLevel(saved: settings),
                             range: 0 ... 100,
-                            onChange: { setCharge(for: car, current: nil, target: $0) })
+                            onChange: { setTarget($0, for: car, saved: settings) })
                     } else {
                         Text("Add a car in Manage Jobs to set its charge here.")
                             .foregroundStyle(.secondary)
@@ -60,28 +63,15 @@ struct CarQuickEditSheet: View {
         .presentationDragIndicator(.visible)
     }
 
-    private var carChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(store.carProfiles) { profile in
-                    let isSelected = profile.id == car?.id
-                    Button { onSelect(profile.id) } label: {
-                        Label(profile.name, systemImage: JobGlyphs.symbol(for: profile))
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: 44)
-                            .foregroundStyle(isSelected ? Color.onEmphasis : Color.primary)
-                            .background(isSelected ? Color.emphasis : Color.secondary.opacity(0.15), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
-                }
-            }
-        }
+    private func setCurrent(_ value: Double, for car: LoadProfile) {
+        let edit = model.editCurrent(to: value)
+        try? store.updateCarCharge(id: car.id, current: edit.current, target: nil, shownCurrent: edit.shownCurrent)
     }
 
-    private func setCharge(for car: LoadProfile, current: Double?, target: Double?) {
-        try? store.updateCarCharge(id: car.id, current: current, target: target)
+    private func setTarget(_ value: Double, for car: LoadProfile, saved: CarLoadSettings) {
+        let edit = model.editTarget(to: value, saved: saved)
+        try? store.updateCarCharge(
+            id: car.id, current: edit.current, target: edit.target, shownCurrent: edit.shownCurrent)
     }
 }
 
