@@ -7,7 +7,7 @@ struct EvMapStops: Equatable {
     let home: EvLatLng?
     let stops: [EvTransientMapStop]
     let fetchedAt: Date
-    /// The planned trips these were fetched for, so a changed plan is noticed.
+    /// The planned trips these were fetched for, so a plan that gains a trip is noticed.
     let plannedKeys: Set<String>
 
     /// How long an answer is reused. The server downloads the calendar and geocodes when its own cache is cold.
@@ -20,26 +20,48 @@ struct EvMapStops: Equatable {
         Set(trips.filter { !$0.excluded && $0.skipReason == nil }.map(\.stableKey))
     }
 
+    /// Whether these stops serve a plan of `keys`: every planned trip was fetched for. A trip taken out of the plan
+    /// needs no new fetch (which could make the server geocode again), only one added does.
     func isCurrent(for keys: Set<String>, now: Date) -> Bool {
-        plannedKeys == keys && now.timeIntervalSince(fetchedAt) < Self.reuseInterval
+        keys.isSubset(of: plannedKeys) && now.timeIntervalSince(fetchedAt) < Self.reuseInterval
     }
 }
 
-/// Bookkeeping for the one request for stops, which is not published: nothing draws from it.
+/// Bookkeeping for the one request for stops, which is not published: nothing draws from it. The coordinator owns
+/// the request, so a caller going away (its view's task restarting) never cancels it.
 struct EvMapStopsRequest {
     /// Counts resets and requests, so only the newest request may apply its answer.
     var token = 0
-    var isInFlight = false
+    /// The request on the wire; callers that find it wait for its answer.
+    var task: Task<Void, Never>?
     var lastFailureAt: Date?
 
-    /// Starts over for another home or after sign-out; an answer still on the wire no longer matches.
+    /// Starts over for another home or after sign-out; the request still on the wire is cancelled and no longer
+    /// matches.
     mutating func reset() {
         token += 1
-        isInFlight = false
+        task?.cancel()
+        task = nil
         lastFailureAt = nil
     }
 
     func isWaitingToRetry(now: Date) -> Bool {
         lastFailureAt.map { now.timeIntervalSince($0) < EvMapStops.retryInterval } ?? false
+    }
+}
+
+/// Bookkeeping for the one request for trips, owned by the coordinator like `EvMapStopsRequest`.
+struct EvTripsRequest {
+    /// Counts resets and requests, so only the newest request may apply its answer.
+    var token = 0
+    /// The forecast `generatedAt` whose trips were requested, so each forecast fetches its trips once.
+    var requestedFor: String?
+    var task: Task<Void, Never>?
+
+    mutating func reset() {
+        token += 1
+        task?.cancel()
+        task = nil
+        requestedFor = nil
     }
 }

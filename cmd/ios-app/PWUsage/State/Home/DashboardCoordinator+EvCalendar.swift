@@ -30,10 +30,7 @@ extension DashboardCoordinator {
         evForecastRefreshFailed = false
         evHandledExpiry = nil
         evForecastAwaitsSession = false
-        evTrips = []
-        evTripsRequestedFor = nil
-        evTripsLoadedFor = nil
-        dropEvMapStops()
+        dropEvTrips()
         guard evCalendarAPI != nil else {
             evForecastState = .unsupported
             return
@@ -75,22 +72,44 @@ extension DashboardCoordinator {
         }
     }
 
+    /// Forgets the trips, and the stops that follow them, and lets answers still on the wire go unheard. For
+    /// sign-out, a home switch and a home without calendars.
+    private func dropEvTrips() {
+        evTrips = []
+        evTripsLoadedFor = nil
+        evTripsRequest.reset()
+        dropEvMapStops()
+    }
+
     /// Fetches the trips once per forecast `generatedAt`; `force` fetches again. Needs a loaded forecast
-    /// with calendars: a saved one proves nothing about today's trips.
+    /// with calendars: a saved one proves nothing about today's trips. The coordinator owns the request, so a
+    /// caller that is cancelled (its view's task restarting for another car) doesn't cancel it, and a caller that
+    /// finds one running waits for its answer.
     func refreshEvTripsIfNeeded(force: Bool) async {
         guard canRequestAccountData, let evCalendarAPI, let forecast = loadedEvForecast,
               forecast.hasCalendars else { return }
         let key = forecast.generatedAt
-        if !force, evTripsRequestedFor == key { return }
-        evTripsRequestedFor = key
-        evTripsRequestToken += 1
-        let token = evTripsRequestToken
+        if !force, evTripsRequest.requestedFor == key {
+            await evTripsRequest.task?.value
+            return
+        }
+        evTripsRequest.requestedFor = key
+        evTripsRequest.token += 1
+        let token = evTripsRequest.token
         let siteID = selectedSiteID
         let generation = siteGeneration
+        let task = Task {
+            await fetchEvTrips(api: evCalendarAPI, key: key, token: token, siteID: siteID, generation: generation)
+        }
+        evTripsRequest.task = task
+        await task.value
+    }
+
+    private func fetchEvTrips(api: any EvCalendarAPI, key: String, token: Int, siteID: String, generation: Int) async {
         do {
-            let response = try await evCalendarAPI.fetchEvCalendarTrips(siteID: siteID)
+            let response = try await api.fetchEvCalendarTrips(siteID: siteID)
             // Only the newest request, for the forecast still on screen, may publish or save.
-            guard canApplyEvAnswer(siteID: siteID, generation: generation), token == evTripsRequestToken,
+            guard canApplyEvAnswer(siteID: siteID, generation: generation), token == evTripsRequest.token,
                   let current = loadedEvForecast, current.hasCalendars, current.generatedAt == key else {
                 releaseEvTripsGate(key: key, token: token, generation: generation)
                 return
@@ -105,8 +124,8 @@ extension DashboardCoordinator {
 
     /// A request that did not land must not leave the gate claiming trips were fetched for `key`.
     private func releaseEvTripsGate(key: String, token: Int, generation: Int) {
-        if generation == siteGeneration, token == evTripsRequestToken, evTripsRequestedFor == key {
-            evTripsRequestedFor = nil
+        if generation == siteGeneration, token == evTripsRequest.token, evTripsRequest.requestedFor == key {
+            evTripsRequest.requestedFor = nil
         }
     }
 
@@ -224,10 +243,7 @@ extension DashboardCoordinator {
               generation.map({ $0 == siteGeneration }) ?? true else { return }
         evForecastState = .loaded(forecast)
         if !forecast.hasCalendars {
-            evTrips = []
-            evTripsRequestedFor = nil
-            evTripsLoadedFor = nil
-            dropEvMapStops()
+            dropEvTrips()
         }
         saveEvPlan(forecast: forecast)
         evCalendarLastLoadedAt = now()

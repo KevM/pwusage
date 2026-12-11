@@ -180,12 +180,9 @@ final class DashboardCoordinator: ObservableObject {
     var evCalendarTask: Task<EvCalendarForecast?, Error>?
     var evCalendarLastLoadedAt: Date?
     var evPlanStore = EvPlanStore.shared
-    /// The forecast `generatedAt` whose trips were requested, so each forecast fetches its trips once.
-    var evTripsRequestedFor: String?
+    var evTripsRequest = EvTripsRequest()
     /// The launch site check failed and hasn't passed since, so a home switched to is failed too.
     var launchSiteCheckHasFailed = false
-    /// Counts trips requests so only the newest one may apply its answer.
-    var evTripsRequestToken = 0
     /// Trip stops for the map: memory only, never saved or logged (Apple Maps terms).
     @Published var evMapStops: EvMapStops?
     var evMapStopsRequest = EvMapStopsRequest()
