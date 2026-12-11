@@ -11,16 +11,19 @@ enum SmartShiftPageLayout {
     }
 }
 
-/// Order and width split only; the owner supplies the pieces. `primary` is the answer, battery and details;
-/// `supporting` is the trips or the start times.
+/// Order and width split only; the owner supplies the pieces. `primary` is the answer and battery;
+/// `supporting` is the trips or the start times; `footer` is the details row.
 ///
-/// One column scrolls everything, primary first. Two columns scroll `primary` on its own on the left and
-/// keep `supporting` still on the right, so a map there can be dragged and zoomed. `primary` and its scroll
+/// One column scrolls primary, supporting, footer in that order. Two columns scroll `primary` and `footer`
+/// on the left and show `supporting` on the right, which scrolls only when it doesn't fit. A map there
+/// passes `supportingScrolls: false` so dragging it doesn't fight a scroll view. `primary` and its scroll
 /// position survive a change of layout. `supporting` is rebuilt, so what the owner needs kept (the picked
 /// trip, the map's camera) belongs in the owner, not inside it.
-struct SmartShiftPage<Primary: View, Supporting: View>: View {
+struct SmartShiftPage<Primary: View, Supporting: View, Footer: View>: View {
+    var supportingScrolls = true
     @ViewBuilder let primary: Primary
     @ViewBuilder let supporting: Supporting
+    @ViewBuilder let footer: Footer
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -46,17 +49,25 @@ struct SmartShiftPage<Primary: View, Supporting: View>: View {
                 VStack(alignment: .leading, spacing: Self.spacing) {
                     primary
                     if !isWide { supporting }
+                    footer
                 }
                 .padding(EdgeInsets(top: Self.inset, leading: Self.inset, bottom: Self.inset,
                                     trailing: isWide ? Self.inset / 2 : Self.inset))
             }
             if isWide {
-                supporting
-                    .padding(.vertical, Self.inset)
-                    .padding(.trailing, Self.inset)
-                    .padding(.leading, Self.inset / 2)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                rightColumn
             }
+        }
+    }
+
+    @ViewBuilder private var rightColumn: some View {
+        let padded = supporting
+            .padding(EdgeInsets(top: Self.inset, leading: Self.inset / 2, bottom: Self.inset, trailing: Self.inset))
+            .frame(maxWidth: .infinity, alignment: .top)
+        if supportingScrolls {
+            ScrollView { padded }.scrollBounceBehavior(.basedOnSize)
+        } else {
+            padded.frame(maxHeight: .infinity, alignment: .top)
         }
     }
 }
@@ -92,9 +103,10 @@ struct SmartShiftPageLoading: View {
         SmartShiftPage {
             block(height: 96)
             if showsBattery { block(height: 96) }
-            block(height: 44)
         } supporting: {
             block(height: 190)
+        } footer: {
+            block(height: 44)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading Smart Shift")

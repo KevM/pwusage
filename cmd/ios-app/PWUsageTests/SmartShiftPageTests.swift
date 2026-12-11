@@ -128,7 +128,7 @@ struct SmartShiftPageTests {
 
     @Test func seeAllRowCountsPlannedTrips() {
         #expect(SmartShiftTripsCopy.seeAll(plannedCount: 7) == "See all 7 trips")
-        #expect(SmartShiftTripsCopy.seeAll(plannedCount: 1) == "See all 1 trip")
+        #expect(SmartShiftTripsCopy.seeAll(plannedCount: 1) == "See all trips")
         #expect(SmartShiftTripsCopy.seeAll(plannedCount: 0) == "See all trips")
     }
 

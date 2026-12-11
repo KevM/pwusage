@@ -52,10 +52,11 @@
                 if let notice { SmartShiftNoticeView(notice: notice) }
                 SmartShiftAnswerCard(answer: SamplePage.carAnswer, onRemind: {})
                 if let level = SamplePage.level { SmartShiftBatteryCard(level: level, onEdit: {}) }
-                SmartShiftDetailsRow(action: {})
             } supporting: {
                 SmartShiftTripsSection(
                     summary: SamplePage.trips(unlocated: 1), timeZoneID: SamplePage.zone, onSeeAll: {})
+            } footer: {
+                SmartShiftDetailsRow(action: {})
             }
         }
     }
@@ -67,9 +68,10 @@
             SmartShiftPage {
                 SmartShiftAnswerCard(answer: answer)
                 if hasBattery, let level = SamplePage.level { SmartShiftBatteryCard(level: level, onEdit: {}) }
-                SmartShiftDetailsRow(action: {})
             } supporting: {
                 SmartShiftStartTimesSection(choices: SamplePage.choices, suggested: .recommended)
+            } footer: {
+                SmartShiftDetailsRow(action: {})
             }
         }
     }
@@ -111,6 +113,10 @@
 
     #Preview("Largest text") {
         background { CarPage() }.environment(\.dynamicTypeSize, .accessibility5)
+    }
+
+    #Preview("Landscape, larger text", traits: .fixedLayout(width: 844, height: 390)) {
+        background { CarPage() }.environment(\.dynamicTypeSize, .xxxLarge)
     }
 
     #Preview("700 pt wide", traits: .fixedLayout(width: 700, height: 560)) { background { CarPage() } }

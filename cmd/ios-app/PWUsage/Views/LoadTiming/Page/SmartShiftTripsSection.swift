@@ -4,11 +4,7 @@ import SwiftUI
 /// The words on the trips rows, kept apart from the views so they can be tested.
 enum SmartShiftTripsCopy {
     static func seeAll(plannedCount: Int) -> String {
-        switch plannedCount {
-        case 0: "See all trips"
-        case 1: "See all 1 trip"
-        default: "See all \(plannedCount) trips"
-        }
+        plannedCount > 1 ? "See all \(plannedCount) trips" : "See all trips"
     }
 
     /// One quiet line for trips the server skipped because it couldn't place them; nil when there are none.
