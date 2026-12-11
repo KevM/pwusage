@@ -131,6 +131,25 @@ final class EvTripsModel: Identifiable {
         return SmartShiftTripFraming.stops(for: focusedKeys.filter(planned.contains), in: stops)
     }
 
+    /// The drives to draw a route for: the picked day's, or the way to the picked trip. None when all are shown,
+    /// where the lines would only tangle.
+    func routeLegs(stops: [EvTransientMapStop], home: EvLatLng?) -> [EvRouteLeg] {
+        let framed = framedStops(in: stops)
+        let groups: [EvTripGroup]
+        switch focus {
+        case .all: return []
+        case .day(let date):
+            groups = EvTripGroup.group(trips.filter { $0.date == date && isPlanned($0) })
+        case .trip(let key):
+            groups = [EvTripGroup(trips: trips.filter { $0.stableKey == key })]
+        }
+        return EvRouteLeg.legs(
+            groups: groups.map { group in
+                group.trips.compactMap { trip in framed.first { $0.id == trip.stableKey } }
+            },
+            home: home ?? self.home)
+    }
+
     /// Whether the screen should stay open with these jobs: its car is among them, or it shows every car.
     func isOpen(forJobs jobIDs: [String]) -> Bool {
         jobID.map(jobIDs.contains) ?? true

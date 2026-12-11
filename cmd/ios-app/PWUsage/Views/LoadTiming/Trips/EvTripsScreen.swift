@@ -12,6 +12,9 @@ import SwiftUI
 /// - Two columns (640 pt of width, never at accessibility text sizes): the list is a panel on the left.
 /// - No stop for any trip: the list alone.
 ///
+/// While a day or trip is picked, its drives are drawn as Apple Maps suggests them (`EvTripRoutes`). The pins never
+/// wait for the lines, and the lines say nothing of distance: the list's miles are the server's own estimate.
+///
 /// The stops are the page's, in memory (`EvMapStops`); the trips are this screen's own, because it changes them.
 struct EvTripsScreen: View {
     let mapStops: EvMapStops?
@@ -24,6 +27,7 @@ struct EvTripsScreen: View {
     @State private var stopsSettled = false
 
     @State private var mapState = SmartShiftTripMapState()
+    @State private var routes = EvTripRoutes()
     @State private var detent: PresentationDetent = .medium
     /// Bumped by Show All, so a map the person has moved goes back even when the focus was already all.
     @State private var showAllCount = 0
@@ -195,13 +199,19 @@ struct EvTripsScreen: View {
     }
 
     private func map(layout: SmartShiftTripMapLayout, inset: CGFloat) -> some View {
-        Map(position: $mapState.camera) {
+        let legs = model.routeLegs(stops: stops, home: home)
+        return Map(position: $mapState.camera) {
+            ForEach(routes.drawn(legs), id: \.leg) { route in
+                MapPolyline(route.line)
+                    .stroke(Color.emphasis, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+            }
             SmartShiftTripPins.content(stops: pinned, home: home, focus: focusedPins, pick: pick)
         }
         .mapStyle(.standard)
         .safeAreaPadding(.top, Self.pinHeadroom)
         .safeAreaPadding(.bottom, inset)
         .opacity(mapState.hasFit ? 1 : 0)
+        .task(id: legs) { await routes.load(legs) }
         .onChange(of: FitTrigger(region: region, layout: layout, key: fitKey), initial: true) { fit(layout) }
         // Contain, so the label names the map and its pins stay reachable one by one.
         .accessibilityElement(children: .contain)

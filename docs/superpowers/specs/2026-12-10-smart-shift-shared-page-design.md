@@ -166,6 +166,8 @@ aren't in the three or in the count.
 - Tapping a trip behaves as above. Tapping a day's heading fits that day's stops, which replaces today's row of
   day buttons. "Show All" resets the view.
 - While a day or trip is in focus, the other trips shrink to small gray dots with no name.
+- A picked day or trip also shows its suggested driving routes: the way there for a trip on its own, and the whole
+  loop for combined trips. Pins never wait for a route, and a route that can't be found is simply not drawn.
 - Skip, include, combine, separate and ignore-place stay as swipe actions and long-press menus, with the same
   queueing as today. Miles and kWh may appear here, as they do now.
 

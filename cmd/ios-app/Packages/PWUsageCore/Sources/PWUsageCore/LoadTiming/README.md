@@ -50,7 +50,8 @@ equal to the saved level when the page showed another.
   moves left and the map fills the right, draggable. Picking a row highlights its pin and fits the map to it;
   with no stop for any shown trip, the list stands alone. `LoadTiming/Trips/` is the full-screen map of every
   trip (`EvTripsScreen`, its list, and `EvTripsModel` with the exclude / combine / ignore-place queue); closing
-  it returns to the page's own pick. Stops come only from the in-memory `EvMapStops`, never saved.
+  it returns to the page's own pick. A picked day or trip also shows its driving routes (`EvTripRoutes`, asked of
+  Apple Maps on the phone and kept in memory only). Stops come only from the in-memory `EvMapStops`, never saved.
 - `PWUsage/State/Home/DashboardCoordinator+LoadTiming.swift`: when a pass runs.
 
 **Tests:** `Tests/PWUsageCoreTests/LoadTiming/`. Shared fixtures: `Support/SmartShiftFixtures.swift`

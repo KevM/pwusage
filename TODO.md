@@ -19,6 +19,9 @@ Phases 1–4 (server ingestion/pruning, Next-2-Charges planner, Smart Shift + Bi
   its stops are fetched again, because the server caches stops for 60 minutes and the cached answer left the trip out
   while it was excluded (as does an app request already under way when the trip is excluded). The app can't tell; the
   stops route needs to answer for the planned trips (or let a forced fetch bypass its cache).
+- [ ] **Trip miles vs the drawn route:** a trip's miles and kWh come from the server's estimate at sync time, and the
+  route on the full-screen map is asked of Apple Maps on the phone (`EvTripRoutes`), so the two can differ. Look at
+  how far apart they get, and whether the plan should use the route people see.
 - [ ] **Phase 5 (future):** direct telemetry webhooks (WiCAN Pro / Tesla Vehicle OAuth writing `measured`
   `VehicleSocSnapshot` rows) and optional on-device EventKit ingestion for iOS calendars.
 
