@@ -219,6 +219,18 @@ fallback to `auth.tesla.com` on transport failure or 5xx. Refresh exchange does
 or malformed/truncated success may conceal a consumed grant. Redirects remain
 manual so secrets cannot be forwarded to a response-selected origin.
 
+### Regional partner registration
+
+Each account is served from one regional Fleet host (`src/lib/tesla-region.ts`), and
+the application must be registered as a partner on every host it calls. A host
+where it isn't answers 412 "Unregistered account" to every account in that region
+(Dec 2026: the EU host, seen as `site.member.reconcile-failed` with
+`errorStatus` 412 at `phase: products`). Register once per region with
+`npx tsx scripts/register-tesla-partner.ts --region eu --domain <app domain>`; it
+uses a client-credentials partner token for that host and needs the app's public key
+at `/.well-known/appspecific/com.tesla.3p.public-key.pem`. The EU host was
+registered on 2026-12-12.
+
 Refresh classification uses HTTP status and allowlisted OAuth codes, never
 message substrings or arbitrary response text. Only 400/401 `invalid_grant` or
 `login_required` confirms credential rejection. Client configuration codes such
