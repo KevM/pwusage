@@ -481,11 +481,20 @@ export class UserRepo {
         let inactiveCount = 0;
         let errorCount = 0;
         let skipCount = 0;
+        let awaitingReconnect = 0;
 
         const staleThreshold = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
         for (const user of users) {
             if (Date.now() >= deadlineMs - 5_000) break;
+            // Only a new Tesla login changes these accounts, and verifyUserStatus would return
+            // without a Tesla call or a write. Checking them anyway cost two events, an Axiom flush
+            // and the pause below each: 71 such accounts made most of the run's time and events.
+            if (user.is_active === false || requiresTeslaReconnect(user)) {
+                if (user.is_active !== false) awaitingReconnect++;
+                inactiveCount++;
+                continue;
+            }
             // Optimization: Skip if checked recently AND active
             const lastChecked = user.last_checked_at ? new Date(user.last_checked_at) : null;
             const isStale = !lastChecked || lastChecked < staleThreshold;
@@ -515,14 +524,16 @@ export class UserRepo {
             await new Promise(r => setTimeout(r, 200));
         }
 
-        console.log(`[UserRepo] verifyAllUserStatuses: total=${users.length}, skipped=${skipCount}, active=${activeCount}, inactive=${inactiveCount}, errors=${errorCount}`);
+        console.log(`[UserRepo] verifyAllUserStatuses: total=${users.length}, skipped=${skipCount}, active=${activeCount}, inactive=${inactiveCount}, awaitingReconnect=${awaitingReconnect}, errors=${errorCount}`);
 
         return {
             total: users.length,
             skipped: skipCount,
             active: activeCount,
+            /** Includes `awaitingReconnect` and inactive accounts, which are not checked. */
             inactive: inactiveCount,
-            errors: errorCount
+            errors: errorCount,
+            awaitingReconnect,
         };
     }
 }

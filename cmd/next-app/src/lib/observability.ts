@@ -12,9 +12,19 @@ interface LogScope {
     events: Fields[];
     scheduled: boolean;
     count: number;
+    /** Events left out of the export by MAX_EVENTS; reported on the closing event. */
+    dropped?: number;
 }
 const scopes = new AsyncLocalStorage<LogScope>();
 const MAX_EVENTS = 200;
+/**
+ * The one event that closes a request or render. Always exported, past MAX_EVENTS too: the cron
+ * heartbeat monitors and the request dashboards count these, and a noisy run (check-users once
+ * logged exactly 200 events) must not look like a run that never finished.
+ */
+const CLOSING_EVENTS = new Set([
+    'request.completed', 'request.failed', 'request.redirected', 'page.completed', 'page.failed', 'page.redirected',
+]);
 const SENSITIVE_KEY = /token|secret|password|authorization|cookie|email|payload|body|headers|nonce|^sub$|^state$/i;
 
 /** Errors may contain credentials or upstream response bodies. Export only diagnostic codes. */
@@ -148,7 +158,11 @@ export function logEvent(level: Level, event: string, fields: Fields = {}): void
     // Runtime logs have no field limit, so they stay flat; only the Axiom export nests under `data`.
     console[level](event, { ...merged, ...base });
     // Unobserved callers (e.g. maintenance scripts) keep console logging only.
-    if (!scope || !configured() || scope.count >= MAX_EVENTS) return;
+    if (!scope || !configured()) return;
+    if (scope.count >= MAX_EVENTS && !CLOSING_EVENTS.has(event)) {
+        scope.dropped = (scope.dropped ?? 0) + 1;
+        return;
+    }
     scope.count += 1;
     scope.events.push({ ...splitFields(merged), ...base });
     if (!scope.scheduled) {
@@ -208,18 +222,23 @@ export function observePage<A extends unknown[], R>(route: string, handler: (...
             const start = Date.now();
             try {
                 const result = await handler(...args);
-                logEvent('info', 'page.completed', { durationMs: Date.now() - start });
+                logEvent('info', 'page.completed', { durationMs: Date.now() - start, ...droppedFields(scope) });
                 return result;
             } catch (error) {
                 const redirect = error && typeof error === 'object' && 'digest' in error
                     && typeof error.digest === 'string' && error.digest.startsWith('NEXT_REDIRECT;');
                 logEvent(redirect ? 'info' : 'error', redirect ? 'page.redirected' : 'page.failed', {
-                    durationMs: Date.now() - start, ...(redirect ? {} : { error }),
+                    durationMs: Date.now() - start, ...droppedFields(scope), ...(redirect ? {} : { error }),
                 });
                 throw error;
             }
         });
     };
+}
+
+/** `droppedEvents` on the closing event when MAX_EVENTS left events out of the export. */
+function droppedFields(scope: LogScope): Fields {
+    return scope.dropped ? { droppedEvents: scope.dropped } : {};
 }
 
 export function observeRoute<T extends Request, R extends Response>(
@@ -237,14 +256,14 @@ export function observeRoute<T extends Request, R extends Response>(
             try {
                 const response = await handler(request);
                 logEvent(response.status >= 500 ? 'error' : response.status >= 400 ? 'warn' : 'info',
-                    'request.completed', { ...scope.metrics, status: response.status, durationMs: Date.now() - start });
+                    'request.completed', { ...scope.metrics, ...droppedFields(scope), status: response.status, durationMs: Date.now() - start });
                 return response;
             } catch (error) {
                 // Next.js redirects throw a control-flow exception; never log the redirect URL.
                 const redirect = error && typeof error === 'object' && 'digest' in error
                     && typeof error.digest === 'string' && error.digest.startsWith('NEXT_REDIRECT;');
                 logEvent(redirect ? 'info' : 'error', redirect ? 'request.redirected' : 'request.failed',
-                    { durationMs: Date.now() - start, ...(redirect ? {} : { error }) });
+                    { durationMs: Date.now() - start, ...droppedFields(scope), ...(redirect ? {} : { error }) });
                 throw error;
             }
         });

@@ -281,7 +281,27 @@ describe('production observability', () => {
             return new Response();
         })(new Request('https://example.test'));
         await finishResponse();
-        expect(entries()).toHaveLength(200);
+        // The cap never drops the closing event: cron heartbeats count `request.completed`.
+        expect(entries()).toHaveLength(201);
+        expect(entries().filter(entry => entry.event === 'test.event')).toHaveLength(200);
+        expect(entries().at(-1)).toMatchObject({ event: 'request.completed', status: 200, data: { droppedEvents: 50 } });
+    });
+
+    it('keeps a failed request event past the cap', async () => {
+        await expect(observeRoute('/test', async () => {
+            for (let i = 0; i < 201; i++) logEvent('info', 'test.event');
+            throw new Error('boom');
+        })(new Request('https://example.test'))).rejects.toThrow('boom');
+        await finishResponse();
+        expect(entries().at(-1)).toMatchObject({ event: 'request.failed', data: { droppedEvents: 1 } });
+    });
+
+    it('keeps a rendered page event past the cap', async () => {
+        await observePage('/page', async () => {
+            for (let i = 0; i < 200; i++) logEvent('info', 'test.event');
+        })();
+        await finishResponse();
+        expect(entries().at(-1)).toMatchObject({ event: 'page.completed' });
     });
 
     it('handles a missing Next request lifecycle without failing the response', async () => {
