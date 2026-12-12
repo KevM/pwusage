@@ -21,8 +21,8 @@ struct DayEnergyView: View {
     /// `-1` moving to an earlier day (slide in from leading), `+1` moving later (slide in from trailing).
     @State var transitionDirection = 0
     @State var swipeOffset: CGFloat = 0
-    @State private var landscapeSelectedTime: Date?
-    @State private var landscapeVisibleRange: ClosedRange<Date>?
+    @State var landscapeSelectedTime: Date?
+    @State var landscapeVisibleRange: ClosedRange<Date>?
 
     private var isLandscape: Bool { verticalSizeClass == .compact }
 
@@ -137,6 +137,10 @@ struct DayEnergyView: View {
         }
         .task { await coordinator.dayScreenAppeared() }
         .task(id: activeDayStart) { await loadActiveAndAdjacentDays() }
+        .onChange(of: activeDayStart) { _, _ in
+            landscapeSelectedTime = nil
+            landscapeVisibleRange = nil
+        }
         .accessibilityIdentifier("day.screen")
     }
 

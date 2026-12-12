@@ -57,6 +57,8 @@ extension DayEnergyView {
     func selectDay(_ date: Date, animated: Bool = false) {
         let dayStart = min(siteCalendar.startOfDay(for: date), todayStart)
         let nextValue: Date? = siteCalendar.isDate(dayStart, inSameDayAs: todayStart) ? nil : dayStart
+        landscapeSelectedTime = nil
+        landscapeVisibleRange = nil
         if !animated {
             transitionDirection = 0
             swipeOffset = 0
