@@ -101,4 +101,50 @@ struct DayEnergyPresentationTests {
         #expect(kilowatts == expected)
         #expect(DayChartRuns.split(points) { $0.loadKw }.count == 1)
     }
+
+    @Test func readoutRespectsVisibleSeriesAndForecastToggleAndBatterySoc() throws {
+        let point = try #require(chartPoint(slot: 121, solar: 3, load: 2, grid: 1, battery: -0.5))
+        let selection = DayChartSelection(time: point.time, point: point, forecastKw: 2.8, batterySoc: 72.6)
+        let readout = DayEnergyPresentation.readout(
+            selection: selection,
+            timeZone: timeZone,
+            visibleSeries: [.solar, .battery],
+            includeForecast: false,
+            locale: Locale(identifier: "en_US")
+        )
+        #expect(readout.values.map(\.series) == [.solar, .battery])
+        #expect(readout.forecast == nil)
+        #expect(readout.batterySoc == "73%")
+    }
+
+    @Test func navigationAndHeaderTitlesFormatTodayYesterdayAndPastDates() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let locale = Locale(identifier: "en_US")
+        let today = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 15)))
+        let todayStart = calendar.startOfDay(for: today)
+        let yesterday = try #require(calendar.date(byAdding: .day, value: -1, to: todayStart))
+        let earlierThisYear = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 8)))
+        let priorYear = try #require(calendar.date(from: DateComponents(year: 2025, month: 12, day: 25)))
+
+        #expect(DayEnergyPresentation.navigationTitle(
+            for: todayStart, now: today, timeZone: timeZone, locale: locale
+        ) == "Today")
+        #expect(DayEnergyPresentation.navigationTitle(
+            for: yesterday, now: today, timeZone: timeZone, locale: locale
+        ) == "Yesterday")
+        #expect(DayEnergyPresentation.navigationTitle(
+            for: earlierThisYear, now: today, timeZone: timeZone, locale: locale
+        ) == "Nov 8")
+        #expect(DayEnergyPresentation.navigationTitle(
+            for: priorYear, now: today, timeZone: timeZone, locale: locale
+        ) == "Dec 25, 2025")
+
+        #expect(DayEnergyPresentation.dateHeaderTitle(
+            for: priorYear, now: today, timeZone: timeZone, locale: locale
+        ).contains("2025"))
+        #expect(!DayEnergyPresentation.dateHeaderTitle(
+            for: todayStart, now: today, timeZone: timeZone, locale: locale
+        ).contains("2026"))
+    }
 }

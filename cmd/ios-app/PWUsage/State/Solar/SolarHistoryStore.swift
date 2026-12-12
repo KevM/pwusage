@@ -105,6 +105,12 @@ actor SolarHistoryStore {
         try mergeDays([day], timeZone: timeZone, scope: scope)
     }
 
+    /// Merge a page of fetched day records in a single write without moving the sync watermark.
+    func merge(days: [SiteDayRecord], timeZone: TimeZone, scope: SolarForecastSiteScope) throws {
+        guard !days.isEmpty else { return }
+        try mergeDays(days, timeZone: timeZone, scope: scope)
+    }
+
     private func mergeDays(_ days: [SiteDayRecord], timeZone: TimeZone, scope: SolarForecastSiteScope) throws {
         var state = try load(scope)
         state.timeZone = state.timeZone ?? timeZone.identifier

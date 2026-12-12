@@ -2,13 +2,7 @@ import Charts
 import PWUsageCore
 import SwiftUI
 
-/// The lines the day chart can draw. Colors are the app's data colors (`TodayEnergyMetric.tint`).
-enum DayChartSeries: String, CaseIterable {
-    case solar = "Solar"
-    case usage = "Home"
-    case grid = "Grid"
-    case battery = "Battery"
-
+extension DayChartSeries {
     var color: Color {
         switch self {
         case .solar: TodayEnergyMetric.solar.tint
@@ -19,253 +13,309 @@ enum DayChartSeries: String, CaseIterable {
     }
 
     var lineStyle: StrokeStyle {
-        self == .battery ? StrokeStyle(lineWidth: 2, dash: [5, 3]) : StrokeStyle(lineWidth: 2)
-    }
-
-    func kilowatts(_ point: DayChartPoint) -> Double? {
-        switch self {
-        case .solar: point.solarKw
-        case .usage: point.loadKw
-        case .grid: point.gridKw
-        case .battery: point.batteryKw
-        }
+        StrokeStyle(lineWidth: 2)
     }
 }
 
+/// Live horizontal swipe callbacks from the chart plot so the parent screen can track the finger and animate days.
+struct DaySwipeCallbacks {
+    let onChanged: (CGFloat) -> Void
+    let onEnded: (Int) -> Void
+}
+
+enum ChartDragMode {
+    case undecided
+    case scrubbing
+    case swipingDay
+    case panning
+}
+
 /// One day of flows: solar, usage, grid and battery power, the part of usage solar covers, today's
-/// forecast and a "now" rule. `compact` is the Home preview: solar, usage and forecast only, with no axes,
-/// readout or gestures, so a tap reaches the link around it.
+/// forecast, a "now" rule, pinch-to-zoom, directional-lock swipe/scrub, and collapsible Energy + Battery SoC plots.
+/// `compact` is the Home preview: solar, usage and forecast only, with no axes, readout or gestures,
+/// so a tap reaches the link around it.
 struct DayEnergyChart: View {
+    static let yAxisLabelWidth: CGFloat = 34
+
     let model: DayChartModel
     let timeZone: TimeZone
     var compact = false
     /// Rate periods shaded behind the lines, with their names. The Home preview leaves them out.
     var rateBands: [DayChartRateBand] = []
-    @State private var selectedTime: Date?
+    var dayLabel = "Today"
+    var filter: Binding<DayChartFilter> = .constant(.all)
+    var isPowerExpanded: Binding<Bool> = .constant(true)
+    var isSocExpanded: Binding<Bool> = .constant(true)
+    var showsHeaderBar = true
+    var fillsHeight = false
+    var socHeight: CGFloat = 80
+    var externalSelectedTime: Binding<Date?>?
+    var externalVisibleRange: Binding<ClosedRange<Date>?>?
+    var swipe: DaySwipeCallbacks?
 
-    private var series: [DayChartSeries] { compact ? [.solar, .usage] : DayChartSeries.allCases }
+    @State var localSelectedTime: Date?
+    @State var localVisibleRange: ClosedRange<Date>?
+    @State var pinchBaseRange: ClosedRange<Date>?
+    @State var panBaseRange: ClosedRange<Date>?
+    @State var dragStartedAt: Date?
+    @State var dragMode: ChartDragMode = .undecided
 
-    private var selection: DayChartSelection? {
+    var selectedTime: Date? {
+        get { externalSelectedTime?.wrappedValue ?? localSelectedTime }
+        nonmutating set {
+            if let externalSelectedTime {
+                externalSelectedTime.wrappedValue = newValue
+            } else {
+                localSelectedTime = newValue
+            }
+        }
+    }
+
+    var visibleRange: ClosedRange<Date>? {
+        get { externalVisibleRange?.wrappedValue ?? localVisibleRange }
+        nonmutating set {
+            if let externalVisibleRange {
+                externalVisibleRange.wrappedValue = newValue
+            } else {
+                localVisibleRange = newValue
+            }
+        }
+    }
+
+    private var activeFilter: DayChartFilter { filter.wrappedValue }
+    var fullXDomain: ClosedRange<Date> { model.dayStart ... model.axisEnd }
+    var activeXDomain: ClosedRange<Date> { compact ? fullXDomain : (visibleRange ?? fullXDomain) }
+    var isZoomed: Bool { visibleRange != nil }
+    var spanHours: Double { activeXDomain.upperBound.timeIntervalSince(activeXDomain.lowerBound) / 3600 }
+
+    var series: [DayChartSeries] {
+        compact ? DayChartSeries.allCases : DayChartSeries.allCases.filter { activeFilter.visibleSeries.contains($0) }
+    }
+
+    var showCoveredArea: Bool {
+        compact || (activeFilter.visibleSeries.contains(.solar) && activeFilter.visibleSeries.contains(.usage))
+    }
+
+    var showForecastLine: Bool { compact || activeFilter.showsSolarForecast }
+    private var hasSocDisclosure: Bool { !compact && model.hasBatterySoc }
+    private var showPowerChart: Bool { compact || !hasSocDisclosure || isPowerExpanded.wrappedValue }
+    var showSocChart: Bool { hasSocDisclosure && isSocExpanded.wrappedValue }
+
+    var selection: DayChartSelection? {
         guard !compact, let selectedTime else { return nil }
         return model.selection(at: selectedTime)
     }
 
-    /// The preview draws solar, usage and forecast only, so grid and battery swings must not stretch its scale.
-    private var yDomain: ClosedRange<Double> {
-        guard compact else { return model.yDomain }
-        let readings = model.points.flatMap { [$0.solarKw, $0.loadKw] }.compactMap(\.self)
-        let peak = (readings + model.forecast.map(\.powerKw)).max() ?? 0
-        return 0 ... max(1, peak) * 1.1
+    private var socDisplayPercent: String? {
+        if let selected = selection?.batterySoc {
+            return "\(Int(selected.rounded()))%"
+        }
+        if let latest = model.points.last(where: { $0.batterySoc != nil })?.batterySoc {
+            return "\(Int(latest.rounded()))%"
+        }
+        return nil
     }
 
-    private func runs(of value: (DayChartPoint) -> Double?) -> [EnumeratedSequence<[[DayChartSample]]>.Element] {
+    /// Full chart scales to whichever series are toggled on; preview matches all series.
+    var yDomain: ClosedRange<Double> {
+        if compact { return model.yDomain }
+        return model.yDomain(for: activeFilter.visibleSeries, includeForecast: activeFilter.showsSolarForecast)
+    }
+
+    func runs(of value: (DayChartPoint) -> Double?) -> [EnumeratedSequence<[[DayChartSample]]>.Element] {
         Array(DayChartRuns.split(model.points, value: value).enumerated())
     }
 
-    private var calendar: Calendar {
+    var calendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         return calendar
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if !compact { header }
-            chart
-                .frame(height: compact ? 96 : 240)
+        VStack(alignment: .leading, spacing: 4) {
+            if !compact, showsHeaderBar { headerBar }
+            chartSection
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(DayEnergyPresentation.accessibilitySummary(totals: model.totals))
+        .onChange(of: model.dayStart) { _, _ in
+            selectedTime = nil
+            visibleRange = nil
+            pinchBaseRange = nil
+            panBaseRange = nil
+            dragStartedAt = nil
+            dragMode = .undecided
+        }
+        .accessibilityElement(children: compact ? .ignore : .contain)
+        .accessibilityLabel(DayEnergyPresentation.accessibilitySummary(totals: model.totals, dayLabel: dayLabel))
     }
 
-    @ViewBuilder private var header: some View {
-        Group {
+    @ViewBuilder private var chartSection: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if hasSocDisclosure {
+                disclosureRow(title: "Energy", detail: "kW", expanded: showPowerChart) {
+                    togglePowerExpanded()
+                }
+            }
+            if showPowerChart {
+                powerPlotFrame
+                    .transition(.opacity)
+            }
+            if hasSocDisclosure {
+                Divider()
+                    .padding(.top, showPowerChart ? 8 : 2)
+                disclosureRow(
+                    title: "Battery",
+                    detail: socDisplayPercent,
+                    detailColor: TodayEnergyMetric.battery.tint,
+                    expanded: showSocChart
+                ) {
+                    toggleSocExpanded()
+                }
+                if showSocChart {
+                    DayBatterySocChart(
+                        model: model,
+                        xDomain: activeXDomain,
+                        timeZone: timeZone,
+                        calendar: calendar,
+                        selection: selection,
+                        yAxisLabelWidth: Self.yAxisLabelWidth,
+                        height: socHeight,
+                        fillsHeight: fillsHeight && !showPowerChart,
+                        overlay: chartInteractionOverlay
+                    )
+                    .transition(.opacity)
+                }
+            }
+        }
+        .gesture(compact ? nil : magnifyGesture)
+    }
+
+    @ViewBuilder private var powerPlotFrame: some View {
+        if compact {
+            chart.frame(height: 96)
+        } else if fillsHeight {
+            chart.frame(minHeight: 110, maxHeight: .infinity)
+        } else {
+            chart.frame(height: 260)
+        }
+    }
+
+    private func togglePowerExpanded() {
+        withAnimation(.snappy(duration: 0.24)) {
+            if isPowerExpanded.wrappedValue, !isSocExpanded.wrappedValue {
+                isSocExpanded.wrappedValue = true
+            }
+            isPowerExpanded.wrappedValue.toggle()
+        }
+    }
+
+    private func toggleSocExpanded() {
+        withAnimation(.snappy(duration: 0.24)) {
+            if isSocExpanded.wrappedValue, !isPowerExpanded.wrappedValue {
+                isPowerExpanded.wrappedValue = true
+            }
+            isSocExpanded.wrappedValue.toggle()
+        }
+    }
+
+    private func disclosureRow(
+        title: String,
+        detail: String?,
+        detailColor: Color = .secondary,
+        expanded: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 12)
+                Text(title)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if let detail {
+                    Text(detail)
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(detailColor)
+                }
+            }
+            .padding(.top, 4)
+            .padding(.bottom, expanded ? 6 : 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title) chart")
+        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+    }
+
+    /// Fixed-height bar above the chart so scrubbing never shifts the plot vertically.
+    /// `Color.clear` keeps the ZStack non-empty so SwiftUI never collapses the frame to zero.
+    private var headerBar: some View {
+        ZStack(alignment: .leading) {
+            Color.clear
             if let selection {
-                readout(DayEnergyPresentation.readout(selection: selection, timeZone: timeZone))
+                readout(DayEnergyPresentation.readout(
+                    selection: selection,
+                    timeZone: timeZone,
+                    visibleSeries: activeFilter.visibleSeries,
+                    includeForecast: activeFilter.showsSolarForecast
+                ))
+            } else if isZoomed {
+                zoomedHeader
             }
         }
-        // Room for the readout even before a drag, so the chart doesn't jump when one starts.
-        .frame(maxWidth: .infinity, minHeight: 40, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 36, maxHeight: 36, alignment: .leading)
     }
 
-    /// One line when it fits (iPad, landscape); otherwise the time and forecast above the values, which
-    /// fall back to a 2x2 grid.
+    private var zoomedHeader: some View {
+        let style = Date.FormatStyle(date: .omitted, time: .shortened, timeZone: timeZone)
+        let rangeText = "\(activeXDomain.lowerBound.formatted(style)) – \(activeXDomain.upperBound.formatted(style))"
+        return HStack(spacing: 8) {
+            Text(rangeText)
+                .font(.caption.weight(.medium).monospacedDigit())
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 4)
+            Button("Reset") { visibleRange = nil }
+                .font(.caption.weight(.semibold))
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.emphasis)
+        }
+    }
+
     private func readout(_ readout: DayEnergyPresentation.Readout) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                readoutHeading(readout)
-                readoutValues(readout.values)
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 10) {
+                Text(readout.time).font(.caption.weight(.semibold))
+                if let soc = readout.batterySoc {
+                    HStack(spacing: 3) {
+                        Image(systemName: "battery.75percent")
+                            .font(.caption2)
+                            .foregroundStyle(TodayEnergyMetric.battery.tint)
+                        Text(soc)
+                    }
+                }
+                if let forecast = readout.forecast {
+                    HStack(spacing: 3) {
+                        Circle().fill(DayChartSeries.solar.color.opacity(0.55)).frame(width: 6, height: 6)
+                        Text(forecast).foregroundStyle(.secondary)
+                    }
+                }
             }
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 12) { readoutHeading(readout) }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) { readoutValues(readout.values) }
-                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 2) {
-                        GridRow { readoutValues(Array(readout.values.prefix(2))) }
-                        GridRow { readoutValues(Array(readout.values.dropFirst(2))) }
+            if !readout.values.isEmpty {
+                HStack(spacing: 10) {
+                    ForEach(readout.values, id: \.series) { value in
+                        HStack(spacing: 3) {
+                            Circle().fill(value.series.color).frame(width: 6, height: 6)
+                            Text(value.text)
+                        }
+                        .lineLimit(1)
+                        .fixedSize()
                     }
                 }
             }
         }
         .font(.caption.monospacedDigit())
-    }
-
-    @ViewBuilder private func readoutHeading(_ readout: DayEnergyPresentation.Readout) -> some View {
-        Text(readout.time).font(.caption.weight(.semibold))
-        if let forecast = readout.forecast {
-            HStack(spacing: 4) {
-                Circle().fill(DayChartSeries.solar.color.opacity(0.5)).frame(width: 6, height: 6)
-                Text("Forecast").foregroundStyle(.secondary)
-                Text(forecast)
-            }
-            .lineLimit(1)
-            .fixedSize()
-        }
-    }
-
-    private func readoutValues(_ values: [DayEnergyReadoutValue]) -> some View {
-        ForEach(values, id: \.series) { value in
-            HStack(spacing: 4) {
-                Circle().fill(value.series.color).frame(width: 6, height: 6)
-                Text(value.series.rawValue).foregroundStyle(.secondary)
-                Text(value.text)
-            }
-            .lineLimit(1)
-            .fixedSize()
-        }
-    }
-
-    @ViewBuilder private var chart: some View {
-        if compact {
-            // Any chart gesture, even selection bound to nothing, swallows the tap meant for the Home link.
-            plot.chartXAxis(.hidden).chartYAxis(.hidden).allowsHitTesting(false)
-        } else {
-            plot
-                .chartXSelection(value: $selectedTime)
-                .chartXAxis {
-                    AxisMarks(values: .stride(by: .hour, count: 3, calendar: calendar)) { _ in
-                        AxisGridLine()
-                        AxisValueLabel(format: .dateTime.hour(), anchor: .top)
-                    }
-                }
-                .chartYAxis {
-                    AxisMarks(position: .leading) { value in
-                        AxisGridLine()
-                        AxisValueLabel {
-                            if let kilowatts = value.as(Double.self) {
-                                Text(kilowatts, format: .number.precision(.fractionLength(0 ... 1)))
-                            }
-                        }
-                    }
-                }
-        }
-    }
-
-    private var plot: some View {
-        Chart {
-            if !compact { rateBandMarks }
-            coveredArea
-            seriesLines
-            forecastLine
-            nowRule
-            selectionRule
-        }
-        .chartXScale(domain: model.dayStart ... model.axisEnd)
-        .chartYScale(domain: yDomain)
-        .environment(\.timeZone, timeZone)
-        .environment(\.calendar, calendar)
-    }
-
-    // Split into small builders: one nested expression timed out the type checker on CI.
-    @ChartContentBuilder private var seriesLines: some ChartContent {
-        ForEach(series, id: \.self) { (line: DayChartSeries) in
-            seriesRuns(line)
-        }
-    }
-
-    @ChartContentBuilder private func seriesRuns(_ line: DayChartSeries) -> some ChartContent {
-        ForEach(runs(of: line.kilowatts), id: \.offset) { (run: EnumeratedSequence<[[DayChartSample]]>.Element) in
-            seriesRun(line, samples: run.element, key: "\(line.rawValue)-\(run.offset)")
-        }
-    }
-
-    @ChartContentBuilder private func seriesRun(
-        _ line: DayChartSeries, samples: [DayChartSample], key: String
-    ) -> some ChartContent {
-        ForEach(samples, id: \.time) { (sample: DayChartSample) in
-            LineMark(x: .value("Time", sample.time), y: .value("kW", sample.kilowatts),
-                     series: .value("Series", key))
-                .foregroundStyle(line.color)
-                .lineStyle(line.lineStyle)
-        }
-    }
-
-    /// Bands clipped to the axis; a band narrower than an hour and a half drops its name.
-    private var visibleRateBands: [DayChartRateBand] {
-        rateBands.compactMap { band in
-            let start = max(band.start, model.dayStart)
-            let end = min(band.end, model.axisEnd)
-            return start < end ? DayChartRateBand(start: start, end: end, period: band.period) : nil
-        }
-    }
-
-    @ChartContentBuilder private var rateBandMarks: some ChartContent {
-        ForEach(visibleRateBands, id: \.start) { (band: DayChartRateBand) in
-            RectangleMark(xStart: .value("Start", band.start), xEnd: .value("End", band.end))
-                .foregroundStyle(Color.primary.opacity(Self.rateShade(band.period)))
-                .annotation(position: .overlay, alignment: .top, spacing: 2) {
-                    if band.end.timeIntervalSince(band.start) >= 5400 {
-                        Text(band.period.displayName)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .opacity(0.8)
-                    }
-                }
-        }
-    }
-
-    /// Pricier periods shade darker, so peak stands out and off-peak stays nearly clear.
-    private static func rateShade(_ period: TariffPeriodName) -> Double {
-        switch period {
-        case .onPeak: 0.035
-        case .partialPeak: 0.02
-        case .offPeak: 0.008
-        case .superOffPeak: 0
-        }
-    }
-
-    @ChartContentBuilder private var coveredArea: some ChartContent {
-        ForEach(runs(of: { $0.solarCoveredKw }), id: \.offset) { run in
-            ForEach(run.element, id: \.time) { sample in
-                AreaMark(x: .value("Time", sample.time), y: .value("kW", sample.kilowatts),
-                         series: .value("Series", "Covered-\(run.offset)"))
-                    .foregroundStyle(DayChartSeries.solar.color.opacity(0.22))
-            }
-        }
-    }
-
-    @ChartContentBuilder private var forecastLine: some ChartContent {
-        ForEach(model.forecast, id: \.time) { point in
-            LineMark(x: .value("Time", point.time), y: .value("kW", point.powerKw),
-                     series: .value("Series", "Forecast"))
-                .foregroundStyle(DayChartSeries.solar.color.opacity(0.6))
-                .lineStyle(StrokeStyle(lineWidth: 2, dash: [1, 4]))
-        }
-    }
-
-    @ChartContentBuilder private var nowRule: some ChartContent {
-        if let now = model.now {
-            RuleMark(x: .value("Now", now))
-                .foregroundStyle(.secondary.opacity(0.6))
-                .lineStyle(StrokeStyle(lineWidth: 1))
-        }
-    }
-
-    @ChartContentBuilder private var selectionRule: some ChartContent {
-        if let selection {
-            RuleMark(x: .value("Selected", selection.time))
-                .foregroundStyle(.primary.opacity(0.5))
-                .lineStyle(StrokeStyle(lineWidth: 1))
-        }
     }
 }

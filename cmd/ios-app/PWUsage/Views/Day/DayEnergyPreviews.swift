@@ -22,11 +22,17 @@
             let solar: (Double) -> Double = { hour in max(0, 5 * sin((hour - 7) / 10 * .pi)) }
             let load: (Double) -> Double = { hour in 1 + 0.8 * sin(hour / 3) * sin(hour / 3) }
             let battery: (Double) -> Double = { hour in hour < 8 ? -0.6 : (hour < 11 ? 1.2 : 0) }
+            var soc = 48.0
+            let batterySoc: [Float?] = (0 ..< slots).map { slot in
+                let batteryWh = battery(Double(slot) / 12) * 1000 / 12
+                soc = min(max(soc + (batteryWh / 13_500) * 100, 15), 100)
+                return Float(soc)
+            }
             return EnergyFlowDay(
                 day: "2027-01-15", dayStart: dayStart,
                 solarWh: wattHours(solar), loadWh: wattHours(load),
                 gridWh: wattHours { load($0) - solar($0) + battery($0) },
-                batteryWh: wattHours(battery), batterySoc: []
+                batteryWh: wattHours(battery), batterySoc: batterySoc
             )
         }
 
