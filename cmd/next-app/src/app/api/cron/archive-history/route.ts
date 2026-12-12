@@ -7,6 +7,7 @@ export const maxDuration = 60;
 
 import { NextRequest, NextResponse } from 'next/server';
 import { pool } from '@/lib/db';
+import { recordArchivePass } from '@/lib/history-archive/archive-schedule';
 import { assertBucketMatchesDatabase } from '@/lib/history-archive/bucket-guard';
 import { archiveKeyPrefix, archiveSiteAllowlist, historyArchiveEnabled, objectStoreFromEnv, yearRollupEnabled } from '@/lib/history-archive/config';
 import { defaultHealDeps } from '@/lib/history-archive/heal-before-archive';
@@ -34,6 +35,9 @@ async function handleGET(request: NextRequest) {
     ));
     if (siteIds) setLogContext({ siteIds });
     logEvent('info', 'cron.archive-history.completed', { ...summary });
+    // The hourly pg_cron gate (archive_history_due) skips the app until this says to run again or
+    // the database shows new work. A failed write keeps the old time; the summary still stands.
+    await recordArchivePass(pool, summary).catch(error => logEvent('warn', 'cron.archive-history.schedule-failed', { error }));
     return NextResponse.json({ success: true, ...summary });
   } catch (e) {
     logEvent('error', 'cron.archive-history.failed', { error: e });
