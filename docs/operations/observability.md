@@ -139,7 +139,8 @@ partial progress can reach Axiom even when a later operation times out. The
 existing network deadline, redaction, and per-invocation event cap still apply;
 checkpoints do not guarantee delivery or increase the cap.
 
-Each invocation exports at most 200 events; arrays, object depth, field counts and
+Each invocation exports at most 200 events, plus its closing `request.*` or `page.*` event, which is
+always exported and carries `['data']['droppedEvents']` when the cap left events out; arrays, object depth, field counts and
 string length are bounded. Export uses a 2.5-second shared network deadline per
 batch (SDK retry delays can add time). Delivery is best effort: function timeouts,
 network errors, rate limits and quota exhaustion can lose Axiom events. These

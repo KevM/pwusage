@@ -460,3 +460,44 @@ describe('UserRepo.signOutEverywhere', () => {
         expect(sql).toMatch(/UPDATE "OAuthToken"/);
     });
 });
+
+describe('UserRepo.verifyAllUserStatuses', () => {
+    beforeEach(() => { logEventMock.mockClear(); });
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    const account = (id: string, over: Record<string, unknown> = {}) => ({
+        id, auth_status: 'active', is_active: true, tesla_refresh_state: 'ready', last_checked_at: null, sites: [], ...over,
+    });
+
+    it('leaves accounts that must reconnect or are inactive alone: no check, no events, no pause', async () => {
+        const repo = new UserRepo();
+        vi.spyOn(repo, 'getAllUsers').mockResolvedValue([
+            account('revoked', { auth_status: 'revoked', tesla_refresh_state: 'reconnect_required' }),
+            account('reconnect', { auth_status: 'active', tesla_refresh_state: 'reconnect_required' }),
+            account('uncertain', { tesla_refresh_state: 'uncertain' }),
+            account('inactive', { is_active: false }),
+        ] as never);
+        const verify = vi.spyOn(repo, 'verifyUserStatus');
+        const started = Date.now();
+        const summary = await repo.verifyAllUserStatuses();
+        expect(Date.now() - started).toBeLessThan(150);
+        expect(verify).not.toHaveBeenCalled();
+        expect(summary).toEqual({ total: 4, skipped: 0, active: 0, inactive: 4, errors: 0, awaitingReconnect: 3 });
+        expect(logEventMock.mock.calls.map(call => call[1])).toEqual(['tesla.user-verification.batch-started']);
+    });
+
+    it('still checks a stale active account and a troubled one that can be checked', async () => {
+        const repo = new UserRepo();
+        vi.spyOn(repo, 'getAllUsers').mockResolvedValue([
+            account('stale'),
+            account('no-token', { auth_status: 'no_token' }),
+            account('fresh', { last_checked_at: new Date() }),
+        ] as never);
+        const verify = vi.spyOn(repo, 'verifyUserStatus')
+            .mockResolvedValueOnce({ status: 'active' })
+            .mockResolvedValueOnce({ status: 'no_token' });
+        const summary = await repo.verifyAllUserStatuses();
+        expect(verify.mock.calls.map(call => call[0].id)).toEqual(['stale', 'no-token']);
+        expect(summary).toEqual({ total: 3, skipped: 1, active: 2, inactive: 1, errors: 0, awaitingReconnect: 0 });
+    });
+});
