@@ -212,7 +212,7 @@ extension PWUsageAppModelTests {
                                     userDefaults: makeDefaults(), siteStore: siteStore)
         model.scenePhaseChanged(isActive: true)
         await model.bootstrap()
-        try await waitUntil { model.coordinator?.bill.response != nil }
+        try await waitUntil { model.coordinator?.bill.response != nil && model.coordinator?.today.response != nil }
         let coordinator = try #require(model.coordinator)
         await model.signOut()
         await coordinator.refreshAll(trigger: .userGesture)

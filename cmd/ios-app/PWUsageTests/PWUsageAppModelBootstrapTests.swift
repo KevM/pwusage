@@ -22,7 +22,10 @@ extension PWUsageAppModelTests {
         #expect(model.selectedSiteID == "site-1")
         #expect(model.coordinator?.selectedSiteID == "site-1")
         #expect(api.todaySiteIDs == ["site-1"])
-        #expect(api.billSiteIDs == ["site-1"])
+        // The sign-in Smart Shift warm-up also asks for the bill. When it starts before the first
+        // Today lands, the coordinator recalculates that bill from the imported history, so the
+        // count depends on scheduling; only the site is fixed.
+        #expect(!api.billSiteIDs.isEmpty && api.billSiteIDs.allSatisfy { $0 == "site-1" })
     }
 
     @Test("Site selection persists and does not refetch site list")
