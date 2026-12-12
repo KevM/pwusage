@@ -174,8 +174,12 @@ extension DashboardCoordinator {
         if trigger == .scheduled {
             guard isForeground else { return }
         }
-        let requestTime = now()
         let generation = siteGeneration
+        if trigger == .screenAppearance, billTask == nil {
+            await waitForPendingToday()
+            guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled else { return }
+        }
+        let requestTime = now()
 
         launchBillTaskIfNeeded(trigger: trigger, requestTime: requestTime, generation: generation)
 
@@ -378,6 +382,8 @@ extension DashboardCoordinator {
         evCalendarTask?.cancel()
         todayTask = nil
         todayTaskImportsHistory = false
+        // Not cancelled: its generation is already stale, and it stops at the next check.
+        raiseRefreshTask = nil
         manualRefreshCount = 0
         powerTask = nil
         billTask = nil

@@ -80,6 +80,9 @@ extension DashboardCoordinatorTests {
             accountScopeID: "local-account", now: Date.init, timerInterval: nil
         )
         coordinator.scenePhaseChanged(isActive: true)
+        // The poll and the pull both wait on one live power request. Whichever resumes first
+        // sends the next Today request, so start the pull only once the poll's is in flight.
+        await api.waitUntilTodayRequestStarts()
 
         let pull = Task { await coordinator.loadTimingDetailRefreshed() }
         try await eventually { !api.contextSiteIDs.isEmpty }
