@@ -62,8 +62,7 @@ export default function TrmnlPage() {
                 title={<span className="block text-center">Your Energy on Display</span>}
                 description={(
                     <span className="mx-auto block max-w-2xl text-center text-base sm:text-xl">
-                        Visualize your home&apos;s energy production and consumption at a glance with Trmnl.
-                        Always on, zero distractions.
+                        See today’s energy use, your Powerwall charge, and your bill so far on a TRMNL e-ink display.
                     </span>
                 )}
             />
@@ -81,8 +80,8 @@ export default function TrmnlPage() {
 
             <div className="mb-12 grid gap-6 md:grid-cols-3">
                 <FeatureCard
-                    title="Smart Insights"
-                    description="See exactly how much solar you produce versus what you consume from the grid in real-time."
+                    title="Today’s Energy"
+                    description="See how much solar you’ve made, how much energy your home has used, and what you’ve imported from or exported to the grid."
                     iconToneClassName="bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400"
                     icon={(
                         <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -101,8 +100,8 @@ export default function TrmnlPage() {
                     )}
                 />
                 <FeatureCard
-                    title="Always On"
-                    description="Zero-distraction e-ink display that blends into your home while keeping you informed."
+                    title="Powerwall Charge"
+                    description="See the latest available Powerwall charge when your display refreshes."
                     iconToneClassName="bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400"
                     icon={(
                         <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -113,12 +112,12 @@ export default function TrmnlPage() {
             </div>
 
             <SectionCard
-                title={<span className="block text-center">Ready to get started?</span>}
+                title={<span className="block text-center">Connect Your Display</span>}
                 className="bg-gray-50 dark:bg-gray-800/50"
                 bodyClassName="pt-2"
             >
                 <p className="mx-auto mb-8 max-w-xl text-center text-lg text-gray-600 dark:text-gray-300">
-                    Connect your Trmnl device to your energy dashboard in just a few clicks.
+                    Add the Powerwall Usage plugin in TRMNL, then choose the home to show.
                 </p>
                 <div className="flex flex-col justify-center gap-4 sm:flex-row">
                     <a
@@ -128,7 +127,7 @@ export default function TrmnlPage() {
                         rel="noopener noreferrer"
                     >
                         <Button renderAs="span" size="lg">
-                            Setup Device
+                            Set Up Device
                         </Button>
                     </a>
                     <a
@@ -138,7 +137,7 @@ export default function TrmnlPage() {
                         rel="noopener noreferrer"
                     >
                         <Button renderAs="span" size="lg" variant="outline">
-                            Learn about Trmnl
+                            Learn About TRMNL
                         </Button>
                     </a>
                 </div>
