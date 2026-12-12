@@ -25,7 +25,9 @@ describe.skipIf(!socket)('history backfill store on private local PostgreSQL', {
         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN BEGIN CREATE ROLE authenticated; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END; END IF;
         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN BEGIN CREATE ROLE service_role BYPASSRLS; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END; END IF;
         END $$;
-      CREATE TABLE "User" (id text PRIMARY KEY, tesla_history_retry_after timestamptz);
+      CREATE TABLE "User" (id text PRIMARY KEY, tesla_history_retry_after timestamptz,
+        is_active boolean DEFAULT true, refresh_token text DEFAULT 'token', auth_status text DEFAULT 'active',
+        tesla_refresh_state text DEFAULT 'ready');
       CREATE TABLE "Site" (id text PRIMARY KEY, timezone text, installed timestamptz NOT NULL, user_id text,
         history_backfill_from timestamptz);
       CREATE TABLE "Tariff" (id int PRIMARY KEY, site_id text, is_current boolean NOT NULL DEFAULT true);
@@ -41,7 +43,7 @@ describe.skipIf(!socket)('history backfill store on private local PostgreSQL', {
   beforeEach(async () => {
     await pool.query(`TRUNCATE "SiteHistoryBackfill", "EnergyDayArchive", "Tariff", "TariffEffectivePeriod";
       DELETE FROM "Site"; DELETE FROM "User";
-      INSERT INTO "User" VALUES ('owner', NULL), ('limited', '2026-12-01T19:00:00Z');
+      INSERT INTO "User" (id, tesla_history_retry_after) VALUES ('owner', NULL), ('limited', '2026-12-01T19:00:00Z');
       INSERT INTO "Site" VALUES
         ('ready', 'America/Chicago', '2024-01-10T06:00:00Z', 'owner', NULL),
         ('no-data', 'America/Chicago', '2024-01-10T06:00:00Z', 'owner', NULL),
@@ -75,6 +77,20 @@ describe.skipIf(!socket)('history backfill store on private local PostgreSQL', {
       timezone: 'America/Chicago', connectionUserId: 'owner', checkedFrom: null, startedFrom: null, failures: 0, revisits: 0,
       backfillFrom: null,
     });
+  });
+
+  it('skips sites whose connection account cannot reach Tesla', async () => {
+    await pool.query(`INSERT INTO "User" (id, auth_status, tesla_refresh_state, is_active, refresh_token) VALUES
+        ('revoked', 'revoked', 'ready', true, 'token'), ('reconnect', 'active', 'reconnect_required', true, 'token'),
+        ('uncertain', 'active', 'uncertain', true, 'token'), ('inactive', 'active', 'ready', false, 'token'),
+        ('tokenless', 'active', 'ready', true, '');
+      INSERT INTO "Site" (id, timezone, installed, user_id)
+        SELECT 'site-' || id, 'America/Chicago', '2024-01-10T06:00:00Z', id FROM "User" WHERE id NOT IN ('owner', 'limited');
+      INSERT INTO "Tariff" (id, site_id) SELECT 100 + row_number() OVER (), id FROM "Site" WHERE id LIKE 'site-%';
+      INSERT INTO "EnergyDayArchive" (site_id, day_start, day_end, status)
+        SELECT id, '2026-06-01T05:00:00Z', '2026-06-02T05:00:00Z', 'complete' FROM "Site" WHERE id LIKE 'site-%';`);
+    const sites = await store.findSites(now, { limit: 20, siteIds: null });
+    expect(sites.map(s => s.siteId).sort()).toEqual(['period-plan', 'ready']);
   });
 
   it('uses the site connection account when site membership is on', async () => {

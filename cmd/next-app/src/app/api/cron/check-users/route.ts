@@ -6,6 +6,8 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 import { NextRequest, NextResponse } from 'next/server';
+import { pool } from '@/lib/db';
+import { isDevDatabase } from '@/lib/history-archive/bucket-guard';
 import { UserRepo } from '@/lib/user-repo';
 import { reconcileDueMemberships } from '@/lib/site-membership-daily';
 import { siteMembershipEnabled } from '@/lib/site-membership-flag';
@@ -18,6 +20,11 @@ async function handleGET(request: NextRequest) {
         const cronSecret = process.env.CRON_SECRET;
         if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
+        // pg_cron schedules this on the dev copy too (migrations may not name the dev marker);
+        // its scrubbed accounts have no tokens, so a check would only rewrite their status.
+        if (await isDevDatabase(pool)) {
+            return NextResponse.json({ success: true, stopped: 'dev-database' });
         }
 
         logEvent('info', 'cron.check-users.started');

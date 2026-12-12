@@ -6,7 +6,7 @@ import type { DateWindow } from '../importer/import-planner';
 import { siteConnectionUserSql } from '../site-outage-sql';
 import { siteHistoryStart } from '../site-history-start';
 import { isTeslaAuthError, TeslaRateLimitError, type TeslaClient } from '../tesla-client';
-import { isTeslaConnectionRequired } from '../tesla-refresh-outcome';
+import { isTeslaConnectionRequired, usableTeslaConnectionSql } from '../tesla-refresh-outcome';
 import { IoDeadlineError, ioSignal } from '../io-deadline';
 import { logEvent } from '../observability';
 import { isDevDatabase } from './bucket-guard';
@@ -326,6 +326,7 @@ export function createBackfillStore(pool: Pick<Pool, 'query'>): BackfillStore {
          WHERE s.timezone IS NOT NULL
            AND b.finished_at IS NULL
            AND (b.next_attempt_at IS NULL OR b.next_attempt_at <= $1)
+           AND ${usableTeslaConnectionSql()}
            AND (u.tesla_history_retry_after IS NULL OR u.tesla_history_retry_after <= $1)
            AND ($3::text[] IS NULL OR s.id = ANY($3::text[]))
            AND EXISTS (SELECT 1 FROM "EnergyDayArchive" a WHERE a.site_id = s.id AND a.status IS DISTINCT FROM 'empty')

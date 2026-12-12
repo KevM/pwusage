@@ -58,6 +58,18 @@ export function requiresTeslaReconnect(state: TeslaConnectionState): boolean {
 }
 
 /**
+ * SQL twin of `assertTeslaConnection`'s account checks, for background queries that pick
+ * work: the account `alias` names is active, holds a refresh token and needs no reconnect.
+ */
+export function usableTeslaConnectionSql(alias = 'u'): string {
+    return `${alias}.is_active = true
+           AND NULLIF(${alias}.refresh_token, '') IS NOT NULL
+           AND ${alias}.auth_status IS DISTINCT FROM 'revoked'
+           AND ${alias}.tesla_refresh_state IS DISTINCT FROM 'uncertain'
+           AND ${alias}.tesla_refresh_state IS DISTINCT FROM 'reconnect_required'`;
+}
+
+/**
  * A refresh another worker is still running. Background paths wait it out; an
  * expired lease is not active, so they reach the refresh path that recovers it.
  */
