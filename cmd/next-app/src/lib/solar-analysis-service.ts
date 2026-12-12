@@ -9,7 +9,7 @@ import { PWUsageCoreWasmError } from './pwusage-core-wasm';
 import type { SolarAnalysisSnapshot } from './solar-analysis-contract';
 import { AnalysisYearLoader, readMonthDigests, yearLoadStatsFields } from './solar-analysis-history';
 import {
-    claimSolarAnalysis, finishSolarAnalysis, readSolarAnalysisSavingsCycles, recordSolarHealthMonths, type SolarAnalysisClaim,
+    claimSolarAnalysis, finishSolarAnalysis, hasSolarHealthMonth, readSolarAnalysisSavingsCycles, recordSolarHealthMonths, type SolarAnalysisClaim,
 } from './solar-analysis-repo';
 import { evaluateSavingsIncremental, type SavingsCycleCache, type WorkBudget } from './solar-analysis-savings';
 import { refreshSolarAnalysisWeather, weatherLocation } from './solar-analysis-weather';
@@ -451,23 +451,30 @@ async function refresh(claim: SolarAnalysisClaim, now: Date) {
     logEvent('info', 'solar-analysis.refresh', {
         ...fields(), saved, resultBytes: Buffer.byteLength(JSON.stringify(result)),
     });
-    // A computed year means a month completed (or the inputs changed): record the monthly results.
-    if (saved && computedYears > 0 && result.solarHealth) await recordHealthMonths(siteId, result.solarHealth);
+    if (saved && result.solarHealth) await recordHealthMonths(siteId, result.solarHealth, computedYears > 0);
 }
 
-async function recordHealthMonths(siteId: string, solarHealth: NonNullable<SolarAnalysisSnapshot['solarHealth']>): Promise<void> {
+/**
+ * Record the published months. A computed year means a month completed or the inputs changed. The year
+ * may also have been computed by an earlier refresh that checkpointed, so a latest month with no row yet
+ * is recorded too.
+ */
+async function recordHealthMonths(
+    siteId: string, solarHealth: NonNullable<SolarAnalysisSnapshot['solarHealth']>, computedYear: boolean,
+): Promise<void> {
     const months = solarHealth.trend.months;
     const latest = months.reduce<(typeof months)[number] | null>(
         (last, m) => (!last || m.year * 12 + m.month > last.year * 12 + last.month ? m : last), null);
     if (!latest) return;
     try {
+        if (!computedYear && await hasSolarHealthMonth(siteId, latest.year, latest.month)) return;
         await recordSolarHealthMonths(siteId, months, {
             year: latest.year, month: latest.month,
             scoreVsNew: solarHealth.score?.scoreVsNew ?? null,
             agingPercentPerYear: solarHealth.trend.agingPercentPerYear ?? null,
         });
     } catch (error) {
-        // The snapshot is already published; the next computed year writes the months again.
+        // The snapshot is already published; the next publish writes the months again.
         logEvent('warn', 'solar-analysis.months-failed', { siteId, error: errorFields(error) });
     }
 }

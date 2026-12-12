@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
     query: vi.fn(), timeline: vi.fn(), layout: vi.fn(), readDays: vi.fn(),
     claim: vi.fn(), finish: vi.fn(), savings: vi.fn(), savingsCycles: vi.fn(),
-    healthYear: vi.fn(), healthFinish: vi.fn(), weather: vi.fn(), recordMonths: vi.fn(), yearInput: vi.fn(), finishInput: vi.fn(),
+    healthYear: vi.fn(), healthFinish: vi.fn(), weather: vi.fn(), recordMonths: vi.fn(), hasMonth: vi.fn(), yearInput: vi.fn(), finishInput: vi.fn(),
 }));
 vi.mock('./db', () => ({ pool: { query: mocks.query } }));
 vi.mock('./tariff-timeline-repo', () => ({ TariffTimelineRepo: class { getTimeline = mocks.timeline; } }));
@@ -12,7 +12,7 @@ vi.mock('./history-day-reads', () => ({ readEnergyHistoryDays: mocks.readDays })
 vi.mock('./history-archive/config', () => ({ objectStoreFromEnv: () => null }));
 vi.mock('./solar-analysis-repo', () => ({
     claimSolarAnalysis: mocks.claim, finishSolarAnalysis: mocks.finish, readSolarAnalysisSavingsCycles: mocks.savingsCycles,
-    recordSolarHealthMonths: mocks.recordMonths,
+    recordSolarHealthMonths: mocks.recordMonths, hasSolarHealthMonth: mocks.hasMonth,
 }));
 vi.mock('./solar-analysis-savings', () => ({ evaluateSavingsIncremental: mocks.savings }));
 vi.mock('./solar-analysis-weather', () => ({
@@ -78,6 +78,7 @@ beforeEach(() => {
     mocks.healthFinish.mockResolvedValue({ source: 'detected', findings: [], trend: { years: [], months: [], hasEnoughHistoryForTrend: false } });
     mocks.finish.mockResolvedValue(true);
     mocks.recordMonths.mockResolvedValue(undefined);
+    mocks.hasMonth.mockResolvedValue(false);
     mocks.yearInput.mockImplementation((year: number) => ({ year }));
     mocks.finishInput.mockImplementation((years: unknown[]) => ({ years }));
 });
@@ -341,8 +342,24 @@ describe('Solar Health covers completed months only', () => {
         const first = mocks.finish.mock.calls[0][2];
         mocks.claim.mockResolvedValue({ ...claim, revision: 'older', health_years: first.healthYears });
         mocks.recordMonths.mockClear();
+        mocks.hasMonth.mockResolvedValue(true);
+        await refreshNextSolarAnalysis(now);
+        expect(mocks.hasMonth).toHaveBeenCalledWith('site-1', 2026, 10);
+        expect(mocks.recordMonths).not.toHaveBeenCalled();
+    });
+
+    it('records the months when the year was computed by an earlier, checkpointed refresh', async () => {
+        mocks.savings.mockResolvedValueOnce({ complete: false, cache: null, computed: 0, cached: 0, total: 1 });
         await refreshNextSolarAnalysis(now);
         expect(mocks.recordMonths).not.toHaveBeenCalled();
+        const checkpoint = mocks.finish.mock.calls[0][2];
+        mocks.claim.mockResolvedValue({ ...claim, revision: 'older', health_years: checkpoint.healthYears });
+        mocks.healthYear.mockClear();
+        await refreshNextSolarAnalysis(now);
+        expect(mocks.healthYear).not.toHaveBeenCalled();
+        expect(mocks.recordMonths).toHaveBeenCalledExactlyOnceWith('site-1', trend.months, {
+            year: 2026, month: 10, scoreVsNew: 0.95, agingPercentPerYear: 0.4,
+        });
     });
 
     it('has no Solar Health in a site\'s first month', async () => {

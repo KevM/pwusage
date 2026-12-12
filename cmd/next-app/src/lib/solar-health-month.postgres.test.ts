@@ -13,7 +13,7 @@ vi.mock('./db', () => ({
     }),
 }));
 
-import { recordSolarHealthMonths } from './solar-analysis-repo';
+import { hasSolarHealthMonth, recordSolarHealthMonths } from './solar-analysis-repo';
 
 const socket = process.env.COMPACT_HISTORY_TEST_SOCKET;
 const migrationDir = new URL('../../db-migrations/', import.meta.url);
@@ -71,6 +71,12 @@ describe.skipIf(!socket)('Solar Health months on private local PostgreSQL', { ti
             { month: '2026-10', factor: 0.96, clear_days: 10, score_vs_new: 0.95, aging_percent_per_year: 0.4 },
             { month: '2026-11', factor: 0.95, clear_days: 7, score_vs_new: 0.94, aging_percent_per_year: null },
         ]);
+    });
+
+    it('finds a recorded month', async () => {
+        expect(await hasSolarHealthMonth('site', 2026, 11)).toBe(true);
+        expect(await hasSolarHealthMonth('site', 2026, 12)).toBe(false);
+        expect(await hasSolarHealthMonth('other', 2026, 11)).toBe(false);
     });
 
     it('goes with the site', async () => {

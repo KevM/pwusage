@@ -132,3 +132,12 @@ export async function recordSolarHealthMonths(
         months.map(m => m.clearDays),
     ]);
 }
+
+/** Whether a month's row exists: it is written, with its checkpoint score, when it is the latest month. */
+export async function hasSolarHealthMonth(siteId: string, year: number, month: number): Promise<boolean> {
+    const { rows } = await pool.query(
+        'SELECT 1 FROM "SolarHealthMonth" WHERE site_id = $1 AND month = make_date($2, $3, 1)',
+        [siteId, year, month],
+    );
+    return rows.length > 0;
+}
