@@ -62,6 +62,7 @@ export default observePage('/account-delete', async function AccountDeletePage()
                     {sites.length === 0 && (
                         <p>Your pwusage account and the Tesla sign-in details stored with it. No sites are linked to this account.</p>
                     )}
+                    <p>Deleting your account disconnects your AI apps and revokes your integration tokens. It also removes any calendars you added and their upcoming trips, including on homes other members keep.</p>
                     {soleSites.length > 0 && (
                         <>
                             <p>Your pwusage account and these sites, with their history, rate plans, Battery Saver settings and TRMNL connections:</p>
