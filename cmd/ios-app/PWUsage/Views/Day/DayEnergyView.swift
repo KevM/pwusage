@@ -1,6 +1,11 @@
 import PWUsageCore
 import SwiftUI
 
+struct DayCacheKey: Hashable {
+    let siteID: String
+    let dayStart: Date
+}
+
 /// One day of energy flows from the phone's history store (or fetched on demand for past days),
 /// with a top-bar calendar picker, animated swipe navigation, pinch-to-zoom, collapsible Energy and
 /// Battery SoC charts, compact metric toggle tiles in portrait, and full-bleed floating chrome in landscape.
@@ -12,7 +17,7 @@ struct DayEnergyView: View {
 
     /// `nil` tracks today reactively as readings arrive; non-nil holds a past site-local day's midnight.
     @State var selectedDayStart: Date?
-    @State var dayCache: [Date: EnergyFlowDay] = [:]
+    @State var dayCache: [DayCacheKey: EnergyFlowDay] = [:]
     @State var isLoadingPastDay = false
     @State private var chartFilter = DayChartFilter.all
     @AppStorage("dayChart.showPowerChart") private var isPowerExpanded = true
@@ -25,6 +30,7 @@ struct DayEnergyView: View {
     @State var landscapeVisibleRange: ClosedRange<Date>?
 
     private var isLandscape: Bool { verticalSizeClass == .compact }
+    private var usesFullBleedLandscape: Bool { isLandscape && !dynamicTypeSize.isAccessibilitySize }
 
     var timeZone: TimeZone {
         coordinator.siteTimeZone ?? .current
@@ -48,8 +54,12 @@ struct DayEnergyView: View {
         selectedDayStart == nil || siteCalendar.isDate(activeDayStart, inSameDayAs: todayStart)
     }
 
+    var activeCacheKey: DayCacheKey {
+        DayCacheKey(siteID: coordinator.selectedSiteID, dayStart: activeDayStart)
+    }
+
     private var activeDay: EnergyFlowDay? {
-        isViewingToday ? coordinator.todayFlowDay : dayCache[activeDayStart]
+        isViewingToday ? coordinator.todayFlowDay : dayCache[activeCacheKey]
     }
 
     private var activeRateBands: [DayChartRateBand] {
@@ -98,7 +108,7 @@ struct DayEnergyView: View {
 
     var body: some View {
         Group {
-            if isLandscape, !dynamicTypeSize.isAccessibilitySize {
+            if usesFullBleedLandscape {
                 landscapeFullBleedBody
             } else if dynamicTypeSize.isAccessibilitySize {
                 ScrollView {
@@ -118,9 +128,9 @@ struct DayEnergyView: View {
                     .clipped()
             }
         }
-        .background(isLandscape ? Color(.systemBackground) : SectionTheme.groupedBackground)
+        .background(usesFullBleedLandscape ? Color(.systemBackground) : SectionTheme.groupedBackground)
         .toolbar(.hidden, for: .tabBar)
-        .toolbar(isLandscape ? .hidden : .visible, for: .navigationBar)
+        .toolbar(usesFullBleedLandscape ? .hidden : .visible, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -135,9 +145,9 @@ struct DayEnergyView: View {
         .sheet(isPresented: $isShowingDatePicker) {
             datePickerSheet
         }
-        .task { await coordinator.dayScreenAppeared() }
-        .task(id: activeDayStart) { await loadActiveAndAdjacentDays() }
-        .onChange(of: activeDayStart) { _, _ in
+        .task(id: coordinator.selectedSiteID) { await coordinator.dayScreenAppeared() }
+        .task(id: activeCacheKey) { await loadActiveAndAdjacentDays() }
+        .onChange(of: activeCacheKey) { _, _ in
             landscapeSelectedTime = nil
             landscapeVisibleRange = nil
         }

@@ -72,30 +72,32 @@ extension DayEnergyView {
     }
 
     func loadActiveAndAdjacentDays() async {
-        let target = activeDayStart
-        if !isViewingToday, dayCache[target] == nil {
+        let key = activeCacheKey
+        if !isViewingToday, dayCache[key] == nil {
             isLoadingPastDay = true
-            let loaded = await coordinator.flowDay(for: target, timeZone: timeZone)
-            guard !Task.isCancelled else { return }
-            if let loaded { dayCache[target] = loaded }
+            let loaded = await coordinator.flowDay(for: key.dayStart, timeZone: timeZone)
+            guard !Task.isCancelled, coordinator.selectedSiteID == key.siteID else { return }
+            if let loaded { dayCache[key] = loaded }
             isLoadingPastDay = false
         } else {
             isLoadingPastDay = false
         }
-        await prewarmAdjacentDays(around: target)
+        await prewarmAdjacentDays(around: key)
     }
 
-    private func prewarmAdjacentDays(around dayStart: Date) async {
-        let neighbors = [-1, 1].compactMap { offset -> Date? in
-            guard let date = siteCalendar.date(byAdding: .day, value: offset, to: dayStart),
-                  date < todayStart, dayCache[date] == nil else {
+    private func prewarmAdjacentDays(around key: DayCacheKey) async {
+        let neighbors = [-1, 1].compactMap { offset -> DayCacheKey? in
+            guard let date = siteCalendar.date(byAdding: .day, value: offset, to: key.dayStart),
+                  date < todayStart else {
                 return nil
             }
-            return date
+            let neighborKey = DayCacheKey(siteID: key.siteID, dayStart: date)
+            return dayCache[neighborKey] == nil ? neighborKey : nil
         }
         for neighbor in neighbors {
-            guard !Task.isCancelled else { return }
-            if let loaded = await coordinator.flowDay(for: neighbor, timeZone: timeZone) {
+            guard !Task.isCancelled, coordinator.selectedSiteID == neighbor.siteID else { return }
+            if let loaded = await coordinator.flowDay(for: neighbor.dayStart, timeZone: timeZone),
+               coordinator.selectedSiteID == neighbor.siteID {
                 dayCache[neighbor] = loaded
             }
         }
