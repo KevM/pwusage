@@ -1,6 +1,7 @@
 import { pool } from './db';
 import { formatSiteDate } from './date-utils';
 import { siteConnectionUserSql } from './site-outage-sql';
+import { usableTeslaConnectionSql } from './tesla-refresh-outcome';
 import type { SiteHistoryTarget, SolarLayoutHistoryOutlook } from './solar-layout-wasm';
 
 export interface StoredHistorySummary {
@@ -236,11 +237,7 @@ export class HistoryOnboardingRepo {
            OR (o.status = 'running' AND o.lock_expires_at < now())
          )
            AND (o.next_attempt_at IS NULL OR o.next_attempt_at <= now())
-           AND u.is_active = true
-           AND NULLIF(u.refresh_token, '') IS NOT NULL
-           AND u.auth_status IS DISTINCT FROM 'revoked'
-           AND u.tesla_refresh_state IS DISTINCT FROM 'uncertain'
-           AND u.tesla_refresh_state IS DISTINCT FROM 'reconnect_required'
+           AND ${usableTeslaConnectionSql()}
            AND (u.tesla_history_retry_after IS NULL OR u.tesla_history_retry_after <= now())
          ORDER BY o.next_attempt_at NULLS FIRST, o.updated_at ASC
          LIMIT $3
