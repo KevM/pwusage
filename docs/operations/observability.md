@@ -219,9 +219,10 @@ notification destinations are account configuration, not installed by this code.
 
 Cron coverage today: **pwusage - Cron job failures** alerts on any failed cron
 request, 5xx or 401 (a `CRON_SECRET` mismatch). **pwusage - Cron heartbeat
-missing** alerts when `heal-gaps` (5 h), `archive-history` (3 h) or `check-users`
-(26 h) has not completed a request. These run on every tick, so their silence means
-the shared pg_cron → pg_net → Vault URL path stopped. The gated jobs normally go
+missing** alerts when `heal-gaps` (5 h), `archive-history` (26 h) or `check-users`
+(26 h) has not completed a request. `heal-gaps` and `check-users` run on every tick;
+`archive-history` runs at least once a day (its gate waits 23 hours after a pass with
+nothing to do). Their silence means the shared pg_cron → pg_net → Vault URL path stopped. The gated jobs normally go
 quiet when their queue is empty, so they are not heartbeat-monitored themselves.
 
 References: https://axiom.co/docs/send-data/nextjs and

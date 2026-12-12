@@ -595,6 +595,16 @@ checksum and reports the failure instead of serving wrong numbers. Sites whose T
 cannot be refetched, so their days recover when the owner signs in again (`findReauthRefetchDays`).
 A second bucket would double the cost and the credentials to guard against a case Tesla already covers.
 
+Why the hourly pass is gated by a database check plus a daily floor: most hours have nothing to do (a
+month settles once a month), so `archive_history_due()` lets pg_cron call the app only for work it can
+see in the database (a settled month still inline, a re-authorized refetch, a due tombstone) or when
+the route's own `ArchiveHistorySchedule.next_run_at` has passed. Those checks copy the pass's candidate
+queries, which can drift, so they are not trusted alone: a pass with work asks for the next slot (roll-ups,
+year files and compaction follow archived months), and an idle pass still asks again 23 hours later.
+Drift can delay work by a day but never lose it. Don't replace the floor with more copied checks; the
+year-file digest in particular reads every day row (about 0.4 s on Prod in Dec 2026, growing with
+history), against about 60 ms for the gate's checks.
+
 ## Settled-year day files: validity by row digest, not invalidation hooks
 
 Settled site-years are also written as gzipped `/days` day-record files in R2

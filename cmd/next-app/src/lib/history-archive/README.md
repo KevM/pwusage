@@ -107,7 +107,15 @@ Outside this folder:
 - `db-migrations/20261130212306_day_year_files.sql` — the `SiteDayYearFile` table.
 - `src/app/api/site/[id]/days/years/route.ts` — the year-file manifest (presigned links, five minutes).
 - `db-migrations/20261129100500_archive_history_cron.sql` — the pg_cron schedule for the route (hourly at
-  :43 since `20261201080355_history_backfill.sql`).
+  :43 since `20261201080355_history_backfill.sql`; gated since `20261212081731_archive_history_gate.sql`).
+- `archive-schedule.ts` — `recordArchivePass`, called by the cron route after each pass: sets
+  `ArchiveHistorySchedule.next_run_at` to now when the pass did work or stopped early, otherwise 23 hours
+  ahead (`ARCHIVE_IDLE_RECHECK_SECONDS`). The hourly job calls the route only when `archive_history_due()`
+  (`20261212081731_archive_history_gate.sql`) finds that time passed or sees work in the database: a
+  settled month with inline payloads, a re-authorized refetch or a due tombstone. Those checks copy
+  `findArchiveCandidates`, `findReauthRefetchDays` and `sweepTombstones`; change them together
+  (`archive-schedule.postgres.test.ts` compares them). Roll-ups, year files and compaction follow from
+  the rerun after a pass with work, and the daily run catches anything else.
 - `src/app/api/cron/backfill-history/route.ts` — the backfill route; `stopped: 'disabled'` unless
   `HISTORY_BACKFILL_ENABLED` and the archive (flag plus R2) are on. 35 s budget, 50 s hard I/O deadline.
   Logs one `cron.backfill-history.completed` event (`sitesTouched`, `daysFilled`, `sitesFinished`, `stopped`,
