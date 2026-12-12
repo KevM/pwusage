@@ -17,7 +17,7 @@ extension PWUsageAppModelTests {
                                     userDefaults: defaults, siteStore: SiteStore(fileURL: storeURL))
         first.scenePhaseChanged(isActive: true)
         await first.bootstrap()
-        try await waitUntil { first.coordinator?.bill.response != nil }
+        try await waitUntil { first.coordinator?.bill.response != nil && first.coordinator?.today.response != nil }
         first.scenePhaseChanged(isActive: false)
 
         let offlineAPI = ApplicationAPISpy(sites: [], sitesError: URLError(.notConnectedToInternet))
@@ -40,7 +40,11 @@ extension PWUsageAppModelTests {
         offlineAPI.sitesError = nil
         offlineAPI.sites = first.sites
         await relaunched.refreshDashboard()
-        try await waitUntil { relaunched.coordinator?.bill.isRestored == false }
+        // The sign-in Smart Shift warm-up can publish a fresh bill before the scene's poll sends
+        // Today, so wait for both.
+        try await waitUntil {
+            relaunched.coordinator?.bill.isRestored == false && relaunched.coordinator?.today.isRestored == false
+        }
         #expect(relaunched.authService.isAuthenticated)
         #expect(!offlineAPI.todaySiteIDs.isEmpty)
         relaunched.scenePhaseChanged(isActive: false)
