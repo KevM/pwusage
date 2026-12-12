@@ -29,7 +29,7 @@ const COPIED: ReadonlyArray<{ table: string; where: string }> = [
     ...['Tariff', 'TariffSelection', 'TariffSelectionOriginal', 'TariffSelectionVerification',
         'TariffEffectivePeriod', 'TariffReferencePeriod', 'TariffUrdbSource', 'SiteUtility', 'SiteSystemCost',
         'SiteSolarLayout', 'SiteHistoryOnboarding', 'SiteHistoryBackfill', 'SiteLoadProfile', 'SiteIgnoredLocation',
-        'VehicleSocSnapshot', 'SolarForecastCache', 'SolarForecastHistory', 'SolarAnalysisSnapshot',
+        'VehicleSocSnapshot', 'SolarForecastCache', 'SolarForecastHistory', 'SolarAnalysisSnapshot', 'SolarHealthMonth',
         'EnergyDayArchive', 'EnergyDaySummary'].map(table => ({ table, where: bySite })),
     { table: 'TariffSeason', where: `tariff_id IN (SELECT id FROM "Tariff" WHERE ${bySite})` },
     { table: 'TariffSchedule', where: `season_id IN (${seasons})` },

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { pool } from './db';
-import { addDaysInSiteTimezone, formatSiteDate, getSiteMidnight } from './date-utils';
+import { addDaysInSiteTimezone, formatSiteDate, getSiteMidnight, parseSiteLocalDateToMidnight } from './date-utils';
 import { objectStoreFromEnv } from './history-archive/config';
 import { checkIoDeadline, withIoDeadline } from './io-deadline';
 import { errorFields, logEvent } from './observability';
@@ -9,7 +9,7 @@ import { PWUsageCoreWasmError } from './pwusage-core-wasm';
 import type { SolarAnalysisSnapshot } from './solar-analysis-contract';
 import { AnalysisYearLoader, readMonthDigests, yearLoadStatsFields } from './solar-analysis-history';
 import {
-    claimSolarAnalysis, finishSolarAnalysis, readSolarAnalysisSavingsCycles, type SolarAnalysisClaim,
+    claimSolarAnalysis, finishSolarAnalysis, hasSolarHealthMonth, readSolarAnalysisSavingsCycles, recordSolarHealthMonths, type SolarAnalysisClaim,
 } from './solar-analysis-repo';
 import { evaluateSavingsIncremental, type SavingsCycleCache, type WorkBudget } from './solar-analysis-savings';
 import { refreshSolarAnalysisWeather, weatherLocation } from './solar-analysis-weather';
@@ -106,6 +106,17 @@ function computeYearCacheKey(
     ]);
 }
 
+/**
+ * Solar Health changes slowly and is watched over months, so it covers completed site-local months
+ * only. The current month's digest changes with every new reading; leaving it out keeps each year's
+ * cache key, and so its Solar Health result, unchanged until the month ends. Without this the
+ * current year was recomputed (about 22 s) on every hourly refresh.
+ */
+function completedMonths(digests: Map<string, string>, monthStart: Date, timeZone: string): Map<string, string> {
+    const current = formatSiteDate(monthStart, timeZone).slice(0, 7);
+    return new Map([...digests].filter(([month]) => month < current));
+}
+
 /** Site-local years with at least one analysed day, oldest first. */
 function analysedYears(digests: Map<string, string>): number[] {
     return [...new Set([...digests.keys()].map(month => Number(month.slice(0, 4))))].sort((a, b) => a - b);
@@ -132,10 +143,12 @@ type IncrementalHealthResult =
     };
 
 async function evaluateSolarHealthIncremental(params: {
+    /** Completed months only (see `completedMonths`). */
     digests: Map<string, string>;
     loader: AnalysisYearLoader;
     layout: SiteSolarLayoutRow;
     timeZone: string;
+    /** The current site-local month's start: days from here on are left out, and the finish runs as of it. */
     now: Date;
     weather: SolarHealthWeather | null;
     existingCache: SolarHealthYearCache | null;
@@ -181,7 +194,9 @@ async function evaluateSolarHealthIncremental(params: {
         const yearStarted = performance.now();
         try {
             const output = await evaluateSolarHealthYearWasm(
-                makeSolarHealthYearWasmInputFromFlows(year, await loader.year(year), layout, timeZone, weather ?? undefined),
+                makeSolarHealthYearWasmInputFromFlows(
+                    year, (await loader.year(year)).filter(day => day.dayStart < +now / 1000), layout, timeZone, weather ?? undefined,
+                ),
             );
             nextCache[keyStr] = { key: yearKey, output, ms: performance.now() - yearStarted };
             outputs.push(output);
@@ -359,8 +374,10 @@ async function refresh(claim: SolarAnalysisClaim, now: Date) {
         result.weatherComplete = archive.complete;
 
         const healthStart = performance.now();
+        const monthStart = parseSiteLocalDateToMidnight(`${formatSiteDate(now, timeZone).slice(0, 7)}-01`, timeZone);
         const health = await evaluateSolarHealthIncremental({
-            digests, loader, layout, timeZone, now, weather, existingCache: claim.health_years, budget: budget.phase(),
+            digests: completedMonths(digests, monthStart, timeZone), loader, layout, timeZone, now: monthStart, weather,
+            existingCache: claim.health_years, budget: budget.phase(),
         });
         healthMs = performance.now() - healthStart;
         computedYears = health.computedYears;
@@ -434,6 +451,32 @@ async function refresh(claim: SolarAnalysisClaim, now: Date) {
     logEvent('info', 'solar-analysis.refresh', {
         ...fields(), saved, resultBytes: Buffer.byteLength(JSON.stringify(result)),
     });
+    if (saved && result.solarHealth) await recordHealthMonths(siteId, result.solarHealth, computedYears > 0);
+}
+
+/**
+ * Record the published months. A computed year means a month completed or the inputs changed. The year
+ * may also have been computed by an earlier refresh that checkpointed, so a latest month with no row yet
+ * is recorded too.
+ */
+async function recordHealthMonths(
+    siteId: string, solarHealth: NonNullable<SolarAnalysisSnapshot['solarHealth']>, computedYear: boolean,
+): Promise<void> {
+    const months = solarHealth.trend.months;
+    const latest = months.reduce<(typeof months)[number] | null>(
+        (last, m) => (!last || m.year * 12 + m.month > last.year * 12 + last.month ? m : last), null);
+    if (!latest) return;
+    try {
+        if (!computedYear && await hasSolarHealthMonth(siteId, latest.year, latest.month)) return;
+        await recordSolarHealthMonths(siteId, months, {
+            year: latest.year, month: latest.month,
+            scoreVsNew: solarHealth.score?.scoreVsNew ?? null,
+            agingPercentPerYear: solarHealth.trend.agingPercentPerYear ?? null,
+        });
+    } catch (error) {
+        // The snapshot is already published; the next publish writes the months again.
+        logEvent('warn', 'solar-analysis.months-failed', { siteId, error: errorFields(error) });
+    }
 }
 
 export async function refreshNextSolarAnalysis(now = new Date()) {
