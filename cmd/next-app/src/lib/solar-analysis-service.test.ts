@@ -1,9 +1,9 @@
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
     query: vi.fn(), timeline: vi.fn(), layout: vi.fn(), readDays: vi.fn(),
     claim: vi.fn(), finish: vi.fn(), savings: vi.fn(), savingsCycles: vi.fn(),
-    healthYear: vi.fn(), healthFinish: vi.fn(), weather: vi.fn(),
+    healthYear: vi.fn(), healthFinish: vi.fn(), weather: vi.fn(), recordMonths: vi.fn(), yearInput: vi.fn(), finishInput: vi.fn(),
 }));
 vi.mock('./db', () => ({ pool: { query: mocks.query } }));
 vi.mock('./tariff-timeline-repo', () => ({ TariffTimelineRepo: class { getTimeline = mocks.timeline; } }));
@@ -12,6 +12,7 @@ vi.mock('./history-day-reads', () => ({ readEnergyHistoryDays: mocks.readDays })
 vi.mock('./history-archive/config', () => ({ objectStoreFromEnv: () => null }));
 vi.mock('./solar-analysis-repo', () => ({
     claimSolarAnalysis: mocks.claim, finishSolarAnalysis: mocks.finish, readSolarAnalysisSavingsCycles: mocks.savingsCycles,
+    recordSolarHealthMonths: mocks.recordMonths,
 }));
 vi.mock('./solar-analysis-savings', () => ({ evaluateSavingsIncremental: mocks.savings }));
 vi.mock('./solar-analysis-weather', () => ({
@@ -19,9 +20,9 @@ vi.mock('./solar-analysis-weather', () => ({
     refreshSolarAnalysisWeather: mocks.weather,
 }));
 vi.mock('./solar-health-wasm', () => ({
-    makeSolarHealthYearWasmInputFromFlows: vi.fn((year: number) => ({ year })),
+    makeSolarHealthYearWasmInputFromFlows: mocks.yearInput,
     evaluateSolarHealthYearWasm: mocks.healthYear,
-    makeSolarHealthFinishWasmInput: vi.fn((years: unknown[]) => ({ years })),
+    makeSolarHealthFinishWasmInput: mocks.finishInput,
     finishSolarHealthWasm: mocks.healthFinish,
 }));
 
@@ -76,6 +77,9 @@ beforeEach(() => {
     mocks.healthYear.mockImplementation(async ({ year }: { year: number }) => ({ year: { year }, clippedInputs: undefined }));
     mocks.healthFinish.mockResolvedValue({ source: 'detected', findings: [], trend: { years: [], months: [], hasEnoughHistoryForTrend: false } });
     mocks.finish.mockResolvedValue(true);
+    mocks.recordMonths.mockResolvedValue(undefined);
+    mocks.yearInput.mockImplementation((year: number) => ({ year }));
+    mocks.finishInput.mockImplementation((years: unknown[]) => ({ years }));
 });
 
 it('discards a computation when a history backfill changes the revision during refresh', async () => {
@@ -287,4 +291,67 @@ it('passes the month digests, first day and saved cycles to Savings', async () =
     expect(params.billingDay).toBe(11);
     expect(params.digests).toEqual(new Map([['2026-11', 'm-2026-11']]));
     expect(params.cache).toEqual({ version: 1, cycles: { x: {} } });
+});
+
+describe('Solar Health covers completed months only', () => {
+    const oct = new Date('2026-10-15T05:00:00Z');
+    const nov = new Date('2026-11-15T06:00:00Z');
+    const novStart = new Date('2026-11-01T05:00:00Z');
+    const trend = { years: [], months: [{ year: 2026, month: 10, factor: 0.97, clearDays: 9 }], hasEnoughHistoryForTrend: true };
+    beforeEach(() => {
+        mocks.layout.mockResolvedValue(layout);
+        mocks.query.mockImplementation(answer({ ...history, first: oct, days: 2 }));
+        digestRows = [{ month: '2026-10', digest: 'oct' }, { month: '2026-11', digest: 'nov-1' }];
+        mocks.readDays.mockResolvedValue([
+            { dayStart: oct, status: 'complete', fetchedAt: oct, expectedSlots: 288, samples: [{}] },
+            { dayStart: nov, status: 'open', fetchedAt: now, expectedSlots: 288, samples: [{}] },
+        ]);
+        mocks.healthFinish.mockResolvedValue({
+            source: 'detected', findings: [], score: { scoreVsNew: 0.95, comparedMonths: 10, ratedEfficiency: 0.2, bandPercent: 3, isProvisional: false, perDirection: [] },
+            trend: { ...trend, agingPercentPerYear: 0.4 },
+        });
+    });
+
+    it('leaves the current month out of Solar Health and finishes it as of the month start', async () => {
+        await refreshNextSolarAnalysis(now);
+        const [year, days] = mocks.yearInput.mock.calls[0] as [number, { dayStart: number }[]];
+        expect(year).toBe(2026);
+        expect(days.map(day => day.dayStart)).toEqual([+oct / 1000]);
+        expect(mocks.finishInput.mock.calls[0][3]).toEqual(novStart);
+    });
+
+    it('reuses the year until a month completes, however often the current month changes', async () => {
+        await refreshNextSolarAnalysis(now);
+        const first = mocks.finish.mock.calls[0][2];
+        mocks.claim.mockResolvedValue({ ...claim, revision: 'older', health_years: first.healthYears });
+        digestRows = [{ month: '2026-10', digest: 'oct' }, { month: '2026-11', digest: 'nov-2' }];
+        mocks.healthYear.mockClear();
+        await refreshNextSolarAnalysis(now);
+        expect(mocks.healthYear).not.toHaveBeenCalled();
+        expect(mocks.healthFinish).toHaveBeenCalledTimes(2);
+        // Savings still follows the current month.
+        expect(mocks.savings.mock.calls[1][0].digests.get('2026-11')).toBe('nov-2');
+    });
+
+    it('records the monthly results when a year was computed, with the score as of the latest month', async () => {
+        await refreshNextSolarAnalysis(now);
+        expect(mocks.recordMonths).toHaveBeenCalledExactlyOnceWith('site-1', trend.months, {
+            year: 2026, month: 10, scoreVsNew: 0.95, agingPercentPerYear: 0.4,
+        });
+        const first = mocks.finish.mock.calls[0][2];
+        mocks.claim.mockResolvedValue({ ...claim, revision: 'older', health_years: first.healthYears });
+        mocks.recordMonths.mockClear();
+        await refreshNextSolarAnalysis(now);
+        expect(mocks.recordMonths).not.toHaveBeenCalled();
+    });
+
+    it('has no Solar Health in a site\'s first month', async () => {
+        mocks.query.mockImplementation(answer({ ...history, first: nov, days: 1 }));
+        digestRows = [{ month: '2026-11', digest: 'nov-1' }];
+        await refreshNextSolarAnalysis(now);
+        expect(mocks.healthYear).not.toHaveBeenCalled();
+        expect(mocks.finish).toHaveBeenCalledWith(claim, 3600, expect.objectContaining({
+            result: expect.objectContaining({ solarHealth: null, solarHealthUnavailable: 'no_history' }),
+        }));
+    });
 });

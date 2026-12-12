@@ -90,3 +90,45 @@ export async function finishSolarAnalysis(
     ]);
     return result.rowCount === 1;
 }
+
+export interface SolarHealthMonthInput {
+    year: number;
+    month: number;
+    factor: number;
+    clearDays: number;
+}
+
+/** The overall result as of the latest completed month, kept on that month's row. */
+export interface SolarHealthCheckpointInput {
+    year: number;
+    month: number;
+    scoreVsNew: number | null;
+    agingPercentPerYear: number | null;
+}
+
+/**
+ * Upserts each month's Solar Health factor (`trend.months`, which spans the whole stored history,
+ * so the first write fills past months too) and stores the overall score on the latest month's row.
+ * Earlier months keep the score recorded when they were the latest.
+ */
+export async function recordSolarHealthMonths(
+    siteId: string, months: SolarHealthMonthInput[], checkpoint: SolarHealthCheckpointInput,
+): Promise<void> {
+    if (!months.length) return;
+    await pool.query(`
+        INSERT INTO "SolarHealthMonth" (site_id, month, factor, clear_days, score_vs_new, aging_percent_per_year, updated_at)
+        SELECT $1, make_date(m.year, m.month, 1), m.factor, m.clear_days,
+            CASE WHEN m.year = $5 AND m.month = $6 THEN $7::float8 END,
+            CASE WHEN m.year = $5 AND m.month = $6 THEN $8::float8 END,
+            now()
+        FROM unnest($2::int[], $3::int[], $4::float8[], $9::int[]) AS m(year, month, factor, clear_days)
+        ON CONFLICT (site_id, month) DO UPDATE SET
+            factor = EXCLUDED.factor, clear_days = EXCLUDED.clear_days, updated_at = EXCLUDED.updated_at,
+            score_vs_new = COALESCE(EXCLUDED.score_vs_new, "SolarHealthMonth".score_vs_new),
+            aging_percent_per_year = COALESCE(EXCLUDED.aging_percent_per_year, "SolarHealthMonth".aging_percent_per_year)
+    `, [
+        siteId, months.map(m => m.year), months.map(m => m.month), months.map(m => m.factor),
+        checkpoint.year, checkpoint.month, checkpoint.scoreVsNew, checkpoint.agingPercentPerYear,
+        months.map(m => m.clearDays),
+    ]);
+}

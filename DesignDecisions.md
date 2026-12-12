@@ -724,6 +724,13 @@ The solar-analysis refresh caches Savings one billing cycle at a time
   Savings can price one cycle past the budget so Solar Health's current year (≈ 20 s on Vercel) can't
   starve it forever.
   A health year with no usable samples is also checkpointed so the next run can move past it.
+- **Solar Health covers completed months only.** It is watched over months and changes slowly, so the
+  refresh leaves the current site-local month out of its digests and days, and finishes as of the
+  month's start. The current year's cache key then holds until the month ends; before Dec 2026 today's
+  changing reading recomputed that year (≈ 22 s) on every hourly refresh, most of the job's compute.
+  Savings still follows the current month. When a year is computed, the refresh records every month's
+  factor in `SolarHealthMonth` (the trend spans all stored history, so past months fill on the first
+  write) and the overall score on the latest month's row, building monthly checkpoints over time.
 - **Year day files are a read path, not a cache.** A year is read from its `SiteDayYearFile` only while
   the file's digest matches the year's rows (`readCurrentYearFiles`); its flow slots are exactly what the
   core reads from the day reader (`-0` aside, which JSON drops). Any read failure falls back.
