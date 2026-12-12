@@ -97,8 +97,9 @@ extension DashboardCoordinatorTests {
 
         let waiting = Task { await coordinator.refreshAll(trigger: .scheduled) }
         await api.waitUntilTodayRequestStarts()
-        // A bill that starts while today is still importing history is stale.
-        let appearance = Task { await coordinator.refreshBill(trigger: .screenAppearance) }
+        // A bill that starts while today is still importing history is stale. A screen would wait
+        // for today, but a billing day change starts the bill at once.
+        let appearance = Task { await coordinator.refreshBill(trigger: .automaticRecovery) }
         await api.waitUntilBillRequestStarts()
         #expect(api.billSiteIDs.count == 1)
 
@@ -233,9 +234,9 @@ extension DashboardCoordinatorTests {
         let waiting = Task { await coordinator.refreshDue() }
         await api.waitUntilTodayRequestStarts()
 
-        // A screen appearance fetches the bill before today has imported history.
+        // A billing day change fetches the bill before today has imported history.
         clock.advance(minutes: 1)
-        await coordinator.refreshBill(trigger: .screenAppearance)
+        await coordinator.refreshBill(trigger: .automaticRecovery)
         #expect(api.billSiteIDs.count == 1)
 
         api.resumeRequests()
@@ -259,7 +260,7 @@ extension DashboardCoordinatorTests {
         await api.waitUntilTodayRequestStarts()
 
         clock.advance(minutes: 1)
-        let appearance = Task { await coordinator.refreshBill(trigger: .screenAppearance) }
+        let appearance = Task { await coordinator.refreshBill(trigger: .automaticRecovery) }
         await api.waitUntilBillRequestStarts()
 
         api.resumeRequests()

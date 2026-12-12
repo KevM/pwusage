@@ -154,6 +154,8 @@ final class DashboardCoordinator: ObservableObject {
     /// Identity of the running timer loop, so an exiting loop clears only its own handle.
     var timerTaskToken: UUID?
     var todayTask: Task<Void, Never>?
+    /// The refresh a raise, sign-in or site switch started, until it finishes (see `waitForPendingToday`).
+    var raiseRefreshTask: Task<Void, Never>?
     /// Whether `todayTask` asked the server to import today's history (`force: true`).
     var todayTaskImportsHistory = false
     /// Counts Today requests sent, so a refresh can tell one landed while it waited.
@@ -267,7 +269,7 @@ final class DashboardCoordinator: ObservableObject {
             // A glance at Control Center is not time away: age counts from when they left.
             holdStaleReadings(at: now(), seenUntil: leftForegroundAt)
             startTimer()
-            Task {
+            startRaiseRefresh { [self] in
                 guard isForeground else { return }
                 await refreshPower(force: livePowerIsVisible)
                 await refreshAll(trigger: .scheduled, revalidatingHistory: true)
@@ -302,7 +304,7 @@ final class DashboardCoordinator: ObservableObject {
         refreshSettled = false
         holdStaleReadings(at: now())
         startTimer()
-        Task { await refreshAll(trigger: .scheduled, revalidatingHistory: true) }
+        startRaiseRefresh { [self] in await refreshAll(trigger: .scheduled, revalidatingHistory: true) }
         if usesServerSolarAnalysis { Task { await refreshSolarAnalysis() } }
     }
 
@@ -391,7 +393,7 @@ final class DashboardCoordinator: ObservableObject {
         if canRequestAccountData { siteStore?.selectWidgetSite(siteID) }
         Task { await refreshTodayFlowDay() }
         guard isForeground, canRequestAccountData else { return }
-        Task { await refreshDue() }
+        startRaiseRefresh { [self] in await refreshDue() }
         // The destination view isn't re-inserted on a site switch, so re-run the enhancement or it stays basic.
         Task { await loadTimingDetailAppeared(surface: nil) }
     }

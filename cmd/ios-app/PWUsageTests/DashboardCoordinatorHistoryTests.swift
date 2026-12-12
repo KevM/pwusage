@@ -142,8 +142,8 @@ extension DashboardCoordinatorTests {
         #expect(api.base.todayRequests.map(\.mode) == [.force])
     }
 
-    @Test("Fresh sign-in recalculates an early stale bill when today reports newer current history")
-    func freshSignInRecalculatesStaleBillFromCurrentLive() async throws {
+    @Test("A screen opened at sign-in waits for today and prices the bill once from current history")
+    func freshSignInScreenBillWaitsForToday() async throws {
         let staleThrough = Date(timeIntervalSince1970: 1_700_006_400)
         let freshThrough = staleThrough.addingTimeInterval(15 * 3_600)
         let api = HistoryDashboardAPISpy(status: .current)
@@ -154,16 +154,17 @@ extension DashboardCoordinatorTests {
         coordinator.scenePhaseChanged(isActive: true)
         await api.base.waitUntilTodayRequestStarts()
 
-        // Smart Shift appears before today finishes and loads a stale bill snapshot.
-        await coordinator.refreshBill(trigger: .screenAppearance)
-        #expect(api.base.billSiteIDs.count == 1)
-        #expect(coordinator.bill.response?.sources.energyDataThrough == staleThrough)
+        // Smart Shift appears before today finishes. Pricing the bill now would only price the
+        // stale history and have the refresh price it again, so the screen waits for today.
+        let screen = Task { await coordinator.refreshBill(trigger: .screenAppearance) }
+        try await staysTrue { api.base.billSiteIDs.isEmpty }
 
         api.billEnergyDataThrough = freshThrough
         api.base.resumeTodayRequests()
+        await screen.value
         try await eventually { coordinator.refreshSettled }
 
-        #expect(api.base.billSiteIDs.count == 2)
+        #expect(api.base.billSiteIDs.count == 1)
         #expect(coordinator.bill.response?.sources.energyDataThrough == freshThrough)
     }
 }
