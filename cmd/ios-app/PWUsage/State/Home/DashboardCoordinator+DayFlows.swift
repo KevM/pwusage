@@ -49,20 +49,60 @@ extension DashboardCoordinator {
         }
     }
 
-    /// Splits today into rate periods from the rate plan. Runs when the day or the plan changes, not
-    /// on every render, since it resolves the plan for each 5-minute slot.
-    func updateTodayRateBands() {
-        guard let day = todayFlowDay, let timeZone = knownSiteTimeZone,
+    /// Loads any site-local day's 5-minute energy flows: checks today's published day, then the
+    /// on-device history store, and falls back to `GET /api/site/[id]/days` (merging the result locally).
+    func flowDay(for dayStart: Date, timeZone: TimeZone) async -> EnergyFlowDay? {
+        let generation = siteGeneration
+        let siteID = selectedSiteID
+        let dayString = SolarHistoryStore.dayString(dayStart, timeZone: timeZone)
+        if let todayFlowDay, todayFlowDay.day == dayString { return todayFlowDay }
+        if let record = today.response?.day, record.day == dayString,
+           let flowDay = EnergyFlowDay(record: record) {
+            return flowDay
+        }
+        let scope = accountScopeID.map { SolarForecastSiteScope(accountScopeID: $0, siteID: siteID) }
+        if let scope, let days = try? await history.flowDays(scope: scope, from: dayStart, to: dayStart),
+           let stored = days.first(where: { $0.day == dayString }) {
+            guard generation == siteGeneration, !Task.isCancelled else { return nil }
+            return stored
+        }
+        guard generation == siteGeneration, canRequestAccountData, !Task.isCancelled,
+              let api = api as? any SiteDaysAPI else {
+            return nil
+        }
+        guard let response = try? await api.fetchSiteDays(siteID: siteID, from: dayString, changedSince: nil),
+              generation == siteGeneration, !Task.isCancelled else {
+            return nil
+        }
+        if let scope {
+            let valid = response.days.filter { $0.status != .missing }
+            try? await history.merge(days: valid, timeZone: response.timeZone, scope: scope)
+        }
+        guard let record = response.days.first(where: { $0.day == dayString && $0.status != .missing }) else {
+            return nil
+        }
+        return EnergyFlowDay(record: record)
+    }
+
+    /// Splits any day into rate periods from the saved rate plan, or empty when no plan covers it.
+    func rateBands(for day: EnergyFlowDay) -> [DayChartRateBand] {
+        guard let timeZone = knownSiteTimeZone,
               let timeline = savingsTimeline, let resolver = RatePeriodResolver(timeline: timeline) else {
-            if !todayRateBands.isEmpty { todayRateBands = [] }
-            return
+            return []
         }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
-        let dayEnd = calendar.date(byAdding: .day, value: 1, to: day.dayStart) ?? day.dayStart.addingTimeInterval(86400)
-        let bands = DayChartRateBands.bands(from: day.dayStart, to: dayEnd) {
+        let dayEnd = calendar.date(byAdding: .day, value: 1, to: day.dayStart)
+            ?? day.dayStart.addingTimeInterval(86_400)
+        return DayChartRateBands.bands(from: day.dayStart, to: dayEnd) {
             resolver.scheduleMatch(at: $0)?.window.touName
         }
+    }
+
+    /// Splits today into rate periods from the rate plan. Runs when the day or the plan changes, not
+    /// on every render, since it resolves the plan for each 5-minute slot.
+    func updateTodayRateBands() {
+        let bands = todayFlowDay.map(rateBands(for:)) ?? []
         if bands != todayRateBands { todayRateBands = bands }
     }
 

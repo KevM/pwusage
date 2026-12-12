@@ -46,12 +46,6 @@ Phases 1–4 (server ingestion/pruning, Next-2-Charges planner, Smart Shift + Bi
 - [ ] **Phase 5 (future):** direct telemetry webhooks (WiCAN Pro / Tesla Vehicle OAuth writing `measured`
   `VehicleSocSnapshot` rows) and optional on-device EventKit ingestion for iOS calendars.
 
-## Day records follow-ups (2026-11-30, branch `feat/day-records`)
-
-Spec: [docs/superpowers/specs/2026-11-29-day-records-route-design.md](docs/superpowers/specs/2026-11-29-day-records-route-design.md).
-
-- [ ] **Past days on iOS:** turn on the ‹ › arrows on the day screen (`Views/Day/DayEnergyView.swift`) and add a date picker. The arrows are built but hidden until then.
-
 ## Settled-year day files follow-ups (2026-11-30, branch `feat/ios-bulk-history`)
 
 Spec: [docs/superpowers/specs/2026-11-30-day-year-files-design.md](docs/superpowers/specs/2026-11-30-day-year-files-design.md).
