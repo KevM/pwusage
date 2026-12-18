@@ -9,10 +9,10 @@ import { GET } from './route';
 describe('GET /account-delete/cancel', () => {
     beforeEach(() => { vi.clearAllMocks(); });
 
-    it.each([[{ id: 'user-1' }], [null]])('returns to the profile page for %j', async user => {
+    it.each([[{ id: 'user-1' }], [null]])('returns to the account page for %j', async user => {
         mocks.getCurrentUser.mockResolvedValue(user);
         const response = await GET(new NextRequest('https://pwusage.test/account-delete/cancel'));
         expect(response.status).toBe(303);
-        expect(response.headers.get('location')).toBe('https://pwusage.test/profile');
+        expect(response.headers.get('location')).toBe('https://pwusage.test/account');
     });
 });

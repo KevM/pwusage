@@ -40,7 +40,7 @@ describe('GlobalHeader account controls', () => {
         stubStatus(() => new Response(null, { status: 204 }));
         const { container } = render(<GlobalHeader />);
         await waitFor(() => expect(container.querySelector('nav[aria-label="Main"]')?.className).not.toContain('invisible'));
-        expect(screen.getAllByRole('link', { name: 'Account' }).length).toBeGreaterThan(0);
+        expect(screen.getAllByRole('link', { name: 'Account' }).map(link => link.getAttribute('href'))).toContain('/account');
         expect(screen.getAllByRole('button', { name: 'Logout' }).length).toBeGreaterThan(0);
     });
 
@@ -48,7 +48,7 @@ describe('GlobalHeader account controls', () => {
         stubStatus(() => Response.json({ error: 'Unauthorized', reason: 'signed-out' }, { status: 401 }));
         const { container } = render(<GlobalHeader />);
         await waitFor(() => expect(container.querySelector('nav[aria-label="Main"]')).toBeNull());
-        expect(container.querySelector('a[href="/profile"]')).toBeNull();
+        expect(container.querySelector('a[href="/account"]')).toBeNull();
         expect(container.querySelector('form[action="/logout"]')).toBeNull();
     });
 
@@ -71,7 +71,7 @@ describe('GlobalHeader account controls', () => {
         signedIn = true;
         nav.pathname = '/account';
         rerender(<GlobalHeader />);
-        await waitFor(() => expect(container.querySelector('a[href="/profile"]')).not.toBeNull());
+        await waitFor(() => expect(container.querySelector('a[href="/account"]')).not.toBeNull());
         expect(fetch).toHaveBeenCalledTimes(2);
     });
 

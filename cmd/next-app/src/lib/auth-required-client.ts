@@ -75,7 +75,7 @@ const HEALTHY_STATUS_TTL_MS = 60_000;
  */
 export function isAuthGatedPath(pathname: string): boolean {
     return pathname === '/'
-        || ['/site/', '/products', '/profile', '/admin', '/account-delete'].some(prefix =>
+        || ['/site/', '/products', '/admin', '/account-delete'].some(prefix =>
             pathname === prefix.replace(/\/$/, '') || (prefix.endsWith('/') ? pathname.startsWith(prefix) : pathname.startsWith(`${prefix}/`)));
 }
 

@@ -71,6 +71,8 @@ const nextConfig: NextConfig = {
     return [
       // The TRMNL page moved from /help/trmnl; the plugin listing on trmnl.com still links there.
       { source: '/help/trmnl', destination: '/trmnl', permanent: true },
+      // The profile page became /account at the accounts launch.
+      { source: '/profile', destination: '/account', permanent: true },
     ];
   },
   images: {

@@ -102,7 +102,7 @@ targets:
           PWUSAGE_PASSKEY_DOMAIN: beta.gridsquirrel.app
           SWIFT_OPTIMIZATION_LEVEL: "-O"
         Release:
-          PWUSAGE_API_ORIGIN: https://pwusage.fm.rodeo
+          PWUSAGE_API_ORIGIN: https://gridsquirrel.app
           PWUSAGE_PASSKEY_DOMAIN: gridsquirrel.app
   PWUsageWidgets:
     type: app-extension
@@ -142,7 +142,7 @@ targets:
           PWUSAGE_API_ORIGIN: $(PWUSAGE_DEBUG_API_ORIGIN)
           SWIFT_OPTIMIZATION_LEVEL: "-O"
         Release:
-          PWUSAGE_API_ORIGIN: https://pwusage.fm.rodeo
+          PWUSAGE_API_ORIGIN: https://gridsquirrel.app
     dependencies:
       - package: PWUsageCore
   PWUsageTests:

@@ -8,7 +8,7 @@ struct AppConfigurationTests {
     func defaultsToProductionAPIOrigin() throws {
         let configuration = try AppConfiguration()
 
-        #expect(configuration.apiOrigin.absoluteString == "https://pwusage.fm.rodeo")
+        #expect(configuration.apiOrigin.absoluteString == "https://gridsquirrel.app")
     }
 
     @Test("Accepts injected HTTPS origin")
@@ -31,7 +31,7 @@ struct AppConfigurationTests {
     @Test("Rejects origin with path")
     func rejectsOriginWithPath() {
         #expect(throws: AppConfiguration.ValidationError.invalidOrigin) {
-            try AppConfiguration(apiOriginString: "https://pwusage.fm.rodeo/api")
+            try AppConfiguration(apiOriginString: "https://gridsquirrel.app/api")
         }
     }
 
@@ -63,11 +63,11 @@ struct AppConfigurationTests {
 
     @Test("Release accepts the allowlisted host with no extra argument")
     func releaseAcceptsAllowlistedHostByDefault() throws {
-        let fromString = try AppConfiguration(apiOriginString: "https://pwusage.fm.rodeo")
-        let fromURL = try AppConfiguration(apiOrigin: try #require(URL(string: "https://pwusage.fm.rodeo")))
+        let fromString = try AppConfiguration(apiOriginString: "https://gridsquirrel.app")
+        let fromURL = try AppConfiguration(apiOrigin: try #require(URL(string: "https://gridsquirrel.app")))
 
-        #expect(fromString.apiOrigin.host == "pwusage.fm.rodeo")
-        #expect(fromURL.apiOrigin.host == "pwusage.fm.rodeo")
+        #expect(fromString.apiOrigin.host == "gridsquirrel.app")
+        #expect(fromURL.apiOrigin.host == "gridsquirrel.app")
     }
 
     @Test("Debug accepts an unlisted host with no extra argument")
@@ -96,11 +96,21 @@ struct AppConfigurationTests {
     @Test("Release accepts the production origin")
     func releaseAcceptsProductionAPIOrigin() throws {
         let configuration = try AppConfiguration.fromBundle(
-            environment: ["PWUSAGE_API_ORIGIN": "https://pwusage.fm.rodeo"],
+            environment: ["PWUSAGE_API_ORIGIN": "https://gridsquirrel.app"],
             isDebug: false
         )
 
-        #expect(configuration.apiOrigin.absoluteString == "https://pwusage.fm.rodeo")
+        #expect(configuration.apiOrigin.absoluteString == "https://gridsquirrel.app")
+    }
+
+    @Test("Release rejects the old production host after the domain move")
+    func releaseRejectsTheOldProductionHost() {
+        #expect(throws: AppConfiguration.ValidationError.invalidOrigin) {
+            try AppConfiguration.fromBundle(
+                environment: ["PWUSAGE_API_ORIGIN": "https://pwusage.fm.rodeo"],
+                isDebug: false
+            )
+        }
     }
 
     @Test("Release rejects the beta origin")
@@ -116,13 +126,13 @@ struct AppConfigurationTests {
     @Test("Release rejects the production host on a nonstandard port")
     func releaseRejectsNonstandardPortOnAllowlistedHost() {
         #expect(throws: AppConfiguration.ValidationError.invalidOrigin) {
-            try AppConfiguration(apiOriginString: "https://pwusage.fm.rodeo:8443")
+            try AppConfiguration(apiOriginString: "https://gridsquirrel.app:8443")
         }
     }
 
     @Test("Release accepts an explicit :443 as the same origin as no port")
     func releaseAcceptsExplicitHTTPSDefaultPort() throws {
-        let configuration = try AppConfiguration(apiOriginString: "https://pwusage.fm.rodeo:443")
+        let configuration = try AppConfiguration(apiOriginString: "https://gridsquirrel.app:443")
 
         #expect(configuration.apiOrigin.port == 443)
     }

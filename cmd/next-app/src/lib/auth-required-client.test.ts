@@ -163,7 +163,7 @@ describe('auth-required client', () => {
     });
 
     it('gates only signed-in page paths', () => {
-        for (const path of ['/', '/site/abc', '/site/abc/live', '/products', '/profile', '/admin', '/admin/users', '/account-delete']) {
+        for (const path of ['/', '/site/abc', '/site/abc/live', '/products', '/admin', '/admin/users', '/account-delete']) {
             expect(isAuthGatedPath(path), path).toBe(true);
         }
         for (const path of ['/trmnl/manage', '/trmnl/install', '/oauth/authorize', '/no-sites', '/continue', '/login', '/sitemap', '/products-x']) {

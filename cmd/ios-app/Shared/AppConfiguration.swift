@@ -2,7 +2,7 @@ import Foundation
 import OSLog
 
 struct AppConfiguration: Equatable {
-    static let defaultAPIOrigin = URL(string: "https://pwusage.fm.rodeo")!
+    static let defaultAPIOrigin = URL(string: "https://gridsquirrel.app")!
 
     /// Where a Debug build points when the configured origin is unusable. Never
     /// production: a Debug build that quietly talks to production is the failure
@@ -16,7 +16,7 @@ struct AppConfiguration: Equatable {
     /// unconstrained so local development against `http://localhost` keeps
     /// working. The `site_auth` session cookie is scoped to the origin the app
     /// talks to, so a wrong host fails quietly rather than loudly.
-    static let releasedAPIOriginHosts: Set<String> = ["pwusage.fm.rodeo"]
+    static let releasedAPIOriginHosts: Set<String> = ["gridsquirrel.app"]
 
     /// The only port a Release origin may name, and only because it is the
     /// default for `https`. A nonstandard port is a different origin, so it needs

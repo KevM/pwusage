@@ -180,7 +180,7 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
 
                                 <Link
                                     tabIndex={0}
-                                    href="/profile"
+                                    href="/account"
                                     title="Account" aria-label="Account"
                                 >
                                     <Button appearance="glyph" renderAs="span" className="hover:text-blue-600 dark:hover:text-blue-400">
@@ -239,7 +239,7 @@ export function GlobalHeader({ showStyleGuide = false }: GlobalHeaderProps) {
 
                         <Link
                             tabIndex={0}
-                            href="/profile"
+                            href="/account"
                             title="Account" aria-label="Account"
                             onClick={closeMenu}
                         >
