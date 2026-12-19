@@ -435,7 +435,7 @@ size before running the workflow again.
 
 The [operator guide](incident-response.md#emergency-controls) lists the switches. Check `emergency.changed` for admin updates with actor fingerprint, control and paused state under data. Compare with the database audit, which also includes direct SQL. A rejected stale update returns 409. Check `emergency.blocked` for a deliberate pause and `emergency.read-failed` for an unavailable setting. Both include the control name. For Battery Saver starts see the separate event below.
 
-Pending activation in **Service failures** after deployment, within the three-monitor limit. The [proposed branch](service-failures.apl) cleared on baseline data and breached on a query-only synthetic failure. Alert on any production `emergency.read-failed` in ten minutes. First check migration status, the singleton and database connectivity. Verify recovery with a fresh request. Expected integration 503s during a pause may appear in service error counts.
+Active in **Service failures** since 2026-12-19 UTC, within the three-monitor limit. The [control read failure rule](service-failures.apl) cleared on baseline data and breached on a query-only synthetic failure. Alert on any production `emergency.read-failed` in ten minutes. First check migration status, the singleton and database connectivity. Verify recovery with a fresh request. Expected integration 503s during a pause may appear in service error counts.
 
 ## Battery Saver start pause
 

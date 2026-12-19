@@ -1,3 +1,5 @@
+import { createPublicKey } from 'node:crypto';
+import { DEV_TESLA_PUBLIC_KEY } from '@/lib/tesla-public-keys/dev';
 import { GRIDSQUIRREL_TESLA_PUBLIC_KEY } from '@/lib/tesla-public-keys/gridsquirrel';
 import { PWUSAGE_TESLA_PUBLIC_KEY } from '@/lib/tesla-public-keys/pwusage';
 import { describe, expect, it } from 'vitest';
@@ -32,6 +34,17 @@ describe('GET /.well-known/appspecific/com.tesla.3p.public-key.pem', () => {
         const res = await GET(request('gridsquirrel.app'));
         expect(res.status).toBe(200);
         expect(await res.text()).toBe(GRIDSQUIRREL_TESLA_PUBLIC_KEY);
+    });
+
+    it('serves a distinct P-256 key for beta', async () => {
+        const res = await GET(request('BETA.gridsquirrel.app:443'));
+        expect(res.status).toBe(200);
+        expect(res.headers.get('vary')).toBe('Host');
+        const pem = await res.text();
+        expect(pem).toBe(DEV_TESLA_PUBLIC_KEY);
+        expect(pem).not.toBe(GRIDSQUIRREL_TESLA_PUBLIC_KEY);
+        expect(pem).not.toBe(PWUSAGE_PEM);
+        expect(createPublicKey(pem).asymmetricKeyDetails?.namedCurve).toBe('prime256v1');
     });
 
     it('unknown host gets 404', async () => {

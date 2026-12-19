@@ -1,21 +1,11 @@
+import { getAuthSecret } from '../auth-secret';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { isOwnOrigin } from '@/lib/request-security';
 
 const CSRF_TTL_SECONDS = 30 * 60;
 
-function getCsrfSecret(): string {
-    const secret = process.env.AUTH_SECRET?.trim();
-    if (
-        process.env.NODE_ENV === 'production'
-        && (!secret || secret === 'default-dev-secret-do-not-use-in-prod')
-    ) {
-        throw new Error('AUTH_SECRET environment variable is required in production');
-    }
-    return secret || 'default-dev-secret-do-not-use-in-prod';
-}
-
 function signPayload(payloadB64: string): string {
-    return createHmac('sha256', getCsrfSecret())
+    return createHmac('sha256', getAuthSecret().trim())
         .update(`oauth-csrf:${payloadB64}`)
         .digest('base64url');
 }

@@ -2,7 +2,7 @@
 
 Pure-Foundation domain for the calendar-driven EV charging forecast:
 
-- `EvCalendarContracts`: wire models mirroring `/api/site/[id]/ev-calendar/*` (subscriptions with masked host only, Next-2-Charges plan, Bill Outlook summary, transient map stops, and trip overrides).
+- `EvCalendarContracts`: wire models mirroring `/api/site/[id]/ev-calendar/*` (subscriptions with masked host only, Next-2-Charges plan, Bill Outlook summary, optional calendar sync summary, transient map stops, and trip overrides).
 - `CarDrivingUnits`: conversions and presets between canonical `mi/kWh` and `Wh/mi`, `km/kWh`, `kWh/100km`, plus `#tag` normalization.
 - `EvChargeNotificationPlanner`: pure local-notification scheduling rules (48-hour `D1` window, quiet hours, once-per-charge-cycle dedupe, per-charge/day totals only, Smart Shift deep link).
 - `EvPlanSnapshot` / `EvSavedTrip`: the last forecast and a trimmed trip list, saved so the page opens without a wait. Saved without `detectedCharge`; trips hold no distance, kWh or coordinates. `isUsable(for:now:)` says whether a car's saved plan can still be shown.

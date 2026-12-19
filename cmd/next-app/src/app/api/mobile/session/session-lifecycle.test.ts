@@ -138,7 +138,7 @@ describe('mobile session lifecycle', () => {
     const first = (await login()).cookies.get('site_auth')!.value;
     const other = (await login()).cookies.get('site_auth')!.value;
     const original = kind === 'legacy'
-      ? jwt.sign({ sites: ['site-1'], sub: 'user-1', sv: 0 }, 'default-dev-secret-do-not-use-in-prod', { expiresIn: '7d' })
+      ? jwt.sign({ sites: ['site-1'], sub: 'user-1', sv: 0 }, process.env.AUTH_SECRET!, { expiresIn: '7d' })
       : first;
     vi.setSystemTime(new Date('2026-01-07T00:05:00.000Z'));
     const renewed = (await proxy(new NextRequest('https://pwusage.test/api/test', {

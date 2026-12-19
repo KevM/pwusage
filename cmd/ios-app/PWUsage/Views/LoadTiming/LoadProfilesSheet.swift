@@ -181,7 +181,7 @@ struct LoadProfilesSheet: View {
 
     func editor(_ value: ProfileDraft) -> some View {
         ProfileEditorSheet(
-            draft: value,
+            draft: value.applyingCalendarDefault(among: store.profiles),
             isSaving: isSaving,
             errorMessage: $editorError,
             onCancel: { draft = nil },

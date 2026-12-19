@@ -30,6 +30,14 @@ Reviewed on: February 16, 2026.
 
 ## Identity and Secrets Model
 
+### Authentication key isolation
+
+Use a distinct random `AUTH_SECRET` for Development, Preview and Production. Keep each Vercel entry scoped to one environment. Local processes against Dev should use their own key. Never copy the production value into test fixtures or a local development file. Vitest overrides inherited values with a synthetic key.
+
+Session signatures, email challenge hashes and OAuth consent tokens require a configured key. Missing, blank and legacy default keys fail when used. Rotation invalidates existing sessions and pending challenges in the affected environment. Users must sign in again, request fresh codes and restart consent. Diagnostic pseudonyms also change. Tesla token encryption and cron authorization use separate keys.
+
+After a change, rebuild the affected deployments, check every alias and restart local servers. Review older deployment URLs and rollback builds because they can retain historical keys. Changing Preview alone does not invalidate previously distributed copies of the production secret. Schedule a production cutover with a sign-in notice and verify web and mobile login afterward.
+
 Three auth artifacts are used for different concerns:
 
 1. `site_auth` cookie (HTTP-only JWT)
@@ -251,11 +259,36 @@ then the same with `--region eu`. Done 2026-12-15 (both register 200). Until the
 
 ### Two Tesla apps
 
-The server holds connections from two Tesla developer apps, `tesla:pwusage` and
-`tesla:gridsquirrel` (`src/lib/tesla-apps.ts`). Each has its own client id and
-secret: `PUBLIC_TESLA_OAUTH_CLIENT_ID`/`TESLA_OAUTH_SECRET` and
-`TESLA_GRIDSQUIRREL_CLIENT_ID`/`TESLA_GRIDSQUIRREL_SECRET`. A missing variable throws
-naming it; nothing defaults to a placeholder.
+The registry in `src/lib/tesla-apps.ts` selects credentials by deployment and
+connection. Only `VERCEL_ENV=production` uses the production column. Preview,
+development, local builds and scripts with no deployment setting use Dev. A
+missing value never falls back to the other column.
+
+| Connection | Dev and Preview | Production |
+| --- | --- | --- |
+| `tesla:pwusage` | `DEV_TESLA_CLIENT_ID` / `DEV_TESLA_CLIENT_SECRET` | `PUBLIC_TESLA_OAUTH_CLIENT_ID` / `TESLA_OAUTH_SECRET` |
+| `tesla:gridsquirrel` | `DEV_TESLA_GRIDSQUIRREL_CLIENT_ID` / `DEV_TESLA_GRIDSQUIRREL_SECRET` | `TESLA_GRIDSQUIRREL_CLIENT_ID` / `TESLA_GRIDSQUIRREL_SECRET` |
+
+**Cutover**
+
+1. Use a separate Tesla registration for Dev. Configure its callback URLs,
+   serve its public key on its registration domain and complete partner registration
+   in each region. Use `beta.gridsquirrel.app` for Dev. Verify its well-known URL serves the Dev
+   PEM without a login or redirect before registering.
+   The registration script uses the same table. Run production registrations
+   only in a trusted production environment with `VERCEL_ENV=production`.
+2. Set the Dev pair for the chosen consent app before deploying Preview
+   (beta uses `tesla:gridsquirrel`). Restrict production variables to Production.
+   Remove production credentials from local files, sandbox settings and preview
+   overrides. Redeploy affected environments. Variable selection cannot protect
+   a secret that is still present in the process.
+3. Reconnect Dev accounts when changing the registration behind a connection.
+   Keep Dev and production databases separate. Verify sign-in and refresh in
+   each environment. Production keeps its existing variable names and connections.
+4. Treat an exposed registration separately. Moving a secret between variables
+   leaves it valid. Move consent to a clean registration, reconnect affected
+   accounts and retire the exposed registration with Tesla. Follow the domain
+   constraints below before changing production consent.
 
 - **Consent app.** `TESLA_CONSENT_APP` chooses the app new logins consent through;
   unset means `tesla:pwusage`. An unknown value is a misconfiguration error.
@@ -274,7 +307,8 @@ naming it; nothing defaults to a placeholder.
   apps only by signing in again, which replaces the connection and the stamp together.
 - **Public key by host.** `/.well-known/appspecific/com.tesla.3p.public-key.pem`
   answers by `Host`: `pwusage.fm.rodeo` serves the pwusage key, `gridsquirrel.app`
-  serves the Grid Squirrel key, and any other host is a 404. Keys live as string modules in `src/lib/tesla-public-keys/` and are
+  serves the production Grid Squirrel key, `beta.gridsquirrel.app` serves the Dev
+  key, and any other host is a 404. Keys live as string modules in `src/lib/tesla-public-keys/` and are
   mapped in `teslaPublicKeyPem` (`src/lib/tesla-public-keys.ts`).
 - **Identity check (step 0).** Done on beta on 2026-12-14: Tesla gives an account the same
   `sub` in both apps, so a new-app login lands in the existing account. Had it differed,

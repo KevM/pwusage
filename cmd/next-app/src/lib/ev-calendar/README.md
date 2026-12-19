@@ -32,7 +32,10 @@ injected dependencies:
    locations (meeting links, phone numbers, "Online", "WFH", …), `TRANSP:TRANSPARENT`, declined
    events, all-day and cancelled events, and ignored places. `#tags` in `SUMMARY`/`DESCRIPTION`
    pick every matching car; untagged events go to the car marked `isDefaultCalendarCar` (or the
-   only EV job) unless the calendar is tagged-only.
+   only EV job) unless the calendar is tagged-only. Starter cars are explicit defaults. Adding a
+   second car preserves a legacy implicit default unless the owner chose otherwise. With multiple
+   cars and no default, the forecast's optional `calendarSummary` prompts the owner to choose one.
+   Web and iOS show this summary across all cars, counting unfinished, included, routable trips.
    Declined: owner email(s) are passed to `attributeTrips` so the calendar owner's `ATTENDEE`
    line decides when present (falling back to all-declined otherwise).
 5. **Chain** (`trip-chainer.ts`): per car and site-local day, across all of the site's calendars,

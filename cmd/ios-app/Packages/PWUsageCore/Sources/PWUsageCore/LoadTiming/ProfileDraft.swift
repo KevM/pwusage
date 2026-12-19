@@ -60,6 +60,15 @@ public struct ProfileDraft: Identifiable, Equatable, Sendable {
                      durationHours: JobSize.medium.defaultDurationHours, size: .medium, symbol: "slider.horizontal.3")
     }
 
+    /// Show the same implicit single-car default as the calendar service, including older jobs.
+    public func applyingCalendarDefault(among jobs: [LoadProfile]) -> ProfileDraft {
+        guard kind == .car, carSettings?.isDefaultCalendarCar == nil,
+              !jobs.contains(where: { $0.kind == .car && $0.id != id }) else { return self }
+        var draft = self
+        draft.carSettings?.isDefaultCalendarCar = true
+        return draft
+    }
+
     public static func newCar() -> ProfileDraft {
         let defaults = LoadProfileDefaults.self
         return ProfileDraft(

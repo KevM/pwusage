@@ -160,6 +160,14 @@ tokens; sign in on beta to give it its own grant (it lasts until the next copy).
 When a table holds new secrets, add its rule to `sanitize-dev-copy.sql` in the
 same PR that creates the table.
 
+## Application connections
+
+Keep separate Vercel entries for `DATABASE_URL` and `NEXT_PUBLIC_APP_URL` in each environment. Development points to local Supabase on port 54322 and the app on localhost port 5173. Preview uses the marked Dev database and beta origin. A default environment pull should never import the production database. Check the destination before replacing local overrides.
+
+Both application pools verify [the Dev marker](#the-dev-marker) on each new remote connection outside production, before lending it to a caller. Preview always checks, even for a local address. Other non-production processes can use loopback or Unix sockets without a marker. Avoid forwarding a production database through those addresses. If verification fails, check the selected project and marker permissions. Restart running processes after correcting environment files to drop existing connections.
+
+The production runtime and scheduled Resend contact sync set both `VERCEL_ENV` and `NODE_ENV` to `production`. Keep this combination out of development. The pool check does not cover independent SQL clients, dumps or migrations. Those tools still need their own target checks.
+
 ## The dev marker
 
 Every dev-only script starts with `assert-dev-database.sql`, which refuses to run

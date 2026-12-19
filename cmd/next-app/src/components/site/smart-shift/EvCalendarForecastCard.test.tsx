@@ -129,6 +129,15 @@ describe('EvCalendarForecastCard and BillPlannedEvCallout', () => {
         await waitFor(() => expect(onUpdated).toHaveBeenCalledWith(updatedForecast, true));
     });
 
+    it('shows the calendar assignment prompt even when tagged trips exist', () => {
+        const calendarSummary = '1 upcoming trip. Choose a default car for untagged events.';
+        render(
+            <EvCalendarForecastCard siteId="s1" selectedJobId="car-1"
+                forecast={makeForecast({ calendarSummary })} onForecastUpdated={vi.fn()} />,
+        );
+        expect(screen.getByText(calendarSummary).getAttribute('role')).toBe('status');
+    });
+
     it('renders BillPlannedEvCallout without per-trip distances', () => {
         const forecast = makeForecast();
         const { container } = render(<BillPlannedEvCallout siteId="s1" forecast={forecast} />);

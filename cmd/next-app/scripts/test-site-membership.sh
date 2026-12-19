@@ -17,4 +17,4 @@ trap cleanup EXIT
 LC_ALL=C "$pg_bin/pg_ctl" -D "$socket/data" -l "$socket/server.log" -o "-k $socket -p 55453 -h ''" -w start >/dev/null
 started=true
 export SITE_MEMBERSHIP_TEST_SOCKET="$socket"
-npm test -- --run src/lib/site-membership-postgres.test.ts "$@"
+npm test -- --run src/lib/site-membership-postgres.test.ts src/lib/db-isolation.postgres.test.ts "$@"

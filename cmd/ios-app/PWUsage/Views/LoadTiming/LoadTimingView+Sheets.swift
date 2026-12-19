@@ -101,7 +101,7 @@ extension LoadTimingView {
 
     private func jobEditorSheet(_ draft: ProfileDraft) -> some View {
         ProfileEditorSheet(
-            draft: draft,
+            draft: draft.applyingCalendarDefault(among: profileStore.profiles),
             isSaving: false,
             errorMessage: $jobEditorError,
             onCancel: { editingJobDraft = nil },

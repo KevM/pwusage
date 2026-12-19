@@ -202,6 +202,7 @@ export const STARTER_LOAD_PROFILES: readonly StarterProfileSeed[] = [
             initialStateOfCharge: 20,
             targetStateOfCharge: 80,
             chargingLevel: 'level2',
+            isDefaultCalendarCar: true,
         },
         size: null,
         actionVerb: null,

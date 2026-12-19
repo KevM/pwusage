@@ -25,7 +25,7 @@ async function startLogin(request: NextRequest) {
 }
 beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubEnv('PUBLIC_TESLA_OAUTH_CLIENT_ID', 'tesla-client-id');
+    vi.stubEnv('DEV_TESLA_CLIENT_ID', 'tesla-client-id');
     vi.stubEnv('VERCEL_ENV', 'preview');
     vi.stubEnv('NEXT_PUBLIC_APP_URL', 'http://localhost:5173');
     mocks.getAll.mockReturnValue([]);
@@ -87,7 +87,7 @@ describe('GET /login', () => {
         expect(mocks.cookieSet).not.toHaveBeenCalled();
     });
     it.each(['', '   '])('fails cleanly when the client id is missing or blank', async clientId => {
-        vi.stubEnv('PUBLIC_TESLA_OAUTH_CLIENT_ID', clientId);
+        vi.stubEnv('DEV_TESLA_CLIENT_ID', clientId);
         const response = await GET(new NextRequest('http://localhost:5173/login'));
         expect(response.status).toBe(500);
         expect(mocks.cookieSet).not.toHaveBeenCalled();
@@ -95,7 +95,7 @@ describe('GET /login', () => {
     });
     it("authorize URL uses the consent app's client id", async () => {
         vi.stubEnv('TESLA_CONSENT_APP', 'tesla:gridsquirrel');
-        vi.stubEnv('TESLA_GRIDSQUIRREL_CLIENT_ID', 'new-id');
+        vi.stubEnv('DEV_TESLA_GRIDSQUIRREL_CLIENT_ID', 'new-id');
         await startLogin(new NextRequest('http://localhost:5173/login'));
         const { authorize, attempt } = issuedAttempt();
         expect(authorize.searchParams.get('client_id')).toBe('new-id');
@@ -107,7 +107,7 @@ describe('GET /login', () => {
     });
     it('login fails cleanly when the consent app has no credentials', async () => {
         vi.stubEnv('TESLA_CONSENT_APP', 'tesla:gridsquirrel');
-        vi.stubEnv('TESLA_GRIDSQUIRREL_CLIENT_ID', '');
+        vi.stubEnv('DEV_TESLA_GRIDSQUIRREL_CLIENT_ID', '');
         const web = await GET(new NextRequest('http://localhost:5173/login'));
         expect(web.status).toBe(500);
         expect(await web.json()).toEqual({ error: 'Server misconfigured' });
@@ -118,13 +118,13 @@ describe('GET /login', () => {
     it('names the consent app on the started event', async () => {
         const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
         vi.stubEnv('TESLA_CONSENT_APP', 'tesla:gridsquirrel');
-        vi.stubEnv('TESLA_GRIDSQUIRREL_CLIENT_ID', 'new-id');
+        vi.stubEnv('DEV_TESLA_GRIDSQUIRREL_CLIENT_ID', 'new-id');
         await startLogin(new NextRequest('http://localhost:5173/login'));
         expect(info.mock.calls.find(call => call[0] === 'tesla.sign-in.started')?.[1]).toMatchObject({ teslaApp: 'tesla:gridsquirrel' });
         info.mockRestore();
     });
     it.each([
-        ['missing_credentials', { TESLA_CONSENT_APP: 'tesla:gridsquirrel', TESLA_GRIDSQUIRREL_CLIENT_ID: '' }, { teslaApp: 'tesla:gridsquirrel' }],
+        ['missing_credentials', { TESLA_CONSENT_APP: 'tesla:gridsquirrel', DEV_TESLA_GRIDSQUIRREL_CLIENT_ID: '' }, { teslaApp: 'tesla:gridsquirrel' }],
         ['unknown_consent_app', { TESLA_CONSENT_APP: 'tesla:nope' }, {}],
     ])('logs tesla.sign-in.misconfigured (%s)', async (reason, env, extra) => {
         const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -141,7 +141,7 @@ describe('GET /login', () => {
         expect(mocks.cookieSet).not.toHaveBeenCalled();
     });
     it('returns a mobile configuration error to the fixed app callback', async () => {
-        vi.stubEnv('PUBLIC_TESLA_OAUTH_CLIENT_ID', '');
+        vi.stubEnv('DEV_TESLA_CLIENT_ID', '');
         const response = await GET(new NextRequest(`http://localhost:5173/login?mobile_challenge=${'A'.repeat(43)}&mobile_state=${'B'.repeat(32)}`));
         const location = new URL(response.headers.get('location') ?? '');
         expect(location.protocol).toBe('pwusage:');
@@ -163,8 +163,10 @@ describe('GET /login', () => {
     });
     it('pins the production callback even with a misconfigured public URL', async () => {
         vi.stubEnv('VERCEL_ENV', 'production');
+        vi.stubEnv('PUBLIC_TESLA_OAUTH_CLIENT_ID', 'prod-id');
         vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://wrong.example');
         await startLogin(new NextRequest('https://pwusage.fm.rodeo/login'));
+        expect(issuedAttempt().authorize.searchParams.get('client_id')).toBe('prod-id');
         expect(issuedAttempt().authorize.searchParams.get('redirect_uri')).toBe('https://pwusage.fm.rodeo/auth/tesla-callback');
         expect(issuedAttempt().options.secure).toBe(true);
     });

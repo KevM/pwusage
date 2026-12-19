@@ -323,6 +323,7 @@ public struct EvCalendarForecast: Codable, Equatable, Sendable {
     public let subscriptions: [EvCalendarSubscription]
     public let lastSyncedAt: String?
     public let syncStatus: String?
+    public let calendarSummary: String?
     public let detectedCharge: EvDetectedChargePrompt?
     public let vehicles: [EvVehicleChargePlan]
     public let billSummary: EvCalendarBillSummary
@@ -331,7 +332,8 @@ public struct EvCalendarForecast: Codable, Equatable, Sendable {
     public init(
         siteId: String, timeZone: String, currencyCode: String, hasCalendars: Bool,
         subscriptions: [EvCalendarSubscription], lastSyncedAt: String? = nil,
-        syncStatus: String? = nil, detectedCharge: EvDetectedChargePrompt? = nil,
+        syncStatus: String? = nil, calendarSummary: String? = nil,
+        detectedCharge: EvDetectedChargePrompt? = nil,
         vehicles: [EvVehicleChargePlan], billSummary: EvCalendarBillSummary,
         generatedAt: String
     ) {
@@ -342,6 +344,7 @@ public struct EvCalendarForecast: Codable, Equatable, Sendable {
         self.subscriptions = subscriptions
         self.lastSyncedAt = lastSyncedAt
         self.syncStatus = syncStatus
+        self.calendarSummary = calendarSummary
         self.detectedCharge = detectedCharge
         self.vehicles = vehicles
         self.billSummary = billSummary

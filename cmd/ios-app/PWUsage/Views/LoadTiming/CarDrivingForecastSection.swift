@@ -17,7 +17,7 @@ struct CarDrivingForecastSection: View {
             presetRow
             chargingEfficiencyStepper
             tagsField
-            Toggle("Default calendar car", isOn: defaultCarBinding)
+            Toggle("Default car for untagged calendar events", isOn: defaultCarBinding)
             comfortFloorStepper
             dailyBaselineStepper
         }

@@ -102,7 +102,8 @@ export function ManageJobsDialog({
             setEfficiencyInput(driving.efficiencyMiPerKwh !== null ? String(driving.efficiencyMiPerKwh) : '');
             setChargingEfficiencyPct(String(Math.round(driving.chargingEfficiency * 100)));
             setCalendarTagsInput(driving.calendarTags.map(t => `#${t}`).join(', '));
-            setIsDefaultCalendarCar(driving.isDefaultCalendarCar);
+            setIsDefaultCalendarCar(job.carSettings.isDefaultCalendarCar
+                ?? !jobs.some(other => other.kind === 'car' && other.id !== job.id));
             setComfortFloorPct(String(driving.comfortFloorPct));
             setDailyBaselineMiles(String(driving.dailyBaselineMiles));
         }
@@ -125,7 +126,7 @@ export function ManageJobsDialog({
             setEfficiencyInput('');
             setChargingEfficiencyPct(String(Math.round(DEFAULT_CHARGING_EFFICIENCY * 100)));
             setCalendarTagsInput('');
-            setIsDefaultCalendarCar(false);
+            setIsDefaultCalendarCar(!jobs.some(job => job.kind === 'car'));
             setComfortFloorPct(String(DEFAULT_COMFORT_FLOOR_PCT));
             setDailyBaselineMiles(String(DEFAULT_DAILY_BASELINE_MILES));
         }

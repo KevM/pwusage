@@ -1,0 +1,5 @@
+export const DEV_TESLA_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEGsspMzckGoP/0o/QyEYrRZvhCSIZ
+no/REA4IzX3IoFe6zV9/1mWMDDzXtio+GsaCFWmhN29vU1R/UGeFXrBhsw==
+-----END PUBLIC KEY-----
+`;

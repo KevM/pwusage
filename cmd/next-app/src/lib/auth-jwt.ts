@@ -1,16 +1,8 @@
 import jwt from 'jsonwebtoken';
 import { createHash, randomUUID } from 'node:crypto';
 import { logSessionRejection } from './observability';
-
-const AUTH_SECRET = process.env.AUTH_SECRET || 'default-dev-secret-do-not-use-in-prod';
-const IS_PROD = process.env.NODE_ENV === 'production';
-
-export function getAuthSecret(): string {
-    if (IS_PROD && (!process.env.AUTH_SECRET || process.env.AUTH_SECRET === 'default-dev-secret-do-not-use-in-prod')) {
-        throw new Error('AUTH_SECRET environment variable is required in production');
-    }
-    return AUTH_SECRET;
-}
+import { getAuthSecret } from './auth-secret';
+export { getAuthSecret };
 
 // Configurable via Env (defaults: 7 days expiry, refresh if < 24h remaining)
 const EXPIRY_DAYS = parseInt(process.env.JWT_EXPIRY_DAYS || '7', 10);

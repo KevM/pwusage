@@ -11,18 +11,17 @@ For authentication alerts and independent uptime checks see the [observability r
 Create a `.env` file in the root directory (or use `env_file` in Docker) with the following variables:
 
 ### Required
-- `DATABASE_URL`: Connection string for the PostgreSQL database (Supabase recommended). 
+- `DATABASE_URL`: Use local PostgreSQL for Development, marked Dev for Preview and the production project for Production. Keep the three scopes separate. See [database isolation](../../docs/dev-database-copy.md#application-connections).
     - **Important**: Use the **Transaction Pooler (IPv4)** connection string on port `6543` to avoid connection limits and ensure IPv4 compatibility in Docker.
     - Format: `postgres://[user]:[password]@aws-0-[region].pooler.supabase.com:6543/[dbname]?sslmode=require`
     - Make sure to explicitly provide the password (do not use the placeholder).
 - `DATABASE_SSL_CA` (Optional): PEM of the CA that signs the database certificate. Remote databases are always verified (chain and hostname), by default against the Supabase Root 2021 CA bundled in `src/lib/db-ssl.ts`; set this only if Supabase rotates that CA or you use another host. `sslmode` and other `ssl*` URL parameters are ignored for remote databases; `localhost` and Unix-socket URLs keep their own settings.
 - `DATABASE_SSL_CA_FILE` (Optional): Path to a CA PEM file, used when `DATABASE_SSL_CA` is unset.
 - `NEXT_PUBLIC_APP_URL`: The base URL of your application. Used for API calls and OAuth redirects. Example: `http://localhost:3000`
-- `PUBLIC_TESLA_OAUTH_CLIENT_ID`: Your Tesla Fleet API Client ID.
-- `TESLA_OAUTH_SECRET`: Your Tesla Fleet API Client Secret.
-- `TESLA_GRIDSQUIRREL_CLIENT_ID`, `TESLA_GRIDSQUIRREL_SECRET` (Optional): Client id and secret of the second Tesla app (`tesla:gridsquirrel`). Required only when `TESLA_CONSENT_APP=tesla:gridsquirrel` or users are connected through it.
+- `DEV_TESLA_CLIENT_ID`, `DEV_TESLA_CLIENT_SECRET`: Dev credentials for `tesla:pwusage`.
+- `DEV_TESLA_GRIDSQUIRREL_CLIENT_ID`, `DEV_TESLA_GRIDSQUIRREL_SECRET`: Dev credentials for `tesla:gridsquirrel`. Configure each app used for consent or refresh. See [production settings and cutover](../../Authentication.md#two-tesla-apps).
 - `TESLA_CONSENT_APP` (Optional): The Tesla app new sign-ins consent through, `tesla:pwusage` (default when unset) or `tesla:gridsquirrel`. Existing connections keep refreshing through the app they were made with.
-- `AUTH_SECRET`: A strong, random string used to sign session tokens. **Crucial for security and session persistence across deployments.**
+- `AUTH_SECRET`: Required for sign-in. Generate a unique local value with `openssl rand -hex 32` and store it in your ignored environment file. See [key isolation and rotation](../../Authentication.md#authentication-key-isolation).
 
 ### Optional / Integrations
 - `DISCORD_ANNOUNCEMENTS_WEBHOOK_URL`: Discord webhook URL for sending system announcements.
@@ -263,8 +262,8 @@ Powerwall and is not restored automatically.**
 DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
 DEV_PUBLIC_ORIGIN=https://<machine>.<tailnet>.ts.net   # the address the device opens
 NEXT_PUBLIC_APP_URL=https://<forwarder domain>          # what Tesla redirects to
-PUBLIC_TESLA_OAUTH_CLIENT_ID=
-TESLA_OAUTH_SECRET=
+DEV_TESLA_CLIENT_ID=
+DEV_TESLA_CLIENT_SECRET=
 TOKEN_ENCRYPTION_KEYS=local:<openssl rand -base64 32>
 TOKEN_FINGERPRINT_KEY=<openssl rand -base64 32>
 DEV_DATABASE_URL=                                       # only for copying data

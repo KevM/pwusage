@@ -230,6 +230,11 @@ export function EvCalendarForecastCard({
     return (
         <SectionCard>
             <div className="space-y-4">
+                {forecast.calendarSummary && (
+                    <p role="status" className="text-sm text-slate-700 dark:text-slate-300">
+                        {forecast.calendarSummary}
+                    </p>
+                )}
                 {forecast.detectedCharge && activeCandidate ? (
                     <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3 dark:border-blue-900/60 dark:bg-blue-950/40">
                         <div className="flex flex-wrap items-center justify-between gap-2">

@@ -37,5 +37,8 @@ jobs:
         env:
           RESEND_FULL_ACCESS_KEY: ${{ secrets.RESEND_FULL_ACCESS_KEY }}
           RESEND_SEGMENT_ID: ${{ secrets.RESEND_SEGMENT_ID }}
+          # This scheduled job reads the production account list through the app pool.
+          NODE_ENV: production
+          VERCEL_ENV: production
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: npx tsx scripts/sync-resend-contacts.ts

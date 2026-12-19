@@ -4,9 +4,21 @@ import Testing
 
 @Suite("EV calendar API contracts")
 struct EvCalendarContractsTests {
+    @Test("The starter car keeps untagged events when another car joins")
+    func starterCarIsDefault() {
+        let cars = LoadProfileDefaults.defaultProfiles.filter { $0.kind == .car }
+        #expect(cars.count == 1)
+        #expect(cars.first?.carSettings?.isDefaultCalendarCar == true)
+    }
+
     @Test("Decodes forecast envelope with charge sessions, daily totals, and detected charge")
     func decodesForecastEnvelope() throws {
         let decoded = try JSONDecoder().decode(EvCalendarForecastEnvelope.self, from: Data(sampleForecastJSON.utf8))
+        #expect(decoded.forecast.calendarSummary == nil)
+        let updated = sampleForecastJSON.replacingOccurrences(
+            of: #""syncStatus": "ok""#, with: #""syncStatus": "ok", "calendarSummary": "1 upcoming trip""#)
+        let current = try JSONDecoder().decode(EvCalendarForecastEnvelope.self, from: Data(updated.utf8))
+        #expect(current.forecast.calendarSummary == "1 upcoming trip")
         #expect(decoded.forecast.siteId == "site-1")
         #expect(decoded.forecast.subscriptions.first?.urlHost == "calendar.google.com")
         #expect(decoded.forecast.detectedCharge?.addedWallKwh == 18.4)

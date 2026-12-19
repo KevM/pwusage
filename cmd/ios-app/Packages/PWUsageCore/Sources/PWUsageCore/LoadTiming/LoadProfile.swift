@@ -281,7 +281,8 @@ public enum LoadProfileDefaults {
             durationHours: carDurationHours,
             carSettings: CarLoadSettings(
                 capacityKwh: carCapacityKwh, initialStateOfCharge: carInitialSOC,
-                targetStateOfCharge: carTargetSOC, chargingLevel: carLevel)),
+                targetStateOfCharge: carTargetSOC, chargingLevel: carLevel,
+                isDefaultCalendarCar: true)),
         LoadProfile(
             id: "dishwasher", name: "Wash the dishes", kind: .appliance, energyKwh: dishwasherKwh,
             durationHours: dishwasherHours, carSettings: nil),

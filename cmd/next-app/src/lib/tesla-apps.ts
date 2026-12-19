@@ -14,7 +14,7 @@ interface TeslaAppEnv {
     secretEnv: string;
 }
 
-const APPS: Record<TeslaAppId, TeslaAppEnv> = {
+const PRODUCTION_APPS: Record<TeslaAppId, TeslaAppEnv> = {
     'tesla:pwusage': {
         clientIdEnv: 'PUBLIC_TESLA_OAUTH_CLIENT_ID',
         secretEnv: 'TESLA_OAUTH_SECRET',
@@ -25,7 +25,24 @@ const APPS: Record<TeslaAppId, TeslaAppEnv> = {
     },
 };
 
-const TESLA_APP_IDS = Object.keys(APPS) as TeslaAppId[];
+const DEV_APPS: Record<TeslaAppId, TeslaAppEnv> = {
+    'tesla:pwusage': {
+        clientIdEnv: 'DEV_TESLA_CLIENT_ID',
+        secretEnv: 'DEV_TESLA_CLIENT_SECRET',
+    },
+    'tesla:gridsquirrel': {
+        clientIdEnv: 'DEV_TESLA_GRIDSQUIRREL_CLIENT_ID',
+        secretEnv: 'DEV_TESLA_GRIDSQUIRREL_SECRET',
+    },
+};
+
+// Preview and local builds can also run with NODE_ENV=production. Select
+// the entire pair before looking up either value, with no cross-env fallback.
+function credentialEnv(app: TeslaAppId): TeslaAppEnv {
+    return process.env.VERCEL_ENV === 'production' ? PRODUCTION_APPS[app] : DEV_APPS[app];
+}
+
+const TESLA_APP_IDS = Object.keys(PRODUCTION_APPS) as TeslaAppId[];
 
 export function parseTeslaAppId(value: unknown): TeslaAppId | undefined {
     return TESLA_APP_IDS.find((id) => id === value);
@@ -33,7 +50,7 @@ export function parseTeslaAppId(value: unknown): TeslaAppId | undefined {
 
 /** Client id and secret for an app. Throws, naming the missing variable, when either is unset. */
 export function teslaAppCredentials(app: TeslaAppId): { clientId: string; clientSecret: string } {
-    const env = APPS[app];
+    const env = credentialEnv(app);
     return {
         clientId: requireEnv(env.clientIdEnv),
         clientSecret: requireEnv(env.secretEnv),
@@ -42,12 +59,12 @@ export function teslaAppCredentials(app: TeslaAppId): { clientId: string; client
 
 /** Trimmed client id, or undefined when unset. Never throws, for audience checks and pre-flight guards. */
 export function teslaAppClientId(app: TeslaAppId): string | undefined {
-    return process.env[APPS[app].clientIdEnv]?.trim() || undefined;
+    return process.env[credentialEnv(app).clientIdEnv]?.trim() || undefined;
 }
 
 /** Trimmed client secret, or undefined when unset. Never throws, for pre-flight guards. */
 export function teslaAppSecret(app: TeslaAppId): string | undefined {
-    return process.env[APPS[app].secretEnv]?.trim() || undefined;
+    return process.env[credentialEnv(app).secretEnv]?.trim() || undefined;
 }
 
 /** The app new Tesla consents are made against: `TESLA_CONSENT_APP`, defaulting to the legacy app. */

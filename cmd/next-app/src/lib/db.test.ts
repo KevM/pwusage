@@ -164,3 +164,54 @@ describe('isUniqueViolation', () => {
     });
 });
 
+
+describe('database isolation', () => {
+  afterEach(async () => {
+    await clearCachedPool();
+    vi.doUnmock('pg');
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  async function connectionHook(target: string | undefined, url = 'postgresql://example.org/db') {
+    vi.resetModules();
+    vi.stubEnv('DATABASE_URL', url);
+    vi.stubEnv('VERCEL_ENV', target);
+    vi.stubEnv('NODE_ENV', 'production');
+    let hook: ((client: { query: ReturnType<typeof vi.fn> }) => Promise<void>) | undefined;
+    vi.doMock('pg', () => ({
+      Pool: class {
+        constructor(config: { onConnect?: typeof hook }) { hook = config.onConnect; }
+        on() {}
+        setMaxListeners() {}
+        async end() {}
+      },
+    }));
+    const { getDb } = await import('./db');
+    getDb();
+    return hook;
+  }
+
+  it.each(['preview', 'development', undefined])('requires a Dev marker before remote queries in %s', async target => {
+    const check = await connectionHook(target);
+    expect(check).toBeTypeOf('function');
+    const query = vi.fn().mockResolvedValueOnce({ rowCount: 0 })
+      .mockRejectedValueOnce(new Error('sensitive connection details')).mockResolvedValueOnce({ rowCount: 1 });
+    await expect(check!({ query })).rejects.toThrow('Dev marker');
+    await expect(check!({ query })).rejects.toThrow('Dev marker');
+    await expect(check!({ query })).resolves.toBeUndefined();
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("pwusage_env.environment WHERE name = 'dev'"));
+  });
+
+  it('protects host overrides', async () => {
+    expect(await connectionHook('development', 'postgresql://localhost/db?host=remote.example')).toBeTypeOf('function');
+  });
+
+  it('leaves local PostgreSQL usable', async () => {
+    expect(await connectionHook('development', 'postgresql://127.0.0.1/db')).toBeUndefined();
+  });
+
+  it('allows the production runtime to use the unmarked production database', async () => {
+    expect(await connectionHook('production')).toBeUndefined();
+  });
+});

@@ -156,7 +156,7 @@ function scenario() {
             readRecentEnergy: async () => [],
         },
     };
-    return { now, syncCalendars, pruneFinishedTrips, options };
+    return { now, jobs, syncCalendars, pruneFinishedTrips, options };
 }
 
 describe('getEvCalendarForecastForSite', () => {
@@ -274,5 +274,49 @@ describe('getEvCalendarForecastForSite', () => {
         expect(forecast?.billSummary.hasPlannedCharges).toBe(true);
         expect(forecast?.detectedCharge).toBeNull();
         expect(readRecentEnergy).not.toHaveBeenCalled();
+    });
+});
+
+describe('calendar feedback', () => {
+    it('keeps the trip count and warns when untagged drives have no car', async () => {
+        const { jobs, options } = scenario();
+        jobs.push({ ...jobs[0], id: 'car-2' });
+        const forecast = await getEvCalendarForecastForSite('site-1', options);
+        expect(forecast?.calendarSummary).toContain('1 upcoming trip across all cars.');
+        expect(forecast?.calendarSummary).toContain('Choose a default car');
+        jobs[0].carSettings!.isDefaultCalendarCar = true;
+        const updated = await getEvCalendarForecastForSite('site-1', options);
+        expect(updated?.calendarSummary).not.toContain('Choose a default car');
+    });
+
+    it('explains an empty calendar instead of reporting only success', async () => {
+        const { options } = scenario();
+        options.deps!.calendarRepo!.listTripForecasts = async () => [];
+        const forecast = await getEvCalendarForecastForSite('site-1', options);
+        expect(forecast?.calendarSummary).toContain('Check event locations');
+    });
+
+    it('respects tagged-only calendars and ignores excluded or finished drives', async () => {
+        const { options, jobs } = scenario();
+        jobs.push({ ...jobs[0], id: 'car-2' });
+        const repo = options.deps!.calendarRepo!;
+        const [sub] = await repo.listSubscriptions('site-1');
+        const [trip] = await repo.listTripForecasts('site-1');
+        repo.listSubscriptions = async () => [{ ...sub, taggedOnly: true }];
+        repo.listTripForecasts = async () => [{ ...trip, endAt: '2026-12-01T00:00:00Z' }];
+        const empty = await getEvCalendarForecastForSite('site-1', options);
+        expect(empty?.calendarSummary).toContain('matching car tag');
+        repo.listTripForecasts = async () => [{ ...trip, excluded: true }];
+        const excluded = await getEvCalendarForecastForSite('site-1', options);
+        expect(excluded?.calendarSummary).toContain('All trips were excluded');
+    });
+
+    it('does not claim success from cached trips during pauses or failures', async () => {
+        const { options, syncCalendars } = scenario();
+        options.forceSync = true;
+        syncCalendars.mockResolvedValueOnce({ status: 'paused', subscriptions: [] });
+        expect((await getEvCalendarForecastForSite('site-1', options))?.calendarSummary).toContain('paused');
+        syncCalendars.mockRejectedValueOnce(new Error('offline'));
+        expect((await getEvCalendarForecastForSite('site-1', options))?.calendarSummary).toContain('Could not sync');
     });
 });

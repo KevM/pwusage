@@ -1,5 +1,5 @@
 import { ioSignal, checkIoDeadline, abortable } from './io-deadline';
-import { Pool, PoolConfig, type PoolClient } from 'pg';
+import { Pool, PoolConfig, type ClientBase, type PoolClient } from 'pg';
 import { resolveDatabaseConnection } from './db-ssl';
 
 // Force int8 to be parsed as number (if fits) or string? 
@@ -7,6 +7,18 @@ import { resolveDatabaseConnection } from './db-ssl';
 // Date parsing: pg returns Date objects for timestamptz/timestamp.
 
 const globalForDb = global as unknown as { pool: Pool };
+
+// pg awaits this hook before lending a new connection to either application
+// pool. A failed check discards the client before any caller SQL can run.
+async function requireDevDatabase(client: ClientBase): Promise<void> {
+  try {
+    const result = await client.query("SELECT 1 FROM pwusage_env.environment WHERE name = 'dev' LIMIT 1");
+    if (result.rowCount === 1) return;
+  } catch {
+    // Missing schema, insufficient privileges and timeouts all fail closed.
+  }
+  throw new Error('[DB] Cannot verify the Dev marker. Refusing this non-production connection.');
+}
 
 function createPool(bounded = false) {
   const databaseUrl = process.env.DATABASE_URL?.trim();
@@ -17,7 +29,10 @@ function createPool(bounded = false) {
   // Remote databases are always verified against a pinned CA (see db-ssl.ts).
   const { connectionString: connStr, ssl: sslConfig } = resolveDatabaseConnection(databaseUrl);
 
+  const production = process.env.VERCEL_ENV === 'production' && process.env.NODE_ENV === 'production';
+  const checkMarker = !production && (sslConfig !== undefined || process.env.VERCEL_ENV === 'preview');
   const poolConfig: PoolConfig = {
+    onConnect: checkMarker ? requireDevDatabase : undefined,
     connectionString: connStr,
     ssl: sslConfig,
     // We connect through Supabase's Supavisor transaction pooler (port 6543),

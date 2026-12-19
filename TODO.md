@@ -26,6 +26,7 @@ Keep production sign-in off until the [piece 6 launch checks](#domain-move-piece
 
 Code is in place (`Authentication.md` "Two Tesla apps"); these manual steps remain:
 
+- [ ] 2026-12-18 · `fix/auth-secret-isolation` · [Split Dev and production Tesla credentials](Authentication.md#two-tesla-apps). Before deploying Preview, provision a separate Dev registration and set the Dev Grid Squirrel pair. Restrict production credentials to Production, remove local copies, reconnect affected accounts and retire the exposed registration.
 - [x] `TESLA_GRIDSQUIRREL_CLIENT_ID` / `TESLA_GRIDSQUIRREL_SECRET` are on Vercel. Beta (Preview) runs `TESLA_CONSENT_APP=tesla:gridsquirrel` since 2026-12-15, after registration (before it, every Fleet API call returned 412 "must be registered in the current region").
 - [x] Partner registration for `tesla:gridsquirrel` on `gridsquirrel.app`, `na` and `eu`: done 2026-12-15 (register 200; the lookup still answers 403). To serve the key, `gridsquirrel.app` is a proxied CNAME to Vercel and the Cloudflare redirect rule skips `/.well-known/appspecific/` and `/.well-known/acme-challenge/`; every other path still 302s to `pwusage.fm.rodeo`.
 - [ ] At launch, flip production `TESLA_CONSENT_APP=tesla:gridsquirrel` with the domain move below. The production login origin follows it (`DesignDecisions.md`). Until then production stays on `tesla:pwusage`.

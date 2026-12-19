@@ -1,6 +1,6 @@
 # Production readiness
 
-Follow the [launch checklist](docs/plans/production-readiness.md). Battery Saver controls, the watchdog and reserve verification are deployed with alerts in Service failures. Verify a real readback and run the staging drills. The [remaining emergency controls](docs/operations/incident-response.md#emergency-controls) are implemented locally. Migration, deployment, monitor update and beta rehearsal remain open.
+Follow the [launch checklist](docs/plans/production-readiness.md). Battery Saver controls, the watchdog and reserve verification are deployed with alerts in Service failures. Verify a real readback and run the staging drills. All seven [emergency controls](docs/operations/incident-response.md#emergency-controls) are deployed and passed the [beta gate checks](docs/plans/production-readiness.md#beta-emergency-control-drill). Signed-in client, in-flight and rollback checks remain open.
 
 # Site history onboarding
 

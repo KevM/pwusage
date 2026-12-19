@@ -107,6 +107,12 @@ struct EvCalendarSettingsView: View {
             }
             calendarsContent
             if !model.subscriptions.isEmpty {
+                if coordinator.evForecastRefreshFailed {
+                    Text("Could not refresh calendar trips. Try syncing again.")
+                } else if let forecast = coordinator.loadedEvForecast, forecast.siteId == siteID,
+                          let summary = forecast.calendarSummary {
+                    Text(summary).font(.footnote)
+                }
                 ChargingNotificationsSection(status: coordinator.evNotificationStatus) {
                     Task { await coordinator.enableEvChargeNotifications() }
                 }

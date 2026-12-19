@@ -16,3 +16,6 @@ process.env.DATABASE_URL ??= 'postgresql://localhost/pwusage_test';
 // keys keep repository tests hermetic; they protect nothing.
 process.env.TOKEN_ENCRYPTION_KEYS ??= `test1:${Buffer.alloc(32, 7).toString('base64')}`;
 process.env.TOKEN_FINGERPRINT_KEY ??= Buffer.alloc(32, 8).toString('base64');
+
+// Never sign test fixtures with an operator's environment key.
+process.env.AUTH_SECRET = 'vitest-only-synthetic-session-signing-key';

@@ -16,9 +16,8 @@
  * Axiom that the region's 412s stop.
  *
  * --app picks the Tesla app (default tesla:pwusage); its credentials come from the app registry
- * (src/lib/tesla-apps.ts): PUBLIC_TESLA_OAUTH_CLIENT_ID/TESLA_OAUTH_SECRET for tesla:pwusage,
- * TESLA_GRIDSQUIRREL_CLIENT_ID/TESLA_GRIDSQUIRREL_SECRET for tesla:gridsquirrel. These replace the
- * old TESLA_CLIENT_ID/TESLA_CLIENT_SECRET names this script used to read. Register each app on its
+ * (src/lib/tesla-apps.ts). Only VERCEL_ENV=production selects production credentials.
+ * See Authentication.md "Two Tesla apps" for variable names. Register each app on its
  * own domain. Prints statuses only, never tokens.
  */
 import './bootstrap-env';

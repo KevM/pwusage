@@ -15,7 +15,7 @@ The maintainer coordinates release, engineering owns safeguards, operations owns
 ### 1. Powerwall controls and detection · Engineering
 
 - [x] 2026-12-18. Gate new starts on the shared web and iOS route. [Local PostgreSQL and mocked command tests](../battery-hold-monitor-operations.md#pause-new-battery-saver-starts) cover pause, resume, in-flight starts and manual and scheduled recovery.
-- [ ] Rehearse the pause on beta after migration and deployment. Verify both clients, alert delivery and rollback compatibility before relying on it in production.
+- [ ] Verify the Battery Saver pause in signed-in web and iOS clients, including stop and restoration, alert delivery and rollback compatibility. The beta drill below covered the start gate and watchdog query.
 - [x] 2026-12-18. Implement the [independent restoration check](../operations/observability.md#battery-saver-restoration-watchdog). Disposable PostgreSQL covered missed checks, overdue deadlines, uncertain attempts and recovery. Axiom dry runs covered healthy, overdue, failed, missing and recovered samples.
 - [x] 2026-12-18. Deployed [PR #660](https://github.com/KevM/pwusage/pull/660) and activated the watchdog in **Service failures** after verifying production samples.
 - [x] 2026-12-18. [Controlled drill](../operations/observability.md#controlled-alert-and-recovery-drill) in Service failures. All times UTC. The synthetic group opened at 23:43:22 and Axiom recorded the trigger at 23:43:27. The recipient confirmed it arrived. The group cleared at 23:48:22 and Axiom recorded the recovery notification at 23:48:36. Restored the original configuration and verified a clean watchdog run without the drill group at 23:53:22. No Powerwall commands or changes to customer data.
@@ -25,11 +25,32 @@ The maintainer coordinates release, engineering owns safeguards, operations owns
 - [x] Deployed [PR #661](https://github.com/KevM/pwusage/pull/661) and activated both [reserve alerts](../operations/observability.md#reserve-verification-alerts) inside Service failures.
 - [ ] Verify a real reserve readback. Review the initial command threshold after the pilot.
 - [x] 2026-12-18. Implement [audited emergency controls](../operations/incident-response.md#emergency-controls) for rate plan writes, registration, AI, billing integrations, TRMNL and calendar sync. Local route and PostgreSQL tests cover isolation, stale changes, registration and recovery.
-- [ ] Deploy migration and app, then rehearse each pause and resume on beta. Check remaining access, in-flight work, history and rollback builds. Activate the dry-run control read failure rule in Service failures.
+- [x] 2026-12-19 UTC. [PR #662](https://github.com/KevM/pwusage/pull/662) shipped with [backup, migration and deployment](https://github.com/KevM/pwusage/actions/runs/50424586937). Activated the control read failure rule inside Service failures and verified the saved configuration.
+- [x] 2026-12-19 UTC. Rehearsed all seven pauses and recoveries on the marked Dev database. See [beta drill results](#beta-emergency-control-drill).
+- [ ] Verify the signed-in admin UI, successful authorized requests, revocation during pauses, in-flight work and rollback builds.
+
+#### Beta emergency control drill
+
+Beta served commit `8925129c`. The operator used the application control service against the verified Dev project. Each change affected just one switch. Each resume restored the baseline. A separate database read confirmed revision 14, seven pause/resume pairs and all switches unpaused. No production writes or Tesla commands.
+
+| Check | Paused | Before and after |
+| --- | --- | --- |
+| Billing API and MCP on beta | Both returned 503 in their respective pauses | Unauthenticated requests returned 401 |
+| TRMNL webhook on beta | 503 | Empty payload returned 400 |
+| Registration on Dev | Database rejected insert with `GS001` | Synthetic insert succeeded and was rolled back |
+| Battery Saver | Start returned `starts_paused`. Watchdog query still worked. | Reached simulated claim |
+| Tesla rate plan | Sync returned unavailable before client lookup | Reached simulated client lookup |
+| Calendar sync | Forced sync returned paused | Synthetic site returned no subscriptions |
+
+The last three probes ran the matching application code locally against Dev. For future drills, verify the project and `pwusage_env.environment` marker before any write. The local `.env.dev` file pointed to production during this drill. The marker check stopped the attempt before any write and the file was subsequently corrected.
 
 ### 2. Security and continuity · Engineering and operations
 
 - [ ] Review changes since the [May audit](../../Security.md) against applicable OWASP ASVS Level 2 controls. Cover account linking, recovery, passkeys, domain migration, revoked sessions, mobile storage, shared homes, admin access, Tesla writes, calendars, AI grants, TRMNL and log redaction. Keep findings private, retest fixes and record independent review scope.
+- [x] 2026-12-19 UTC. Separated Vercel database and app origin scopes. Verified a fresh Development pull selected local Supabase and localhost. Verified [application isolation](../dev-database-copy.md#application-connections) locally against marked Dev and an unmarked disposable PostgreSQL database.
+- [ ] Deploy the pool guard, verify Preview and Production health and check the next scheduled Resend contact sync. Review rotation of previously shared database credentials and update older local checkouts.
+- [x] 2026-12-19 UTC. Separated Vercel authentication key scopes and active local files. Added [key isolation](../../Authentication.md#authentication-key-isolation) tests for sessions, email challenges and OAuth consent.
+- [ ] Ship the authentication guard, review old previews and coordinate production key rotation with a sign-in notice. Verify fresh web and iOS sign-in.
 - [ ] Verify privileged MFA, least privilege, protected branches, secret scanning, dependency alerts and production isolation across source control, hosting, DNS, database, Tesla, email, Apple and logs. Rehearse recovery without the primary device and rotate a test secret.
 - [ ] Assign responders and run the [incident exercises](../operations/incident-response.md#practice-and-close). Verify a second alert route independent of the affected provider.
 - [ ] Agree recovery targets. Assess one hour of data loss and four hours to restore against actual point-in-time recovery coverage. Restore into isolation, reconcile deletions, revoked grants and pending commands before enabling jobs, and record elapsed time and data loss.

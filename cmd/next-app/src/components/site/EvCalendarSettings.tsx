@@ -79,7 +79,7 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
             setUrl('');
             setTaggedOnly(false);
             setMaxRoundTripMiles('300');
-            setStatusMessage('Calendar added and synced.');
+            setStatusMessage('Calendar added.');
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Could not add calendar.');
         } finally {
@@ -118,7 +118,7 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
             if (!res.ok) throw new Error(data.error || 'Could not update calendar.');
             setSubscriptions(data.subscriptions ?? []);
             setEditingId(null);
-            setStatusMessage('Calendar updated and synced.');
+            setStatusMessage('Calendar updated.');
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Could not update calendar.');
         } finally {
@@ -161,18 +161,11 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
                 body: JSON.stringify({ force: true }),
             });
             if (!res.ok) throw new Error('Could not sync calendars.');
-            const listRes = await fetch(`/api/site/${encodeURIComponent(siteId)}/ev-calendar/subscriptions`, {
-                cache: 'no-store',
-            });
-            if (listRes.ok) {
-                const listData = (await listRes.json()) as {
-                    subscriptions: CalendarSubscription[];
-                    ignoredLocations: IgnoredLocation[];
-                };
-                setSubscriptions(listData.subscriptions);
-                setIgnoredLocations(listData.ignoredLocations);
-            }
-            setStatusMessage('Calendars synced.');
+            const { forecast } = await res.json() as {
+                forecast: { subscriptions: CalendarSubscription[]; calendarSummary?: string };
+            };
+            setSubscriptions(forecast.subscriptions);
+            setStatusMessage(forecast.calendarSummary ?? 'Check the sync status for each calendar.');
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Could not sync calendars.');
         } finally {
@@ -218,7 +211,7 @@ export function EvCalendarSettings({ siteId }: EvCalendarSettingsProps) {
                 </CardHeader>
                 <CardContent className="space-y-4">
                     {error ? <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p> : null}
-                    {statusMessage ? <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{statusMessage}</p> : null}
+                    {statusMessage ? <p role="status" className="text-sm text-slate-700 dark:text-slate-300">{statusMessage}</p> : null}
 
                     {subscriptions === null ? (
                         <p className="text-sm text-slate-600 dark:text-slate-300">Loading calendars…</p>

@@ -67,6 +67,7 @@ describe.skipIf(!safeSocket)('SiteLoadProfile (isolated PostgreSQL)', () => {
             'washer-dryer-combo',
             'custom-example',
         ]);
+        expect(first[0].carSettings?.isDefaultCalendarCar).toBe(true);
         expect(first[0].isSelected).toBe(true);
         expect(first[0].isLastEv).toBe(true);
 
@@ -137,6 +138,27 @@ describe.skipIf(!safeSocket)('SiteLoadProfile (isolated PostgreSQL)', () => {
                  VALUES ('bad-kwh', 's1', 'Bad kWh', 'custom', 0, 2)`,
             ),
         ).rejects.toThrow();
+    });
+
+    it('keeps only the original car as default on duplicate', async () => {
+        await repo.listOrSeed('s1');
+        const jobs = await repo.duplicate('s1', 'car');
+        expect(jobs.filter(job => job.carSettings?.isDefaultCalendarCar).map(job => job.id)).toEqual(['car']);
+    });
+
+    it('preserves a legacy single car when adding a second and honors a new default', async () => {
+        const [first] = await repo.listOrSeed('s1');
+        const settings = { ...first.carSettings!, isDefaultCalendarCar: false };
+        await pool.query(`UPDATE "SiteLoadProfile" SET car_settings = car_settings - 'isDefaultCalendarCar'
+            WHERE site_id = 's1' AND id = 'car'`);
+        const input = { name: 'Second', kind: 'car' as const, carSettings: settings, energyKwh: 10, durationHours: 2 };
+        await repo.create('s1', input);
+        const defaults = async () => (await repo.list('s1')).filter(job => job.carSettings?.isDefaultCalendarCar);
+        expect((await defaults()).map(job => job.id)).toEqual(['car']);
+        const chosen = await repo.create('s1', {
+            ...input, name: 'Third', carSettings: { ...settings, isDefaultCalendarCar: true },
+        });
+        expect((await defaults()).map(job => job.id)).toEqual([chosen.id]);
     });
 
     it('cascades deletes when Site is deleted and updates selected/lastEv on delete', async () => {

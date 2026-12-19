@@ -52,6 +52,11 @@ extension LoadTimingView {
                     Task { await coordinator.dismissDetectedEvCharge(chargeEndedAt: prompt.chargeEndedAt) }
                 })
         }
+        if pass.job.kind == .car, !coordinator.evForecastRefreshFailed,
+           let forecast = coordinator.loadedEvForecast, calendarProblem(in: forecast) == nil,
+           let summary = forecast.calendarSummary {
+            Text(summary).font(.footnote).foregroundStyle(.secondary)
+        }
         SmartShiftAnswerCard(answer: answer)
             .onGeometryChange(for: CGRect.self) {
                 $0.frame(in: .named(SmartShiftPageLayout.scrollSpace))

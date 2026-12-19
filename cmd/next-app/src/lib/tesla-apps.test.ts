@@ -1,10 +1,15 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     consentTeslaApp,
     parseTeslaAppId,
+    teslaAppClientId,
     teslaAppCredentials,
     teslaAppSecret,
 } from './tesla-apps';
+
+beforeEach(() => {
+    vi.stubEnv('VERCEL_ENV', 'production');
+});
 
 afterEach(() => {
     vi.unstubAllEnvs();
@@ -78,5 +83,34 @@ describe('teslaAppSecret', () => {
         expect(teslaAppSecret('tesla:pwusage')).toBe('old-secret');
         vi.stubEnv('TESLA_GRIDSQUIRREL_SECRET', '  ');
         expect(teslaAppSecret('tesla:gridsquirrel')).toBeUndefined();
+    });
+});
+
+describe.each([
+    ['tesla:pwusage', 'PUBLIC_TESLA_OAUTH_CLIENT_ID', 'TESLA_OAUTH_SECRET', 'DEV_TESLA_CLIENT_ID', 'DEV_TESLA_CLIENT_SECRET'],
+    ['tesla:gridsquirrel', 'TESLA_GRIDSQUIRREL_CLIENT_ID', 'TESLA_GRIDSQUIRREL_SECRET', 'DEV_TESLA_GRIDSQUIRREL_CLIENT_ID', 'DEV_TESLA_GRIDSQUIRREL_SECRET'],
+] as const)('%s credential isolation', (app, prodId, prodSecret, devId, devSecret) => {
+    it.each([undefined, 'development', 'preview', 'unexpected', 'production'])('selects one pair for VERCEL_ENV=%s', environment => {
+        vi.stubEnv('VERCEL_ENV', environment);
+        vi.stubEnv(prodId, 'prod-id');
+        vi.stubEnv(prodSecret, 'prod-secret');
+        vi.stubEnv(devId, 'dev-id');
+        vi.stubEnv(devSecret, 'dev-secret');
+
+        const production = environment === 'production';
+        const clientId = production ? 'prod-id' : 'dev-id';
+        const clientSecret = production ? 'prod-secret' : 'dev-secret';
+        expect(teslaAppClientId(app)).toBe(clientId);
+        expect(teslaAppSecret(app)).toBe(clientSecret);
+        expect(teslaAppCredentials(app)).toEqual({ clientId, clientSecret });
+
+        const secret = production ? prodSecret : devSecret;
+        vi.stubEnv(secret, ' ');
+        expect(teslaAppSecret(app)).toBeUndefined();
+        expect(() => teslaAppCredentials(app)).toThrow(secret);
+        const id = production ? prodId : devId;
+        vi.stubEnv(id, undefined);
+        expect(teslaAppClientId(app)).toBeUndefined();
+        expect(() => teslaAppCredentials(app)).toThrow(id);
     });
 });

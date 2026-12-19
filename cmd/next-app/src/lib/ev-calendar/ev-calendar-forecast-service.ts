@@ -14,7 +14,7 @@ import {
     type SolarForecastResult,
 } from '../solar-forecast-service';
 import { planVehicleCharges, type VehicleChargePlanDTO } from './charge-planner';
-import { syncSiteCalendars, type CalendarSyncDeps } from './calendar-sync-service';
+import { syncSiteCalendars, type CalendarSyncDeps, type SiteCalendarSyncResult } from './calendar-sync-service';
 import { EvCalendarRepo, type CalendarSubscription, type TripForecast } from './ev-calendar-repo';
 import { detectCompletedEvCharge, type DetectedEvChargePrompt } from './ev-charge-detection';
 import { resolveVehicleCurrentSoc, VehicleSocRepo, type VehicleCurrentSoc } from './vehicle-soc-repo';
@@ -39,6 +39,7 @@ export interface EvCalendarForecastDTO {
     subscriptions: CalendarSubscription[];
     lastSyncedAt: string | null;
     syncStatus: string | null;
+    calendarSummary?: string;
     detectedCharge: DetectedEvChargePrompt | null;
     vehicles: VehicleChargePlanDTO[];
     billSummary: EvCalendarBillSummaryDTO;
@@ -93,7 +94,7 @@ export interface EvCalendarForecastOptions {
             & Partial<Pick<EvCalendarRepo, 'pruneFinishedTrips'>>;
         socRepo?: Pick<VehicleSocRepo, 'latestBySite' | 'getDismissedChargeEndedAt'>
             & Partial<Pick<VehicleSocRepo, 'latestConfirmedAnchorsBySite'>>;
-        syncCalendars?: (siteId: string, deps?: CalendarSyncDeps, options?: { force?: boolean }) => Promise<unknown>;
+        syncCalendars?: (siteId: string, deps?: CalendarSyncDeps, options?: { force?: boolean }) => Promise<SiteCalendarSyncResult>;
         readBilling?: typeof readCurrentBilling;
         loadPattern?: typeof loadHouseholdPatternForSite;
         getForecast?: typeof getSolarForecastForSite;
@@ -114,6 +115,53 @@ function shouldSyncSubscriptions(subscriptions: readonly CalendarSubscription[],
         const fetchedMs = Date.parse(sub.lastFetchedAt);
         return !Number.isFinite(fetchedMs) || now.getTime() - fetchedMs >= SYNC_COOLDOWN_MS;
     });
+}
+
+function calendarFeedback({
+    status, needsDefault, taggedOnly, multipleCars, upcoming, syncResult,
+}: {
+    status: string | null;
+    needsDefault: boolean;
+    taggedOnly: boolean;
+    multipleCars: boolean;
+    upcoming: TripForecast[];
+    syncResult?: SiteCalendarSyncResult;
+}): string {
+    if (status === 'paused') return 'Calendar sync is paused.';
+    if (status === 'no_cars') return 'Add a car in Smart Shift to plan trips.';
+    if (status === 'no_home_location') return 'Add your home address to calculate driving distances.';
+    if (status?.startsWith('maps_')) return 'Apple Maps could not calculate routes. Try syncing again later.';
+    if (status === 'pending' || !status) return 'Waiting for calendar sync.';
+    if (status !== 'ok' && status !== 'not_modified') return 'Could not sync all calendars. Try again later.';
+
+    const count = upcoming.filter(trip => !trip.excluded && !trip.skipReason).length;
+    const scope = multipleCars ? ' across all cars' : '';
+    const summary = count
+        ? `Calendar synced. ${count} upcoming ${count === 1 ? 'trip' : 'trips'}${scope}.`
+        : 'Calendar synced. No upcoming drives in the next 10 days.';
+    if (needsDefault) {
+        return `${summary} Choose a default car in Smart Shift → Manage Jobs to include untagged events.`;
+    }
+    if (count) return summary;
+    if (upcoming.length) {
+        if (upcoming.every(trip => trip.excluded)) return `${summary} All trips were excluded.`;
+        if (upcoming.every(trip => trip.skipReason === 'over_driving_limit')) {
+            return `${summary} All trips exceed the calendar’s driving limit.`;
+        }
+        if (upcoming.every(trip => trip.skipReason === 'location_not_found')) {
+            return `${summary} Apple Maps could not find a route. Check the event addresses.`;
+        }
+        return `${summary} Check skipped and excluded trips.`;
+    }
+    if (taggedOnly) return `${summary} Add a matching car tag to events with a driving address.`;
+    const stats = syncResult?.subscriptions.map(sub => sub.stats);
+    if (stats?.length && stats.every(entry => entry?.instances === 0)) {
+        return 'Calendar synced. No events found in the next 10 days.';
+    }
+    if (stats?.some(entry => entry?.excluded.no_location)) {
+        return `${summary} Add a driving address to events with no location.`;
+    }
+    return `${summary} Check event locations and ignored places.`;
 }
 
 function summarizeBillImpact(vehicles: readonly VehicleChargePlanDTO[], currencyCode: string): EvCalendarBillSummaryDTO {
@@ -243,11 +291,14 @@ export async function getEvCalendarForecastForSite(
     );
     const syncPending = Boolean(needsStaleSync && !shouldBlockForSync);
 
+    let syncResult: SiteCalendarSyncResult | undefined;
+    let syncFailed = false;
     if (shouldBlockForSync) {
         try {
-            await syncFn(siteId, undefined, options.forceSync ? { force: true } : undefined);
+            syncResult = await syncFn(siteId, undefined, options.forceSync ? { force: true } : undefined);
             subscriptions = await calendarRepo.listSubscriptions(siteId);
         } catch {
+            syncFailed = true;
             // Transient sync failures still serve the latest cached forecast.
         }
     } else {
@@ -382,9 +433,21 @@ export async function getEvCalendarForecastForSite(
         .filter((v): v is string => Boolean(v))
         .sort()
         .pop() ?? null;
-    const syncStatus = subscriptions.find(s => s.lastStatus && s.lastStatus !== 'ok' && s.lastStatus !== 'not_modified')?.lastStatus
+    const storedStatus = subscriptions.find(s => s.lastStatus && s.lastStatus !== 'ok' && s.lastStatus !== 'not_modified')?.lastStatus
         ?? subscriptions[0]?.lastStatus
         ?? null;
+    const syncStatus = syncFailed ? 'sync_failed'
+        : syncResult && syncResult.status !== 'ok' && syncResult.status !== 'not_modified'
+            ? syncResult.status : storedStatus;
+    const calendarSummary = calendarFeedback({
+        status: syncPending ? 'pending' : syncStatus,
+        needsDefault: carJobs.length > 1 && !carJobs.some(job => job.carSettings?.isDefaultCalendarCar)
+            && subscriptions.some(sub => !sub.taggedOnly),
+        taggedOnly: subscriptions.every(sub => sub.taggedOnly),
+        multipleCars: carJobs.length > 1,
+        upcoming: trips.filter(trip => Date.parse(trip.endAt) > now.getTime()),
+        syncResult,
+    });
 
     return {
         siteId,
@@ -394,6 +457,7 @@ export async function getEvCalendarForecastForSite(
         subscriptions,
         lastSyncedAt: latestFetched,
         syncStatus,
+        calendarSummary,
         detectedCharge,
         vehicles,
         billSummary: summarizeBillImpact(vehicles, currencyCode),

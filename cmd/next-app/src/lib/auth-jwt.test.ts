@@ -35,7 +35,7 @@ vi.mock('./site-repo', () => {
 // In tests NODE_ENV !== 'production', so auth-jwt falls back to this default
 // secret (see getAuthSecret in auth-jwt.ts). We sign fixtures with the same
 // value so checkRefreshNeeded can verify them.
-const TEST_SECRET = 'default-dev-secret-do-not-use-in-prod';
+const TEST_SECRET = process.env.AUTH_SECRET!;
 const DAY = 24 * 60 * 60;
 
 it('distinguishes expired sessions from invalid signatures without logging their values', () => {
