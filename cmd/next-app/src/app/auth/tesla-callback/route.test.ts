@@ -81,8 +81,8 @@ describe('GET /auth/tesla-callback', () => {
         vi.clearAllMocks();
         process.env = {
             ...origEnv,
-            PUBLIC_TESLA_OAUTH_CLIENT_ID: 'client-123',
-            TESLA_OAUTH_SECRET: 'secret-123'
+            DEV_TESLA_CLIENT_ID: 'client-123',
+            DEV_TESLA_CLIENT_SECRET: 'secret-123'
         };
 
         mocks.cookies.mockResolvedValue({
@@ -108,7 +108,7 @@ describe('GET /auth/tesla-callback', () => {
     };
 
     it('returns 500 when environment variables are missing', async () => {
-        delete process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID;
+        delete process.env.DEV_TESLA_CLIENT_ID;
         withLegacyState();
 
         const req = new NextRequest('http://localhost:5173/auth/tesla-callback?code=abc&state=xyz');
@@ -117,12 +117,12 @@ describe('GET /auth/tesla-callback', () => {
     });
 
     // handleTeslaCallback reads both via requireEnv and throws on a missing
-    // one, so without this check a deploy missing TESLA_OAUTH_SECRET would
+    // one, so without this check a deploy missing DEV_TESLA_CLIENT_SECRET would
     // surface as an unhandled throw (raw 500 from Next) rather than this route's
     // own JSON. Asserted per-variable so adding a fourth cannot silently skip it.
     it.each([
-        'PUBLIC_TESLA_OAUTH_CLIENT_ID',
-        'TESLA_OAUTH_SECRET',
+        'DEV_TESLA_CLIENT_ID',
+        'DEV_TESLA_CLIENT_SECRET',
     ])('returns 500 without reaching the auth service when %s is missing', async (variable) => {
         delete process.env[variable];
         withLegacyState();
@@ -136,7 +136,7 @@ describe('GET /auth/tesla-callback', () => {
         expect(mocks.handleTeslaCallback).not.toHaveBeenCalled();
         expect(error.mock.calls.find(call => call[0] === 'tesla.sign-in.misconfigured')?.[1]).toMatchObject({
             reason: 'missing_credentials', teslaApp: 'tesla:pwusage',
-            missing: variable === 'PUBLIC_TESLA_OAUTH_CLIENT_ID' ? 'client_id' : 'client_secret',
+            missing: variable === 'DEV_TESLA_CLIENT_ID' ? 'client_id' : 'client_secret',
         });
         error.mockRestore();
     });
@@ -147,8 +147,8 @@ describe('GET /auth/tesla-callback', () => {
     // the exact misleading outcome this guard exists to prevent. Same two
     // variables as the missing-var case above, so a third cannot skip this.
     it.each([
-        'PUBLIC_TESLA_OAUTH_CLIENT_ID',
-        'TESLA_OAUTH_SECRET',
+        'DEV_TESLA_CLIENT_ID',
+        'DEV_TESLA_CLIENT_SECRET',
     ])('treats a whitespace-only %s as missing', async (variable) => {
         process.env[variable] = '   ';
         withLegacyState();
@@ -173,7 +173,7 @@ describe('GET /auth/tesla-callback', () => {
     });
 
     it('returns mobile login to the app when the client id is whitespace-only', async () => {
-        process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID = '   ';
+        process.env.DEV_TESLA_CLIENT_ID = '   ';
         withLegacyState({ auth_mobile_state: 'B'.repeat(32) });
 
         const response = await GET(new NextRequest('https://pwusage.test/auth/tesla-callback?code=tesla-code&state=xyz'));
@@ -223,8 +223,8 @@ describe('GET /auth/tesla-callback', () => {
         ['code only', '?code=abc', 400],
         ['an unmatched code and state', '?code=abc&state=xyz', 401],
     ])('rejects a cookieless probe with %s without a misconfigured event', async (_label, query, status) => {
-        delete process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID;
-        delete process.env.TESLA_OAUTH_SECRET;
+        delete process.env.DEV_TESLA_CLIENT_ID;
+        delete process.env.DEV_TESLA_CLIENT_SECRET;
         // The real service rejects an unmatched state before reading any credential.
         mocks.handleTeslaCallback.mockResolvedValue({ status: 'state-mismatch' });
         const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -579,8 +579,8 @@ describe('GET /auth/tesla-callback connecting to a signed-in account', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
-        vi.stubEnv('PUBLIC_TESLA_OAUTH_CLIENT_ID', 'client-123');
-        vi.stubEnv('TESLA_OAUTH_SECRET', 'secret-123');
+        vi.stubEnv('DEV_TESLA_CLIENT_ID', 'client-123');
+        vi.stubEnv('DEV_TESLA_CLIENT_SECRET', 'secret-123');
         mocks.cookies.mockResolvedValue({ get: mocks.getCookie, set: mocks.cookieSet, delete: mocks.cookieDelete });
         mocks.getCookie.mockReturnValue(undefined);
         mocks.getCurrentSession.mockResolvedValue(null);
@@ -839,8 +839,8 @@ describe('overlapping login attempts', () => {
         jar.clear();
         vi.stubEnv('VERCEL_ENV', 'preview');
         vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://pwusage.test');
-        vi.stubEnv('PUBLIC_TESLA_OAUTH_CLIENT_ID', 'client');
-        vi.stubEnv('TESLA_OAUTH_SECRET', 'secret');
+        vi.stubEnv('DEV_TESLA_CLIENT_ID', 'client');
+        vi.stubEnv('DEV_TESLA_CLIENT_SECRET', 'secret');
         mocks.cookieDelete.mockImplementation((name: string) => { jar.delete(name); });
         mocks.cookieSet.mockImplementation((name: string, value: string) => { jar.set(name, value); });
         mocks.getCookie.mockImplementation((name: string) => jar.has(name) ? { value: jar.get(name) } : undefined);
@@ -888,15 +888,15 @@ describe('overlapping login attempts', () => {
 
     it("hands the attempt's Tesla app to the auth service and guards its credentials", async () => {
         vi.stubEnv('TESLA_CONSENT_APP', 'tesla:gridsquirrel');
-        vi.stubEnv('TESLA_GRIDSQUIRREL_CLIENT_ID', 'new-id');
-        vi.stubEnv('TESLA_GRIDSQUIRREL_SECRET', 'new-secret');
+        vi.stubEnv('DEV_TESLA_GRIDSQUIRREL_CLIENT_ID', 'new-id');
+        vi.stubEnv('DEV_TESLA_GRIDSQUIRREL_SECRET', 'new-secret');
         const attempt = await start('?callback=/one');
         await expect(callback(attempt)).rejects.toMatchObject({ digest: expect.stringContaining('NEXT_REDIRECT;') });
         expect(mocks.handleTeslaCallback).toHaveBeenCalledWith(expect.objectContaining({ teslaApp: 'tesla:gridsquirrel' }));
 
         // The old app's variables do not satisfy a gridsquirrel attempt.
         const second = await start('?callback=/two');
-        vi.stubEnv('TESLA_GRIDSQUIRREL_SECRET', '');
+        vi.stubEnv('DEV_TESLA_GRIDSQUIRREL_SECRET', '');
         mocks.handleTeslaCallback.mockClear();
         const res = await callback(second);
         expect(res.status).toBe(500);
@@ -1034,6 +1034,8 @@ describe('overlapping login attempts', () => {
             mocks.getCookie.mockImplementation((name: string) => name === 'auth_state' ? { value: 'xyz' } : undefined);
             mocks.handleTeslaCallback.mockResolvedValue({ status: 'state-mismatch' });
             vi.stubEnv('VERCEL_ENV', 'production');
+            vi.stubEnv('PUBLIC_TESLA_OAUTH_CLIENT_ID', 'prod-id');
+            vi.stubEnv('TESLA_OAUTH_SECRET', 'prod-secret');
             vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://beta.gridsquirrel.app');
             vi.stubEnv('LEGACY_APP_URL', 'https://pwusagebeta.fm.rodeo');
         });
@@ -1088,8 +1090,8 @@ describe('GET /auth/tesla-callback connecting from the signed-in app', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         vi.stubEnv('ACCOUNTS_SIGN_IN', 'on');
-        vi.stubEnv('PUBLIC_TESLA_OAUTH_CLIENT_ID', 'client-123');
-        vi.stubEnv('TESLA_OAUTH_SECRET', 'secret-123');
+        vi.stubEnv('DEV_TESLA_CLIENT_ID', 'client-123');
+        vi.stubEnv('DEV_TESLA_CLIENT_SECRET', 'secret-123');
         mocks.cookies.mockResolvedValue({ get: mocks.getCookie, set: mocks.cookieSet, delete: mocks.cookieDelete });
         mocks.getCurrentSession.mockResolvedValue(null);
     });

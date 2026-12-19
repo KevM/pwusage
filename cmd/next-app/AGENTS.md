@@ -184,7 +184,7 @@ record's segment timeline.
 - Environment variables (full list in `cmd/next-app/example.env`):
   - Required: `DATABASE_URL` (PostgreSQL URL, or `file:pwusage.db` for SQLite) and
     `NEXT_PUBLIC_APP_URL` (public app URL, for example `https://pwusage.fm.rodeo`).
-  - Tesla OAuth: `TESLA_CLIENT_ID`, `TESLA_CLIENT_SECRET`.
+  - Tesla OAuth: see [deployment-specific credentials](../../Authentication.md#two-tesla-apps).
   - Tesla token encryption at rest: `TOKEN_ENCRYPTION_KEYS` (`keyId:base64`, comma-separated,
     first is active) and `TOKEN_FINGERPRINT_KEY` (32-byte base64). Required wherever tokens are
     written; see [`Authentication.md`](../../Authentication.md).

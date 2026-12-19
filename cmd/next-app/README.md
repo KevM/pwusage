@@ -18,9 +18,8 @@ Create a `.env` file in the root directory (or use `env_file` in Docker) with th
 - `DATABASE_SSL_CA` (Optional): PEM of the CA that signs the database certificate. Remote databases are always verified (chain and hostname), by default against the Supabase Root 2021 CA bundled in `src/lib/db-ssl.ts`; set this only if Supabase rotates that CA or you use another host. `sslmode` and other `ssl*` URL parameters are ignored for remote databases; `localhost` and Unix-socket URLs keep their own settings.
 - `DATABASE_SSL_CA_FILE` (Optional): Path to a CA PEM file, used when `DATABASE_SSL_CA` is unset.
 - `NEXT_PUBLIC_APP_URL`: The base URL of your application. Used for API calls and OAuth redirects. Example: `http://localhost:3000`
-- `PUBLIC_TESLA_OAUTH_CLIENT_ID`: Your Tesla Fleet API Client ID.
-- `TESLA_OAUTH_SECRET`: Your Tesla Fleet API Client Secret.
-- `TESLA_GRIDSQUIRREL_CLIENT_ID`, `TESLA_GRIDSQUIRREL_SECRET` (Optional): Client id and secret of the second Tesla app (`tesla:gridsquirrel`). Required only when `TESLA_CONSENT_APP=tesla:gridsquirrel` or users are connected through it.
+- `DEV_TESLA_CLIENT_ID`, `DEV_TESLA_CLIENT_SECRET`: Dev credentials for `tesla:pwusage`.
+- `DEV_TESLA_GRIDSQUIRREL_CLIENT_ID`, `DEV_TESLA_GRIDSQUIRREL_SECRET`: Dev credentials for `tesla:gridsquirrel`. Configure each app used for consent or refresh. See [production settings and cutover](../../Authentication.md#two-tesla-apps).
 - `TESLA_CONSENT_APP` (Optional): The Tesla app new sign-ins consent through, `tesla:pwusage` (default when unset) or `tesla:gridsquirrel`. Existing connections keep refreshing through the app they were made with.
 - `AUTH_SECRET`: A strong, random string used to sign session tokens. **Crucial for security and session persistence across deployments.**
 
@@ -263,8 +262,8 @@ Powerwall and is not restored automatically.**
 DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
 DEV_PUBLIC_ORIGIN=https://<machine>.<tailnet>.ts.net   # the address the device opens
 NEXT_PUBLIC_APP_URL=https://<forwarder domain>          # what Tesla redirects to
-PUBLIC_TESLA_OAUTH_CLIENT_ID=
-TESLA_OAUTH_SECRET=
+DEV_TESLA_CLIENT_ID=
+DEV_TESLA_CLIENT_SECRET=
 TOKEN_ENCRYPTION_KEYS=local:<openssl rand -base64 32>
 TOKEN_FINGERPRINT_KEY=<openssl rand -base64 32>
 DEV_DATABASE_URL=                                       # only for copying data

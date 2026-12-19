@@ -11,13 +11,13 @@ describe('/account-delete/done', () => {
 
     it('links to revoke the app used by the deleted account', async () => {
         vi.stubEnv('TESLA_CONSENT_APP', 'tesla:pwusage');
-        vi.stubEnv('TESLA_GRIDSQUIRREL_CLIENT_ID', 'grid-id');
+        vi.stubEnv('DEV_TESLA_GRIDSQUIRREL_CLIENT_ID', 'grid-id');
         expect(await render(undefined, 'tesla:gridsquirrel')).toContain('revoke_client_id=grid-id');
     });
 
     it.each([undefined, 'unknown'])('falls back to the consent app for %s', async app => {
         vi.stubEnv('TESLA_CONSENT_APP', 'tesla:gridsquirrel');
-        vi.stubEnv('TESLA_GRIDSQUIRREL_CLIENT_ID', 'grid-id');
+        vi.stubEnv('DEV_TESLA_GRIDSQUIRREL_CLIENT_ID', 'grid-id');
         expect(await render(undefined, app)).toContain('revoke_client_id=grid-id');
     });
 

@@ -5,8 +5,8 @@ import { TeslaRefreshError } from './tesla-refresh-outcome';
 import { isTeslaAuthError, TeslaAuthError } from './tesla-client';
 
 const ORIGINAL_ENV = {
-    PUBLIC_TESLA_OAUTH_CLIENT_ID: process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID,
-    TESLA_OAUTH_SECRET: process.env.TESLA_OAUTH_SECRET,
+    DEV_TESLA_CLIENT_ID: process.env.DEV_TESLA_CLIENT_ID,
+    DEV_TESLA_CLIENT_SECRET: process.env.DEV_TESLA_CLIENT_SECRET,
 };
 
 // Restore whatever the ambient environment had: process.env is shared with every
@@ -27,8 +27,8 @@ function okResponse(payload: Record<string, unknown>): Response {
 
 describe('refreshAccessToken', () => {
     beforeEach(() => {
-        process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID = 'client-id-123';
-        process.env.TESLA_OAUTH_SECRET = 'secret-123';
+        process.env.DEV_TESLA_CLIENT_ID = 'client-id-123';
+        process.env.DEV_TESLA_CLIENT_SECRET = 'secret-123';
     });
 
     afterEach(() => {
@@ -36,8 +36,8 @@ describe('refreshAccessToken', () => {
     });
 
     afterAll(() => {
-        restoreEnvVar('PUBLIC_TESLA_OAUTH_CLIENT_ID');
-        restoreEnvVar('TESLA_OAUTH_SECRET');
+        restoreEnvVar('DEV_TESLA_CLIENT_ID');
+        restoreEnvVar('DEV_TESLA_CLIENT_SECRET');
     });
 
     it.each(['lost-response', 'timeout', 'server-error', 'truncated', 'malformed'])('does not replay a dispatched refresh after %s', async kind => {
@@ -53,7 +53,7 @@ describe('refreshAccessToken', () => {
     });
 
     it('classifies a missing deployment secret before dispatch', async () => {
-        delete process.env.TESLA_OAUTH_SECRET;
+        delete process.env.DEV_TESLA_CLIENT_SECRET;
         const fetchMock = vi.fn();
         vi.stubGlobal('fetch', fetchMock);
         await expect(refreshAccessToken('unused', 'tesla:pwusage')).rejects.toMatchObject({ outcome: 'not_dispatched' });
@@ -116,7 +116,7 @@ describe('refreshAccessToken', () => {
     });
 
     it('never sends the first-party ownerapi client id when the env var is unset', async () => {
-        delete process.env.PUBLIC_TESLA_OAUTH_CLIENT_ID;
+        delete process.env.DEV_TESLA_CLIENT_ID;
         // A *successful* mock on purpose: if the code under test still sends a
         // request, this resolves instead of rejecting and the not.toHaveBeenCalled
         // assertion names the secret that reached the wire. An always-throwing
@@ -130,13 +130,13 @@ describe('refreshAccessToken', () => {
         // security bug this guards: the previous `|| 'ownerapi'` default sent a
         // live request instead of failing.
         await expect(refreshAccessToken('old-refresh', 'tesla:pwusage')).rejects.toThrow(
-            /PUBLIC_TESLA_OAUTH_CLIENT_ID/
+            /DEV_TESLA_CLIENT_ID/
         );
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
     it('never posts "undefined" as the client secret when the secret env var is unset', async () => {
-        delete process.env.TESLA_OAUTH_SECRET;
+        delete process.env.DEV_TESLA_CLIENT_SECRET;
         const fetchMock = vi.fn().mockResolvedValue(
             okResponse({ access_token: 'new-access', refresh_token: 'new-refresh' })
         );
@@ -144,10 +144,10 @@ describe('refreshAccessToken', () => {
 
         // Task 6 pins this guard for the code exchange in
         // tesla-auth-service.test.ts; nothing pinned it here. The old code read
-        // `process.env.TESLA_OAUTH_SECRET` unguarded, so a misconfigured deploy
+        // `process.env.DEV_TESLA_CLIENT_SECRET` unguarded, so a misconfigured deploy
         // posted the literal string "undefined" as client_secret — and
         // not.toHaveBeenCalled() is the assertion that proves it does not.
-        await expect(refreshAccessToken('old-refresh', 'tesla:pwusage')).rejects.toThrow(/TESLA_OAUTH_SECRET/);
+        await expect(refreshAccessToken('old-refresh', 'tesla:pwusage')).rejects.toThrow(/DEV_TESLA_CLIENT_SECRET/);
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
@@ -278,17 +278,17 @@ describe('refreshAccessToken', () => {
 });
 
 describe('refreshAccessToken per app', () => {
-    const NEW_ENV = ['TESLA_GRIDSQUIRREL_CLIENT_ID', 'TESLA_GRIDSQUIRREL_SECRET'];
+    const NEW_ENV = ['DEV_TESLA_GRIDSQUIRREL_CLIENT_ID', 'DEV_TESLA_GRIDSQUIRREL_SECRET'];
     afterEach(() => {
         vi.unstubAllGlobals();
         vi.unstubAllEnvs();
     });
 
     it('refresh posts the gridsquirrel client id and secret', async () => {
-        vi.stubEnv('PUBLIC_TESLA_OAUTH_CLIENT_ID', 'old-id');
-        vi.stubEnv('TESLA_OAUTH_SECRET', 'old-secret');
-        vi.stubEnv('TESLA_GRIDSQUIRREL_CLIENT_ID', 'new-id');
-        vi.stubEnv('TESLA_GRIDSQUIRREL_SECRET', 'new-secret');
+        vi.stubEnv('DEV_TESLA_CLIENT_ID', 'old-id');
+        vi.stubEnv('DEV_TESLA_CLIENT_SECRET', 'old-secret');
+        vi.stubEnv('DEV_TESLA_GRIDSQUIRREL_CLIENT_ID', 'new-id');
+        vi.stubEnv('DEV_TESLA_GRIDSQUIRREL_SECRET', 'new-secret');
         const fetchMock = vi.fn().mockResolvedValue(okResponse({ access_token: 'a', refresh_token: 'r' }));
         vi.stubGlobal('fetch', fetchMock);
         await refreshAccessToken('rt', 'tesla:gridsquirrel');
@@ -297,8 +297,8 @@ describe('refreshAccessToken per app', () => {
     });
 
     it('refresh for an app with no credentials is not dispatched', async () => {
-        vi.stubEnv('PUBLIC_TESLA_OAUTH_CLIENT_ID', 'old-id');
-        vi.stubEnv('TESLA_OAUTH_SECRET', 'old-secret');
+        vi.stubEnv('DEV_TESLA_CLIENT_ID', 'old-id');
+        vi.stubEnv('DEV_TESLA_CLIENT_SECRET', 'old-secret');
         for (const name of NEW_ENV) vi.stubEnv(name, '');
         const fetchMock = vi.fn();
         vi.stubGlobal('fetch', fetchMock);

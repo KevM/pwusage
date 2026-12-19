@@ -267,8 +267,8 @@ describe.skipIf(!process.env.COMPACT_HISTORY_TEST_SOCKET)('account refresh again
     it('preserves app access through response loss and restores the linked site after reconnect', async () => {
         const realAuth = await vi.importActual<typeof import('./tesla-auth')>('./tesla-auth');
         exchange.mockImplementation(realAuth.refreshAccessToken);
-        vi.stubEnv('PUBLIC_TESLA_OAUTH_CLIENT_ID', 'synthetic-client');
-        vi.stubEnv('TESLA_OAUTH_SECRET', 'synthetic-secret');
+        vi.stubEnv('DEV_TESLA_CLIENT_ID', 'synthetic-client');
+        vi.stubEnv('DEV_TESLA_CLIENT_SECRET', 'synthetic-secret');
         const fetchMock = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('response lost after consumption'));
         const sessionVersion = (await new UserRepo().getAuthState('owner'))?.sessionVersion;
         await expect(repo.getLockedUserRefreshHandler('owner').refreshHandler('refresh-A')).rejects.toThrow();

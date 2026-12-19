@@ -6,8 +6,8 @@ import { withIoDeadline } from './io-deadline';
 
 describe('refresh exchange diagnostics', () => {
     beforeEach(() => {
-        vi.stubEnv('PUBLIC_TESLA_OAUTH_CLIENT_ID', 'private-client');
-        vi.stubEnv('TESLA_OAUTH_SECRET', 'private-secret');
+        vi.stubEnv('DEV_TESLA_CLIENT_ID', 'private-client');
+        vi.stubEnv('DEV_TESLA_CLIENT_SECRET', 'private-secret');
         logEvent.mockReset();
     });
     afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.useRealTimers(); vi.restoreAllMocks(); });
